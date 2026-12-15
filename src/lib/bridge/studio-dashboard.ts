@@ -5,6 +5,7 @@ import { requireVerifiedActor } from "./session";
 import { hasPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 
+type JsonData = string | number | boolean | null | JsonData[] | { [key: string]: JsonData };
 type TitleLicenseDetailRow = {
   id: string; title_id: string; title_name: string; status: string; scope: string;
   exclusivity: string; revenue_share_percent: number | string | null; term_years: number | null;
@@ -14,12 +15,12 @@ type TitleLicenseDetailRow = {
 };
 type LanguageRightDetailRow = {
   id: string; title_id: string; title_name: string; language_code: string;
-  rights_type: string; territories: unknown; exploitation_models: unknown;
+  rights_type: string; territories: JsonData; exploitation_models: JsonData;
   status: string; window_start: string | Date | null; window_end: string | Date | null;
 };
 type LicensePackageDetailRow = {
   id: string; title_id: string; title_name: string; name: string;
-  territories: unknown; media: unknown; window_start: string | Date | null;
+  territories: JsonData; media: JsonData; window_start: string | Date | null;
   window_end: string | Date | null; exclusivity: string; price_paise: number | string | null;
   status: string; delivery_status: string;
 };
@@ -414,7 +415,10 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         })),
       },
       production: {
-        projects,
+        projects: projects.map((row) => ({
+          ...row,
+          updated_at: iso(row.updated_at),
+        })),
         milestones: milestones.map((row) => ({
           ...row,
           due_at: iso(row.due_at as DateValue),
