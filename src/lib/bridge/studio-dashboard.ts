@@ -1,0 +1,341 @@
+import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { requireVerifiedActor } from "./session";
+import { hasPermission } from "./rbac";
+import { assertNotDevUser } from "./guards";
+
+type CountRow = { status: string; count: number };
+type StudioTitleRow = {
+  id: string;
+  name: string;
+  status: string;
+  language: string;
+  year: number | null;
+  runtime_minutes: number | null;
+  submission_type: string | null;
+  updated_at: string | Date;
+};
+type MoneyRow = { entry_type: string; amount_paise: number };
+type ServiceItemRow = {
+  code: string;
+  category: string;
+  name: string;
+  description: string;
+  why: string;
+  classification: string;
+  pricing_method: string;
+  unit_label: string;
+  fulfillment_status: string;
+  fulfillment_note: string;
+  availability_verified_at: string | Date | null;
+  currency: string | null;
+  base_price_paise: number | null;
+  minimum_price_paise: number | null;
+};
+type DateValue = string | Date | null;
+
+function iso(value: string | Date | null): string | null {
+  if (value === null) return null;
+  return value instanceof Date ? value.toISOString() : String(value);
+}
+
+/**
+ * Read-only Studio control-centre data. Every organization-owned query is
+ * constrained to the active organization membership resolved by the server.
+ * Finance and licensing datasets are fetched only for their explicit roles.
+ */
+export const getStudioDashboardOverview = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
+      throw new Error("Active Studio organization membership required");
+    }
+
+    const sql = await getSql();
+    const memberships = await sql<{ organization_id: string }>`
+      select m.organization_id::text as organization_id
+      from bridge_organization_memberships m
+      join bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+      where m.organization_id = ${actor.organizationId}::uuid
+        and m.user_id = ${actor.userId}
+        and m.status = 'active'
+      limit 1
+    `;
+    if (!memberships[0]) throw new Error("Active Studio organization membership required");
+
+    const titles = await sql<StudioTitleRow>`
+      select t.id, t.name, t.status, t.language, t.year, t.runtime_minutes,
+        t.submission_type, t.updated_at
+      from bridge_titles t
+      left join bridge_profiles owner_profile on owner_profile.user_id = t.owner_user_id
+      where t.owner_account_type = 'studio'
+        and (
+          t.owner_organization_id = ${actor.organizationId}::uuid
+          or (
+            t.owner_organization_id is null
+            and owner_profile.organization_id = ${actor.organizationId}::uuid
+          )
+        )
+        and t.merged_into_title_id is null
+        and t.archived_at is null
+        and t.is_internal_test = false
+      order by t.updated_at desc
+      limit 250
+    `;
+    const titleIds = titles.map((title) => title.id);
+
+    const [
+      projects,
+      milestones,
+      schedule,
+      serviceRequests,
+      serviceOrders,
+      serviceCatalog,
+      notifications,
+    ] = await Promise.all([
+      sql`
+        select id, name, project_code, production_type, status,
+          planned_start_date, planned_end_date, primary_location, updated_at
+        from bridge_production_projects
+        where organization_id = ${actor.organizationId}::uuid
+        order by updated_at desc
+        limit 100
+      `,
+      sql`
+        select m.id, m.title_id, t.name as title_name, m.milestone_key,
+          m.label, m.status, m.due_at, m.completed_at, m.notes
+        from bridge_studio_production_milestones m
+        join bridge_titles t on t.id = m.title_id
+        where m.organization_id = ${actor.organizationId}::uuid
+          and t.id = any(${titleIds}::text[])
+        order by m.due_at asc nulls last, m.created_at desc
+        limit 100
+      `,
+      sql`
+        select e.id, e.title_id, t.name as title_name, e.event_type,
+          e.label, e.starts_at, e.ends_at, e.location, e.status, e.notes
+        from bridge_studio_schedule_events e
+        join bridge_titles t on t.id = e.title_id
+        where e.organization_id = ${actor.organizationId}::uuid
+          and t.id = any(${titleIds}::text[])
+        order by e.starts_at asc
+        limit 100
+      `,
+      sql`
+        select r.id, r.title_id, t.name as title_name, r.category,
+          r.description, r.status, r.assigned_team, r.decision_required,
+          r.created_at, r.updated_at
+        from bridge_service_requests r
+        left join bridge_titles t on t.id = r.title_id
+        where r.organization_id = ${actor.organizationId}::uuid
+        order by r.created_at desc
+        limit 100
+      `,
+      sql`
+        select o.id, o.quote_id, o.title_id, t.name as title_name,
+          o.status, o.amount_paise, o.currency, o.created_at, o.updated_at,
+          i.invoice_number, i.status as invoice_status, i.total_paise,
+          i.refunded_amount_paise, i.paid_at
+        from bridge_service_orders o
+        join bridge_titles t on t.id = o.title_id
+        left join bridge_service_invoices i on i.order_id = o.id
+        where t.id = any(${titleIds}::text[])
+        order by o.created_at desc
+        limit 100
+      `,
+      sql<ServiceItemRow>`
+        select c.code, c.category, c.name, c.description, c.why,
+          c.classification, c.pricing_method, c.unit_label,
+          c.fulfillment_status, c.fulfillment_note, c.availability_verified_at,
+          rate.currency, rate.base_price_paise, rate.minimum_price_paise
+        from bridge_service_catalog c
+        left join lateral (
+          select currency, base_price_paise, minimum_price_paise
+          from bridge_service_rates
+          where service_code = c.code
+            and active = true
+            and effective_from <= now()
+            and (effective_to is null or effective_to > now())
+          order by effective_from desc, version desc
+          limit 1
+        ) rate on true
+        where c.active = true and c.customer_visible = true
+        order by c.category, c.name
+      `,
+      sql`
+        select id, category, title, message, target_path, read_at, created_at
+        from bridge_notifications
+        where recipient_user_id = ${actor.userId}
+        order by created_at desc
+        limit 12
+      `,
+    ]);
+
+    const canReadLicensing = hasPermission(actor, "studio.licensing.read");
+    const licensing = canReadLicensing && titleIds.length
+      ? await Promise.all([
+          sql<CountRow>`
+            select status, count(*)::int as count
+            from bridge_title_licenses
+            where title_id = any(${titleIds}::text[])
+            group by status
+            order by status
+          `,
+          sql<CountRow>`
+            select status, count(*)::int as count
+            from bridge_language_rights
+            where title_id = any(${titleIds}::text[])
+            group by status
+            order by status
+          `,
+          sql<CountRow>`
+            select status, count(*)::int as count
+            from bridge_license_packages
+            where title_id = any(${titleIds}::text[])
+            group by status
+            order by status
+          `,
+        ]).then(([titleLicenses, languageRights, packages]) => ({
+          titleLicenses,
+          languageRights,
+          packages,
+        }))
+      : null;
+
+    const canReadFinance = hasPermission(actor, "studio.finance.read");
+    const finance = canReadFinance
+      ? await Promise.all([
+          sql<MoneyRow>`
+            select l.entry_type, coalesce(sum(l.amount_paise), 0)::bigint as amount_paise
+            from bridge_financial_ledger l
+            left join bridge_service_orders so on so.id = l.service_order_id
+            where l.title_id = any(${titleIds}::text[])
+              or so.title_id = any(${titleIds}::text[])
+            group by l.entry_type
+            order by l.entry_type
+          `,
+          sql<{ receipt_count: number; amount_evidence_count: number; gross_amount_paise: number }>`
+            select count(*)::int as receipt_count,
+              count(*) filter (where currency = 'INR' and amount_text ~ '^[0-9]+$')::int as amount_evidence_count,
+              coalesce(sum(case
+                when currency = 'INR' and amount_text ~ '^[0-9]+$' then amount_text::numeric
+                else 0
+              end), 0)::bigint as gross_amount_paise
+            from (
+              select distinct on (e.razorpay_payment_id)
+                e.razorpay_payment_id,
+                coalesce(
+                  e.payload->>'amount',
+                  e.payload#>>'{payment,amount}',
+                  e.payload#>>'{payload,payment,entity,amount}'
+                ) as amount_text,
+                coalesce(
+                  e.payload->>'currency',
+                  e.payload#>>'{payment,currency}',
+                  e.payload#>>'{payload,payment,entity,currency}'
+                ) as currency
+              from loop_payment_events e
+              left join loop_user_tvod_entitlements entitlement
+                on entitlement.payment_transaction_id = e.razorpay_payment_id
+              join loop_titles loop_title
+                on loop_title.id::text = coalesce(e.payload->>'title_id', entitlement.title_id::text)
+              where loop_title.bridge_title_id = any(${titleIds}::text[])
+                and e.status in ('captured', 'processed')
+                and e.razorpay_payment_id is not null
+              order by e.razorpay_payment_id, e.received_at desc
+            ) captured
+          `,
+          sql<{ receipt_count: number; gross_amount_paise: number; net_amount_paise: number }>`
+            select count(*)::int as receipt_count,
+              coalesce(sum(gross_amount_paise), 0)::bigint as gross_amount_paise,
+              coalesce(sum(net_amount_paise), 0)::bigint as net_amount_paise
+            from bridge_licensing_receipts
+            where title_id = any(${titleIds}::text[])
+              and verification_status = 'VERIFIED'
+          `,
+          sql<{ beneficiary_type: string; status: string; amount_paise: number }>`
+            select beneficiary_type, status, coalesce(sum(amount_paise), 0)::bigint as amount_paise
+            from bridge_licensing_allocations
+            where title_id = any(${titleIds}::text[])
+            group by beneficiary_type, status
+            order by beneficiary_type, status
+          `,
+          sql<{ invoice_count: number; outstanding_count: number; outstanding_amount_paise: number }>`
+            select count(*)::int as invoice_count,
+              count(*) filter (where status not in ('PAID', 'REFUNDED', 'CANCELLED'))::int as outstanding_count,
+              coalesce(sum(greatest(total_paise - refunded_amount_paise, 0))
+                filter (where status not in ('PAID', 'REFUNDED', 'CANCELLED')), 0)::bigint as outstanding_amount_paise
+            from bridge_service_invoices i
+            join bridge_service_orders o on o.id = i.order_id
+            where o.title_id = any(${titleIds}::text[])
+          `,
+        ]).then(([serviceLedger, tvod, licensingReceipts, allocations, invoices]) => ({
+          serviceLedger,
+          tvod: tvod[0] ?? { receipt_count: 0, amount_evidence_count: 0, gross_amount_paise: 0 },
+          licensingReceipts: licensingReceipts[0] ?? { receipt_count: 0, gross_amount_paise: 0, net_amount_paise: 0 },
+          licensingAllocations: allocations,
+          serviceInvoices: invoices[0] ?? { invoice_count: 0, outstanding_count: 0, outstanding_amount_paise: 0 },
+        }))
+      : null;
+
+    const titleStatuses = new Map<string, number>();
+    for (const title of titles) titleStatuses.set(title.status, (titleStatuses.get(title.status) ?? 0) + 1);
+
+    return {
+      organizationName: actor.organizationName,
+      membershipRole: actor.membershipRole ?? null,
+      permissions: {
+        canReadFinance,
+        canReadLicensing,
+      },
+      portfolio: {
+        totalTitles: titles.length,
+        titleStatuses: [...titleStatuses].map(([status, count]) => ({ status, count })),
+        titles: titles.map((title) => ({
+          ...title,
+          updated_at: iso(title.updated_at),
+        })),
+      },
+      production: {
+        projects,
+        milestones: milestones.map((row) => ({
+          ...row,
+          due_at: iso(row.due_at as DateValue),
+          completed_at: iso(row.completed_at as DateValue),
+        })),
+        schedule: schedule.map((row) => ({
+          ...row,
+          starts_at: iso(row.starts_at as DateValue),
+          ends_at: iso(row.ends_at as DateValue),
+        })),
+      },
+      services: {
+        catalog: serviceCatalog.map((item) => ({
+          ...item,
+          availability_verified_at: iso(item.availability_verified_at),
+        })),
+        requests: serviceRequests.map((row) => ({
+          ...row,
+          created_at: iso(row.created_at as DateValue),
+          updated_at: iso(row.updated_at as DateValue),
+        })),
+        orders: serviceOrders.map((row) => ({
+          ...row,
+          created_at: iso(row.created_at as DateValue),
+          updated_at: iso(row.updated_at as DateValue),
+          paid_at: iso(row.paid_at as DateValue),
+        })),
+      },
+      licensing,
+      finance,
+      notifications: notifications.map((row) => ({
+        ...row,
+        read_at: iso(row.read_at as DateValue),
+        created_at: iso(row.created_at as DateValue),
+      })),
+      sourceAsOf: new Date().toISOString(),
+    };
+  });
