@@ -357,7 +357,7 @@ export function StudioDashboardOverview({ actor }: Props) {
                 <div className="rounded-sm border border-line p-3">
                   <p className="text-xs text-muted">TVOD captured orders · gross</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums">{money(data.finance.tvod.gross_amount_paise)}</p>
-                  <p className="text-xs text-muted">{data.finance.tvod.captured_orders} captured · {data.finance.tvod.refunded_orders} refunded · {data.finance.tvod.failed_orders} failed · {data.finance.tvod.reconciliation_required_orders} reconciliation required</p>
+                  <p className="text-xs text-muted">{data.finance.tvod.created_orders} pending · {data.finance.tvod.captured_orders} captured · {data.finance.tvod.refunded_orders} refunded · {data.finance.tvod.failed_orders} failed · {data.finance.tvod.reconciliation_required_orders} reconciliation required</p>
                   <p className="text-xs text-muted">Recorded refunds: {money(data.finance.tvod.refunded_amount_paise)}</p>
                 </div>
                 <div className="rounded-sm border border-line p-3">
