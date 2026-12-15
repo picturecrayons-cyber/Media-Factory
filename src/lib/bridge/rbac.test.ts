@@ -114,6 +114,13 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(b, "payment.create_order"), true);
   });
 
+  it("Legal Reviewer can record findings but cannot perform final legal approval", () => {
+    assert.equal(hasPermission(legal, "title.rights_review"), true);
+    assert.equal(hasPermission(legal, "title.legal_final_approve"), false);
+    assert.equal(hasPermission(superAdmin(), "title.rights_review"), false);
+    assert.equal(hasPermission(superAdmin(), "title.legal_final_approve"), true);
+  });
+
   it("admin receives only explicit staff permissions, not account-type mutation powers", () => {
     const a = admin();
     assert.equal(hasPermission(a, "title.read_catalog"), true);
@@ -152,7 +159,7 @@ describe("PRD authorization matrix", () => {
 
   it("Super Admin receives only explicitly granted internal permissions", () => {
     const privileged = superAdmin();
-    for (const permission of ["title.approve", "title.merge_duplicate", "loop.publish", "loop.revoke", "loop.certify_playback"] as const) {
+    for (const permission of ["title.approve", "title.legal_final_approve", "title.merge_duplicate", "loop.publish", "loop.revoke", "loop.certify_playback"] as const) {
       assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
     }
     for (const permission of ["title.qc_review", "title.rights_review"] as const) {
