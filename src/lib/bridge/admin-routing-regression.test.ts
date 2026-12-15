@@ -387,3 +387,16 @@ test("Studio title lists cannot inherit historical Creator ownership by matching
   assert.match(titles, /m\.user_id = \$\{userId\}[\s\S]*m\.status = 'active'/);
   assert.doesNotMatch(titles, /where t\.owner_user_id = \$\{userId\}\s+or/);
 });
+
+
+test("Delivery job and trace reads preserve Creator/Studio account and organization boundaries", () => {
+  const jobs = read("./delivery-jobs.ts");
+  const traces = read("./delivery-traces.ts");
+  assert.match(jobs, /actor\.accountType === "independent_creator" && !actor\.internalRole/);
+  assert.match(jobs, /t\.owner_account_type = 'studio'[\s\S]*t\.owner_organization_id = \$\{actor\.organizationId \?\? null\}::uuid[\s\S]*m\.status = 'active'/);
+  assert.match(traces, /const isCreatorOwner = !isInternal && actor\.accountType === "independent_creator"/);
+  assert.match(traces, /const isStudioMember[\s\S]*actor\.accountType === "studio"/);
+  assert.match(traces, /const canReadDestinations[\s\S]*studio\.licensing\.read/);
+  assert.match(traces, /const destinationRows = canReadDestinations && rows\.length/);
+  assert.match(traces, /m\.status = 'active'/);
+});
