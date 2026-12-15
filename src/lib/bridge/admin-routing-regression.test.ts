@@ -290,3 +290,11 @@ test("legacy Admin Workstation endpoints cannot bypass independent Legal finding
   assert.match(review, /decision: z\.enum\(\["ACCEPT", "PASS", "FAIL"\]\)/);
   assert.doesNotMatch(review, /title\.rights_review|bridge_legal_cases|LICENSING_READY/);
 });
+
+
+test("Admin Workstations exposes no Legal Reviewer approval or rejection controls", () => {
+  const route = read("../../routes/admin/workstations.tsx");
+  assert.match(route, /Legal Reviewer findings are recorded in the title workflow/);
+  assert.match(route, /canAct=\{false\} actions=\{\[\]\}/);
+  assert.doesNotMatch(route, /actions=\{\[\["APPROVE", "Approve → Licensing"\], \["REJECT", "Reject"\]\]\}/);
+});
