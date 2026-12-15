@@ -54,6 +54,7 @@ export const listMyCreatorStatements = createServerFn({ method: "GET" })
           where fl.service_order_id = so.id
             and fl.entry_type = 'SETTLEMENT'
             and fl.metadata ->> 'beneficiaryUserId' = sl.beneficiary_user_id
+            and fl.metadata ->> 'beneficiaryType' = sl.beneficiary_type
             and fl.amount_paise = sl.amount_paise
         ) as ledger_recorded
       from public.bridge_service_settlement_lines sl
