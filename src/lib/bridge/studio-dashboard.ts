@@ -16,7 +16,38 @@ type StudioTitleRow = {
   submission_type: string | null;
   updated_at: string | Date;
 };
-type MoneyRow = { entry_type: string; amount_paise: number };
+type MoneyRow = { entry_type: string; amount_paise: number | string };
+type ProjectRow = {
+  id: string; name: string; project_code: string | null; production_type: string;
+  status: string; planned_start_date: string | null; planned_end_date: string | null;
+  primary_location: string | null; updated_at: string | Date;
+};
+type MilestoneRow = {
+  id: string; title_id: string; title_name: string; milestone_key: string;
+  label: string; status: string; due_at: string | Date | null;
+  completed_at: string | Date | null; notes: string | null;
+};
+type ScheduleRow = {
+  id: string; title_id: string; title_name: string; event_type: string;
+  label: string; starts_at: string | Date; ends_at: string | Date;
+  location: string | null; status: string; notes: string | null;
+};
+type ServiceRequestRow = {
+  id: string; title_id: string | null; title_name: string | null; category: string;
+  description: string; status: string; assigned_team: string | null;
+  decision_required: boolean; created_at: string | Date; updated_at: string | Date;
+};
+type ServiceOrderRow = {
+  id: string; quote_id: string; title_id: string; title_name: string;
+  status: string; amount_paise: number | string; currency: string;
+  created_at: string | Date; updated_at: string | Date; invoice_number: string | null;
+  invoice_status: string | null; total_paise: number | string | null;
+  refunded_amount_paise: number | string | null; paid_at: string | Date | null;
+};
+type NotificationRow = {
+  id: string; category: string; title: string; message: string;
+  target_path: string | null; read_at: string | Date | null; created_at: string | Date;
+};
 type ServiceItemRow = {
   code: string;
   category: string;
