@@ -378,3 +378,12 @@ test("Studio service quotes can be accepted by an authorized active organization
   assert.match(accept, /canOperateOnTitle\(actor, title, "service\.order_create"\)/);
   assert.doesNotMatch(accept, /quote\.user_id !== actor\.userId/);
 });
+
+
+test("Studio title lists cannot inherit historical Creator ownership by matching user ID alone", () => {
+  const titles = read("./titles.ts");
+  assert.match(titles, /accountType === "independent_creator"[\s\S]*owner_account_type = 'independent_creator'[\s\S]*owner_user_id = \$\{userId\}/);
+  assert.match(titles, /t\.owner_account_type = 'studio'[\s\S]*t\.owner_organization_id = \$\{organizationId\}/);
+  assert.match(titles, /m\.user_id = \$\{userId\}[\s\S]*m\.status = 'active'/);
+  assert.doesNotMatch(titles, /where t\.owner_user_id = \$\{userId\}\s+or/);
+});
