@@ -352,7 +352,8 @@ describe("server-side reviewer data isolation", () => {
       assert.equal(canReadLegalReviewData(actorValue), legalAccess, `${name} legal data scope`);
       assert.equal(canReadQcReviewData(actorValue), qcAccess, `${name} QC data scope`);
     }
-    assert.equal(canReadLegalReviewData(superAdmin()), false);
+    assert.equal(canReadLegalReviewData(superAdmin()), true);
+    assert.equal(hasPermission(superAdmin(), "title.rights_review"), false);
     assert.equal(canReadQcReviewData(superAdmin()), false);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
