@@ -145,12 +145,12 @@ describe("delivery trace authorization", () => {
     }
   });
 
-  it("allows finance/admin roles and preserves internal-role precedence over account type", async () => {
+  it("allows finance/admin roles with their explicit internal permissions", async () => {
     const { pg, sql } = await fixture();
     try {
       for (const internalRole of ["finance", "admin", "super_admin"] as const) {
         const { deliveries } = await readDeliveryTraces(
-          actor({ internalRole, accountType: "buyer" }),
+          actor({ internalRole, accountType: "independent_creator" }),
           async () => sql,
         );
         assert.equal(deliveries.find((row) => row.titleId === "a")?.settlementStatus, "SETTLED");
