@@ -238,3 +238,13 @@ test("first Studio Owner can invite a colleague before any other member exists",
   assert.match(desk, /No active or suspended members yet\. Send the first invitation above\./);
   assert.doesNotMatch(desk, /if \(!members\.length\)\s*\{\s*return/);
 });
+
+
+test("Studio roster is restricted to the active organization and Studio account profiles", () => {
+  const members = read("./studio-members.ts");
+  assert.match(members, /m\.organization_id = \$\{actor\.organizationId\}::uuid/);
+  assert.match(members, /p\.account_type = 'studio'/);
+  assert.match(members, /m\.status in \('active', 'suspended'\)/);
+  assert.match(members, /o\.status = 'active'/);
+  assert.match(members, /managerRole !== "owner" && managerRole !== "admin"/);
+});
