@@ -2,7 +2,7 @@
 
 - Authoritative source: Supabase Production `supabase_migrations.schema_migrations`.
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
-- Snapshot date: 2026-12-14.
+- Snapshot date: 2026-12-15.
 - Production migration ledger: **108** entries.
 - Active migration SQL files: **108**, each named using the exact Production version and migration name.
 - Total source SQL bytes: **262668**.
