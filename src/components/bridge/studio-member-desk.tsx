@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createStudioMemberInvite, listStudioMembers } from "@/lib/bridge/studio-members";
+import { acceptStudioMemberInvite, createStudioMemberInvite, listStudioMembers } from "@/lib/bridge/studio-members";
 import { getBridgeSession } from "@/lib/bridge/session";
 
 export function StudioMemberDesk() {
@@ -8,9 +8,21 @@ export function StudioMemberDesk() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"admin" | "producer" | "finance" | "project_member" | "read_only" | "dit" | "member">("project_member");
   const [inviteMessage, setInviteMessage] = useState<string | null>(null);
+  const [pendingStudioToken, setPendingStudioToken] = useState<string | null>(null);
   const session = useQuery({ queryKey: ["bridge-session"], queryFn: () => getBridgeSession(), retry: 1 });
   const actor = session.data?.profile;
+  useState(() => { try { setPendingStudioToken(localStorage.getItem("bridge-studio-invite")); } catch { setPendingStudioToken(null); } });
   const canInvite = actor?.accountType === "studio" && !actor.internalRole && (actor.membershipRole === "owner" || actor.membershipRole === "admin");
+  const acceptMutation = useMutation({
+    mutationFn: () => acceptStudioMemberInvite({ data: { token: pendingStudioToken! } }),
+    onSuccess: async () => {
+      try { localStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
+      setPendingStudioToken(null);
+      await queryClient.invalidateQueries({ queryKey: ["bridge-session"] });
+      await queryClient.invalidateQueries({ queryKey: ["bridge-studio-members"] });
+    },
+    onError: (error) => setInviteMessage(error instanceof Error ? error.message : "Invitation could not be accepted."),
+  });
   const inviteMutation = useMutation({
     mutationFn: () => createStudioMemberInvite({ data: { email, role } }),
     onSuccess: async () => {
@@ -29,8 +41,18 @@ export function StudioMemberDesk() {
     queryKey: ["bridge-studio-members"],
     queryFn: () => listStudioMembers(),
     retry: 1,
+    enabled: Boolean(actor?.organizationId),
   });
 
+  if (session.isPending) return <p className="text-sm text-muted">Loading Studio membership…</p>;
+  if (actor?.accountType === "studio" && !actor.organizationId && pendingStudioToken) {
+    return <div className="space-y-3 rounded-xl border border-line bg-elevated p-4">
+      <p className="text-sm font-medium">You have a Studio invitation waiting.</p>
+      <p className="text-xs text-muted">Accept it to join the inviting organization with the assigned Studio role.</p>
+      <button type="button" disabled={acceptMutation.isPending} onClick={() => acceptMutation.mutate()} className="h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-white disabled:opacity-50">{acceptMutation.isPending ? "Accepting…" : "Accept Studio invitation"}</button>
+      {inviteMessage ? <p role="alert" className="text-xs text-muted">{inviteMessage}</p> : null}
+    </div>;
+  }
   if (query.isPending) return <p className="text-sm text-muted">Loading verified Studio members…</p>;
   if (query.isError) {
     return (
