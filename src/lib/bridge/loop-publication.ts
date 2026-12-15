@@ -350,7 +350,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
                join bridge_profiles reviewer on reviewer.user_id=lc.reviewed_by
-               join bridge_rights_grants rg on rg.id=(lc.evidence->0->>'grantId')::uuid and rg.title_id=lc.title_id
+               join bridge_rights_grants rg on rg.id::text=(lc.evidence->0->>'grantId') and rg.title_id=lc.title_id
                where lc.title_id=b.id and lc.status='APPROVED'
                  and reviewer.internal_role='legal_reviewer'
                  and lc.reviewed_by<>b.owner_user_id
