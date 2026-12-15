@@ -1,12 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
 import { assertTransition, nextStatus } from "./lifecycle";
-import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
+import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition, titleReadAuthorizationBranch } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -380,6 +380,25 @@ export const getTitle = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
+    const diagnosticEnabled =
+      process.env.VERCEL_ENV === "preview" &&
+      process.env.BRIDGE_TITLE_DIAGNOSTICS === "jananam-once" &&
+      data.id === "cb8c141dc72d727a53a4f35d8851e100";
+    if (diagnosticEnabled) {
+      const authorizationResult = title ? canReadTitle(actor, title) : false;
+      console.info("[bridge:title-workspace-diagnostic]", {
+        correlationId: randomUUID(),
+        titleId: data.id,
+        actorId: actor.userId,
+        accountType: actor.accountType,
+        emailVerified: actor.emailVerified,
+        organizationId: actor.organizationId ?? null,
+        databaseTarget: process.env.BRIDGE_DATABASE_TARGET ?? process.env.VERCEL_ENV ?? "unknown",
+        titleFound: Boolean(title),
+        authorizationResult,
+        authorizationBranch: title ? titleReadAuthorizationBranch(actor, title) : "title_not_found",
+      });
+    }
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
