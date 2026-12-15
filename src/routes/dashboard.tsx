@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { InvestorOverview } from "@/components/bridge/investor-overview";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -115,6 +116,19 @@ function DashboardBody() {
           <Stat label="Licensed / negotiating" value={metric(activeDeals)} />
         </div>
         <p className="text-xs text-muted">*Recorded title fees only; not cash received, settlements or accounting.</p>
+      </section>
+
+
+      <section aria-labelledby="investor-dashboard-title" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Investor relations</p>
+            <h2 id="investor-dashboard-title" className="font-display text-xl font-semibold">Investor Dashboard</h2>
+            <p className="mt-1 text-sm text-muted">Read-only portfolio, recorded capital and business pipeline overview.</p>
+          </div>
+          <Link to="/admin" className="text-sm font-semibold text-accent hover:underline">Super Admin controls →</Link>
+        </div>
+        <InvestorOverview />
       </section>
 
       <section aria-labelledby="portfolio-title" className="space-y-3">
