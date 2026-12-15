@@ -228,9 +228,18 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         limit 100
       ` : Promise.resolve([] as ServiceQuoteRow[]),
       canReadProduction ? sql<AssetSummaryRow>`
-        select asset_group, processing_state, count(*)::int as count
-        from bridge_asset_versions
-        where title_id = any(${titleIds}::text[])
+        select asset_group, processing_state, sum(count)::int as count
+        from (
+          select asset_group, processing_state, count(*)::int as count
+          from bridge_asset_versions
+          where title_id = any(${titleIds}::text[])
+          group by asset_group, processing_state
+          union all
+          select kind as asset_group, 'LEGACY'::text as processing_state, count(*)::int as count
+          from bridge_assets
+          where title_id = any(${titleIds}::text[])
+          group by kind
+        ) asset_counts
         group by asset_group, processing_state
         order by asset_group, processing_state
       ` : Promise.resolve([] as AssetSummaryRow[]),
