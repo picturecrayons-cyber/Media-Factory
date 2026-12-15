@@ -44,6 +44,8 @@ describe("organization-scoped Studio membership RBAC", () => {
       assert.equal(hasPermission(privileged, "title.create"), true);
       assert.equal(hasPermission(privileged, "title.update_own"), true);
       assert.equal(hasPermission(privileged, "studio.finance.read"), true);
+      assert.equal(hasPermission(privileged, "studio.licensing.read"), true);
+      assert.equal(hasPermission(privileged, "studio.licensing.manage"), true);
       assert.equal(hasPermission(privileged, "finance.read"), false);
       assert.equal(hasPermission(privileged, "title.rights_review"), false);
       assert.equal(hasPermission(privileged, "title.legal_final_approve"), false);
@@ -53,7 +55,11 @@ describe("organization-scoped Studio membership RBAC", () => {
     assert.equal(hasPermission(producer, "title.create"), true);
     assert.equal(hasPermission(producer, "asset.sign_upload"), true);
     assert.equal(hasPermission(producer, "studio.finance.read"), false);
+    assert.equal(hasPermission(producer, "studio.licensing.read"), false);
+    assert.equal(hasPermission(producer, "studio.licensing.manage"), false);
     assert.equal(hasPermission(financeMember, "studio.finance.read"), true);
+    assert.equal(hasPermission(financeMember, "studio.licensing.read"), true);
+    assert.equal(hasPermission(financeMember, "studio.licensing.manage"), false);
     assert.equal(hasPermission(financeMember, "delivery.read_finance"), true);
     assert.equal(hasPermission(financeMember, "title.update_own"), false);
     assert.equal(hasPermission(financeMember, "finance.configure"), false);
@@ -120,6 +126,9 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(legal, "title.legal_final_approve"), false);
     assert.equal(hasPermission(superAdmin(), "title.rights_review"), false);
     assert.equal(hasPermission(superAdmin(), "title.legal_final_approve"), true);
+    assert.equal(hasPermission(admin(), "story_concept.curate"), true);
+    assert.equal(hasPermission(superAdmin(), "story_concept.curate"), true);
+    assert.equal(hasPermission(legal, "story_concept.curate"), false);
   });
 
   it("admin receives only explicit staff permissions, not account-type mutation powers", () => {
