@@ -97,3 +97,33 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
+
+test("Studio membership roles are server-resolved from an active organization membership", () => {
+  const session = read("./session.ts");
+  const rbac = read("./rbac.ts");
+  assert.match(session, /m\.membership_role/);
+  assert.match(session, /m\.status = 'active'/);
+  assert.match(session, /actor\.membershipRole = .*membership_role/);
+  assert.match(rbac, /STUDIO_ROLE_PERMISSIONS/);
+  assert.match(rbac, /actor\.accountType === "studio"[\s\S]{0,180}actor\.membershipRole/);
+  assert.match(rbac, /if \(!role\) return false|Boolean\(role && STUDIO_ROLE_PERMISSIONS/);
+});
+
+test("Studio role vocabulary is additive and preserves legacy membership values", () => {
+  const migration = read("../../../supabase/migrations/20261215090000_bridge_studio_membership_roles.sql");
+  for (const role of ["owner", "admin", "producer", "finance", "project_member", "read_only", "member", "dit"]) {
+    assert.match(migration, new RegExp(`'${role}'`));
+  }
+  assert.match(migration, /drop constraint if exists bridge_organization_memberships_membership_role_check/);
+  assert.match(migration, /add constraint bridge_organization_memberships_membership_role_check/);
+});
+
+test("Studio media RLS respects membership roles and removes stale owner bypass", () => {
+  const migration = read("../../../supabase/migrations/20261215091000_bridge_studio_media_role_rls.sql");
+  assert.match(migration, /membership\.status = 'active'/);
+  assert.match(migration, /membership\.membership_role in \([\s\S]*'project_member'[\s\S]*'member'/);
+  assert.match(migration, /membership\.membership_role = 'read_only'/);
+  assert.match(migration, /profile\.account_type = 'studio'/);
+  assert.match(migration, /t\.owner_account_type = 'independent_creator'[\s\S]*t\.owner_user_id = private\.bridge_current_user_id\(\)/);
+  assert.doesNotMatch(migration, /t\.owner_user_id = private\.bridge_current_user_id\(\)\s*\n\s*or private\.bridge_is_internal/);
+});
