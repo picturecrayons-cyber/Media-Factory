@@ -110,12 +110,12 @@ export function rewriteLoopHlsPlaylist(
   for (const line of lines) {
     if (!line) { output.push(line); continue; }
     if (line.startsWith("#")) {
-      if (line.startsWith("#EXT-X-KEY:")) {
+      if (line.startsWith("#EXT-X-KEY:") || line.startsWith("#EXT-X-SESSION-KEY:")) {
         const method = /(?:^|,)METHOD=([^,]+)/.exec(line)?.[1];
         const keyFormat = /(?:^|,)KEYFORMAT="([^"]+)"/.exec(line)?.[1];
         if (!method || !["AES-128", "NONE"].includes(method) || (keyFormat && keyFormat !== "identity")) return null;
       }
-      const uriAttributes = [...line.matchAll(/\\bURI\\s*=\\s*("[^"]*"|[^,]*)/g)];
+      const uriAttributes = [...line.matchAll(/\bURI\s*=\s*("[^"]*"|[^,]*)/g)];
       if (uriAttributes.some((match) => !match[1].startsWith('"') || !match[1].endsWith('"'))) return null;
       let invalid = false;
       const rewritten = line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
