@@ -141,9 +141,10 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
 }
 
 /**
- * Super Admin is an internal grant, not an account-type default. Block the
- * known invalid Studio/Buyer/Investor combinations while preserving the
- * explicitly assigned independent-creator founder dual-capability account.
+ * Internal staff roles are separate from public SaaS account types. The
+ * founder dual-capability identity remains an explicitly assigned
+ * independent-creator profile; Studio/Buyer/Investor profiles cannot carry
+ * internal staff roles.
  */
 export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
   // Internal staff identities must never masquerade as public SaaS accounts.
