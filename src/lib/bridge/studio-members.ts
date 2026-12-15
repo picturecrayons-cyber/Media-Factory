@@ -191,6 +191,17 @@ export const acceptStudioMemberInvite = createServerFn({ method: "POST" })
         limit 1
       `;
       if (!organizations[0]) throw new Error("Inviting Studio organization is not active");
+      const inviterMembership = await tx<{ membership_role: string }>`
+        select membership_role from bridge_organization_memberships
+        where organization_id = ${invite.organization_id}::uuid
+          and user_id = ${invite.invited_by}
+          and status = 'active'
+        limit 1
+      `;
+      if (!inviterMembership[0] || !["owner", "admin"].includes(inviterMembership[0].membership_role) ||
+          (inviterMembership[0].membership_role === "admin" && invite.membership_role === "admin")) {
+        throw new Error("Studio invitation is no longer authorized by an active Owner or Admin");
+      }
 
       const profiles = await tx<{ account_type: string; organization_id: string | null }>`
         select account_type, organization_id::text as organization_id
