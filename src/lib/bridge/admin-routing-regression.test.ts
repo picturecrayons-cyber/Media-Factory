@@ -179,6 +179,8 @@ test("new Studio invitees join the inviting organization without creating a sepa
   const route = read("../../routes/onboarding.tsx");
   assert.match(signup, /studioInvite/);
   assert.match(signup, /localStorage\.setItem\("bridge-studio-invite"/);
+  assert.match(signup, /url\.searchParams\.delete\("studioInvite"\)/);
+  assert.match(signup, /window\.history\.replaceState/);
   assert.match(route, /completeStudioInviteOnboarding/);
   assert.match(route, /localStorage\.removeItem\("bridge-studio-invite"/);
 });
