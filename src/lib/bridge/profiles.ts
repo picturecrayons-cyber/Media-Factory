@@ -237,6 +237,11 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       if (inv.email.toLowerCase() !== email.toLowerCase()) {
         throw new Error("Invite email does not match this account");
       }
+      // bridge_invites are for private internal staff only. A public Studio,
+      // Buyer or Investor onboarding choice must never accept an internal role.
+      if (data.accountType !== "independent_creator") {
+        throw new Error("Internal staff invites must use the internal staff workspace account type.");
+      }
       internalRole = inv.internal_role;
       invitedBy = inv.invited_by;
       inviteId = inv.id;
