@@ -32,15 +32,22 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
 
 export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
   if (!titles.length) return null;
-  return <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}</div>;
+  return <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}</div>;
 }
 
 function TitleGalleryCard({ title }: { title: BridgeTitle }) {
   const assetsQ = useQuery({ queryKey: ["bridge-title-gallery-assets", title.id], queryFn: () => listTitleAssets({ data: { titleId: title.id } }), staleTime: 60_000, retry: 1 });
   return (
-    <Link to="/title/$id" params={{ id: title.id }} className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent" aria-label={`Open ${title.name}`}>
-      {assetsQ.isPending ? <div className="grid aspect-[2/3] place-items-center bg-elevated text-xs text-muted">Loading poster…</div> : assetsQ.isError ? <div className="grid aspect-[2/3] place-items-center bg-elevated px-3 text-center text-xs text-muted">Poster unavailable</div> : <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />}
-      <div className="space-y-1 p-3"><p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p></div>
+    <Link to="/title/$id" params={{ id: title.id }} className="group min-w-0 rounded-xl border border-line bg-surface p-2 transition duration-150 hover:-translate-y-0.5 hover:border-accent hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent" aria-label={"Open " + title.name + " title workspace"}>
+      <div className="relative">
+        {assetsQ.isPending ? <div className="grid aspect-[2/3] place-items-center overflow-hidden rounded-lg bg-elevated" role="status"><div className="h-full w-full animate-pulse bg-elevated" /><span className="absolute text-xs text-muted">Loading poster…</span></div> : assetsQ.isError ? <div className="grid aspect-[2/3] place-items-center rounded-lg border border-dashed border-line bg-elevated px-3 text-center text-xs text-muted">Poster preview unavailable</div> : <AssetPosterSlot assets={assetsQ.data?.assets ?? []} />}
+        <span className="absolute right-2 top-2 max-w-[85%] truncate rounded-full border border-line bg-surface/95 px-2.5 py-1 text-[9px] font-semibold uppercase tracking-wide text-fg">{title.status.replaceAll("_", " ")}</span>
+      </div>
+      <div className="space-y-1 px-1 pb-1 pt-3">
+        <p className="line-clamp-2 min-h-10 text-sm font-semibold leading-snug group-hover:text-accent">{title.name}</p>
+        <p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ") || "Film title"}</p>
+        <p className="pt-1 text-[10px] font-semibold text-accent">Open title workspace <span aria-hidden="true">→</span></p>
+      </div>
     </Link>
   );
 }
