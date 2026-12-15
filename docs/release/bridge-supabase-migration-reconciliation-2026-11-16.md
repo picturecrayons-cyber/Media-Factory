@@ -90,6 +90,13 @@
 | 20261116090923 | bridge_title_owner_helper_search_path_hardening_20261116 | 824 | `486eba102805b78a28a4509466eecab3f2557cb4093dac20d619f51c6a946fba` |
 | 20261118123335 | bridge_master_language | 459 | `3a22cd57e41d7b0cbf0a40489c9b448981a9540bec672b0be34768213fc6b53c` |
 
+
+## Preview-only additive migration (not applied to Production)
+
+| Version | Name | SQL bytes | SHA-256 |
+|---|---|---:|---|
+| 20261215120000 | bridge_story_concept_creator_feedback | 462 | `7538391d68941d3be8d0a8cfae87d1aeaed8827c0d982f0a72e976331b2d43b7` |
+
 ## Previously committed files
 
 All 17 files previously under `supabase/migrations/` are preserved byte-for-byte under `supabase/migrations_archive_unreconciled_20261116/`.
