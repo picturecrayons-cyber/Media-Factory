@@ -1,4 +1,4 @@
-import { parseLoopHlsPackage, type LoopHlsPackage } from "./loop-hls";
+import { parseLoopHlsPackage, type LoopHlsPackage } from "./loop-hls.ts";
 
 export type LoopManifestAsset = {
   role: "MASTER" | "POSTER" | "TRAILER";
