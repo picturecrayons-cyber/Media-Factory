@@ -127,7 +127,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
       serviceCatalog,
       notifications,
     ] = await Promise.all([
-      sql`
+      sql<ProjectRow>`
         select id, name, project_code, production_type, status,
           planned_start_date, planned_end_date, primary_location, updated_at
         from bridge_production_projects
@@ -135,7 +135,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         order by updated_at desc
         limit 100
       `,
-      sql`
+      sql<MilestoneRow>`
         select m.id, m.title_id, t.name as title_name, m.milestone_key,
           m.label, m.status, m.due_at, m.completed_at, m.notes
         from bridge_studio_production_milestones m
@@ -145,7 +145,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         order by m.due_at asc nulls last, m.created_at desc
         limit 100
       `,
-      sql`
+      sql<ScheduleRow>`
         select e.id, e.title_id, t.name as title_name, e.event_type,
           e.label, e.starts_at, e.ends_at, e.location, e.status, e.notes
         from bridge_studio_schedule_events e
@@ -155,7 +155,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         order by e.starts_at asc
         limit 100
       `,
-      sql`
+      sql<ServiceRequestRow>`
         select r.id, r.title_id, t.name as title_name, r.category,
           r.description, r.status, r.assigned_team, r.decision_required,
           r.created_at, r.updated_at
@@ -166,7 +166,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         order by r.created_at desc
         limit 100
       `,
-      sql`
+      sql<ServiceOrderRow>`
         select o.id, o.quote_id, o.title_id, t.name as title_name,
           o.status, o.amount_paise, o.currency, o.created_at, o.updated_at,
           i.invoice_number, i.status as invoice_status, i.total_paise,
@@ -197,7 +197,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         where c.active = true and c.customer_visible = true
         order by c.category, c.name
       `,
-      sql`
+      sql<NotificationRow>`
         select id, category, title, message, target_path, read_at, created_at
         from bridge_notifications
         where recipient_user_id = ${actor.userId}
