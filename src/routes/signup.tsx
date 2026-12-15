@@ -30,7 +30,14 @@ function Signup() {
   useEffect(() => {
     if (!search.studioInvite) return;
     setAccountType("studio");
-    try { localStorage.setItem("bridge-studio-invite", search.studioInvite); } catch { /* browser storage may be unavailable */ }
+    try {
+      localStorage.setItem("bridge-studio-invite", search.studioInvite);
+      // The invite is a bearer credential. Persist it only in same-origin
+      // storage, then remove it from browser history and the address bar.
+      const url = new URL(window.location.href);
+      url.searchParams.delete("studioInvite");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    } catch { /* browser storage may be unavailable */ }
   }, [search.studioInvite]);
 
   const [error, setError] = useState<string | null>(null);
