@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { useState } from "react";
 import {
   listPendingStoryConcepts,
   updateStoryConceptCuration,
@@ -16,6 +17,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 export function StoryConceptDesk() {
+  const [creatorFeedback, setCreatorFeedback] = useState<Record<string, string>>({});
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["admin-story-concepts"],
@@ -27,6 +29,7 @@ export function StoryConceptDesk() {
       id: string;
       status: CurationStatus;
       adminNotes?: string;
+      creatorFeedback?: string;
     }) => updateStoryConceptCuration({ data: input }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin-story-concepts"] });
@@ -90,6 +93,21 @@ export function StoryConceptDesk() {
                 </Link>
               </div>
 
+              {(c.curation_status === "PENDING" || c.curation_status === "UNDER_REVIEW") && (
+                <label className="mt-4 block text-sm">
+                  Creator-visible rejection feedback
+                  <textarea
+                    value={creatorFeedback[c.id] ?? ""}
+                    onChange={(event) => setCreatorFeedback((current) => ({ ...current, [c.id]: event.target.value }))}
+                    rows={3}
+                    maxLength={2000}
+                    placeholder="Explain the reason and what the creator can improve. This message will be visible to the submitting creator."
+                    className="mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2"
+                  />
+                  <span className="mt-1 block text-xs text-muted">Required when rejecting (10–2,000 characters). Internal admin notes remain private.</span>
+                </label>
+              )}
+
               <div className="mt-4 flex flex-wrap gap-2">
                 {c.curation_status === "PENDING" && (
                   <Button
@@ -117,9 +135,9 @@ export function StoryConceptDesk() {
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={update.isPending}
+                      disabled={update.isPending || (creatorFeedback[c.id]?.trim().length ?? 0) < 10}
                       onClick={() =>
-                        update.mutate({ id: c.id, status: "REJECTED" })
+                        update.mutate({ id: c.id, status: "REJECTED", creatorFeedback: creatorFeedback[c.id]?.trim() })
                       }
                     >
                       Reject
