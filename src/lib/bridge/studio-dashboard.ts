@@ -123,6 +123,8 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
       limit 250
     `;
     const titleIds = titles.map((title) => title.id);
+    const canReadProduction = hasPermission(actor, "studio.production.read");
+    const canReadServices = hasPermission(actor, "studio.services.read");
 
     const [
       projects,
@@ -136,15 +138,15 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
       serviceCatalog,
       notifications,
     ] = await Promise.all([
-      sql<ProjectRow>`
+      canReadProduction ? sql<ProjectRow>`
         select id, name, project_code, production_type, status,
           planned_start_date, planned_end_date, primary_location, updated_at
         from bridge_production_projects
         where organization_id = ${actor.organizationId}::uuid
         order by updated_at desc
         limit 100
-      `,
-      sql<MilestoneRow>`
+      ` : Promise.resolve([] as ProjectRow[]),
+      canReadProduction ? sql<MilestoneRow>`
         select m.id, m.title_id, t.name as title_name, m.milestone_key,
           m.label, m.status, m.due_at, m.completed_at, m.notes
         from bridge_studio_production_milestones m
@@ -153,8 +155,8 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           and t.id = any(${titleIds}::text[])
         order by m.due_at asc nulls last, m.created_at desc
         limit 100
-      `,
-      sql<ScheduleRow>`
+      ` : Promise.resolve([] as MilestoneRow[]),
+      canReadProduction ? sql<ScheduleRow>`
         select e.id, e.title_id, t.name as title_name, e.event_type,
           e.label, e.starts_at, e.ends_at, e.location, e.status, e.notes
         from bridge_studio_schedule_events e
@@ -163,8 +165,8 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           and t.id = any(${titleIds}::text[])
         order by e.starts_at asc
         limit 100
-      `,
-      sql<ServiceRequestRow>`
+      ` : Promise.resolve([] as ScheduleRow[]),
+      canReadServices ? sql<ServiceRequestRow>`
         select r.id, r.title_id, t.name as title_name, r.category,
           r.description, r.status, r.assigned_team, r.decision_required,
           r.created_at, r.updated_at
@@ -174,8 +176,8 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           and (r.title_id is null or t.id = any(${titleIds}::text[]))
         order by r.created_at desc
         limit 100
-      `,
-      sql<ServiceOrderRow>`
+      ` : Promise.resolve([] as ServiceRequestRow[]),
+      canReadServices ? sql<ServiceOrderRow>`
         select o.id, o.quote_id, o.title_id, t.name as title_name,
           o.status, o.amount_paise, o.currency, o.created_at, o.updated_at,
           i.invoice_number, i.status as invoice_status, i.total_paise,
@@ -186,8 +188,8 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         where t.id = any(${titleIds}::text[])
         order by o.created_at desc
         limit 100
-      `,
-      sql<ServiceQuoteRow>`
+      ` : Promise.resolve([] as ServiceOrderRow[]),
+      canReadServices ? sql<ServiceQuoteRow>`
         select q.id, q.quote_number, q.title_id, t.name as title_name,
           q.status, q.subtotal_paise, q.tax_paise, q.total_paise,
           q.created_at, q.expires_at, q.accepted_at, q.paid_at
@@ -196,21 +198,21 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         where t.id = any(${titleIds}::text[])
         order by q.created_at desc
         limit 100
-      `,
-      sql<AssetSummaryRow>`
+      ` : Promise.resolve([] as ServiceQuoteRow[]),
+      canReadProduction ? sql<AssetSummaryRow>`
         select asset_group, processing_state, count(*)::int as count
         from bridge_asset_versions
         where title_id = any(${titleIds}::text[])
         group by asset_group, processing_state
         order by asset_group, processing_state
-      `,
-      sql<DeliverySummaryRow>`
+      ` : Promise.resolve([] as AssetSummaryRow[]),
+      canReadProduction ? sql<DeliverySummaryRow>`
         select job_type, status, count(*)::int as count
         from bridge_delivery_jobs
         where title_id = any(${titleIds}::text[])
         group by job_type, status
         order by job_type, status
-      `,
+      ` : Promise.resolve([] as DeliverySummaryRow[]),
       sql<ServiceItemRow>`
         select c.code, c.category, c.name, c.description,
           c.pricing_method, c.unit_label,
@@ -355,6 +357,8 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
       permissions: {
         canReadFinance,
         canReadLicensing,
+        canReadProduction,
+        canReadServices,
       },
       portfolio: {
         totalTitles: titles.length,
