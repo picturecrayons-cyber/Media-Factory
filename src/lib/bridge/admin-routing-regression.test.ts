@@ -220,3 +220,12 @@ test("Super Admin does not inherit Legal or QC reviewer evidence permissions", (
   assert.doesNotMatch(rbac.slice(rbac.indexOf("super_admin:"), rbac.indexOf("\n};", rbac.indexOf("super_admin:"))), /"title\.rights_review"|"title\.qc_review"/);
   assert.match(tests, /Super Admin must not receive/);
 });
+
+
+test("Studio asset listing does not disclose private object keys to roles without download permission", () => {
+  const assets = read("./assets.ts");
+  assert.match(assets, /const canReadObjectKeys = hasPermission\(actor, "asset\.sign_download"\)/);
+  assert.match(assets, /key: canReadObjectKeys && !buyer \? r\.s3_key : null/);
+  assert.match(assets, /studioReadOnly[\s\S]*poster_vertical[\s\S]*thumbnail/);
+  assert.match(assets, /\.filter\(\(r\) => !studioFinance\)/);
+});
