@@ -116,7 +116,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       status: string;
       window_end: string;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      evidence: unknown;
+    }>`select status,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
 
     if (data.decision === "FINDING") {
@@ -124,7 +125,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         throw new Error("Legal Reviewer cannot record findings on a draft they authored");
       await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
         values (${data.titleId},'IN_REVIEW',
-          ${JSON.stringify([{ grantId: data.grantId, note: data.note, findingOnly: true }])}::jsonb,
+          ${JSON.stringify([{ grantId: data.grantId, note: data.note, findingOnly: true, grantEvidence: grant.evidence }])}::jsonb,
           ${actor.userId},now())`;
       await audit(tx, actor.userId, data.titleId, "workflow.legal.finding_recorded", {
         grantId: data.grantId,
@@ -134,7 +135,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
 
     const [finding] = await tx<{ id: string; evidence: unknown }>`select id,evidence from bridge_legal_cases
       where title_id=${data.titleId} and status in ('IN_REVIEW','ACTION_REQUIRED')
-        and evidence @> ${JSON.stringify([{ grantId: data.grantId }])}::jsonb
+        and evidence @> ${JSON.stringify([{ grantId: data.grantId, grantEvidence: grant.evidence }])}::jsonb
         and reviewed_by <> ${actor.userId}
         and reviewed_by <> ${grant.created_by}
       order by created_at desc limit 1 for update`;
