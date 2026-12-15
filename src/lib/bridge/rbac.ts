@@ -43,6 +43,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "title.read_catalog",
     "title.merge_duplicate",
     "title.approve",
+    "title.license",
     "title.negotiate",
     "title.deliver",
     "asset.sign_upload",
@@ -242,6 +243,7 @@ export function hasStaffPermission(actor: Actor, permission: Permission): boolea
 
 export function hasPermission(actor: Actor, permission: Permission): boolean {
   if (!actor.emailVerified) return false;
+  if (actor.internalRole && !isValidInternalRoleAssignment(actor.accountType, actor.internalRole)) return false;
   return actor.internalRole
     ? hasStaffPermission(actor, permission)
     : hasAccountPermission(actor, permission);
