@@ -354,40 +354,39 @@ export const approveLanguageRight = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (data.decision === "FINDING") assertPermission(actor, "title.rights_review");
-    else assertPermission(actor, "title.legal_final_approve");
     const sql = await getSql();
-    const rows = await sql<{
-      id: string; title_id: string; status: string; created_by: string;
-      language: string; right_type: string; territories: unknown; media: unknown;
-      window_start: string | Date | null; window_end: string | Date | null;
-      exclusivity: string; asking_price_paise: number; evidence: unknown;
-    }>`
-      select id, title_id, status, created_by, language, right_type, territories, media,
-        window_start, window_end, exclusivity, asking_price_paise, evidence
-      from bridge_language_rights
-      where id = ${data.rightId}::uuid
-      for update
-    `;
-    const right = rows[0];
-    if (!right || right.status !== "DRAFT") throw new Error("Only a draft language right can be reviewed");
-    const title = await loadTitle(right.title_id);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-    const snapshot = {
-      language: right.language,
-      rightType: right.right_type,
-      territories: right.territories,
-      media: right.media,
-      windowStart: right.window_start,
-      windowEnd: right.window_end,
-      exclusivity: right.exclusivity,
-      askingPricePaise: right.asking_price_paise,
-      evidence: right.evidence,
-    };
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{
+        id: string; title_id: string; status: string; created_by: string;
+        language: string; right_type: string; territories: unknown; media: unknown;
+        window_start: string | Date | null; window_end: string | Date | null;
+        exclusivity: string; asking_price_paise: number; evidence: unknown;
+      }>`
+        select id, title_id, status, created_by, language, right_type, territories, media,
+          window_start, window_end, exclusivity, asking_price_paise, evidence
+        from bridge_language_rights
+        where id = ${data.rightId}::uuid
+        for update
+      `;
+      const right = rows[0];
+      if (!right || right.status !== "DRAFT") throw new Error("Only a draft language right can be reviewed");
+      const title = await loadTitle(right.title_id);
+      if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+      const snapshot = {
+        language: right.language,
+        rightType: right.right_type,
+        territories: right.territories,
+        media: right.media,
+        windowStart: right.window_start,
+        windowEnd: right.window_end,
+        exclusivity: right.exclusivity,
+        askingPricePaise: right.asking_price_paise,
+        evidence: right.evidence,
+      };
 
-    if (data.decision === "FINDING") {
-      if (right.created_by === actor.userId) throw new Error("Legal Reviewer cannot record findings on a language right they authored");
-      await sql.transaction(async (tx) => {
+      if (data.decision === "FINDING") {
+        assertPermission(actor, "title.rights_review");
+        if (right.created_by === actor.userId) throw new Error("Legal Reviewer cannot record findings on a language right they authored");
         await tx`
           insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at)
           values (${right.title_id}, 'IN_REVIEW',
@@ -401,27 +400,29 @@ export const approveLanguageRight = createServerFn({ method: "POST" })
           entityId: right.id,
           metadata: { titleId: right.title_id, submittedBy: right.created_by },
         }, tx);
-      });
-      return { rightId: right.id, status: "IN_REVIEW" as const };
-    }
+        return { rightId: right.id, status: "IN_REVIEW" as const };
+      }
 
-    const findings = await sql<{ id: string; reviewed_by: string }>`
-      select id, reviewed_by from bridge_legal_cases
-      where title_id = ${right.title_id}
-        and status in ('IN_REVIEW', 'ACTION_REQUIRED')
-        and evidence @> ${JSON.stringify([{ languageRightId: right.id, languageRightSnapshot: snapshot }])}::jsonb
-        and reviewed_by <> ${actor.userId}
-        and reviewed_by <> ${right.created_by}
-      order by created_at desc limit 1
-    `;
-    const finding = findings[0];
-    if (!finding) throw new Error("Independent Legal Reviewer findings for the current language-right evidence are required");
-    await sql.transaction(async (tx) => {
-      await tx`
+      assertPermission(actor, "title.legal_final_approve");
+      const findings = await tx<{ id: string; reviewed_by: string }>`
+        select id, reviewed_by from bridge_legal_cases
+        where title_id = ${right.title_id}
+          and status in ('IN_REVIEW', 'ACTION_REQUIRED')
+          and evidence @> ${JSON.stringify([{ languageRightId: right.id, languageRightSnapshot: snapshot }])}::jsonb
+          and reviewed_by <> ${actor.userId}
+          and reviewed_by <> ${right.created_by}
+        order by created_at desc limit 1
+        for update
+      `;
+      const finding = findings[0];
+      if (!finding) throw new Error("Independent Legal Reviewer findings for the current language-right evidence are required");
+      const updated = await tx<{ id: string }>`
         update bridge_language_rights
         set status = ${data.decision === "APPROVE" ? "VALID" : "REVOKED"}, updated_at = now()
         where id = ${right.id}::uuid and status = 'DRAFT'
+        returning id
       `;
+      if (!updated[0]) throw new Error("Language right changed during final approval");
       await tx`
         insert into bridge_legal_cases (title_id, status, evidence, reviewed_by, reviewed_at)
         values (${right.title_id}, ${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
@@ -435,6 +436,6 @@ export const approveLanguageRight = createServerFn({ method: "POST" })
         entityId: right.id,
         metadata: { titleId: right.title_id, findingCaseId: finding.id },
       }, tx);
+      return { rightId: right.id, status: data.decision === "APPROVE" ? "VALID" as const : "REVOKED" as const };
     });
-    return { rightId: right.id, status: data.decision === "APPROVE" ? "VALID" as const : "REVOKED" as const };
   });
