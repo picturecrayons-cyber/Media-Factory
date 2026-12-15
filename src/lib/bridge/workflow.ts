@@ -130,8 +130,6 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       return { status: "RIGHTS_REVIEW" };
     }
 
-    if (grant.created_by === actor.userId)
-      throw new Error("The Super Admin final approver cannot approve a draft they authored");
     const [finding] = await tx<{ id: string; evidence: unknown }>`select id,evidence from bridge_legal_cases
       where title_id=${data.titleId} and status in ('IN_REVIEW','ACTION_REQUIRED')
         and reviewed_by <> ${actor.userId}
