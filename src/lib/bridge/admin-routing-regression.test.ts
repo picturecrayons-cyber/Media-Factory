@@ -70,7 +70,7 @@ test("shared title workspace has an explicit role gate and Studio list scope", (
   assert.match(gate, /allow === "workspace" && !canAccessTitleWorkspace\(profile\)/);
   assert.match(rbac, /export function canAccessTitleWorkspace\(actor: Actor\)/);
   assert.match(titles, /bridge_organization_memberships/);
-  assert.match(titles, /owner_organization_id = \$\{orgId\}/);
+  assert.match(titles, /t\.owner_account_type = 'studio'[\s\S]*t\.owner_organization_id = \$\{organizationId\}[\s\S]*m\.user_id = \$\{userId\}[\s\S]*m\.status = 'active'/);
   assert.doesNotMatch(titles, /lower\(trim\(organization_name\)\)/);
   const assets = read("./assets.ts");
   const workflow = read("./workflow.ts");
@@ -338,7 +338,7 @@ test("Studio license details require an active licensing-capable organization ro
   const licensing = read("./title-licensing.ts");
   assert.match(licensing, /hasPermission\(actor, "studio\.licensing\.read"\)/);
   assert.match(licensing, /title\.ownerOrganizationId === actor\.organizationId/);
-  assert.match(licensing, /canReadCreatorLicense \|\| canReadStudioLicense/);
+  assert.match(licensing, /if \(!canReadCreatorLicense && !canReadStudioLicense\)/);
   assert.match(licensing, /\(\$\{canReadCreatorLicense\} and l\.owner_user_id=\$\{actor\.userId\}\) or \$\{canReadStudioLicense\}/);
 });
 
