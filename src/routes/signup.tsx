@@ -30,7 +30,7 @@ function Signup() {
   useEffect(() => {
     if (!search.studioInvite) return;
     setAccountType("studio");
-    try { sessionStorage.setItem("bridge-studio-invite", search.studioInvite); } catch { /* browser storage may be unavailable */ }
+    try { localStorage.setItem("bridge-studio-invite", search.studioInvite); } catch { /* browser storage may be unavailable */ }
   }, [search.studioInvite]);
 
   const [error, setError] = useState<string | null>(null);
