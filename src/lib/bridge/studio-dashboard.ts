@@ -36,7 +36,7 @@ type StudioTitleRow = {
 };
 type MoneyRow = { entry_type: string; amount_paise: number | string };
 type TvodSummaryRow = {
-  captured_orders: number; refunded_orders: number; failed_orders: number;
+  created_orders: number; captured_orders: number; refunded_orders: number; failed_orders: number;
   reconciliation_required_orders: number; gross_amount_paise: number | string;
   refunded_amount_paise: number | string;
 };
@@ -340,6 +340,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           `,
           sql<TvodSummaryRow>`
             select
+              count(*) filter (where o.status = 'created')::int as created_orders,
               count(*) filter (where o.status = 'captured')::int as captured_orders,
               count(*) filter (where o.status = 'refunded')::int as refunded_orders,
               count(*) filter (where o.status = 'failed')::int as failed_orders,
@@ -432,7 +433,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         ]).then(([serviceLedger, tvod, performance, licensingReceipts, allocations, invoices]) => ({
           serviceLedger,
           tvod: tvod[0] ?? {
-            captured_orders: 0, refunded_orders: 0, failed_orders: 0,
+            created_orders: 0, captured_orders: 0, refunded_orders: 0, failed_orders: 0,
             reconciliation_required_orders: 0, gross_amount_paise: 0, refunded_amount_paise: 0,
           },
           performance,
