@@ -361,6 +361,7 @@ test("Studio dashboard reads are organization-scoped and finance/licensing data 
   assert.match(dashboard, /recipient_user_id = \$\{actor\.userId\}/);
   assert.match(dashboard, /bridge_service_quotes/);
   assert.match(dashboard, /bridge_asset_versions/);
+  assert.match(dashboard, /bridge_assets/);
   assert.match(dashboard, /bridge_delivery_jobs/);
   assert.match(dashboard, /loop_tvod_orders/);
   assert.match(dashboard, /loop_user_tvod_entitlements/);
