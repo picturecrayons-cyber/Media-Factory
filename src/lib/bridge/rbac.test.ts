@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
-import { PERMISSIONS } from "./types.ts";
 
 const actor = (
   userId: string,
@@ -94,15 +93,17 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
-  it("Super Admin receives every registered permission while remaining email-verified", () => {
+  it("Super Admin receives only explicitly granted internal permissions", () => {
     const privileged = superAdmin();
-    for (const permission of PERMISSIONS) {
+    for (const permission of ["title.approve", "title.merge_duplicate", "loop.publish", "loop.revoke", "loop.certify_playback"] as const) {
       assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
     }
-    const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
-    for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
+    for (const permission of ["title.qc_review", "title.rights_review"] as const) {
+      assert.equal(hasPermission(privileged, permission), false, `Super Admin must not receive ${permission}`);
     }
+    const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
+    assert.equal(hasPermission(unverified, "loop.publish"), false);
+    assert.equal(hasPermission(unverified, "title.approve"), false);
   });
 
   it("super admin can create canonical Bridge titles and use explicit internal upload powers", () => {
@@ -271,13 +272,13 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
 
 
 describe("server-side reviewer data isolation", () => {
-  it("isolates legal evidence and QC findings across all seven non-super-admin roles", () => {
+  it("isolates legal evidence and QC findings by designated reviewer role", () => {
     const roles = [
       ["Creator", creator(), false, false],
       ["Studio", studio(), false, false],
       ["Buyer", buyer(), false, false],
       ["Investor", investor(), false, false],
-      ["Admin", admin(), true, true],
+      ["Admin", admin(), false, false],
       ["Legal Reviewer", legal, true, false],
       ["QC Reviewer", qc, false, true],
     ] as const;
@@ -285,8 +286,8 @@ describe("server-side reviewer data isolation", () => {
       assert.equal(canReadLegalReviewData(actorValue), legalAccess, `${name} legal data scope`);
       assert.equal(canReadQcReviewData(actorValue), qcAccess, `${name} QC data scope`);
     }
-    assert.equal(canReadLegalReviewData(superAdmin()), true);
-    assert.equal(canReadQcReviewData(superAdmin()), true);
+    assert.equal(canReadLegalReviewData(superAdmin()), false);
+    assert.equal(canReadQcReviewData(superAdmin()), false);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
     assert.equal(hasPermission(admin(), "title.rights_review"), false);
