@@ -392,7 +392,10 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType as "studio" | "independent_creator", actor.organizationId);
+      if (actor.accountType !== "studio" && actor.accountType !== "independent_creator") {
+        throw new Error("Not found");
+      }
+      rows = await listOwned(sql, actor.userId, actor.accountType, actor.organizationId);
     }
     return { titles: rows.flatMap((row) => {
       try {
