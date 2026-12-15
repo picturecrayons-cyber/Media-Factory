@@ -86,7 +86,7 @@ function migrationHint(err: unknown): never {
 function requireCurationStaff(actor: { internalRole?: string | null }) {
   if (!actor.internalRole) throw new Error("Forbidden");
   // Align with rights/QC operators — not read-only viewers.
-  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  assertPermission(actor as Parameters<typeof assertPermission>[0], "story_concept.curate");
 }
 
 const createPayloadSchema = z.object({
