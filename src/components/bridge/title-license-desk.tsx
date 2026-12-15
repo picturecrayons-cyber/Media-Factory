@@ -40,7 +40,16 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     mutationFn: (notificationId: string) => markOwnTitleNotificationRead({ data: { notificationId } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] }),
   });
-  if (!enabled) return null;
+  if (!enabled) {
+    if (!actor.internalRole) return null;
+    return (
+      <section className="space-y-2 rounded-xl border border-line bg-surface p-4">
+        <h2 className="font-semibold">Owner consent</h2>
+        <p className="text-sm text-muted">The registered title owner must accept the exact licence from their own Creator or Studio account. Internal staff and Super Admin cannot accept on the owner's behalf.</p>
+        <p className="text-xs text-muted">Check the current owner-acceptance record in Title operations → Business. If acceptance is pending, ask the owner to sign in and use their title workspace.</p>
+      </section>
+    );
+  }
   return (
     <section className="space-y-4 rounded-xl border border-line bg-surface p-4">
       <div>
