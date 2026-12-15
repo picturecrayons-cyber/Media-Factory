@@ -58,6 +58,7 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
           join bridge_titles t on t.id = j.title_id
           where (
             t.owner_account_type = 'independent_creator'
+            and ${actor.accountType === "independent_creator" && !actor.internalRole}
             and (j.requested_by = ${actor.userId} or t.owner_user_id = ${actor.userId})
           ) or (
             t.owner_account_type = 'studio'
