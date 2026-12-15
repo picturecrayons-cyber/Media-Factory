@@ -17,7 +17,7 @@ create table if not exists public.bridge_studio_invites (
     check (expires_at > created_at)
 );
 
-create index if not exists bridge_studio_invites_org_pending_idx
+create unique index if not exists bridge_studio_invites_one_pending_per_org_email
   on public.bridge_studio_invites (organization_id, lower(trim(email)))
   where accepted_at is null and revoked_at is null;
 
