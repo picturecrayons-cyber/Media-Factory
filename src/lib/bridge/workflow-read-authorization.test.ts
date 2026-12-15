@@ -129,16 +129,20 @@ test("workflow GET API isolates legal evidence and QC findings across public and
   const viewer = actor("viewer-user", "independent_creator", "viewer");
   const superAdmin = actor("super-user", "independent_creator", "super_admin");
 
+  const studioFinance = { ...actor("studio-finance-user", "studio", null, studioOrg), membershipRole: "finance" as const };
+  const studioProjectMember = { ...actor("studio-project-user", "studio", null, studioOrg), membershipRole: "project_member" as const };
   const roles = [
-    { name: "Creator", actor: creator, titleId: "creator-title", legal: false, qc: false, denied: false },
-    { name: "Studio", actor: studio, titleId: "studio-title", legal: false, qc: false, denied: false },
-    { name: "Buyer", actor: buyer, titleId: "creator-title", legal: false, qc: false, denied: true },
-    { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
-    { name: "Admin", actor: admin, titleId: "creator-title", legal: false, qc: false, denied: false },
-    { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
-    { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, denied: false },
-    { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, denied: false },
-    { name: "Super Admin final approver", actor: superAdmin, titleId: "creator-title", legal: true, qc: false, denied: false },
+    { name: "Creator", actor: creator, titleId: "creator-title", legal: false, qc: false, licenses: true, denied: false },
+    { name: "Studio Owner", actor: studio, titleId: "studio-title", legal: false, qc: false, licenses: true, denied: false },
+    { name: "Studio Finance", actor: studioFinance, titleId: "studio-title", legal: false, qc: false, licenses: true, denied: false },
+    { name: "Studio Project Member", actor: studioProjectMember, titleId: "studio-title", legal: false, qc: false, licenses: false, denied: false },
+    { name: "Buyer", actor: buyer, titleId: "creator-title", legal: false, qc: false, licenses: false, denied: true },
+    { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, licenses: false, denied: true },
+    { name: "Admin", actor: admin, titleId: "creator-title", legal: false, qc: false, licenses: false, denied: false },
+    { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, licenses: true, denied: false },
+    { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, licenses: false, denied: false },
+    { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, licenses: false, denied: false },
+    { name: "Super Admin final approver", actor: superAdmin, titleId: "creator-title", legal: true, qc: false, licenses: true, denied: false },
   ] as const;
 
   for (const role of roles) {
@@ -180,6 +184,11 @@ test("workflow GET API isolates legal evidence and QC findings across public and
       statements.some((query) => /from bridge_legal_cases/i.test(query)),
       role.legal,
       `${role.name} legal case query scope`,
+    );
+    assert.equal(
+      statements.some((query) => /from bridge_title_licenses/i.test(query)),
+      role.licenses,
+      `${role.name} title-license query scope`,
     );
     if (!role.qc) {
       assert.equal((result.qc?.reviewer_findings ?? []).length, 0);
