@@ -157,10 +157,14 @@ export function calculateBridgeTax(input: {
   if (rate !== null && (!Number.isSafeInteger(rate) || rate < 0 || rate > 10000)) {
     throw new Error("INVALID_GST_RATE");
   }
+  const gstAmountPaise = rate === null ? null : Math.round((amount * rate) / 10000);
+  if (gstAmountPaise !== null && !Number.isSafeInteger(gstAmountPaise)) {
+    throw new Error("INVALID_GST_CALCULATION");
+  }
   return {
     taxableAmountPaise: amount,
     gstRateBps: rate,
-    gstAmountPaise: rate === null ? null : Math.round((amount * rate) / 10000),
+    gstAmountPaise,
     requiresFinanceTaxConfiguration: rate === null,
   };
 }
