@@ -304,19 +304,20 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin performs final approval only after independent Legal findings", async () => {
+test("verified Super Admin performs final approval only after independent QC and Legal findings", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
     const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
       grantId: string;
     };
+    const qcReviewer = { ...owner, userId: "qc-reviewer", internalRole: "qc_reviewer" as const };
     await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
+      f.review(tx, qcReviewer, {
         titleId: "title-123",
         stage: "QC",
         decision: "APPROVE",
-        note: "Super Admin verified current master and artwork",
+        note: "Independent QC Reviewer verified current master and artwork",
       }),
     );
     const legalReviewer = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
