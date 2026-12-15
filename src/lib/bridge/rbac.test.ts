@@ -46,6 +46,7 @@ describe("organization-scoped Studio membership RBAC", () => {
       assert.equal(hasPermission(privileged, "studio.finance.read"), true);
       assert.equal(hasPermission(privileged, "finance.read"), false);
       assert.equal(hasPermission(privileged, "title.rights_review"), false);
+      assert.equal(hasPermission(privileged, "title.legal_final_approve"), false);
       assert.equal(hasPermission(privileged, "title.qc_review"), false);
       assert.equal(hasPermission(privileged, "loop.publish"), false);
     }
