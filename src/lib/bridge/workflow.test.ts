@@ -355,6 +355,43 @@ test("verified Super Admin performs final approval only after independent QC and
   }
 });
 
+test("Super Admin final approval is blocked when grant evidence changes after Legal review", async () => {
+  const f = await fixture();
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const legalReviewer = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.transaction((tx) =>
+      f.review(tx, legalReviewer, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "FINDING",
+        note: "Legal Reviewer reviewed the current documentary package",
+        grantId: saved.grantId,
+      }),
+    );
+    await f.sql.query(
+      "update bridge_rights_grants set evidence = evidence || '{\"changedAfterReview\":true}'::jsonb where id = $1",
+      [saved.grantId],
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Attempt final approval after evidence changed",
+          grantId: saved.grantId,
+        }),
+      ),
+      /Independent Legal Reviewer findings are required before Super Admin final approval/,
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("Super Admin final approval is blocked until an independent Legal finding exists", async () => {
   const f = await fixture();
   try {
