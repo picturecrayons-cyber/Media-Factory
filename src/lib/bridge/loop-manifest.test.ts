@@ -107,3 +107,24 @@ test("requires Loop catalog metadata to carry the same versioned manifest", () =
     qcCaseIds: [masterQc, posterQc],
   }, manifest), false);
 });
+
+
+test("binds HLS package resources into the exact authorized destination package", () => {
+  const hlsResources = [
+    { path: "hls/master.m3u8", assetVersionId: "hls-master", kind: "PLAYLIST", version: 1, sha256: "c".repeat(64), byteSize: 500, contentType: "application/vnd.apple.mpegurl", qcCaseId: "qc-hls-master" },
+    { path: "hls/720/index.m3u8", assetVersionId: "hls-variant", kind: "PLAYLIST", version: 1, sha256: "d".repeat(64), byteSize: 400, contentType: "application/vnd.apple.mpegurl", qcCaseId: "qc-hls-variant" },
+    { path: "hls/720/seg-1.m4s", assetVersionId: "hls-segment", kind: "SEGMENT", version: 1, sha256: "e".repeat(64), byteSize: 1000, contentType: "video/iso.segment", qcCaseId: "qc-hls-variant" },
+  ];
+  const extended = {
+    ...metadata,
+    assetVersionIds: [...metadata.assetVersionIds, ...hlsResources.map((asset) => asset.assetVersionId)],
+    qcCaseIds: [...metadata.qcCaseIds, "qc-hls-master", "qc-hls-variant"],
+    hlsPackage: { packageVersion: 1, masterPlaylistPath: "hls/master.m3u8", resources: hlsResources },
+  };
+  const parsed = parseLoopDestinationManifest(extended, extended.assetVersionIds);
+  assert.ok(parsed?.hlsPackage);
+  assert.equal(parsed.hlsPackage.resources.length, 3);
+
+  const unlisted = { ...extended, assetVersionIds: extended.assetVersionIds.filter((id) => id !== "hls-segment") };
+  assert.equal(parseLoopDestinationManifest(unlisted, unlisted.assetVersionIds), null);
+});
