@@ -117,10 +117,6 @@ async function listOwned(
 
   // Keep each workspace scoped to its account type. Studio organization access
   // is a separate active-membership path, never an implicit cross-account grant.
-  const submissionFilter = submissionTypeColumnAvailable
-    ? sql`submission_type = 'finished_film' and `
-    : sql``;
-
   if (!orgId) {
     if (submissionTypeColumnAvailable && mergeColumnAvailable) {
       return sql<TitleRow>`select * from bridge_titles
