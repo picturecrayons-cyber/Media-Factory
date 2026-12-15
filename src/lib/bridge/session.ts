@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import type { AccountType, InternalRole, Permission } from "./types";
+import type { AccountType, InternalRole, Permission, StudioMembershipRole } from "./types";
 import type { Actor } from "./rbac";
 import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
@@ -64,7 +64,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // In particular, the production super-admin profile is an independent_creator.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
-      null::text as organization_id, bp.internal_role, bp.email_verified
+      null::text as organization_id, bp.internal_role, bp.email_verified, null::text as membership_role
     from bridge_profiles bp where bp.user_id = ${userId} limit 1
   `;
   if (!rows[0]) return null;
@@ -90,10 +90,10 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
         and bp.organization_id is not null
       limit 1
     `;
-    actor.organizationId = memberships[0]?.organization_id ?? null;
+    actor.organizationId = memberships[0]?.organization_id ?? null;\n    actor.membershipRole = (memberships[0]?.membership_role as StudioMembershipRole | undefined) ?? null;
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
-    actor.organizationId = null;
+    actor.organizationId = null;\n    actor.membershipRole = null;
     console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
       code: workspaceFailureCode(error),
     });
