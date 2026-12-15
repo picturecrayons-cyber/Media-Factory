@@ -358,7 +358,7 @@ test("Legal Reviewer can record findings but cannot perform final approval", asy
   const f = await fixture();
   try {
     const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
-    const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
+    const legalReviewer = { ...admin, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
