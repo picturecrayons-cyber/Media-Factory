@@ -162,6 +162,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         from bridge_service_requests r
         left join bridge_titles t on t.id = r.title_id
         where r.organization_id = ${actor.organizationId}::uuid
+          and (r.title_id is null or t.id = any(${titleIds}::text[]))
         order by r.created_at desc
         limit 100
       `,
@@ -244,7 +245,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
             from bridge_financial_ledger l
             left join bridge_service_orders so on so.id = l.service_order_id
             where l.title_id = any(${titleIds}::text[])
-              or so.title_id = any(${titleIds}::text[])
+              or (l.title_id is null and so.title_id = any(${titleIds}::text[]))
             group by l.entry_type
             order by l.entry_type
           `,
@@ -296,9 +297,9 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           `,
           sql<{ invoice_count: number; outstanding_count: number; outstanding_amount_paise: number }>`
             select count(*)::int as invoice_count,
-              count(*) filter (where status not in ('PAID', 'REFUNDED', 'CANCELLED'))::int as outstanding_count,
-              coalesce(sum(greatest(total_paise - refunded_amount_paise, 0))
-                filter (where status not in ('PAID', 'REFUNDED', 'CANCELLED')), 0)::bigint as outstanding_amount_paise
+              count(*) filter (where i.status not in ('PAID', 'REFUNDED', 'CANCELLED'))::int as outstanding_count,
+              coalesce(sum(greatest(i.total_paise - i.refunded_amount_paise, 0))
+                filter (where i.status not in ('PAID', 'REFUNDED', 'CANCELLED')), 0)::bigint as outstanding_amount_paise
             from bridge_service_invoices i
             join bridge_service_orders o on o.id = i.order_id
             where o.title_id = any(${titleIds}::text[])
