@@ -411,7 +411,6 @@ describe("server-side reviewer data isolation", () => {
     const staffFinance = actor("staff-finance", "independent_creator", "finance");
     assert.equal(hasPermission(staffFinance, "delivery.read"), true);
     assert.equal(hasPermission(staffFinance, "delivery.read_finance"), true);
-    assert.equal(hasPermission(staffFinance, "delivery.read_finance"), true);
-    assert.equal(hasPermission(staffFinance, "delivery.manage"), false);
+    assert.equal(hasPermission(staffFinance, "title.deliver"), false);
     assert.equal(hasPermission(staffFinance, "asset.sign_upload"), false);
   });
