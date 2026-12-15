@@ -291,7 +291,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
+    if (!title || !canOperateOnTitle(actor, title, "delivery.read_finance", "finance.read"))
       throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
