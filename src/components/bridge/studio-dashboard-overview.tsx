@@ -36,6 +36,11 @@ function statusSummary(rows: Array<{ status: string }>): string {
   return [...counts].map(([status, count]) => `${status.replaceAll("_", " ")}: ${count}`).join(" · ");
 }
 
+function percent(value: number | string | null): string {
+  if (value == null || !Number.isFinite(Number(value))) return "Not available";
+  return `${(Number(value) * 100).toFixed(0)}%`;
+}
+
 function statusClass(status: string): string {
   const value = status.toUpperCase();
   if (["ACTIVE", "AVAILABLE", "PAID", "PASSED", "VALID", "COMPLETED"].includes(value)) {
@@ -350,9 +355,10 @@ export function StudioDashboardOverview({ actor }: Props) {
             <div className="space-y-3">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-sm border border-line p-3">
-                  <p className="text-xs text-muted">TVOD captured receipts · amount evidence</p>
+                  <p className="text-xs text-muted">TVOD captured orders · gross</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums">{money(data.finance.tvod.gross_amount_paise)}</p>
-                  <p className="text-xs text-muted">{data.finance.tvod.amount_evidence_count} of {data.finance.tvod.receipt_count} receipts have INR amount evidence</p>
+                  <p className="text-xs text-muted">{data.finance.tvod.captured_orders} captured · {data.finance.tvod.refunded_orders} refunded · {data.finance.tvod.failed_orders} failed · {data.finance.tvod.reconciliation_required_orders} reconciliation required</p>
+                  <p className="text-xs text-muted">Recorded refunds: {money(data.finance.tvod.refunded_amount_paise)}</p>
                 </div>
                 <div className="rounded-sm border border-line p-3">
                   <p className="text-xs text-muted">Verified licensing receipts · net</p>
@@ -388,6 +394,29 @@ export function StudioDashboardOverview({ actor }: Props) {
           ) : <p className="text-sm text-muted">Finance statements and revenue totals are available to Studio Owner, Admin and Finance roles only.</p>}
         </Section>
       </div>
+
+      <Section title="Title performance analytics" description="Aggregated Loop activity for titles owned by this Studio. No viewer identities or individual watch histories are exposed.">
+        {data.permissions.canReadFinance && data.finance ? (
+          data.finance.performance.length ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {data.finance.performance.map((item) => (
+                <article key={item.title_id} className="rounded-sm border border-line p-3">
+                  <p className="font-semibold">{item.title_name}</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2 text-sm">
+                    <div><p className="text-xs text-muted">Captured orders</p><strong className="tabular-nums">{item.captured_orders}</strong></div>
+                    <div><p className="text-xs text-muted">Refunded orders</p><strong className="tabular-nums">{item.refunded_orders}</strong></div>
+                    <div><p className="text-xs text-muted">Active rentals</p><strong className="tabular-nums">{item.active_rentals}</strong></div>
+                    <div><p className="text-xs text-muted">Active purchases</p><strong className="tabular-nums">{item.active_purchases}</strong></div>
+                    <div><p className="text-xs text-muted">Unique viewers</p><strong className="tabular-nums">{item.unique_viewers}</strong></div>
+                    <div><p className="text-xs text-muted">Completed viewers</p><strong className="tabular-nums">{item.completed_viewers}</strong></div>
+                  </div>
+                  <p className="mt-2 text-xs text-muted">Average watch completion: {percent(item.average_completion_ratio)}</p>
+                </article>
+              ))}
+            </div>
+          ) : <p className="text-sm text-muted">No Loop title performance records are available.</p>
+        ) : <p className="text-sm text-muted">Title performance analytics are available to Studio Owner, Admin and Finance roles only.</p>}
+      </Section>
 
       <Section title="Assets & deliveries" description="Aggregate counts only. Private storage object keys and download credentials are never exposed in this overview.">
         {!data.permissions.canReadProduction ? (
