@@ -140,3 +140,26 @@ test("Studio title revenue is gated by finance-capable membership rather than ba
   const workflow = read("./workflow.ts");
   assert.match(workflow, /canOperateOnTitle\(actor, title, "delivery\.read_finance", "finance\.read"\)/);
 });
+
+test("Studio invitations are organization-scoped, role-limited, email-bound and single-use", () => {
+  const members = read("./studio-members.ts");
+  assert.match(members, /actor\.membershipRole !== "owner" && actor\.membershipRole !== "admin"/);
+  assert.match(members, /actor\.membershipRole === "admin" && data\.role === "admin"/);
+  assert.match(members, /bridge_studio_invites/);
+  assert.match(members, /createHash\("sha256"\)/);
+  assert.match(members, /invite\.email\.trim\(\)\.toLowerCase\(\) !== actor\.email\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(members, /invite\.accepted_at \|\| invite\.revoked_at/);
+  assert.match(members, /This account already belongs to another Studio organization/);
+  assert.match(members, /status = 'active'/);
+  assert.match(members, /createStudioMemberInvite/);
+  assert.match(members, /acceptStudioMemberInvite/);
+});
+
+test("Studio invite records are private and constrained to non-owner roles", () => {
+  const migration = read("../../../supabase/migrations/20261215092000_bridge_studio_invitations.sql");
+  assert.match(migration, /enable row level security/i);
+  assert.match(migration, /revoke all privileges on table public\.bridge_studio_invites from public, anon, authenticated/i);
+  assert.match(migration, /token_hash text not null unique/);
+  assert.match(migration, /membership_role text not null check/);
+  assert.doesNotMatch(migration, /'owner'\s*,/);
+});
