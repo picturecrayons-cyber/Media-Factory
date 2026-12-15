@@ -142,10 +142,11 @@ export async function verifyDistributionPreflight(
   }
 
   let rightsGrantId: string | null = null;
+  let grants: (BridgeRightsGrant & { evidence: Array<Record<string, unknown>> | null; created_by: string })[] = [];
   if (!rightsRequest)
     reasons.push("Publication rights dimensions are required for distribution preflight.");
   if (rightsRequest) {
-    const grants = await sql<(BridgeRightsGrant & { evidence: Array<Record<string, unknown>> | null; created_by: string })>`
+    grants = await sql<(BridgeRightsGrant & { evidence: Array<Record<string, unknown>> | null; created_by: string })>`
       select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence, created_by
       from bridge_rights_grants
       where title_id = ${titleId}
