@@ -27,6 +27,7 @@ The 69-row cohort has now been compared against historical PR file artifacts and
 | Related source candidate found, but MD5 does not match the ledger row | 26 |
 | Source candidate found, but Testing ledger `statements` is NULL | 5 |
 | No source candidate mapped in this pass | 194 |
+| No source candidate mapped in this pass | **15** |
 | **Total additional versions** | **69** |
 
 For the stronger confirmation, the Testing-side value is `encode(sha256(convert_to(array_to_string(statements, E'\\n'),'UTF8')),'hex')`; the source-side value is SHA-256 of the historical file bytes, checked both as-is and with exactly one final line-feed removed. Exact SHA-256 and byte-count matches establish that the reconstructed ledger SQL bytes match the candidate file. A one-LF-normalized match is recorded separately and is not described as byte-for-byte identity. MD5 was used only as an initial candidate filter; the 22 confirmed matches have SHA-256 evidence recorded in the CSV.
@@ -35,14 +36,14 @@ For the stronger confirmation, the Testing-side value is `encode(sha256(convert_
 
 - Five evidence-workflow SQL files in PR #1143 match Testing ledger rows exactly; the corresponding later PR #1229 timestamp-wrapped files also match their separate ledger entries.
 - The title-evidence owner-correction, buyer-deal-room, distribution-interest and storage-catalog correction files have multiple matching ledger records/aliases; each version remains a distinct ledger row.
-- The buyer-deal-room file matches version `20261210042603` exactly and matches version `20261209160755` after removal of one terminal LF; both comparisons have SHA-256 fingerprints.
+- The buyer-deal-room file matches version `20261210042603` exactly and matches version `20261209160755` after removal of one terminal LF; both comparisons have SHA-256 fingerprints. The title-submission-drafts source in PR #1166 matches Testing version `20261210223944` after removal of one terminal LF.
 - Several source candidates exist in PRs #1104, #1105, #1110, #1117, #1119, #1127, #1147, #1170, #1179, #1180, #1213, #1225 and #1234, but their content fingerprints do not match the corresponding ledger rows. They must not be silently treated as the applied SQL.
 - The five NULL-statement rows are `20261004102348` and `20261210150000`, `20261210170000`, `20261210180000`, `20261210190000`. Candidate sources have been located, but the exact applied SQL cannot be verified from the Testing ledger.
 - The two business-enquiry versions `20261214133122` and `20261214133215` remain separate; the single PR #1234 candidate file does not match either ledger fingerprint and cannot account for both.
 
 ## Outstanding source mapping
 
-The following **16** additional versions still have no source candidate mapped in this pass: `20261206014651`, `20261206021937`, `20261206085544`, `20261206085550`, `20261206090327`, `20261207091914`, `20261209092704`, `20261210223944`, `20261211072025`, `20261211095416`, `20261211095442`, `20261213124336`, `20261214081633`, `20261214081901`, `20261214081936`, `20261214141738`.
+The following **15** additional versions still have no source candidate mapped in this pass: `20261206014651`, `20261206021937`, `20261206085544`, `20261206085550`, `20261206090327`, `20261207091914`, `20261209092704`, `20261211072025`, `20261211095416`, `20261211095442`, `20261213124336`, `20261214081633`, `20261214081901`, `20261214081936`, `20261214141738`.
 
 ## Duplicate and lineage controls
 
