@@ -248,3 +248,11 @@ test("Studio roster is restricted to the active organization and Studio account 
   assert.match(members, /o\.status = 'active'/);
   assert.match(members, /managerRole !== "owner" && managerRole !== "admin"/);
 });
+
+
+test("Studio invitation creation rejects non-Studio accounts and existing active members", () => {
+  const members = read("./studio-members.ts");
+  assert.match(members, /recipient\.account_type !== "studio"/);
+  assert.match(members, /recipient\?\.active_membership_organization_id === actor\.organizationId/);
+  assert.match(members, /recipient\?\.organization_id && recipient\.organization_id !== actor\.organizationId/);
+});
