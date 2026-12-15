@@ -26,7 +26,7 @@ export function MyStoryConcepts() {
 
   if (!STORY_CONCEPT_ENABLED) return null;
   if (query.isLoading) return <p className="text-sm text-muted">Loading concepts…</p>;
-  if (query.isError) return null;
+  if (query.isError) return <div role="alert" className="text-sm text-muted">Story & Concept updates could not be loaded. <button type="button" className="font-semibold text-accent underline" onClick={() => void query.refetch()}>Retry</button></div>;
 
   const concepts = query.data?.concepts ?? [];
   if (!concepts.length) return null;
@@ -50,6 +50,12 @@ export function MyStoryConcepts() {
                     {STATUS_LABEL[c.curation_status] ?? c.curation_status}
                     {logline ? ` · ${logline}` : ""}
                   </p>
+                  {c.curation_status === "REJECTED" && c.creator_feedback ? (
+                    <p className="mt-2 max-w-2xl rounded-lg border border-line bg-elevated p-3 text-sm leading-relaxed text-fg">
+                      <span className="block text-xs font-semibold uppercase tracking-wide text-muted">Reviewer feedback</span>
+                      {c.creator_feedback}
+                    </p>
+                  ) : null}
                 </div>
               </Link>
             </li>
