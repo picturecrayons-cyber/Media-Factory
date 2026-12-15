@@ -217,7 +217,6 @@ export function StudioDashboardOverview({ actor }: Props) {
                     {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
                     {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
                   </p>
-                  {item.fulfillment_note ? <p className="mt-1 text-xs text-muted">{item.fulfillment_note}</p> : null}
                 </article>
               ))}
             </div>
@@ -236,7 +235,6 @@ export function StudioDashboardOverview({ actor }: Props) {
                         {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
                         {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
                       </p>
-                      {item.fulfillment_note ? <p className="mt-1 text-xs text-muted">{item.fulfillment_note}</p> : null}
                     </article>
                   ))}
                 </div>
