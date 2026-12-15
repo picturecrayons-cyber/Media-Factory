@@ -260,9 +260,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("Only an independent Legal Reviewer may approve a title licence.");
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
-    id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
+    id: string; title_id: string; owner_user_id: string; owner_organization_id: string | null; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+  }>`select l.id,l.title_id,l.owner_user_id,t.owner_organization_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -275,6 +275,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   if (grant.created_by === actor.userId)
     throw new Error("The rights-grant author cannot independently approve this grant");
+  const [reviewer] = await tx<{ organization_id: string | null }>`select organization_id from bridge_profiles where user_id=${actor.userId}`;
+  if (!reviewer || (lic.owner_organization_id && reviewer.organization_id === lic.owner_organization_id))
+    throw new Error("The title owner's organization cannot independently approve its own rights grant");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
