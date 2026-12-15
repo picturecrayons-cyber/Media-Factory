@@ -278,3 +278,15 @@ test("Legal Reviewer records findings only; Super Admin performs final legal app
   assert.match(desk, /"Super Admin final approve rights grant"/);
   assert.match(desk, /title\.legal_final_approve/);
 });
+
+
+test("legacy Admin Workstation endpoints cannot bypass independent Legal findings", () => {
+  const admin = read("./admin-workstations.ts");
+  const review = admin.slice(admin.indexOf("export const reviewAdminTitle"), admin.indexOf("const gateInput"));
+  assert.match(admin, /canReadLegalReviewData\(actor\)/);
+  assert.match(admin, /canReadQcReviewData\(actor\)/);
+  assert.match(admin, /canReadLegal \? sql[\s\S]*from bridge_legal_cases/);
+  assert.match(admin, /canReadQc \? sql[\s\S]*from bridge_qc_cases/);
+  assert.match(review, /decision: z\.enum\(\["ACCEPT", "PASS", "FAIL"\]\)/);
+  assert.doesNotMatch(review, /title\.rights_review|bridge_legal_cases|LICENSING_READY/);
+});
