@@ -356,6 +356,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and reviewer.internal_role='legal_reviewer'
                  and lc.reviewed_by<>b.owner_user_id
                  and lc.reviewed_by<>rg.created_by
+                 and (b.owner_organization_id is null or reviewer.organization_id is distinct from b.owner_organization_id)
              ), '[]'::jsonb) as legal_grant_ids,
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
       from bridge_titles b
@@ -612,6 +613,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           and reviewer.internal_role='legal_reviewer'
           and c.reviewed_by<>${title.owner_user_id}
           and c.reviewed_by<>g.created_by
+          and (title.owner_organization_id is null or reviewer.organization_id is distinct from title.owner_organization_id)
         order by c.reviewed_at desc limit 1`;
       if (!qcCase || !legalCase) {
         throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
