@@ -68,7 +68,6 @@ type ServiceItemRow = {
   availability_verified_at: string | Date | null;
   currency: string | null;
   base_price_paise: number | null;
-  minimum_price_paise: number | null;
 };
 type DateValue = string | Date | null;
 
@@ -217,10 +216,10 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         select c.code, c.category, c.name, c.description,
           c.pricing_method, c.unit_label,
           c.fulfillment_status, c.availability_verified_at,
-          rate.currency, rate.base_price_paise, rate.minimum_price_paise
+          rate.currency, rate.base_price_paise
         from bridge_service_catalog c
         left join lateral (
-          select currency, base_price_paise, minimum_price_paise
+          select currency, base_price_paise
           from bridge_service_rates
           where service_code = c.code
             and active = true
