@@ -50,6 +50,7 @@ export interface StoryConceptSubmission {
   target_platforms: string[];
   curation_status: CurationStatus;
   admin_notes: string | null;
+  creator_feedback: string | null;
   introduced_to_buyers_at: string | null;
   created_at: string;
   updated_at: string;
