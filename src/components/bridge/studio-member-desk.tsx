@@ -1,7 +1,30 @@
-import { useQuery } from "@tanstack/react-query";
-import { listStudioMembers } from "@/lib/bridge/studio-members";
+import { useState, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createStudioMemberInvite, listStudioMembers } from "@/lib/bridge/studio-members";
+import { getBridgeSession } from "@/lib/bridge/session";
 
 export function StudioMemberDesk() {
+  const queryClient = useQueryClient();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"admin" | "producer" | "finance" | "project_member" | "read_only" | "dit" | "member">("project_member");
+  const [inviteMessage, setInviteMessage] = useState<string | null>(null);
+  const session = useQuery({ queryKey: ["bridge-session"], queryFn: () => getBridgeSession(), retry: 1 });
+  const actor = session.data?.profile;
+  const canInvite = actor?.accountType === "studio" && !actor.internalRole && (actor.membershipRole === "owner" || actor.membershipRole === "admin");
+  const inviteMutation = useMutation({
+    mutationFn: () => createStudioMemberInvite({ data: { email, role } }),
+    onSuccess: async () => {
+      setEmail("");
+      setInviteMessage("Invitation email sent. The member must sign in with the invited email and accept the link.");
+      await queryClient.invalidateQueries({ queryKey: ["bridge-studio-members"] });
+    },
+    onError: (error) => setInviteMessage(error instanceof Error ? error.message : "Invitation could not be sent."),
+  });
+  function submitInvite(event: FormEvent) {
+    event.preventDefault();
+    setInviteMessage(null);
+    inviteMutation.mutate();
+  }
   const query = useQuery({
     queryKey: ["bridge-studio-members"],
     queryFn: () => listStudioMembers(),
@@ -23,7 +46,27 @@ export function StudioMemberDesk() {
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {canInvite ? (
+        <form onSubmit={submitInvite} className="grid gap-3 rounded-xl border border-line bg-elevated p-4 sm:grid-cols-[1fr_180px_auto] sm:items-end">
+          <label className="block text-xs font-medium text-muted">Invite by email
+            <input type="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="colleague@company.com" className="mt-1 h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg" />
+          </label>
+          <label className="block text-xs font-medium text-muted">Studio role
+            <select value={role} onChange={(event) => setRole(event.target.value as typeof role)} className="mt-1 h-10 w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg">
+              {actor?.membershipRole === "owner" ? <option value="admin">Admin</option> : null}
+              <option value="producer">Producer</option>
+              <option value="finance">Finance</option>
+              <option value="project_member">Project Member</option>
+              <option value="read_only">Read-only</option>
+              <option value="dit">DIT</option>
+              <option value="member">Legacy Member</option>
+            </select>
+          </label>
+          <button type="submit" disabled={inviteMutation.isPending} className="h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-white disabled:opacity-50">{inviteMutation.isPending ? "Sending…" : "Send invite"}</button>
+          {inviteMessage ? <p role="status" className="text-xs text-muted sm:col-span-3">{inviteMessage}</p> : null}
+        </form>
+      ) : null}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead>
@@ -48,7 +91,7 @@ export function StudioMemberDesk() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted">Read-only organization roster. Invitations, role changes, suspensions and removals are not enabled.</p>
+      <p className="text-xs text-muted">Organization-scoped roster. Role changes, suspensions and removals remain disabled pending separate authorization and verification.</p>
     </div>
   );
 }
