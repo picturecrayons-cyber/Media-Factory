@@ -35,9 +35,34 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "users.invite_internal",
     "audit.read",
   ],
-  // Super Admin receives every explicitly registered permission, including future gates.
-  // Email verification and server-side audit checks remain mandatory.
-  super_admin: PERMISSIONS,
+  // Explicit least-privilege internal grants. New permissions are NOT inherited.
+  // Legal review, QC review and their evidence remain with independent reviewers.
+  super_admin: [
+    "title.ingest_internal",
+    "title.create",
+    "title.read_catalog",
+    "title.merge_duplicate",
+    "title.approve",
+    "title.negotiate",
+    "title.deliver",
+    "asset.sign_upload",
+    "asset.sign_download",
+    "payment.create_order",
+    "service.quote_create",
+    "service.order_create",
+    "service.fulfill",
+    "entitlement.read_own",
+    "finance.read",
+    "finance.configure",
+    "finance.record_settlement",
+    "delivery.read",
+    "delivery.read_finance",
+    "users.invite_internal",
+    "audit.read",
+    "loop.publish",
+    "loop.revoke",
+    "loop.certify_playback",
+  ],
 };
 
 const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
@@ -112,15 +137,13 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 
 /** Server-side data scopes for sensitive workflow payloads. */
 export function canReadLegalReviewData(actor: Actor): boolean {
-  // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
-  // and Super Admin receive the dedicated rights-review permission/action.
-  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
+  // Legal evidence is visible only to the designated independent Legal Reviewer.
+  return hasPermission(actor, "title.rights_review");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
-  // Admin/Super Admin may inspect findings; only QC Reviewer and Super Admin
-  // receive the dedicated QC review permission/action.
-  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
+  // QC findings are visible only to the designated independent QC Reviewer.
+  return hasPermission(actor, "title.qc_review");
 }
 
 export function permissionsFor(actor: Actor): Set<Permission> {
