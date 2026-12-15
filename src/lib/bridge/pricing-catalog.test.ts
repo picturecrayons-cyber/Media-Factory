@@ -60,3 +60,8 @@ test("break-even uses contribution after costs", () => {
     monthlyFixedCostsPaise: 1000000, contributionPerEventPaise: 2500,
   }), 400);
 });
+
+test("GST rejects invalid rates and unsafe calculation results", () => {
+  assert.throws(() => calculateBridgeTax({ taxableAmountPaise: 10000, gstRateBps: 10001 }));
+  assert.throws(() => calculateBridgeTax({ taxableAmountPaise: Number.MAX_SAFE_INTEGER, gstRateBps: 10000 }));
+});
