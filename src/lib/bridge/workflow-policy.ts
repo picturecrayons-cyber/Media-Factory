@@ -25,7 +25,7 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "The default Loop distribution package currently requires WORLDWIDE territory" });
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
-    if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
+    if (v.rightsOwnerSharePct !== LOOP_TVOD_POLICY.rightsOwnerSharePct || v.distributorSharePct !== LOOP_TVOD_POLICY.distributorSharePct)
       ctx.addIssue({ code: "custom", message: "Bridge→Loop standard TVOD terms allocate 80% to the rights holder and 20% to Crayons Loop" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
