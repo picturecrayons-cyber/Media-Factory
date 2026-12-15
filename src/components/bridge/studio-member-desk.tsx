@@ -65,9 +65,6 @@ export function StudioMemberDesk() {
   }
 
   const members = query.data.members;
-  if (!members.length) {
-    return <p className="text-sm text-muted">No active or suspended members are recorded for this Studio organization.</p>;
-  }
 
   return (
     <div className="space-y-4">
@@ -103,7 +100,9 @@ export function StudioMemberDesk() {
             </tr>
           </thead>
           <tbody>
-            {members.map((member) => (
+            {members.length === 0 ? (
+              <tr><td colSpan={5} className="px-2 py-4 text-sm text-muted">No active or suspended members yet. Send the first invitation above.</td></tr>
+            ) : members.map((member) => (
               <tr key={member.userId} className="border-b border-line/70">
                 <td className="px-2 py-3 font-medium">{member.displayName || member.userId}</td>
                 <td className="px-2 py-3">{member.email}</td>
