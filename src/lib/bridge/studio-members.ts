@@ -57,6 +57,7 @@ export const listStudioMembers = createServerFn({ method: "GET" })
       join bridge_profiles p on p.user_id = m.user_id
       join bridge_organizations o on o.id = m.organization_id
       where m.organization_id = ${actor.organizationId}::uuid
+        and p.account_type = 'studio'
         and m.status in ('active', 'suspended')
         and o.status = 'active'
       order by case m.membership_role
