@@ -256,3 +256,23 @@ test("Studio invitation creation rejects non-Studio accounts and existing active
   assert.match(members, /recipient\?\.active_membership_organization_id === actor\.organizationId/);
   assert.match(members, /recipient\?\.organization_id && recipient\.organization_id !== actor\.organizationId/);
 });
+
+
+test("Legal Reviewer records findings only; Super Admin performs final legal approval", () => {
+  const workflow = read("./workflow.ts");
+  const licensing = read("./title-licensing.ts");
+  const desk = read("../../components/bridge/workflow-desk.tsx");
+  assert.match(workflow, /decision: z\.enum\(\["APPROVE", "REJECT", "FINDING"\]\)/);
+  assert.match(workflow, /data\.decision === "FINDING"[\s\S]{0,100}title\.rights_review/);
+  assert.match(workflow, /title\.legal_final_approve/);
+  assert.match(workflow, /Independent Legal Reviewer findings are required before Super Admin final approval/);
+  const approval = licensing.slice(licensing.indexOf("export async function approveDigitalLicense"), licensing.indexOf("export const approveBridgeDigitalLicense"));
+  assert.match(approval, /title\.legal_final_approve/);
+  assert.match(approval, /IN_REVIEW/);
+  assert.match(approval, /findingCaseId/);
+  assert.doesNotMatch(approval, /title\.rights_review/);
+  assert.match(desk, /"Record Legal findings"/);
+  assert.match(desk, /decision: "FINDING"/);
+  assert.match(desk, /"Super Admin final approve rights grant"/);
+  assert.match(desk, /title\.legal_final_approve/);
+});
