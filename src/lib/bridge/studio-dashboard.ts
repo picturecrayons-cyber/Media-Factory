@@ -47,7 +47,7 @@ type ServiceOrderRow = {
 type ServiceQuoteRow = {
   id: string; quote_number: string; title_id: string; title_name: string;
   status: string; subtotal_paise: number | string; tax_paise: number | string;
-  total_paise: number | string; created_at: string | Date;
+  total_paise: number | string; currency: string; created_at: string | Date;
   expires_at: string | Date | null; accepted_at: string | Date | null;
   paid_at: string | Date | null;
 };
@@ -190,7 +190,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
       ` : Promise.resolve([] as ServiceOrderRow[]),
       canReadServices ? sql<ServiceQuoteRow>`
         select q.id, q.quote_number, q.title_id, t.name as title_name,
-          q.status, q.subtotal_paise, q.tax_paise, q.total_paise,
+          q.status, q.subtotal_paise, q.tax_paise, q.total_paise, q.currency,
           q.created_at, q.expires_at, q.accepted_at, q.paid_at
         from bridge_service_quotes q
         join bridge_titles t on t.id = q.title_id
@@ -223,6 +223,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           from bridge_service_rates
           where service_code = c.code
             and active = true
+            and currency = 'INR'
             and effective_from <= now()
             and (effective_to is null or effective_to > now())
           order by effective_from desc, version desc
@@ -278,8 +279,9 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
             select l.entry_type, coalesce(sum(l.amount_paise), 0)::bigint as amount_paise
             from bridge_financial_ledger l
             left join bridge_service_orders so on so.id = l.service_order_id
-            where l.title_id = any(${titleIds}::text[])
-              or (l.title_id is null and so.title_id = any(${titleIds}::text[]))
+            where l.currency = 'INR'
+              and (l.title_id = any(${titleIds}::text[])
+                or (l.title_id is null and so.title_id = any(${titleIds}::text[])))
             group by l.entry_type
             order by l.entry_type
           `,
@@ -321,11 +323,13 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
             from bridge_licensing_receipts
             where title_id = any(${titleIds}::text[])
               and verification_status = 'VERIFIED'
+              and currency = 'INR'
           `,
           sql<{ beneficiary_type: string; status: string; amount_paise: number }>`
             select beneficiary_type, status, coalesce(sum(amount_paise), 0)::bigint as amount_paise
             from bridge_licensing_allocations
             where title_id = any(${titleIds}::text[])
+              and currency = 'INR'
             group by beneficiary_type, status
             order by beneficiary_type, status
           `,
@@ -337,6 +341,7 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
             from bridge_service_invoices i
             join bridge_service_orders o on o.id = i.order_id
             where o.title_id = any(${titleIds}::text[])
+              and i.currency = 'INR'
           `,
         ]).then(([serviceLedger, tvod, licensingReceipts, allocations, invoices]) => ({
           serviceLedger,
