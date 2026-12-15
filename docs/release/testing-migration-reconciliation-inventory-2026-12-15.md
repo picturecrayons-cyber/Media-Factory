@@ -23,14 +23,13 @@ The 69-row cohort has now been compared against historical PR file artifacts and
 | Assessment | Count |
 |---|---:|
 | Source file SHA-256 exactly matches reconstructed Testing ledger statements | 16 |
-| SHA-256 matches after removing one terminal LF from the candidate file | 6 |
+| SHA-256 matches after removing one terminal LF from the candidate file | 7 |
 | Related source candidate found, but MD5 does not match the ledger row | 26 |
 | Source candidate found, but Testing ledger `statements` is NULL | 5 |
-| No source candidate mapped in this pass | 194 |
 | No source candidate mapped in this pass | **15** |
 | **Total additional versions** | **69** |
 
-For the stronger confirmation, the Testing-side value is `encode(sha256(convert_to(array_to_string(statements, E'\\n'),'UTF8')),'hex')`; the source-side value is SHA-256 of the historical file bytes, checked both as-is and with exactly one final line-feed removed. Exact SHA-256 and byte-count matches establish that the reconstructed ledger SQL bytes match the candidate file. A one-LF-normalized match is recorded separately and is not described as byte-for-byte identity. MD5 was used only as an initial candidate filter; the 22 confirmed matches have SHA-256 evidence recorded in the CSV.
+For the stronger confirmation, the Testing-side value is `encode(sha256(convert_to(array_to_string(statements, E'\\n'),'UTF8')),'hex')`; the source-side value is SHA-256 of the historical file bytes, checked both as-is and with exactly one final line-feed removed. Exact SHA-256 and byte-count matches establish that the reconstructed ledger SQL bytes match the candidate file. A one-LF-normalized match is recorded separately and is not described as byte-for-byte identity. MD5 was used only as an initial candidate filter; the 23 confirmed matches have SHA-256 evidence recorded in the CSV.
 
 ### Important confirmed lineage
 
@@ -57,7 +56,7 @@ The following **15** additional versions still have no source candidate mapped i
 
 1. Recover authoritative original SQL for the five NULL-statement rows from a trusted backup or original migration runner artifact.
 2. Resolve the 26 related-source fingerprint mismatches against the actual migration runner artifacts, original commits, or immutable backups; do not overwrite the mismatch with a later PR version.
-3. Locate source for the 194 unmapped versions.
+3. Locate source for the 15 unmapped versions.
 4. Revalidate the historical 178 source mappings against their immutable refs and current ledger records.
 5. Reconstruct a Testing-specific disposable replay set only after source provenance and order are proven; never use Production's 108-entry manifest as a substitute.
 6. Obtain separate approval before any Testing branch repair, reset, rebase, migration execution or hosted write.
