@@ -243,7 +243,7 @@ function Onboarding() {
     try {
       if (studioInviteToken) {
         await completeStudioInviteOnboarding({ data: { displayName: displayName.trim(), token: studioInviteToken } });
-        try { localStorage.removeItem("bridge-studio-invite"; } catch { /* ignore */ }
+        try { localStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
         void navigate({ to: "/studio", replace: true });
         return;
       }
@@ -281,7 +281,7 @@ function Onboarding() {
     try {
       if (studioInviteToken) {
         await completeStudioInviteOnboarding({ data: { displayName: displayName.trim(), token: studioInviteToken } });
-        try { sessionStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
+        try { localStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
         void navigate({ to: "/studio", replace: true });
         return;
       }
