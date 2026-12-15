@@ -43,7 +43,7 @@ async function notifyTitleOwner(
   ) on conflict (event_key) do nothing`;
 }
 
-// Business drafts are immutable. Approval/rejection is a separate reviewer action.
+// Business drafts are immutable. Legal records findings; Super Admin final approval/rejection is separate.
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
