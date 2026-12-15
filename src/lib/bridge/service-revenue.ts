@@ -424,7 +424,11 @@ export const acceptServiceQuote = createServerFn({ method: "POST" })
         [data.quoteId],
       );
       const quote = rows[0];
-      if (!quote || quote.user_id !== actor.userId || quote.status !== "QUOTED") {
+      if (!quote || quote.status !== "QUOTED") {
+        throw new Error("Quote is unavailable");
+      }
+      const title = await loadTitle(quote.title_id);
+      if (!title || !canOperateOnTitle(actor, title, "service.order_create")) {
         throw new Error("Quote is unavailable");
       }
 
