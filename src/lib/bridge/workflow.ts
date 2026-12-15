@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, hasPermission, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
@@ -207,8 +207,18 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     // Do not query restricted data for actors without the corresponding
     // permission; response-field redaction after retrieval is insufficient.
-    // Title licence proposals are visible only to their owner or authorized rights reviewers.
-    const licenses = (canReadLegal || (!actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator")))
+    // Studio licensing visibility is limited to Owner/Admin/Finance membership,
+    // while Creator visibility remains limited to the verified title owner.
+    const canReadStudioLicensing =
+      actor.accountType === "studio" &&
+      !actor.internalRole &&
+      hasPermission(actor, "studio.licensing.read");
+    const canReadCreatorLicenses =
+      actor.accountType === "independent_creator" &&
+      !actor.internalRole &&
+      title.ownerUserId === actor.userId;
+    const canReadOwnerLicenses = canReadStudioLicensing || canReadCreatorLicenses;
+    const licenses = (canReadLegal || canReadOwnerLicenses)
       ? await sql<{
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
           revenue_share_percent: number; term_years: number; effective_at: string | Date;
@@ -216,9 +226,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
           effective_at,expires_at,owner_accepted_at,agreement_version
           from bridge_title_licenses
-          where title_id=${data.titleId} and (
-            owner_user_id=${actor.userId} or ${canReadLegal}
-          )
+          where title_id=${data.titleId}
+            and (${canReadLegal} or ${canReadOwnerLicenses})
           order by created_at desc limit 10`
       : [];
 
