@@ -259,6 +259,15 @@ export function StudioDashboardOverview({ actor }: Props) {
               )) : <p className="mt-1 text-sm text-muted">No service requests.</p>}
             </div>
             <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted">Quotes</p>
+              {data.services.quotes.length ? data.services.quotes.slice(0, 8).map((item) => (
+                <div key={item.id} className="flex items-start justify-between gap-3 border-b border-line py-2">
+                  <div><p className="text-sm font-medium">{item.quote_number} · {item.title_name}</p><p className="text-xs text-muted">{money(item.total_paise)} · {date(item.created_at)}</p></div>
+                  <Status value={item.status} />
+                </div>
+              )) : <p className="mt-1 text-sm text-muted">No service quotes.</p>}
+            </div>
+            <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Orders</p>
               {data.services.orders.length ? data.services.orders.slice(0, 8).map((item) => (
                 <div key={item.id} className="flex items-start justify-between gap-3 border-b border-line py-2">
@@ -313,6 +322,37 @@ export function StudioDashboardOverview({ actor }: Props) {
           ) : <p className="text-sm text-muted">Finance statements and revenue totals are available to Studio Owner, Admin and Finance roles only.</p>}
         </Section>
       </div>
+
+      <Section title="Assets & deliveries" description="Aggregate counts only. Private storage object keys and download credentials are never exposed in this overview.">
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div>
+            <p className="text-sm font-semibold">Asset verification</p>
+            {data.assetsDelivery.assets.length ? (
+              <div className="mt-2 space-y-2">
+                {data.assetsDelivery.assets.map((item) => (
+                  <div key={item.asset_group + item.processing_state} className="flex items-center justify-between gap-3 text-sm">
+                    <span>{item.asset_group.replaceAll("_", " ")} · {item.processing_state.replaceAll("_", " ")}</span>
+                    <strong className="tabular-nums">{item.count}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="mt-1 text-sm text-muted">No versioned assets are recorded.</p>}
+          </div>
+          <div>
+            <p className="text-sm font-semibold">Delivery jobs</p>
+            {data.assetsDelivery.jobs.length ? (
+              <div className="mt-2 space-y-2">
+                {data.assetsDelivery.jobs.map((item) => (
+                  <div key={item.job_type + item.status} className="flex items-center justify-between gap-3 text-sm">
+                    <span>{item.job_type.replaceAll("_", " ")} · {item.status.replaceAll("_", " ")}</span>
+                    <strong className="tabular-nums">{item.count}</strong>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="mt-1 text-sm text-muted">No delivery jobs are recorded.</p>}
+          </div>
+        </div>
+      </Section>
 
       <Section title="Notifications & activity">
         {data.notifications.length ? (
