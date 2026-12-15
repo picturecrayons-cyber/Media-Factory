@@ -2,56 +2,70 @@
 
 ## Scope and safety
 
-Read-only source/provenance inventory for Testing Supabase project `jbymleftneggcgutlcqu`, compared with repository `picturecrayons-cyber/Media-Factory` at `main` commit `e385cad3edac2a1254b1fd6609006984e15ea400`.
+Read-only source/provenance inventory for Testing Supabase project `jbymleftneggcgutlcqu`, compared with repository `picturecrayons-cyber/Media-Factory`. Historical source references are pinned to the PR head commits recorded in the CSV; current-main comparisons use the main branch.
 
-This is an evidence register only. No hosted database writes, DDL/DML, migration execution, reset, rebase, branch repair, migration-file restoration, secrets access, environment changes, merge, deployment, OCI operation, payment action, or Loop publication was performed or authorized by this inventory.
+This is an evidence register only. No hosted database writes, DDL/DML, migration execution, reset, rebase, branch repair, migration-file restoration, secrets access, environment changes, merge, deployment, OCI operation, payment action, or Loop publication was performed. The inventory does not authorize repair or replay.
 
 ## Reconciliation snapshot
 
 - Testing migration ledger: **247** versions.
 - Historical PR #1065 manifest: **178** versions, all 178 still present in the current Testing ledger.
 - Additional current ledger versions absent from that historical manifest: **69**.
-- Historical manifest checkpoint (2026-12-05): 17 `RECOVERED_EXACT`, 5 `RECOVERED_VERSION_MISMATCH`, 156 `SOURCE_NOT_YET_RECOVERED`. These are retained as historical statuses, not silently promoted to current PASS.
+- Historical manifest checkpoint (2026-12-05): 17 `RECOVERED_EXACT`, 5 `RECOVERED_VERSION_MISMATCH`, 156 `SOURCE_NOT_YET_RECOVERED`. These remain historical statuses, not a fresh certification.
 - Current `supabase/migrations` directory on `main`: **107** timestamped SQL files.
-- Exact 14-digit filename-prefix matches against the 247 Testing ledger versions: **1**. The other **246** are filename-version mismatches against this active directory; this does not mean 246 SQL bodies are lost, because historical source files and version aliases may exist elsewhere.
-- The Supabase workflow log reports: `Remote migration versions not found in local migrations directory.`
+- Exact 14-digit filename-prefix matches against the 247 Testing ledger versions: **1**. The other **246** are filename-version mismatches against that active directory; this does not mean 246 SQL bodies are lost because historical source files and aliases exist in PR branches and legacy folders.
+- Supabase workflow log failure: `Remote migration versions not found in local migrations directory.`
 
-## Newly added 69-version cohort
+## Reassessment of the 69 additional versions
 
-Five source candidates have been located:
-1. `20261004102348` — `supabase/migrations/20261004102348_delivery_trace_finance.sql` on `main`; 4,003 bytes; prior manifest SQL SHA-256 `7477570a8184498be543e14efa8ac0a46b15510c3e4ee3f4195d7a79a7724a5a`.
-2. `20261210150000` — historical source in PR #1158 commit `6c244627945898965df2e6fe636dbfe8268362c0`; Git blob `cac7958d8cb1896ec94fd52e4ae1413ff54ae5a0`.
-3. `20261210170000` — same PR #1158 commit; Git blob `056d0ad41045b45726e372c261c45b87a12f6627`.
-4. `20261210180000` — same PR #1158 commit; Git blob `facc0b905e6025e2560bb4a29200eb0eb51ac4da`.
-5. `20261210190000` — same PR #1158 commit; Git blob `c2e04a523c223a660be337e2c200d5e3c0f15163`.
+The 69-row cohort has now been compared against historical PR file artifacts and the Testing migration ledger's stored `statements` arrays. The CSV contains the per-version candidate path, immutable PR head ref, PR number, Git blob SHA, and fingerprint assessment.
 
-**Important:** all five corresponding Testing ledger rows have NULL `statements`. Therefore source-file discovery does not prove that the exact SQL body applied to Testing matches the candidate source. Applied-body equivalence remains **NOT VERIFIED** for all five.
+| Assessment | Count |
+|---|---:|
+| Source file MD5 exactly matches reconstructed Testing ledger statements | 16 |
+| MD5 matches after removing one terminal LF from the candidate file | 6 |
+| Related source candidate found, but MD5 does not match the ledger row | 26 |
+| Source candidate found, but Testing ledger `statements` is NULL | 5 |
+| No source candidate mapped in this pass | 194 |
+| **Total additional versions** | **69** |
 
-The remaining **64** newly added versions have no source/commit/PR mapping established in this pass.
+For the fingerprint comparison, the Testing-side value is `md5(array_to_string(statements, E'\\n'))`; the source-side value is MD5 of the historical file bytes, checked both as-is and with exactly one final line-feed removed. An exact MD5 match and byte-count match is strong source evidence, but the inventory still does not certify replay order, dependencies, or successful branch operation. A one-LF-normalized match is recorded separately and is not described as byte-for-byte identity.
+
+### Important confirmed lineage
+
+- Five evidence-workflow SQL files in PR #1143 match Testing ledger rows exactly; the corresponding later PR #1229 timestamp-wrapped files also match their separate ledger entries.
+- The title-evidence owner-correction, buyer-deal-room, distribution-interest and storage-catalog correction files have multiple matching ledger records/aliases; each version remains a distinct ledger row.
+- The buyer-deal-room file matches version `20261210042603` exactly and matches version `20261209160755` after removal of one terminal LF.
+- Several source candidates exist in PRs #1104, #1105, #1110, #1117, #1119, #1127, #1147, #1170, #1179, #1180, #1213, #1225 and #1234, but their content fingerprints do not match the corresponding ledger rows. They must not be silently treated as the applied SQL.
+- The five NULL-statement rows are `20261004102348` and `20261210150000`, `20261210170000`, `20261210180000`, `20261210190000`. Candidate sources have been located, but the exact applied SQL cannot be verified from the Testing ledger.
+- The two business-enquiry versions `20261214133122` and `20261214133215` remain separate; the single PR #1234 candidate file does not match either ledger fingerprint and cannot account for both.
+
+## Outstanding source mapping
+
+The following **194** additional versions still have no source candidate mapped in this pass: `20261206014651`, `20261206021937`, `20261206085544`, `20261206085550`, `20261206090327`, `20261207091914`, `20261209092704`, `20261210223944`, `20261211072025`, `20261211095416`, `20261211095442`, `20261213124336`, `20261214081633`, `20261214081901`, `20261214081936`, `20261214141738`.
 
 ## Duplicate and lineage controls
 
 - Preserve distinct versions even when migration names are identical.
-- In particular, `20261214133122` and `20261214133215` are separate Testing records with distinct SQL statement fingerprints from prior read-only inspection; do not collapse them.
 - Do not replay Production's 108-migration stream into Testing. Testing has its own 247-entry history, including Testing-only and branch-specific changes.
 - A current catalog footprint is not proof of historical source identity or execution order.
+- A related file with a mismatching fingerprint is not accepted as the applied SQL.
 - Do not infer that a source candidate is safe to reapply. No replay allowlist is created here.
 
 ## Required next evidence
 
-1. Revalidate the historical 178 source mappings against their immutable refs and current ledger records.
-2. Map the 64 newly added versions to exact repository paths, commits and originating PRs.
-3. Retrieve authoritative original SQL for NULL-statement rows where possible; otherwise preserve explicit provenance uncertainty.
-4. Compare candidate file bytes and SHA-256 to authoritative applied statements wherever those statements are available.
-5. Review dependencies and order separately for Testing-only migrations.
-6. Reconstruct a Testing-specific disposable replay set only after source provenance is proven; never use Production's 108-entry manifest as a substitute.
-7. Obtain separate approval before any Testing branch repair, reset, rebase, migration execution or hosted write.
+1. Recover authoritative original SQL for the five NULL-statement rows from a trusted backup or original migration runner artifact.
+2. Resolve the 26 related-source fingerprint mismatches against the actual migration runner artifacts, original commits, or immutable backups; do not overwrite the mismatch with a later PR version.
+3. Locate source for the 194 unmapped versions.
+4. Revalidate the historical 178 source mappings against their immutable refs and current ledger records.
+5. Reconstruct a Testing-specific disposable replay set only after source provenance and order are proven; never use Production's 108-entry manifest as a substitute.
+6. Obtain separate approval before any Testing branch repair, reset, rebase, migration execution or hosted write.
 
 ## Decision
 
 - Immediate workflow failure category: **remote/local migration filename-history divergence — evidenced**.
 - Historical cause of the divergence: **NOT VERIFIED**.
-- Exact applied SQL provenance for the five NULL-statement rows: **NOT VERIFIED**.
+- Testing source provenance: **PARTIALLY RECONCILED; NOT CERTIFIED**.
 - Testing branch status: **MIGRATIONS_FAILED**.
 - Repair authorization: **NOT GRANTED**.
 - Production: **READ-ONLY / HOLD / NO-GO**.
