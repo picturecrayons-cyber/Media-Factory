@@ -60,7 +60,7 @@ async function fixture() {
   await pg.exec(`
     insert into bridge_titles(id,name,language,year,owner_user_id,owner_account_type,owner_organization_id) values
       ('a','Title A','Malayalam',2026,'studio-b','independent_creator',null),
-      ('b','Title B','Malayalam',2026,'studio-b','studio','00000000-0000-0000-0000-000000000099');
+      ('b','Title B','Malayalam',2026,'studio-b','studio',null);
     insert into bridge_profiles(user_id,organization_name,display_name,account_type,organization_id)
       values ('studio-b','Studio B','Studio B','studio','00000000-0000-0000-0000-000000000099');
     insert into bridge_organization_memberships(organization_id,user_id,status)
