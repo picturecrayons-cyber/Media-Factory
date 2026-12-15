@@ -503,7 +503,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
-                            hasPermission(actor, "title.legal_final_approve") && ["IN_REVIEW", "ACTION_REQUIRED"].includes(workflow.data?.legal?.status ?? "") ? (
+                            hasPermission(actor, "title.legal_final_approve") && ["IN_REVIEW", "ACTION_REQUIRED"].includes(workflow.data?.legal?.status ?? "") &&
+                            workflow.data?.legal?.evidence?.some((entry) => entry.grantId === selectedGrant.id) ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
                                   "Final approve owner-accepted title licence",
@@ -538,6 +539,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         workflow.data?.legal?.status === "IN_REVIEW" &&
+                        workflow.data?.legal?.evidence?.some((entry) => entry.grantId === selectedGrant.id) &&
                         hasPermission(actor, "title.legal_final_approve") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
