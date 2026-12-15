@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, hasPermission, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
 import { reviewWorkflow as runWorkflowReview } from "./workflow";
@@ -321,8 +321,15 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
       throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
-      throw new Error("Not found");
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const canReadCreatorLicense =
+      actor.accountType === "independent_creator" && title.ownerUserId === actor.userId;
+    const canReadStudioLicense =
+      actor.accountType === "studio" &&
+      hasPermission(actor, "studio.licensing.read") &&
+      Boolean(actor.organizationId) &&
+      title.ownerOrganizationId === actor.organizationId;
+    if (!canReadCreatorLicense && !canReadStudioLicense) throw new Error("Not found");
     const sql = await getSql();
     const rows = await sql<{
       id: string; status: string; scope: string; exclusivity: string;
@@ -334,7 +341,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
       g.territories,g.languages
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
-      where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
+      where l.title_id=${data.titleId} and ((${canReadCreatorLicense} and l.owner_user_id=${actor.userId}) or ${canReadStudioLicense})
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
       ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
