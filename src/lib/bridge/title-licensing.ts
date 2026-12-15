@@ -279,6 +279,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [finding] = await tx<{ id: string; reviewed_by: string }>`select id,reviewed_by from bridge_legal_cases
     where title_id=${lic.title_id} and status in ('IN_REVIEW','ACTION_REQUIRED')
+      and evidence @> ${JSON.stringify([{ grantId: lic.rights_grant_id }])}::jsonb
       and reviewed_by <> ${actor.userId}
     order by created_at desc limit 1 for update`;
   if (!finding) throw new Error("Independent Legal Reviewer findings are required before Super Admin final approval");
