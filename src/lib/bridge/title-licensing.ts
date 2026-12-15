@@ -275,7 +275,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
+    throw new Error("The title must remain in RIGHTS_REVIEW until independent Legal findings and Super Admin final approval");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [finding] = await tx<{ id: string; reviewed_by: string }>`select id,reviewed_by from bridge_legal_cases
     where title_id=${lic.title_id} and status in ('IN_REVIEW','ACTION_REQUIRED')
