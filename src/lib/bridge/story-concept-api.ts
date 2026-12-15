@@ -85,6 +85,19 @@ function migrationHint(err: unknown): never {
   throw err instanceof Error ? err : new Error(msg);
 }
 
+
+async function hasCreatorFeedbackColumn(sql: Awaited<ReturnType<typeof getSql>>): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_story_concept_submissions'
+        and column_name = 'creator_feedback'
+    ) as exists
+  `;
+  return Boolean(rows[0]?.exists);
+}
+
 function requireCurationStaff(actor: { internalRole?: string | null }) {
   if (!actor.internalRole) throw new Error("Forbidden");
   // Align with rights/QC operators — not read-only viewers.
@@ -193,7 +206,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
       const rows = await sql<ConceptRow & { title_name: string }>`
         select c.id, c.title_id, c.logline, c.synopsis, c.treatment_url, c.screenplay_url,
           c.genre, c.estimated_budget_range, c.target_platforms, c.curation_status,
-          null::text as admin_notes, c.creator_feedback, c.introduced_to_buyers_at,
+          null::text as admin_notes, to_jsonb(c)->>'creator_feedback' as creator_feedback, c.introduced_to_buyers_at,
           c.created_at, c.updated_at, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
@@ -272,6 +285,9 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
     }
 
     const sql = await getSql();
+    if (data.status === "REJECTED" && !(await hasCreatorFeedbackColumn(sql))) {
+      throw new Error("Creator feedback migration is not installed in this environment. Rejection is blocked until the Preview schema is updated.");
+    }
     try {
       const existing = await sql<ConceptRow>`
         select * from bridge_story_concept_submissions where id = ${data.id} limit 1
