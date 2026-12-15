@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acceptStudioMemberInvite, createStudioMemberInvite, listStudioMembers } from "@/lib/bridge/studio-members";
 import { getBridgeSession } from "@/lib/bridge/session";
@@ -11,7 +11,7 @@ export function StudioMemberDesk() {
   const [pendingStudioToken, setPendingStudioToken] = useState<string | null>(null);
   const session = useQuery({ queryKey: ["bridge-session"], queryFn: () => getBridgeSession(), retry: 1 });
   const actor = session.data?.profile;
-  useState(() => { try { setPendingStudioToken(localStorage.getItem("bridge-studio-invite")); } catch { setPendingStudioToken(null); } });
+  useEffect(() => { try { setPendingStudioToken(localStorage.getItem("bridge-studio-invite")); } catch { setPendingStudioToken(null); } }, []);
   const canInvite = actor?.accountType === "studio" && !actor.internalRole && (actor.membershipRole === "owner" || actor.membershipRole === "admin");
   const acceptMutation = useMutation({
     mutationFn: () => acceptStudioMemberInvite({ data: { token: pendingStudioToken! } }),
@@ -45,6 +45,7 @@ export function StudioMemberDesk() {
   });
 
   if (session.isPending) return <p className="text-sm text-muted">Loading Studio membership…</p>;
+  if (session.isError) return <p role="alert" className="text-sm text-muted">Studio session could not be verified. Refresh and try again.</p>;
   if (actor?.accountType === "studio" && !actor.organizationId && pendingStudioToken) {
     return <div className="space-y-3 rounded-xl border border-line bg-elevated p-4">
       <p className="text-sm font-medium">You have a Studio invitation waiting.</p>
@@ -53,6 +54,7 @@ export function StudioMemberDesk() {
       {inviteMessage ? <p role="alert" className="text-xs text-muted">{inviteMessage}</p> : null}
     </div>;
   }
+  if (actor?.accountType === "studio" && !actor.organizationId) return <p className="text-sm text-muted">No active Studio organization is linked to this account. A valid invitation link is required to join one.</p>;
   if (query.isPending) return <p className="text-sm text-muted">Loading verified Studio members…</p>;
   if (query.isError) {
     return (
