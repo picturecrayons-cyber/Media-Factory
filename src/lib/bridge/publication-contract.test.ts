@@ -21,6 +21,7 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  approvedLicenseTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -43,10 +44,10 @@ function harness(
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
-    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
+    agreement_version: approvedLicenseTerms.agreementVersion,
     exclusivity: "NON_EXCLUSIVE",
-    rights_owner_share_percent: 80,
-    distributor_share_percent: 20,
+    rights_owner_share_percent: approvedLicenseTerms.rightsOwnerSharePct,
+    distributor_share_percent: approvedLicenseTerms.distributorSharePct,
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
@@ -253,21 +254,47 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
 
-test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
-  const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+test("Loop publication rejects mismatched licence/grant terms and unsupported exploitation", async () => {
+  const canonicalAgreementVersion = "jananam-digital-nonexclusive-tvod-80-20-v1";
+  const mismatchSnapshots = [
+    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: canonicalAgreementVersion },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: canonicalAgreementVersion },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
-  for (const commercialTerms of invalidSnapshots) {
+
+  // A grant cannot override the commercial snapshot accepted in the Bridge licence.
+  for (const commercialTerms of mismatchSnapshots) {
     const h = harness([{
       ...grant,
       evidence: [{ commercialTerms }],
     }]);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Approved title licence and Bridge grant do not share the same verified title-specific TVOD commercial snapshot/,
+    );
     assert.equal(h.writes.length, 0);
   }
+
+  // When licence and grant agree, the preflight still rejects non-TVOD exploitation.
+  const unsupportedTerms = {
+    rightsOwnerSharePct: 80,
+    distributorSharePct: 20,
+    exploitationModel: "FREE",
+    agreementVersion: canonicalAgreementVersion,
+  };
+  const unsupported = harness(
+    [{ ...grant, evidence: [{ commercialTerms: unsupportedTerms }] }],
+    true,
+    false,
+    undefined,
+    true,
+    unsupportedTerms,
+  );
+  await assert.rejects(
+    unsupported.authorize({ context, data }),
+    /Distribution Authorization Blocked:.*complete title-specific TVOD commercial snapshot/,
+  );
+  assert.equal(unsupported.writes.length, 0);
 });
 
 test("publication rejects grants carrying unresolved legal or commercial reconciliation blockers", async () => {
