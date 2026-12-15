@@ -70,6 +70,10 @@ describe("organization-scoped Studio membership RBAC", () => {
     assert.equal(hasPermission(readOnly, "asset.sign_download"), false);
     assert.equal(hasPermission(readOnly, "delivery.read"), true);
     assert.equal(hasPermission(readOnly, "delivery.read_finance"), false);
+    assert.equal(hasPermission(qc, "delivery.read"), true);
+    assert.equal(hasPermission(qc, "delivery.read_finance"), false);
+    assert.equal(hasPermission(legal, "delivery.read"), true);
+    assert.equal(hasPermission(legal, "delivery.read_finance"), false);
 
     const dit = member("dit");
     const legacyMember = member("member");
