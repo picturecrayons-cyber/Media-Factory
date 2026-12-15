@@ -15,7 +15,6 @@ const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
   "f15e0a5385aaf8365f6ad730de747da0",
   "858f0ec5a11bc9acd2e9c20266541a3a",
-  "legacy-film-7",
 ]);
 
 const ACTION_GUIDANCE: Record<string, string> = {
