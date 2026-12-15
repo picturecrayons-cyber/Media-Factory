@@ -301,12 +301,14 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+  it("keeps every internal staff role out of public SaaS account types", () => {
+    for (const accountType of ["studio", "buyer", "investor"] as const) {
+      for (const role of ["admin", "super_admin", "qc_reviewer", "legal_reviewer", "finance", "viewer"] as const) {
+        assert.equal(isValidInternalRoleAssignment(accountType, role), false);
+      }
+      assert.equal(isValidInternalRoleAssignment(accountType, null), true);
+    }
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "legal_reviewer"), true);
   });
 });
