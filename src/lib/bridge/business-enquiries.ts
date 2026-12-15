@@ -205,3 +205,30 @@ export const updateServiceAvailability = createServerFn({ method: "POST" })
       return JSON.parse(JSON.stringify(rows[0]));
     });
   });
+
+/**
+ * Public, read-only service projection. Only services with an explicitly
+ * verified operational state are returned. Prices are exposed only when an
+ * active rate is effective now; this endpoint never creates orders or quotes.
+ */
+export const listPublicServiceCatalogue = createServerFn({ method: "GET" })
+  .handler(async () => {
+    const sql = await getSql();
+    const services = await sql`
+      select c.code, c.name, c.category, c.classification, c.pricing_method,
+        c.unit_label, c.fulfillment_status,
+        r.currency, r.base_price_paise, r.minimum_price_paise
+      from bridge_service_catalog c
+      left join lateral (
+        select currency, base_price_paise, minimum_price_paise
+        from bridge_service_rates
+        where service_code = c.code and active = true
+          and effective_from <= now() and (effective_to is null or effective_to > now())
+        order by effective_from desc, version desc limit 1
+      ) r on true
+      where c.active = true and c.customer_visible = true
+        and c.fulfillment_status in ('AVAILABLE', 'LIMITED')
+      order by c.category, c.name
+    `;
+    return JSON.parse(JSON.stringify(services));
+  });
