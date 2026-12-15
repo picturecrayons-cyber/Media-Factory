@@ -117,10 +117,10 @@ function buildWorkflowHandler() {
   };
 }
 
-test("workflow GET API isolates legal evidence and QC findings across all seven non-super-admin roles", async () => {
+test("workflow GET API isolates legal evidence and QC findings across public and internal roles", async () => {
   const f = buildWorkflowHandler();
   const creator = actor("creator-user", "independent_creator");
-  const studio = actor("studio-user", "studio", null, studioOrg);
+  const studio = { ...actor("studio-user", "studio", null, studioOrg), membershipRole: "owner" as const };
   const buyer = actor("buyer-user", "buyer");
   const investor = actor("investor-user", "investor");
   const admin = actor("admin-user", "independent_creator", "admin");
@@ -134,11 +134,11 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     { name: "Studio", actor: studio, titleId: "studio-title", legal: false, qc: false, denied: false },
     { name: "Buyer", actor: buyer, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
-    { name: "Admin", actor: admin, titleId: "creator-title", legal: true, qc: true, denied: false },
+    { name: "Admin", actor: admin, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
     { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, denied: false },
     { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, denied: false },
-    { name: "Super Admin", actor: superAdmin, titleId: "creator-title", legal: true, qc: true, denied: false },
+    { name: "Super Admin", actor: superAdmin, titleId: "creator-title", legal: false, qc: false, denied: false },
   ] as const;
 
   for (const role of roles) {
@@ -187,7 +187,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     }
   }
 
-  // Admin can inspect internal evidence, but its role does not grant review actions.
+  // Admin and Super Admin can access the internal workstation, not reviewer evidence or actions.
   assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
   assert.equal(rbac.hasPermission(admin, "title.qc_review"), false);
 });
