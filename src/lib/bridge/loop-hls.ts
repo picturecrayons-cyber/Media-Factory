@@ -28,7 +28,7 @@ function text(value: unknown): value is string {
 /** HLS paths are package-relative identifiers, never URLs or filesystem paths. */
 export function isSafeLoopHlsPath(value: unknown): value is string {
   if (typeof value !== "string" || value.length < 1 || value.length > 512) return false;
-  if (/[\\\\?#\u0000-\u001f\u007f]/.test(value) || value.startsWith("/") || value.includes("%")) return false;
+  if (/[\\?#\u0000-\u001f\u007f]/.test(value) || value.startsWith("/") || value.includes("%")) return false;
   if (/^[a-z][a-z0-9+.-]*:/i.test(value) || value.includes("//")) return false;
   const parts = value.split("/");
   return parts.every((part) => part.length > 0 && part !== "." && part !== ".." && /^[A-Za-z0-9._-]+$/.test(part));
