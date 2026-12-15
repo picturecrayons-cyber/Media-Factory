@@ -91,45 +91,76 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
   return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
-  const orgId = organizationId || null;
+async function listOwned(
+  sql: Sql,
+  userId: string,
+  accountType: "studio" | "independent_creator",
+  organizationId: string | null | undefined,
+): Promise<TitleRow[]> {
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
-  if (!orgId) {
+  if (accountType === "independent_creator") {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`
+          select * from bridge_titles
+          where owner_account_type = 'independent_creator'
+            and owner_user_id = ${userId}
+            and merged_into_title_id is null
+          order by updated_at desc limit 200
+        `
+      : sql<TitleRow>`
+          select * from bridge_titles
+          where owner_account_type = 'independent_creator'
+            and owner_user_id = ${userId}
+          order by updated_at desc limit 200
+        `;
   }
+
+  if (!organizationId) return [];
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.merged_into_title_id is null
+        where t.owner_account_type = 'studio'
+          and t.merged_into_title_id is null
           and (
-            t.owner_user_id = ${userId}
+            t.owner_organization_id = ${organizationId}
             or (
-              t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${orgId}
+              t.owner_organization_id is null
               and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = ${orgId}
-                  and m.user_id = ${userId}
-                  and m.status = 'active'
+                select 1 from bridge_profiles owner_profile
+                where owner_profile.user_id = t.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${organizationId}
               )
             )
+          )
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${organizationId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
           )
         order by t.updated_at desc limit 200
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
-            t.owner_account_type = 'studio'
-            and t.owner_organization_id = ${orgId}
-            and exists (
-              select 1 from bridge_organization_memberships m
-              where m.organization_id = ${orgId}
-                and m.user_id = ${userId}
-                and m.status = 'active'
+        where t.owner_account_type = 'studio'
+          and (
+            t.owner_organization_id = ${organizationId}
+            or (
+              t.owner_organization_id is null
+              and exists (
+                select 1 from bridge_profiles owner_profile
+                where owner_profile.user_id = t.owner_user_id
+                  and owner_profile.account_type = 'studio'
+                  and owner_profile.organization_id = ${organizationId}
+              )
             )
+          )
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${organizationId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
           )
         order by t.updated_at desc limit 200
       `;
@@ -361,7 +392,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType as "studio" | "independent_creator", actor.organizationId);
     }
     return { titles: rows.flatMap((row) => {
       try {
