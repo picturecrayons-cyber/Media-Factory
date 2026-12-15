@@ -229,3 +229,12 @@ test("Studio asset listing does not disclose private object keys to roles withou
   assert.match(assets, /studioReadOnly[\s\S]*poster_vertical[\s\S]*thumbnail/);
   assert.match(assets, /\.filter\(\(r\) => !studioFinance\)/);
 });
+
+
+test("first Studio Owner can invite a colleague before any other member exists", () => {
+  const desk = read("../../components/bridge/studio-member-desk.tsx");
+  assert.match(desk, /const members = query\.data\.members/);
+  assert.match(desk, /{canInvite \? \(/);
+  assert.match(desk, /No active or suspended members yet\. Send the first invitation above\./);
+  assert.doesNotMatch(desk, /if \(!members\.length\)\s*\{\s*return/);
+});
