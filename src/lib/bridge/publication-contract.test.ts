@@ -71,6 +71,8 @@ function harness(
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
+    // Match the combined QC/legal preflight query before generic legal-case lookups.
+    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
     if (query.includes("from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
@@ -81,11 +83,6 @@ function harness(
         { evidence: [{ commercialTerms }] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
-    if (query.includes("as qc_ok")) {
-      // The preflight now verifies the identity and authority of the reviewer,
-      // the current grant, and the QC evidence for the exact sealed assets.
-      return [{ qc_ok: true, legal_ok: true }];
-    }
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
