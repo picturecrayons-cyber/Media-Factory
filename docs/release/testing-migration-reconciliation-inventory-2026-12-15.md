@@ -73,6 +73,12 @@ A follow-up SELECT-only query retrieved the reconstructed SQL statement bodies f
 
 This query was read-only against Testing project `jbymleftneggcgutlcqu`. No schema, data, migration history, branch status or configuration was changed.
 
+### Replay-sensitive DML finding
+
+The reconstructed ledger body for version `20261206021937` (`20261206030000_bridge_story_concept_checkout_schema`, 8,519 bytes; SHA-256 `0dac59e7f9d4a16772d2dd510ba89435b13f15bb08c8176d60cc99774fbfc637`) is not schema-only. It also inserts/updates the Story / Concept service catalog and service-rate records, including an active rate of **₹1,499 before GST**.
+
+This is a material historical pricing/configuration side effect. The current approved isolated implementation policy is ₹99 inclusive of GST, so this historical migration body must be treated as a policy conflict and must not be replayed into any shared or hosted environment. Any disposable replay plan must explicitly isolate or safely account for this DML and must not seed a customer-facing active rate. Do not rewrite the historical source body to make the hash pass; retain the original evidence and handle policy alignment through a separately reviewed change.
+
 ## Decision
 
 - Immediate workflow failure category: **remote/local migration filename-history divergence — evidenced**.
