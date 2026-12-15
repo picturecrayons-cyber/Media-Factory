@@ -122,6 +122,8 @@ export type Actor = {
   internalRole: InternalRole | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
+  /** Active organization-scoped Studio role, resolved only by the server. */
+  membershipRole?: StudioMembershipRole | null;
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -165,7 +167,11 @@ export function permissionsFor(actor: Actor): Set<Permission> {
   // a viewer profile whose account_type happens to be independent_creator).
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   if (staff) return new Set<Permission>(staff);
-  if (actor.accountType === "studio") {\n    const role = actor.membershipRole;\n    return new Set<Permission>(role ? STUDIO_ROLE_PERMISSIONS[role] : []);\n  }\n  return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
+  if (actor.accountType === "studio") {
+    const role = actor.membershipRole;
+    return new Set<Permission>(role ? STUDIO_ROLE_PERMISSIONS[role] : []);
+  }
+  return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
 }
 
 export function canAccessDashboard(actor: Actor): boolean {
@@ -220,7 +226,12 @@ export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean 
 }
 
 export function hasAccountPermission(actor: Actor, permission: Permission): boolean {
-  if (!actor.emailVerified || actor.internalRole) return false;\n  if (actor.accountType === "studio") {\n    const role = actor.membershipRole;\n    return Boolean(role && STUDIO_ROLE_PERMISSIONS[role].includes(permission));\n  }\n  return ACCOUNT_PERMISSIONS[actor.accountType].includes(permission);
+  if (!actor.emailVerified || actor.internalRole) return false;
+  if (actor.accountType === "studio") {
+    const role = actor.membershipRole;
+    return Boolean(role && STUDIO_ROLE_PERMISSIONS[role].includes(permission));
+  }
+  return ACCOUNT_PERMISSIONS[actor.accountType].includes(permission);
 }
 
 export function hasStaffPermission(actor: Actor, permission: Permission): boolean {
