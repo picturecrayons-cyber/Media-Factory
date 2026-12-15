@@ -115,6 +115,8 @@ export function rewriteLoopHlsPlaylist(
         const keyFormat = /(?:^|,)KEYFORMAT="([^"]+)"/.exec(line)?.[1];
         if (!method || !["AES-128", "NONE"].includes(method) || (keyFormat && keyFormat !== "identity")) return null;
       }
+      const uriAttributes = [...line.matchAll(/\\bURI\\s*=\\s*("[^"]*"|[^,]*)/g)];
+      if (uriAttributes.some((match) => !match[1].startsWith('"') || !match[1].endsWith('"'))) return null;
       let invalid = false;
       const rewritten = line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
         const target = rewrite(uri);
