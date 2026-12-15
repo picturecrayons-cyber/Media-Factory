@@ -128,6 +128,33 @@ export const createStudioMemberInvite = createServerFn({ method: "POST" })
     `;
     if (!organization[0]) throw new Error("Active Studio organization not found");
 
+    const recipientRows = await sql<{
+      account_type: string;
+      organization_id: string | null;
+      active_membership_organization_id: string | null;
+    }>`
+      select p.account_type, p.organization_id::text as organization_id,
+        m.organization_id::text as active_membership_organization_id
+      from bridge_profiles p
+      left join bridge_organization_memberships m
+        on m.user_id = p.user_id and m.status = 'active'
+      where lower(trim(p.email)) = ${email}
+      limit 1
+    `;
+    const recipient = recipientRows[0];
+    if (recipient && recipient.account_type !== "studio") {
+      throw new Error("This email already belongs to a non-Studio Bridge account. Ask the recipient to use a separate Studio account.");
+    }
+    if (
+      recipient?.organization_id && recipient.organization_id !== actor.organizationId ||
+      recipient?.active_membership_organization_id && recipient.active_membership_organization_id !== actor.organizationId
+    ) {
+      throw new Error("This email is already linked to another Studio organization.");
+    }
+    if (recipient?.active_membership_organization_id === actor.organizationId) {
+      throw new Error("This person is already an active member of your Studio.");
+    }
+
     const { token, hash } = studioInviteToken();
     const inviteId = randomUUID();
     await sql`
