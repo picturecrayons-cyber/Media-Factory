@@ -195,6 +195,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         where (
           (
             t.owner_account_type = 'independent_creator'
+            and ${actor.accountType === "independent_creator" && !actor.internalRole}
             and t.owner_user_id = ${actor.userId}
           )
           or (
