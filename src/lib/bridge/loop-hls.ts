@@ -115,7 +115,7 @@ export function rewriteLoopHlsPlaylist(
     if (!line) { output.push(line); continue; }
     if (line.startsWith("#")) {
       if (line.startsWith("#EXT-X-KEY:") || line.startsWith("#EXT-X-SESSION-KEY:")) {
-        const method = /(?:^|,)METHOD=([^,]+)/.exec(line)?.[1];
+        const method = /\bMETHOD=([^,]+)/.exec(line)?.[1];
         const keyFormat = /(?:^|,)KEYFORMAT="([^"]+)"/.exec(line)?.[1];
         if (!method || !["AES-128", "NONE"].includes(method) || (keyFormat && keyFormat !== "identity")) return null;
       }
