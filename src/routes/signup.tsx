@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { resendConfirmationEmail, signUpWithEmail } from "@/lib/auth/client";
 import { classifySignupResult } from "@/lib/auth/signup-classification";
 import { publicAccountTypeFrom } from "@/lib/auth/public-account-type";
@@ -7,8 +7,9 @@ import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/signup")({
-  validateSearch: (search: Record<string, unknown>): { role?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { role?: string; studioInvite?: string } => ({
     role: typeof search.role === "string" ? search.role : undefined,
+    studioInvite: typeof search.studioInvite === "string" ? search.studioInvite : undefined,
   }),
   component: Signup,
 });
@@ -18,13 +19,19 @@ type AccountChoice = "independent_creator" | "studio" | "buyer";
 function Signup() {
   const search = Route.useSearch();
   const initialChoice: AccountChoice =
-    publicAccountTypeFrom(search.role) ?? "independent_creator";
+    search.studioInvite ? "studio" : publicAccountTypeFrom(search.role) ?? "independent_creator";
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [accountType, setAccountType] = useState<AccountChoice>(initialChoice);
+
+  useEffect(() => {
+    if (!search.studioInvite) return;
+    setAccountType("studio");
+    try { sessionStorage.setItem("bridge-studio-invite", search.studioInvite); } catch { /* browser storage may be unavailable */ }
+  }, [search.studioInvite]);
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -226,7 +233,7 @@ function Signup() {
             Create an account
           </h1>
           <p className="mt-1 text-sm text-muted">
-            Join Crayons Bridge to clear rights, license content, and distribute.
+            {search.studioInvite ? "Create your Studio account to accept the organization invitation." : "Join Crayons Bridge to clear rights, license content, and distribute."}
           </p>
         </div>
 
@@ -279,6 +286,7 @@ function Signup() {
                   <input
                     className="sr-only"
                     type="radio"
+                    disabled={Boolean(search.studioInvite)}
                     name="accountType"
                     value={opt.id}
                     checked={accountType === opt.id}
