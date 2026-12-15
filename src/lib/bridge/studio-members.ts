@@ -6,7 +6,7 @@ import { requireVerifiedActor, loadActor } from "./session";
 import { getSql } from "@/lib/db";
 import { writeAudit } from "./audit";
 import { bridgeEnv } from "./env";
-import { bridgeInvitationUrl } from "./origin";
+import { bridgeStudioInvitationUrl } from "./origin";
 import { assertNotDevUser } from "./guards";
 
 export type StudioMember = {
@@ -137,7 +137,7 @@ export const createStudioMemberInvite = createServerFn({ method: "POST" })
         ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
       )
     `;
-    const url = bridgeInvitationUrl(token, bridgeEnv.appUrl());
+    const url = bridgeStudioInvitationUrl(token, bridgeEnv.appUrl());
     try {
       await sendStudioInviteMail(email, data.role, organization[0].legal_name, url);
     } catch (error) {
