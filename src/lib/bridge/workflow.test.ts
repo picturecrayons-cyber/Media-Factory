@@ -355,6 +355,31 @@ test("verified Super Admin performs final approval only after independent QC and
   }
 });
 
+test("Super Admin final approval is blocked until an independent Legal finding exists", async () => {
+  const f = await fixture();
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Attempt final approval without Legal findings",
+          grantId: saved.grantId,
+        }),
+      ),
+      /Independent Legal Reviewer findings are required before Super Admin final approval/,
+    );
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status, "DRAFT");
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("Legal Reviewer can record findings but cannot perform final approval", async () => {
   const f = await fixture();
   try {
