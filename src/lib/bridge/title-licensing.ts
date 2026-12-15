@@ -6,17 +6,17 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput } from "./workflow-policy";
+import { LOOP_TVOD_POLICY, loopLicenseInput } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   exclusivity: "NON_EXCLUSIVE",
   revenueSharePercent: 80,
   
-  agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+  agreementVersion: LOOP_TVOD_POLICY.agreementVersion,
 } as const;
 
-// The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
+// Shared non-exclusive 80:20 TVOD policy for Bridge→Loop titles.
 // These are the three production masters on the Founder Centre, not a public catalogue bypass.
 const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
@@ -76,7 +76,7 @@ export async function saveLoopLicense(
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
     throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+    throw new Error("Bridge→Loop standard terms require 80% rights holder / 20% Crayons Loop");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -217,7 +217,7 @@ export const attachDraftEvidence = createServerFn({ method: "POST" })
 
 const acceptLicenseInput = z.object({
   licenseId: z.string().uuid(),
-  agreementVersion: z.literal(DEFAULT_DIGITAL_LICENSE.agreementVersion),
+  agreementVersion: z.string().trim().min(1).max(120),
 });
 
 export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof acceptLicenseInput>) {
