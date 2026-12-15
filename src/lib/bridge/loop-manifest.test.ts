@@ -5,7 +5,7 @@ import {
   isLoopManifestBoundToPublication,
   parseLoopDestinationManifest,
   resolveLoopManifestAsset,
-} from "./loop-manifest";
+} from "./loop-manifest.ts";
 
 const masterId = "master-version-1";
 const posterId = "poster-version-2";
