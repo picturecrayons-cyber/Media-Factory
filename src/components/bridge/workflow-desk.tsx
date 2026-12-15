@@ -520,13 +520,48 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Review existing rights grant",
+                              "Record Legal findings",
+                              () =>
+                                reviewTitleWorkflow({
+                                  data: {
+                                    titleId: title.id,
+                                    stage: "LEGAL",
+                                    decision: "FINDING",
+                                    note,
+                                    grantId: selectedGrant.id,
+                                  },
+                                }),
+                              note.trim().length < 8,
+                            )}
+                          </div>
+                        ) : null}
+                        {selectedGrant.status === "DRAFT" &&
+                        title.status === "RIGHTS_REVIEW" &&
+                        workflow.data?.legal?.status === "IN_REVIEW" &&
+                        hasPermission(actor, "title.legal_final_approve") ? (
+                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                            {button(
+                              "Super Admin final approve rights grant",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
                                     titleId: title.id,
                                     stage: "LEGAL",
                                     decision: "APPROVE",
+                                    note,
+                                    grantId: selectedGrant.id,
+                                  },
+                                }),
+                              note.trim().length < 8,
+                            )}
+                            {button(
+                              "Reject rights grant",
+                              () =>
+                                reviewTitleWorkflow({
+                                  data: {
+                                    titleId: title.id,
+                                    stage: "LEGAL",
+                                    decision: "REJECT",
                                     note,
                                     grantId: selectedGrant.id,
                                   },
