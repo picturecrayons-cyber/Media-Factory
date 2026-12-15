@@ -56,19 +56,20 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
             j.admin_sign_off, j.request_note, j.requested_by, j.created_at, j.updated_at
           from bridge_delivery_jobs j
           join bridge_titles t on t.id = j.title_id
-          where j.requested_by = ${actor.userId}
-            or t.owner_user_id = ${actor.userId}
-            or (
-              ${actor.accountType === "studio" && Boolean(actor.organizationId)}
-              and t.owner_account_type = 'studio'
-              and t.owner_organization_id = ${actor.organizationId ?? null}::uuid
-              and exists (
-                select 1 from bridge_organization_memberships m
-                where m.organization_id = t.owner_organization_id
-                  and m.user_id = ${actor.userId}
-                  and m.status = 'active'
-              )
+          where (
+            t.owner_account_type = 'independent_creator'
+            and (j.requested_by = ${actor.userId} or t.owner_user_id = ${actor.userId})
+          ) or (
+            t.owner_account_type = 'studio'
+            and ${actor.accountType === "studio" && Boolean(actor.organizationId)}
+            and t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = t.owner_organization_id
+                and m.user_id = ${actor.userId}
+                and m.status = 'active'
             )
+          )
           order by j.created_at desc limit 200
         `;
     return {
