@@ -16,13 +16,7 @@ const DEFAULT_DIGITAL_LICENSE = {
   agreementVersion: LOOP_TVOD_POLICY.agreementVersion,
 } as const;
 
-// Shared non-exclusive 80:20 TVOD policy for Bridge→Loop titles.
-// These are the three production masters on the Founder Centre, not a public catalogue bypass.
-const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
-  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
-  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
-]);
+// Shared non-exclusive 80:20 TVOD policy applies to all eligible finished-film titles.
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -73,8 +67,6 @@ export async function saveLoopLicense(
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
-    throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== LOOP_TVOD_POLICY.rightsOwnerSharePct || data.distributorSharePct !== LOOP_TVOD_POLICY.distributorSharePct)
     throw new Error("Bridge→Loop standard terms require 80% rights holder / 20% Crayons Loop");
   const start = new Date(data.windowStart);
@@ -272,8 +264,6 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
-    throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
