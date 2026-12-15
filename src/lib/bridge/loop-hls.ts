@@ -49,12 +49,12 @@ export function parseLoopHlsPackage(metadata: unknown, packageAssetVersionIds: u
   const resourceIds = new Set<string>();
   for (const item of metadata.resources) {
     if (!record(item) || !isSafeLoopHlsPath(item.path) ||
-        !text(item.assetVersionId) ||
+        !text(item.assetVersionId) || !/^[A-Za-z0-9_-]{1,128}$/.test(item.assetVersionId) ||
         !["PLAYLIST", "SEGMENT", "INIT", "KEY"].includes(String(item.kind)) ||
         !Number.isSafeInteger(item.version) || Number(item.version) < 1 ||
         !text(item.sha256) || !/^[a-f0-9]{64}$/i.test(item.sha256) ||
         !Number.isSafeInteger(item.byteSize) || Number(item.byteSize) <= 0 ||
-        !text(item.contentType) || !text(item.qcCaseId) ||
+        !text(item.contentType) || !text(item.qcCaseId) || !/^[A-Za-z0-9_-]{1,128}$/.test(item.qcCaseId) ||
         !ids.includes(item.assetVersionId) || paths.has(item.path) || resourceIds.has(item.assetVersionId)) return null;
     paths.add(item.path);
     resourceIds.add(item.assetVersionId);
