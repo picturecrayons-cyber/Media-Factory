@@ -41,6 +41,7 @@ export type BridgeProfile = {
   accountType: AccountType;
   organizationName: string | null;
   organizationId?: string | null;
+  membershipRole?: StudioMembershipRole | null;
   internalRole: InternalRole | null;
   emailVerified: boolean;
 };
