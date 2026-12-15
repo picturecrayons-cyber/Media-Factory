@@ -23,7 +23,132 @@ async function assert(condition, message) {
   if (!condition) throw new Error(message);
 }
 
+async function verifyStudioInviteSchema() {
+  await client.query("begin");
+  try {
+    const userId = randomUUID();
+    const organizationId = randomUUID();
+    const email = `studio-owner-${userId}@example.test`;
+    await client.query(
+      `insert into bridge_profiles
+        (user_id, email, display_name, account_type, organization_name, internal_role, email_verified)
+       values ($1, $2, 'Scope A Studio Owner', 'studio', 'Scope A Studio', null, true)`,
+      [userId, email],
+    );
+    await client.query(
+      `insert into bridge_organizations (id, legal_name, normalized_name, status)
+       values ($1::uuid, 'Scope A Studio', 'scope a studio', 'active')`,
+      [organizationId],
+    );
+    await client.query(
+      `update bridge_profiles set organization_id = $2::uuid where user_id = $1`,
+      [userId, organizationId],
+    );
+    await client.query(
+      `insert into bridge_organization_memberships
+        (organization_id, user_id, membership_role, status, created_by)
+       values ($1::uuid, $2, 'owner', 'active', $2)`,
+      [organizationId, userId],
+    );
+
+    // Exercise the newly supported membership roles against the real CHECK constraint.
+    for (const role of ["finance", "project_member", "read_only", "producer", "dit", "member"]) {
+      await client.query(
+        `update bridge_organization_memberships set membership_role = $1
+         where organization_id = $2::uuid and user_id = $3`,
+        [role, organizationId, userId],
+      );
+    }
+    await client.query(
+      `update bridge_organization_memberships set membership_role = 'owner'
+       where organization_id = $1::uuid and user_id = $2`,
+      [organizationId, userId],
+    );
+
+    const tokenHash = "a".repeat(64);
+    const inviteId = randomUUID();
+    const inviteEmail = "studio-invitee@example.test";
+    const expiresAt = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString();
+    await client.query(
+      `insert into bridge_studio_invites
+        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+       values ($1::uuid, $2::uuid, $3, 'project_member', $4, $5, $6)`,
+      [inviteId, organizationId, inviteEmail, tokenHash, userId, expiresAt],
+    );
+
+    let duplicatePendingInviteBlocked = false;
+    try {
+      await client.query(
+        `insert into bridge_studio_invites
+          (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+         values ($1::uuid, $2::uuid, $3, 'finance', $4, $5, $6)`,
+        [randomUUID(), organizationId, inviteEmail.toUpperCase(), "b".repeat(64), userId, expiresAt],
+      );
+    } catch (error) {
+      duplicatePendingInviteBlocked = error?.code === "23505";
+    }
+    await assert(duplicatePendingInviteBlocked, "duplicate pending Studio invitation was not blocked");
+
+    let ownerInviteBlocked = false;
+    try {
+      await client.query(
+        `insert into bridge_studio_invites
+          (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+         values ($1::uuid, $2::uuid, $3, 'owner', $4, $5, $6)`,
+        [randomUUID(), organizationId, "owner-escalation@example.test", "c".repeat(64), userId, expiresAt],
+      );
+    } catch (error) {
+      ownerInviteBlocked = error?.code === "23514";
+    }
+    await assert(ownerInviteBlocked, "Studio invitation constraint allowed self-assigned Owner role");
+
+    const acl = await client.query(`
+      select c.relrowsecurity as rls_enabled,
+        has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+        has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select
+      from pg_class c
+      where c.oid = 'public.bridge_studio_invites'::regclass
+    `);
+    await assert(acl.rows[0]?.rls_enabled === true, "Studio invitation table RLS is not enabled");
+    await assert(acl.rows[0]?.anon_select === false, "anon can read Studio invitation records");
+    await assert(acl.rows[0]?.authenticated_select === false, "authenticated browser role can read Studio invitation records");
+
+    const mediaPolicies = await client.query(`
+      select
+        to_regprocedure('private.bridge_can_read_media_asset(text,text)') is not null as helper_exists,
+        count(*) filter (
+          where schemaname = 'public'
+            and tablename = 'bridge_assets'
+            and policyname = 'bridge_assets_title_read'
+            and qual like '%bridge_can_read_media_asset%'
+        )::int as asset_policy_count,
+        count(*) filter (
+          where schemaname = 'public'
+            and tablename = 'bridge_asset_versions'
+            and policyname = 'bridge_asset_versions_title_read'
+            and qual like '%bridge_can_read_media_asset%'
+        )::int as version_policy_count
+      from pg_policies
+    `);
+    await assert(mediaPolicies.rows[0]?.helper_exists === true, "Studio media RLS helper is missing");
+    await assert(mediaPolicies.rows[0]?.asset_policy_count === 1, "bridge_assets role-scoped SELECT policy is missing");
+    await assert(mediaPolicies.rows[0]?.version_policy_count === 1, "bridge_asset_versions role-scoped SELECT policy is missing");
+
+    console.log(JSON.stringify({
+      stage: "studio_invitation_and_rls",
+      membership_roles: "passed",
+      invite_single_pending_per_email: "passed",
+      invite_owner_escalation_block: "passed",
+      invite_table_rls_and_acl: "passed",
+      media_policy_helper_and_bindings: "passed",
+    }));
+  } finally {
+    await client.query("rollback");
+  }
+}
+
 try {
+  await verifyStudioInviteSchema();
   const beforeProfiles = await scalar("select count(*)::int as value from bridge_profiles");
   const beforeLinks = await scalar("select count(*)::int as value from bridge_loop_identity_links");
   const beforeInvites = await scalar("select count(*)::int as value from bridge_invites");
