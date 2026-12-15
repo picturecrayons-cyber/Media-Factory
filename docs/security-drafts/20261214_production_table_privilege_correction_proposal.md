@@ -113,7 +113,7 @@ Rollback must be used only if a separately approved implementation is applied an
 ## 6. Required verification before any implementation approval
 
 1. Capture exact pre-change ACLs, owner, grants, RLS flags, and policy definitions for all three tables.
-2. Confirm the migration chain and source manifest are reconciled and the 106-migration disposable replay remains PASS.
+2. Confirm the migration chain and source manifest are reconciled and the 108-migration disposable replay remains PASS.
 3. Apply the proposed statements only in a disposable isolated database first.
 4. Assert the expected `has_table_privilege` matrix above.
 5. Assert all existing RLS policy names, commands, roles, USING expressions, and WITH CHECK expressions are unchanged.
