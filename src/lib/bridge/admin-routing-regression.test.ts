@@ -287,7 +287,7 @@ test("legacy Admin Workstation endpoints cannot bypass independent Legal finding
   assert.match(admin, /canReadQcReviewData\(actor\)/);
   assert.match(admin, /canReadLegal \? sql[\s\S]*from bridge_legal_cases/);
   assert.match(admin, /canReadQc \? sql[\s\S]*from bridge_qc_cases/);
-  assert.match(review, /decision: z\.enum\(\["ACCEPT", "PASS", "FAIL"\]\)/);
+  assert.match(admin, /decision: z\.enum\(\["ACCEPT", "PASS", "FAIL"\]\)/);
   assert.doesNotMatch(review, /title\.rights_review|bridge_legal_cases|LICENSING_READY/);
 });
 
