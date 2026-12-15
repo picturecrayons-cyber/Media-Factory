@@ -362,6 +362,10 @@ test("Studio dashboard reads are organization-scoped and finance/licensing data 
   assert.match(dashboard, /bridge_service_quotes/);
   assert.match(dashboard, /bridge_asset_versions/);
   assert.match(dashboard, /bridge_delivery_jobs/);
+  assert.match(dashboard, /loop_tvod_orders/);
+  assert.match(dashboard, /loop_user_tvod_entitlements/);
+  assert.match(dashboard, /loop_watch_progress/);
+  assert.match(overview, /data\.finance\.performance/);
   assert.doesNotMatch(dashboard, /cost_basis_paise|target_margin_percent|fulfillment_note|minimum_price_paise/);
   assert.match(route, /<StudioDashboardOverview actor=\{actor\} \/>/);
   assert.doesNotMatch(route, /comingSoonModules|Coming soon/);
