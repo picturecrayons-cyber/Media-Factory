@@ -266,6 +266,8 @@ test("Legal Reviewer records findings only; Super Admin performs final legal app
   assert.match(workflow, /data\.decision === "FINDING"[\s\S]{0,100}title\.rights_review/);
   assert.match(workflow, /title\.legal_final_approve/);
   assert.match(workflow, /Independent Legal Reviewer findings are required before Super Admin final approval/);
+  assert.match(workflow, /grantEvidence: grant\.evidence/);
+  assert.match(workflow, /evidence @>.*grantEvidence: grant\.evidence/);
   const approval = licensing.slice(licensing.indexOf("export async function approveDigitalLicense"), licensing.indexOf("export const approveBridgeDigitalLicense"));
   assert.match(approval, /title\.legal_final_approve/);
   assert.match(approval, /IN_REVIEW/);
