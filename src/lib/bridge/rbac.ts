@@ -2,10 +2,11 @@ import { type AccountType, type InternalRole, type Permission, type StudioMember
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
-  qc_reviewer: ["title.read_catalog", "title.qc_review", "asset.sign_download", "audit.read"],
+  qc_reviewer: ["title.read_catalog", "title.qc_review", "delivery.read", "asset.sign_download", "audit.read"],
   legal_reviewer: [
     "title.read_catalog",
     "title.rights_review",
+    "delivery.read",
     "asset.sign_download",
     "audit.read",
   ],
