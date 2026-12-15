@@ -155,7 +155,7 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 
 /** Server-side data scopes for sensitive workflow payloads. */
 export function canReadLegalReviewData(actor: Actor): boolean {
-  // Legal evidence is visible only to the designated independent Legal Reviewer.
+  // Legal evidence is visible to the designated Legal Reviewer and the separate final approver.
   return hasPermission(actor, "title.rights_review") || hasPermission(actor, "title.legal_final_approve");
 }
 
