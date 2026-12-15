@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { hasPermission } from "@/lib/bridge/rbac";
 import { cn } from "@/lib/cn";
 
 type NavItem = { to: string; label: string };
@@ -12,6 +13,10 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       { to: "/internal", label: "Operations" },
       { to: "/workspace", label: "Titles" },
     ];
+
+    if (hasPermission(actor, "finance.read")) {
+      items.push({ to: "/admin/finance", label: "Finance" });
+    }
 
     if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
       items.push(

@@ -53,6 +53,9 @@ function AdminBody({ actor }: { actor: any }) {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Commands</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
+            <Command href="/admin/pricing" title="Pricing Catalogue" detail="Approved references · Proposed inactive prices" />
+            <Command href="/admin/finance" title="Finance Reporting" detail="Collected Bridge ledger · Costs · Refunds · Payables" />
+            <Command href="/admin/pricing" title="Pricing Catalogue" detail="Approved references · Proposed inactive prices · Finance safeguards" />
             <Command href="/workspace" title="Production Titles" detail="Three production records" />
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />

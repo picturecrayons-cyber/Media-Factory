@@ -280,12 +280,15 @@ export const createServiceQuote = createServerFn({ method: "POST" })
         getCatalog(work.serviceCode),
       ]);
 
+      if (rate.cost_basis_paise === null) {
+        throw new Error("COST_BASIS_CONFIGURATION_REQUIRED:" + work.serviceCode);
+      }
       const quantity = quantityFor(catalog.pricing_method, work.quantity);
       const lineFinancials = calculateServiceLine({
         unitPricePaise: safeAmount(rate.base_price_paise),
         minimumPricePaise: safeAmount(rate.minimum_price_paise ?? 0),
         quantity,
-        costBasisPaise: safeAmount(rate.cost_basis_paise ?? 0),
+        costBasisPaise: safeAmount(rate.cost_basis_paise),
       });
       const unitPrice = safeAmount(rate.base_price_paise);
       const lineTotal = lineFinancials.lineTotalPaise;
