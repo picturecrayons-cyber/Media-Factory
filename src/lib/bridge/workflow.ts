@@ -132,6 +132,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
 
     const [finding] = await tx<{ id: string; evidence: unknown }>`select id,evidence from bridge_legal_cases
       where title_id=${data.titleId} and status in ('IN_REVIEW','ACTION_REQUIRED')
+        and evidence @> ${JSON.stringify([{ grantId: data.grantId }])}::jsonb
         and reviewed_by <> ${actor.userId}
       order by created_at desc limit 1 for update`;
     if (!finding) throw new Error("Independent Legal Reviewer findings are required before Super Admin final approval");
