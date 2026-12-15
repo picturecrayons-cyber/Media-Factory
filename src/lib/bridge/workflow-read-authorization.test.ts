@@ -138,7 +138,7 @@ test("workflow GET API isolates legal evidence and QC findings across public and
     { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
     { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, denied: false },
     { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, denied: false },
-    { name: "Super Admin", actor: superAdmin, titleId: "creator-title", legal: false, qc: false, denied: false },
+    { name: "Super Admin final approver", actor: superAdmin, titleId: "creator-title", legal: true, qc: false, denied: false },
   ] as const;
 
   for (const role of roles) {
