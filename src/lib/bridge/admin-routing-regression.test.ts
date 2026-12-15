@@ -329,6 +329,7 @@ test("Studio story-concept reads cannot bypass active organization membership th
   assert.match(concepts, /actor\.accountType === "studio" && Boolean\(actor\.organizationId\)/);
   assert.match(concepts, /t\.owner_organization_id = \$\{actor\.organizationId \?\? null\}::uuid/);
   assert.match(concepts, /m\.user_id = \$\{actor\.userId\}[\s\S]*m\.status = 'active'/);
+  assert.match(concepts, /owner_profile\.organization_id = \$\{actor\.organizationId \?\? null\}::uuid/);
   assert.doesNotMatch(concepts, /where t\.owner_user_id = \$\{actor\.userId\}\s+or/);
 });
 
@@ -385,6 +386,7 @@ test("Studio title lists cannot inherit historical Creator ownership by matching
   assert.match(titles, /accountType === "independent_creator"[\s\S]*owner_account_type = 'independent_creator'[\s\S]*owner_user_id = \$\{userId\}/);
   assert.match(titles, /t\.owner_account_type = 'studio'[\s\S]*t\.owner_organization_id = \$\{organizationId\}/);
   assert.match(titles, /m\.user_id = \$\{userId\}[\s\S]*m\.status = 'active'/);
+  assert.match(titles, /coalesce\(t\.owner_organization_id, owner_profile\.organization_id\)/);
   assert.doesNotMatch(titles, /where t\.owner_user_id = \$\{userId\}\s+or/);
 });
 
@@ -393,7 +395,7 @@ test("Delivery job and trace reads preserve Creator/Studio account and organizat
   const jobs = read("./delivery-jobs.ts");
   const traces = read("./delivery-traces.ts");
   assert.match(jobs, /actor\.accountType === "independent_creator" && !actor\.internalRole/);
-  assert.match(jobs, /t\.owner_account_type = 'studio'[\s\S]*t\.owner_organization_id = \$\{actor\.organizationId \?\? null\}::uuid[\s\S]*m\.status = 'active'/);
+  assert.match(jobs, /t\.owner_account_type = 'studio'[\s\S]*t\.owner_organization_id = \$\{actor\.organizationId \?\? null\}::uuid[\s\S]*owner_profile\.organization_id = \$\{actor\.organizationId \?\? null\}::uuid[\s\S]*m\.status = 'active'/);
   assert.match(traces, /const isCreatorOwner = !isInternal && actor\.accountType === "independent_creator"/);
   assert.match(traces, /const isStudioMember[\s\S]*actor\.accountType === "studio"/);
   assert.match(traces, /const canReadDestinations[\s\S]*studio\.licensing\.read/);
