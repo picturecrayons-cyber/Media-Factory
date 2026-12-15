@@ -6,6 +6,7 @@ import { StatusChip } from "@/components/bridge/status-rail";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { listTitles } from "@/lib/bridge/titles";
+import { listMyCreatorStatements } from "@/lib/bridge/creator-statements";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -25,6 +26,12 @@ function Creator() {
 }
 
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null } }) {
+  const statementsQ = useQuery({
+    queryKey: ["creator-statements", actor.userId],
+    queryFn: () => listMyCreatorStatements(),
+    staleTime: 30_000,
+    retry: 1,
+  });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
     queryFn: () => listTitles(),
@@ -196,9 +203,40 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
         <h2 className="mt-1 font-display text-xl font-semibold">Statements</h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
-          Earnings and downloadable statements appear only when verified creator-payable ledger and reconciliation data are connected. A title's licensing value is not the creator's payable amount.
+          These records show settlement allocations assigned to your Creator account. A title's licensing value or gross revenue is not your payable amount.
         </p>
-        <p className="mt-3 inline-flex rounded-full border border-line px-3 py-1.5 text-xs font-semibold text-muted">Statement feed not connected / not verified</p>
+        {statementsQ.isPending ? <p role="status" className="mt-4 text-sm text-muted">Loading your settlement statements…</p> : null}
+        {statementsQ.isError ? (
+          <div role="alert" className="mt-4 rounded-lg border border-line p-3 text-sm">
+            <p>Your statement records could not be verified. No financial figures are displayed.</p>
+            <button type="button" onClick={() => void statementsQ.refetch()} className="mt-2 font-semibold text-accent underline">Retry</button>
+          </div>
+        ) : null}
+        {!statementsQ.isPending && !statementsQ.isError && !(statementsQ.data?.statements.length) ? (
+          <p className="mt-4 rounded-lg border border-dashed border-line p-4 text-sm text-muted">
+            No creator settlement allocations are recorded for your account yet. Statements will appear when Finance assigns a settlement to your account.
+          </p>
+        ) : null}
+        {statementsQ.data?.statements.length ? (
+          <div className="mt-4 space-y-3">
+            {statementsQ.data.statements.map((statement) => (
+              <article key={statement.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3">
+                <div className="min-w-0">
+                  <p className="font-medium">{statement.titleName}</p>
+                  <p className="mt-1 text-xs text-muted">
+                    {statement.status.replaceAll("_", " ")} · {statement.paidAt ? `Paid ${formatDate(statement.paidAt)}` : `Recorded ${formatDate(statement.createdAt)}`}
+                  </p>
+                  <p className={`mt-1 text-xs ${statement.ledgerRecorded ? "text-muted" : "text-accent"}`}>
+                    {statement.ledgerRecorded ? "Ledger reconciliation recorded" : "Ledger reconciliation pending"}
+                  </p>
+                </div>
+                <p className="font-display text-lg font-semibold tabular-nums">
+                  {new Intl.NumberFormat("en-IN", { style: "currency", currency: statement.currency }).format(statement.amountPaise / 100)}
+                </p>
+              </article>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
