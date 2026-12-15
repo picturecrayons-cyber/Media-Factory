@@ -215,7 +215,6 @@ export function StudioDashboardOverview({ actor }: Props) {
                   <p className="mt-2 text-sm text-muted">{item.description}</p>
                   <p className="mt-2 text-sm font-semibold">
                     {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
-                    {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
                   </p>
                 </article>
               ))}
@@ -233,7 +232,6 @@ export function StudioDashboardOverview({ actor }: Props) {
                       <p className="mt-2 text-sm text-muted">{item.description}</p>
                       <p className="mt-2 text-sm font-semibold">
                         {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
-                        {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
                       </p>
                     </article>
                   ))}
