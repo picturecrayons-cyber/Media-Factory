@@ -192,6 +192,9 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
+        left join bridge_profiles owner_profile
+          on owner_profile.user_id = t.owner_user_id
+          and owner_profile.account_type = 'studio'
         where (
           (
             t.owner_account_type = 'independent_creator'
@@ -201,7 +204,13 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
           or (
             t.owner_account_type = 'studio'
             and ${actor.accountType === "studio" && Boolean(actor.organizationId)}
-            and t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+            and (
+              t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+              or (
+                t.owner_organization_id is null
+                and owner_profile.organization_id = ${actor.organizationId ?? null}::uuid
+              )
+            )
             and exists (
               select 1
               from bridge_organization_memberships m
