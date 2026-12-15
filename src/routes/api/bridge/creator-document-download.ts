@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { assertSameSiteRequest, CrossSiteRequestError } from "@/lib/auth/isolation.server";
 import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
 import { assertNotDevUser } from "@/lib/bridge/guards";
-import { canReadLegalReviewData, canReadTitle } from "@/lib/bridge/rbac";
+import { canReadCreatorDocument } from "@/lib/bridge/creator-document-access";
 import { requireVerifiedActor } from "@/lib/bridge/session";
 import type { TitleStatus } from "@/lib/bridge/types";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
@@ -92,27 +92,20 @@ export const Route = createFileRoute("/api/bridge/creator-document-download")({
             from public.bridge_titles where id = ${titleId} limit 1
           `;
           const title = titleRows[0];
-          if (!title || !canReadTitle(actor, {
-            ownerUserId: title.owner_user_id,
-            ownerAccountType: title.owner_account_type,
-            ownerOrganizationId: title.owner_organization_id,
-            status: title.status as TitleStatus,
-          })) return new Response(null, { status: 404 });
-
-          // Owners/collaborators may read their own linked evidence. Internal
-          // staff must hold the dedicated legal-review data permission; generic
-          // catalog, QC, finance, or viewer access is insufficient.
-          if (actor.internalRole) {
-            if (!canReadLegalReviewData(actor)) return new Response(null, { status: 403 });
-          } else {
-            const ownsDocument = document.owner_user_id === actor.userId;
-            const sameStudio = actor.accountType === "studio" &&
-              actor.organizationId &&
-              document.owner_account_type === "studio" &&
-              document.owner_organization_id === actor.organizationId &&
-              title.owner_organization_id === actor.organizationId;
-            if (!ownsDocument && !sameStudio) return new Response(null, { status: 404 });
-          }
+          if (!title || !canReadCreatorDocument(
+            actor,
+            {
+              ownerUserId: title.owner_user_id,
+              ownerAccountType: title.owner_account_type,
+              ownerOrganizationId: title.owner_organization_id,
+              status: title.status as TitleStatus,
+            },
+            {
+              ownerUserId: document.owner_user_id,
+              ownerAccountType: document.owner_account_type as "independent_creator" | "studio",
+              ownerOrganizationId: document.owner_organization_id,
+            },
+          )) return new Response(null, { status: 404 });
 
           const expectedBytes = Number(document.byte_size);
           if (!Number.isSafeInteger(expectedBytes) || expectedBytes <= 0 || expectedBytes > MAX_CREATOR_DOCUMENT_BYTES) {
