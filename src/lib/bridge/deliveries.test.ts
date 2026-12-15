@@ -9,6 +9,7 @@ import { readDeliveryTraces } from "./delivery-traces.ts";
 const packageA = "00000000-0000-0000-0000-000000000001";
 const packageB = "00000000-0000-0000-0000-000000000002";
 const packageOther = "00000000-0000-0000-0000-000000000003";
+const studioOrg = "00000000-0000-0000-0000-000000000099";
 const actor = (overrides: Partial<Actor> = {}): Actor => ({
   userId: "creator-a",
   emailVerified: true,
@@ -26,9 +27,16 @@ async function fixture() {
     create function bridge_current_user_id() returns text language sql as 'select null::text';
     create table bridge_titles (
       id text primary key, name text, language text, year integer,
-      owner_user_id text, updated_at timestamptz default now()
+      owner_user_id text, owner_account_type text, owner_organization_id uuid,
+      updated_at timestamptz default now()
     );
-    create table bridge_profiles (user_id text, organization_name text, display_name text);
+    create table bridge_profiles (
+      user_id text, organization_name text, display_name text,
+      account_type text, organization_id uuid
+    );
+    create table bridge_organization_memberships (
+      organization_id uuid, user_id text, status text
+    );
     create table bridge_rights_grants (
       id uuid primary key, territories jsonb, languages jsonb, media jsonb,
       window_start timestamptz, window_end timestamptz
@@ -36,6 +44,7 @@ async function fixture() {
     create table bridge_destination_packages (
       id uuid primary key, title_id text references bridge_titles(id) on delete cascade,
       destination text, readiness_state text, rights_grant_id uuid,
+      commercial_model text, distributor_exclusivity text, revenue_share_percent numeric,
       created_at timestamptz default now()
     );
     create table bridge_buyer_title_access (
@@ -49,9 +58,13 @@ async function fixture() {
     ),
   );
   await pg.exec(`
-    insert into bridge_titles(id,name,language,year,owner_user_id) values
-      ('a','Title A','Malayalam',2026,'creator-a'),
-      ('b','Title B','Malayalam',2026,'studio-b');
+    insert into bridge_titles(id,name,language,year,owner_user_id,owner_account_type,owner_organization_id) values
+      ('a','Title A','Malayalam',2026,'studio-b','independent_creator',null),
+      ('b','Title B','Malayalam',2026,'studio-b','studio','00000000-0000-0000-0000-000000000099');
+    insert into bridge_profiles(user_id,organization_name,display_name,account_type,organization_id)
+      values ('studio-b','Studio B','Studio B','studio','00000000-0000-0000-0000-000000000099');
+    insert into bridge_organization_memberships(organization_id,user_id,status)
+      values ('00000000-0000-0000-0000-000000000099','studio-b','active');
     insert into bridge_destination_packages(id,title_id,destination,readiness_state) values
       ('${packageA}','a','Buyer A','READY'),
       ('${packageB}','a','Buyer B','HOLD'),
@@ -114,17 +127,19 @@ describe("delivery trace authorization", () => {
     }
   });
 
-  it("returns delivery data but suppresses settlement payload for QC and legal roles", async () => {
+  it("returns basic delivery context to reviewers but gates destination terms by licensing permission", async () => {
     const { pg, sql } = await fixture();
     try {
-      for (const internalRole of ["qc_reviewer", "legal_reviewer"] as const) {
-        const { deliveries } = await readDeliveryTraces(actor({ internalRole }), async () => sql);
-        assert.equal(deliveries.length, 2);
-        assert.ok(deliveries.every((row) => row.settlementStatus === null));
-        const title = deliveries.find((row) => row.titleId === "a")!;
-        assert.deepEqual(title.destinations.map((d) => d.buyer).sort(), ["Buyer A", "Buyer B"]);
-        assert.equal(title.investorCount, 1);
-      }
+      const qcDeliveries = (await readDeliveryTraces(actor({ internalRole: "qc_reviewer" }), async () => sql)).deliveries;
+      const legalDeliveries = (await readDeliveryTraces(actor({ internalRole: "legal_reviewer" }), async () => sql)).deliveries;
+      assert.equal(qcDeliveries.length, 2);
+      assert.ok(qcDeliveries.every((row) => row.settlementStatus === null));
+      assert.ok(qcDeliveries.every((row) => row.destinations.length === 0));
+      assert.equal(legalDeliveries.length, 2);
+      assert.ok(legalDeliveries.every((row) => row.settlementStatus === null));
+      const title = legalDeliveries.find((row) => row.titleId === "a")!;
+      assert.deepEqual(title.destinations.map((d) => d.buyer).sort(), ["Buyer A", "Buyer B"]);
+      assert.equal(title.investorCount, 1);
     } finally {
       await pg.close();
     }
@@ -149,20 +164,37 @@ describe("delivery trace authorization", () => {
   it("scopes creator/studio delivery and finance traces to their own titles", async () => {
     const { pg, sql } = await fixture();
     try {
-      for (const [userId, accountType, titleId, status] of [
-        ["creator-a", "independent_creator", "a", "SETTLED"],
-        ["studio-b", "studio", "b", "ON_HOLD"],
-      ] as const) {
-        const { deliveries } = await readDeliveryTraces(
-          actor({ userId, accountType }),
-          async () => sql,
-        );
-        assert.deepEqual(
-          deliveries.map((row) => row.titleId),
-          [titleId],
-        );
-        assert.equal(deliveries[0].settlementStatus, status);
-      }
+      const creatorDeliveries = await readDeliveryTraces(
+        actor({ userId: "studio-b", accountType: "independent_creator" }),
+        async () => sql,
+      );
+      assert.deepEqual(creatorDeliveries.deliveries.map((row) => row.titleId), ["a"]);
+      assert.equal(creatorDeliveries.deliveries[0].settlementStatus, "SETTLED");
+
+      const studioOwner = await readDeliveryTraces(
+        actor({ userId: "studio-b", accountType: "studio", organizationId: studioOrg, membershipRole: "owner" }),
+        async () => sql,
+      );
+      assert.deepEqual(studioOwner.deliveries.map((row) => row.titleId), ["b"]);
+      assert.equal(studioOwner.deliveries[0].settlementStatus, "ON_HOLD");
+      assert.equal(studioOwner.deliveries[0].destinations.length, 1);
+
+      const studioProjectMember = await readDeliveryTraces(
+        actor({ userId: "studio-b", accountType: "studio", organizationId: studioOrg, membershipRole: "project_member" }),
+        async () => sql,
+      );
+      assert.deepEqual(studioProjectMember.deliveries.map((row) => row.titleId), ["b"]);
+      assert.equal(studioProjectMember.deliveries[0].settlementStatus, null);
+      assert.deepEqual(studioProjectMember.deliveries[0].destinations, []);
+
+      const studioFinance = await readDeliveryTraces(
+        actor({ userId: "studio-b", accountType: "studio", organizationId: studioOrg, membershipRole: "finance" }),
+        async () => sql,
+      );
+      assert.deepEqual(studioFinance.deliveries.map((row) => row.titleId), ["b"]);
+      assert.equal(studioFinance.deliveries[0].settlementStatus, "ON_HOLD");
+      assert.equal(studioFinance.deliveries[0].destinations.length, 1);
+
       assert.deepEqual(
         (await readDeliveryTraces(actor({ userId: "unrelated" }), async () => sql)).deliveries,
         [],
