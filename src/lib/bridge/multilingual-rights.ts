@@ -78,13 +78,25 @@ export const listLanguageRights = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (actor.accountType === "studio" && !hasPermission(actor, "studio.licensing.read")) throw new Error("Not found");
+    if (
+      actor.accountType !== "studio" &&
+      !["title.license", "title.rights_review", "title.legal_final_approve"].some((permission) =>
+        hasPermission(actor, permission as Parameters<typeof hasPermission>[1]),
+      )
+    ) throw new Error("Not found");
     const sql = await getSql();
     const rows = await sql<LanguageRightRow>`
-      select id, title_id, language, right_type, territories, media, window_start, window_end,
-             exclusivity, asking_price_paise, evidence, status
-      from bridge_language_rights
-      where title_id = ${data.titleId}
-      order by language, right_type
+      select lr.id, lr.title_id, lr.language, lr.right_type, lr.territories, lr.media, lr.window_start, lr.window_end,
+             lr.exclusivity, lr.asking_price_paise, lr.evidence, lr.status,
+             (select lc.status from bridge_legal_cases lc
+               where lc.title_id = lr.title_id
+                 and lc.status in ('IN_REVIEW','ACTION_REQUIRED','APPROVED','REJECTED')
+                 and lc.evidence @> jsonb_build_array(jsonb_build_object('languageRightId', lr.id))
+               order by lc.created_at desc limit 1) as legal_review_status
+      from bridge_language_rights lr
+      where lr.title_id = ${data.titleId}
+      order by lr.language, lr.right_type
     `;
     return { rights: rows.map(mapRight) };
   });
@@ -425,6 +437,4 @@ export const approveLanguageRight = createServerFn({ method: "POST" })
       }, tx);
     });
     return { rightId: right.id, status: data.decision === "APPROVE" ? "VALID" as const : "REVOKED" as const };
-  });
-    return { rightId: data.rightId, status: "VALID" as const };
   });
