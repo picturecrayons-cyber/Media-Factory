@@ -109,6 +109,8 @@ export const PERMISSIONS = [
   "entitlement.read_own",
   "finance.read",
   "studio.finance.read",
+  "studio.production.read",
+  "studio.services.read",
   "studio.licensing.read",
   "studio.licensing.manage",
   "story_concept.curate",
