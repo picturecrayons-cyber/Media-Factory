@@ -159,7 +159,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     <section id="release-preflight" className="scroll-mt-6 space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
-        <span className="text-[11px] text-muted">Read-only · No publication changes</span>
+        <span className="text-[11px] text-muted">Read-only preflight · separate Super Admin authorization</span>
       </div>
       {releaseTitles.map((title) => {
         const result = results[title.id];
