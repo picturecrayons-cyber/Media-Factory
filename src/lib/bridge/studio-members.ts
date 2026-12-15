@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { requireVerifiedActor, loadActor } from "./session";
 import { getSql } from "@/lib/db";
@@ -128,7 +128,7 @@ export const createStudioMemberInvite = createServerFn({ method: "POST" })
     if (!organization[0]) throw new Error("Active Studio organization not found");
 
     const { token, hash } = studioInviteToken();
-    const inviteId = randomBytes(16).toString("hex");
+    const inviteId = randomUUID();
     await sql`
       insert into bridge_studio_invites
         (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
