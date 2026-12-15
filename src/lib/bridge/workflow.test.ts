@@ -187,8 +187,18 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       f.review(tx, legal, {
         titleId: "title-123",
         stage: "LEGAL",
+        decision: "FINDING",
+        note: "Independent Legal Reviewer records documentary findings",
+        grantId: saved.grantId,
+      }),
+    );
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) =>
+      f.review(tx, superAdmin, {
+        titleId: "title-123",
+        stage: "LEGAL",
         decision: "APPROVE",
-        note: "Ownership and agreement verified",
+        note: "Super Admin final approval after Legal findings",
         grantId: saved.grantId,
       }),
     );
@@ -349,7 +359,7 @@ test("verified Super Admin performs final approval only after independent QC and
     );
     assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
     assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 4);
   } finally {
     await f.db.close();
   }
