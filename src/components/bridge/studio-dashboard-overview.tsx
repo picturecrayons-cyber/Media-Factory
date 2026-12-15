@@ -5,11 +5,11 @@ import type { BridgeActor } from "@/lib/bridge/session";
 
 type Props = { actor: BridgeActor };
 
-function money(paise: number | string | null | undefined): string {
+function money(paise: number | string | null | undefined, currency = "INR"): string {
   if (paise == null || !Number.isFinite(Number(paise))) return "Not available";
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency: "INR",
+    currency,
     maximumFractionDigits: 2,
   }).format(Number(paise) / 100);
 }
@@ -261,7 +261,7 @@ export function StudioDashboardOverview({ actor }: Props) {
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">Quotes</p>
                 {data.services.quotes.length ? data.services.quotes.slice(0, 8).map((item) => (
                   <div key={item.id} className="flex items-start justify-between gap-3 border-b border-line py-2">
-                    <div><p className="text-sm font-medium">{item.quote_number} · {item.title_name}</p><p className="text-xs text-muted">{money(item.total_paise)} · {date(item.created_at)}</p></div>
+                    <div><p className="text-sm font-medium">{item.quote_number} · {item.title_name}</p><p className="text-xs text-muted">{money(item.total_paise, item.currency)} · {date(item.created_at)}</p></div>
                     <Status value={item.status} />
                   </div>
                 )) : <p className="mt-1 text-sm text-muted">No service quotes.</p>}
@@ -270,7 +270,7 @@ export function StudioDashboardOverview({ actor }: Props) {
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">Orders</p>
                 {data.services.orders.length ? data.services.orders.slice(0, 8).map((item) => (
                   <div key={item.id} className="flex items-start justify-between gap-3 border-b border-line py-2">
-                    <div><p className="text-sm font-medium">{item.title_name}</p><p className="text-xs text-muted">{money(item.amount_paise)} · {date(item.created_at)}</p></div>
+                    <div><p className="text-sm font-medium">{item.title_name}</p><p className="text-xs text-muted">{money(item.amount_paise, item.currency)} · {date(item.created_at)}</p></div>
                     <Status value={item.status} />
                   </div>
                 )) : <p className="mt-1 text-sm text-muted">No service orders.</p>}
