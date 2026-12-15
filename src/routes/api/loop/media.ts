@@ -5,6 +5,7 @@ import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { bridgeEnv } from "@/lib/bridge/env";
 import { validateLoopCommercialTerms } from "@/lib/bridge/loop-commercial-terms";
+import { rewriteLoopHlsPlaylist } from "@/lib/bridge/loop-hls";
 import {
   isLoopCatalogManifestConsistent,
   isLoopManifestBoundToPublication,
@@ -12,12 +13,13 @@ import {
   resolveLoopManifestAsset,
 } from "@/lib/bridge/loop-manifest";
 
-type MediaRole = "MASTER" | "POSTER" | "TRAILER";
+type MediaRole = "MASTER" | "POSTER" | "TRAILER" | "HLS";
 
 type MediaRequest = {
   loopTitleId: string;
   bridgeTitleId: string;
   role: MediaRole;
+  resourceId?: string;
   userId: string | null;
   territory: string;
 };
@@ -29,7 +31,7 @@ function covers(values: unknown, expected: string, wildcards: string[] = []) {
 }
 
 function safeRole(value: unknown): value is MediaRole {
-  return value === "MASTER" || value === "POSTER" || value === "TRAILER";
+  return value === "MASTER" || value === "POSTER" || value === "TRAILER" || value === "HLS";
 }
 
 export const Route = createFileRoute("/api/loop/media")({
@@ -56,7 +58,8 @@ export const Route = createFileRoute("/api/loop/media")({
           !input || typeof input.loopTitleId !== "string" || input.loopTitleId.length > 128 ||
           typeof input.bridgeTitleId !== "string" || input.bridgeTitleId.length > 128 ||
           !safeRole(input.role) || !/^[A-Z]{2}$/.test(input.territory) ||
-          (input.role === "MASTER" && (typeof input.userId !== "string" || !input.userId))
+          (input.role === "HLS" && (typeof input.resourceId !== "string" || !/^(master|[A-Za-z0-9_-]{1,128})$/.test(input.resourceId))) ||
+          ((input.role === "MASTER" || input.role === "HLS") && (typeof input.userId !== "string" || !input.userId))
         ) {
           return Response.json({ error: "Invalid media request" }, { status: 400 });
         }
@@ -230,7 +233,14 @@ export const Route = createFileRoute("/api/loop/media")({
             destinationPackage?.consumer_metadata,
             destinationPackage?.asset_version_ids,
           );
-          const manifestAsset = resolveLoopManifestAsset(manifest, input.role);
+          const manifestAsset = input.role === "HLS" ? null : resolveLoopManifestAsset(manifest, input.role);
+          const hlsResource = input.role === "HLS"
+            ? manifest?.hlsPackage?.resources.find((resource) =>
+                resource.assetVersionId === (input.resourceId === "master"
+                  ? manifest.hlsPackage?.resources.find((item) => item.path === manifest.hlsPackage?.masterPlaylistPath)?.assetVersionId
+                  : input.resourceId),
+              ) ?? null
+            : null;
           const manifestBound = isLoopManifestBoundToPublication(manifest, {
             titleId: input.bridgeTitleId,
             loopTitleId: input.loopTitleId,
@@ -244,11 +254,11 @@ export const Route = createFileRoute("/api/loop/media")({
           });
           const publicationManifestConsistent = isLoopCatalogManifestConsistent(publication.publication_metadata, manifest);
           const catalogManifestConsistent = isLoopCatalogManifestConsistent(publication.loop_metadata, manifest);
-          const qcCase = manifestAsset ? await sql<{ id: string }>`
+          const qcCase = requestedAsset ? await sql<{ id: string }>`
             select id from bridge_qc_cases
-            where id = ${manifestAsset.qcCaseId}
+            where id = ${requestedAsset.qcCaseId}
               and title_id = ${input.bridgeTitleId}
-              and asset_version_id = ${manifestAsset.assetVersionId}
+              and asset_version_id = ${requestedAsset.assetVersionId}
               and status = 'PASSED' and reviewed_by is not null and reviewed_at is not null
             limit 1
           ` : [];
@@ -303,7 +313,7 @@ export const Route = createFileRoute("/api/loop/media")({
             !licenseValid || !destinationPackage ||
             !["AUTHORIZED", "DELIVERED"].includes(destinationPackage.readiness_state) ||
             !destinationPackage.authorized_by || !destinationPackage.authorized_at ||
-            !manifest || !manifestAsset || !manifestBound ||
+            !manifest || (input.role === "HLS" ? !hlsResource : !manifestAsset) || !manifestBound ||
             !publicationManifestConsistent || !catalogManifestConsistent || !qcCase[0]?.id || !legal[0]?.ok ||
             !evidence[0]?.agreement_ok || !evidence[0]?.ownership_ok ||
             gates[0]?.ott_preparation_status !== "READY" ||
@@ -312,7 +322,7 @@ export const Route = createFileRoute("/api/loop/media")({
             gates[0]?.delivery_status !== "READY"
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
 
-          if (input.role === "MASTER") {
+          if (input.role === "MASTER" || input.role === "HLS") {
             const identities = await sql<{ bridge_user_id: string }>`
               select bridge_user_id from bridge_loop_identity_links
               where auth_user_id = ${input.userId}::uuid and verified_at is not null
@@ -353,7 +363,8 @@ export const Route = createFileRoute("/api/loop/media")({
             legal_hold: boolean;
             commercial_hold: boolean;
           };
-          if (!manifestAsset) return Response.json({ error: "Requested role is not present in the authorized Loop manifest" }, { status: 404 });
+          const requestedAsset = input.role === "HLS" ? hlsResource : manifestAsset;
+          if (!requestedAsset) return Response.json({ error: "Requested media resource is not present in the authorized Loop manifest" }, { status: 404 });
           const assetRows = await sql<AssetRow>`
             select v.id as asset_version_id,v.asset_group,v.asset_type,v.version,v.s3_key,
                    v.checksum_sha256,a.checksum_sha256 as storage_checksum_sha256,
@@ -377,19 +388,20 @@ export const Route = createFileRoute("/api/loop/media")({
           const bucket = bridgeEnv.ociBucket();
           const checksum = asset?.checksum_sha256 || "";
           const expectedKey = input.role === "MASTER" ? publication.master_key :
-            input.role === "POSTER" ? publication.poster_key : null;
+            input.role === "POSTER" ? publication.poster_key : input.role === "HLS" ? asset?.s3_key : null;
           const expectedGroup = input.role === "POSTER" ? "ARTWORK" : "VIDEO";
           const objectKey = asset?.verified_object_key;
           if (
             !asset || !bucket || asset.asset_version_id !== manifestAsset.assetVersionId ||
             asset.asset_group !== expectedGroup || !expectedKey || asset.s3_key !== expectedKey ||
-            asset.version !== manifestAsset.version ||
-            checksum.toLowerCase() !== manifestAsset.sha256 ||
-            Number(asset.byte_size) !== manifestAsset.byteSize ||
+            asset.version !== requestedAsset.version ||
+            checksum.toLowerCase() !== requestedAsset.sha256 ||
+            Number(asset.byte_size) !== requestedAsset.byteSize ||
             !/^[a-f0-9]{64}$/i.test(checksum) ||
             !Number.isSafeInteger(Number(asset.byte_size)) || Number(asset.byte_size) <= 0 ||
             asset.storage_provider !== "OCI" || asset.storage_bucket !== bucket ||
             asset.verified_object_key !== asset.s3_key || !asset.storage_verified_at ||
+            (input.role === "HLS" && (asset.content_type || "").split(";")[0].trim().toLowerCase() !== hlsResource?.contentType) ||
             asset.storage_checksum_sha256?.toLowerCase() !== checksum.toLowerCase() ||
             Number(asset.storage_byte_size) !== Number(asset.byte_size) ||
             String(asset.storage_business_state).toUpperCase() !== "ACTIVE" ||
@@ -407,6 +419,27 @@ export const Route = createFileRoute("/api/loop/media")({
           if (!expectedType || upstreamType !== expectedType) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
+          }
+          if (input.role === "HLS" && hlsResource?.kind === "PLAYLIST") {
+            const source = await upstream.text();
+            const rewritten = manifest?.hlsPackage
+              ? rewriteLoopHlsPlaylist(
+                  source,
+                  hlsResource.path,
+                  manifest.hlsPackage,
+                  (assetVersionId) => `__BRIDGE_HLS_RESOURCE__/${assetVersionId}`,
+                )
+              : null;
+            if (!rewritten) return Response.json({ error: "HLS playlist references an unapproved package resource" }, { status: 502 });
+            return new Response(rewritten, {
+              status: 200,
+              headers: {
+                "Content-Type": "application/vnd.apple.mpegurl",
+                "Cache-Control": "private, no-store",
+                "Vary": "Authorization",
+                "X-Content-Type-Options": "nosniff",
+              },
+            });
           }
           const headers = new Headers({
             "Content-Type": upstreamType,
