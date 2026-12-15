@@ -393,6 +393,91 @@ export const completeOnboarding = createServerFn({ method: "POST" })
     return { home: workspaceHome(actor), profile: actor };
   });
 
+
+export const completeStudioInviteOnboarding = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    displayName: z.string().min(1).max(80),
+    token: z.string().min(32).max(256),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    if (!context.emailConfirmedAt || !context.userEmail) {
+      throw new Error("Confirm the invited email before joining the Studio.");
+    }
+    const existing = await loadActor(context.userId);
+    if (existing) {
+      throw new Error("This account already has a Bridge profile. Sign in and accept the invitation from the Studio member desk.");
+    }
+    const email = context.userEmail.trim().toLowerCase();
+    const hash = createHash("sha256").update(data.token).digest("hex");
+    const sql = await getSql();
+    const joined = await sql.transaction(async (tx) => {
+      const invites = await tx<{
+        id: string; organization_id: string; email: string; membership_role: string;
+        invited_by: string; expires_at: string | Date; accepted_at: string | null; revoked_at: string | null;
+      }>`
+        select id, organization_id::text as organization_id, email, membership_role,
+          invited_by, expires_at, accepted_at, revoked_at
+        from bridge_studio_invites
+        where token_hash = ${hash}
+        for update
+      `;
+      const invite = invites[0];
+      if (!invite || invite.accepted_at || invite.revoked_at || new Date(invite.expires_at) <= new Date()) {
+        throw new Error("Studio invitation is invalid, expired, or already used");
+      }
+      if (invite.email.trim().toLowerCase() !== email) {
+        throw new Error("Invitation email does not match the confirmed account");
+      }
+      const organizations = await tx<{ legal_name: string }>`
+        select legal_name from bridge_organizations
+        where id = ${invite.organization_id}::uuid and status = 'active'
+        limit 1
+      `;
+      if (!organizations[0]) throw new Error("Inviting Studio organization is not active");
+      const emailOwner = await tx<{ user_id: string }>`
+        select user_id from bridge_profiles where lower(email) = lower(${email}) limit 1
+      `;
+      if (emailOwner[0]) throw new Error(ONBOARDING_EMAIL_CONFLICT_MESSAGE);
+
+      await tx`
+        insert into bridge_profiles (
+          user_id, email, display_name, account_type, organization_name,
+          internal_role, email_verified, organization_id
+        ) values (
+          ${context.userId}, ${email}, ${data.displayName.trim()}, 'studio',
+          ${organizations[0].legal_name}, null, true, ${invite.organization_id}::uuid
+        )
+      `;
+      await tx`
+        insert into bridge_organization_memberships
+          (organization_id, user_id, membership_role, status, created_by)
+        values (
+          ${invite.organization_id}::uuid, ${context.userId},
+          ${invite.membership_role}, 'active', ${invite.invited_by}
+        )
+      `;
+      await tx`
+        update bridge_studio_invites set accepted_at = now()
+        where id = ${invite.id}::uuid and accepted_at is null and revoked_at is null
+      `;
+      await persistSupabaseIdentityLink(tx, context.userId, context.userId);
+      return { inviteId: invite.id, organizationId: invite.organization_id, role: invite.membership_role };
+    });
+
+    await writeAudit({
+      actorUserId: context.userId,
+      action: "studio.member_invitation_accepted",
+      entityType: "bridge_studio_invite",
+      entityId: joined.inviteId,
+      metadata: { organizationId: joined.organizationId, role: joined.role },
+    });
+    const profile = await loadActor(context.userId);
+    if (!profile) throw new Error("Studio profile creation failed");
+    return { profile, home: workspaceHome(profile) };
+  });
+
 export const requestEmailVerification = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
