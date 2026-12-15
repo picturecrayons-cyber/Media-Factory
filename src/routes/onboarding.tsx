@@ -243,6 +243,7 @@ function Onboarding() {
     try {
       if (studioInviteToken) {
         await completeStudioInviteOnboarding({ data: { displayName: displayName.trim(), token: studioInviteToken } });
+        await sessionQ.refetch();
         try { localStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
         void navigate({ to: "/studio", replace: true });
         return;
