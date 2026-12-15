@@ -98,6 +98,7 @@ export async function verifyDistributionPreflight(
     status: string;
     language: string;
     owner_user_id: string;
+    owner_organization_id: string | null;
     master_key: string | null;
     poster_key: string | null;
     synopsis: string;
@@ -105,7 +106,7 @@ export async function verifyDistributionPreflight(
     runtime_minutes: number | null;
     content_type: string | null;
   }>`
-    select id, slug, name, status, language, owner_user_id, master_key, poster_key, synopsis, year, runtime_minutes, content_type
+    select id, slug, name, status, language, owner_user_id, owner_organization_id, master_key, poster_key, synopsis, year, runtime_minutes, content_type
     from bridge_titles
     where id = ${titleId}
     limit 1
