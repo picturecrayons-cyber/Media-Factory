@@ -254,6 +254,7 @@ export const Route = createFileRoute("/api/loop/media")({
           });
           const publicationManifestConsistent = isLoopCatalogManifestConsistent(publication.publication_metadata, manifest);
           const catalogManifestConsistent = isLoopCatalogManifestConsistent(publication.loop_metadata, manifest);
+          const requestedAsset = input.role === "HLS" ? hlsResource : manifestAsset;
           const qcCase = requestedAsset ? await sql<{ id: string }>`
             select id from bridge_qc_cases
             where id = ${requestedAsset.qcCaseId}
@@ -363,7 +364,6 @@ export const Route = createFileRoute("/api/loop/media")({
             legal_hold: boolean;
             commercial_hold: boolean;
           };
-          const requestedAsset = input.role === "HLS" ? hlsResource : manifestAsset;
           if (!requestedAsset) return Response.json({ error: "Requested media resource is not present in the authorized Loop manifest" }, { status: 404 });
           const assetRows = await sql<AssetRow>`
             select v.id as asset_version_id,v.asset_group,v.asset_type,v.version,v.s3_key,
@@ -380,7 +380,7 @@ export const Route = createFileRoute("/api/loop/media")({
               where a.title_id=v.title_id and a.s3_key=v.s3_key
               order by a.created_at desc limit 1
             ) a on true
-            where v.id = ${manifestAsset.assetVersionId}
+            where v.id = ${requestedAsset.assetVersionId}
               and v.title_id = ${input.bridgeTitleId}
             limit 1
           `;
@@ -392,7 +392,7 @@ export const Route = createFileRoute("/api/loop/media")({
           const expectedGroup = input.role === "POSTER" ? "ARTWORK" : "VIDEO";
           const objectKey = asset?.verified_object_key;
           if (
-            !asset || !bucket || asset.asset_version_id !== manifestAsset.assetVersionId ||
+            !asset || !bucket || asset.asset_version_id !== requestedAsset.assetVersionId ||
             asset.asset_group !== expectedGroup || !expectedKey || asset.s3_key !== expectedKey ||
             asset.version !== requestedAsset.version ||
             checksum.toLowerCase() !== requestedAsset.sha256 ||
