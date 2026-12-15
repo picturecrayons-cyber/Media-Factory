@@ -51,6 +51,7 @@ describe("Creator Document download access policy", () => {
     assert.equal(canReadCreatorDocument(actor("studio-owner", "studio", null, "org-1"), jananam, {
       ...evidence,
       ownerUserId: "unrelated-owner",
+      ownerOrganizationId: "org-2",
     }), false);
   });
 });
