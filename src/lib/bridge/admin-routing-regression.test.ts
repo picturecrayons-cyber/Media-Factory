@@ -135,3 +135,8 @@ test("internal invitations cannot create privileged staff roles inside public Sa
   assert.match(profiles, /Internal staff invites must use the internal staff workspace account type/);
   assert.match(profiles, /assertPermission\(actor, "users\.invite_internal"\)/);
 });
+
+test("Studio title revenue is gated by finance-capable membership rather than basic title read", () => {
+  const workflow = read("./workflow.ts");
+  assert.match(workflow, /canOperateOnTitle\(actor, title, "delivery\.read_finance", "finance\.read"\)/);
+});
