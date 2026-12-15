@@ -31,6 +31,7 @@ type ConceptRow = {
   target_platforms: string[] | null;
   curation_status: string;
   admin_notes: string | null;
+  creator_feedback: string | null;
   introduced_to_buyers_at: string | Date | null;
   created_at: string | Date;
   updated_at: string | Date;
@@ -41,7 +42,7 @@ function asIso(v: string | Date | null | undefined): string | null {
   return v instanceof Date ? v.toISOString() : String(v);
 }
 
-function mapConcept(r: ConceptRow): StoryConceptSubmission {
+function mapConcept(r: ConceptRow, includeInternalNotes = false): StoryConceptSubmission {
   return {
     id: r.id,
     title_id: r.title_id,
@@ -53,7 +54,8 @@ function mapConcept(r: ConceptRow): StoryConceptSubmission {
     estimated_budget_range: r.estimated_budget_range,
     target_platforms: r.target_platforms ?? [],
     curation_status: r.curation_status as CurationStatus,
-    admin_notes: r.admin_notes,
+    admin_notes: includeInternalNotes ? r.admin_notes : null,
+    creator_feedback: r.creator_feedback ?? null,
     introduced_to_buyers_at: asIso(r.introduced_to_buyers_at),
     created_at: asIso(r.created_at) ?? "",
     updated_at: asIso(r.updated_at) ?? "",
@@ -189,7 +191,10 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
 
     try {
       const rows = await sql<ConceptRow & { title_name: string }>`
-        select c.*, t.name as title_name
+        select c.id, c.title_id, c.logline, c.synopsis, c.treatment_url, c.screenplay_url,
+          c.genre, c.estimated_budget_range, c.target_platforms, c.curation_status,
+          null::text as admin_notes, c.creator_feedback, c.introduced_to_buyers_at,
+          c.created_at, c.updated_at, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
         where t.owner_user_id = ${actor.userId}
@@ -237,7 +242,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
 
       return {
         concepts: rows.map((r) => ({
-          ...mapConcept(r),
+          ...mapConcept(r, true),
           titleName: r.title_name,
           ownerUserId: r.owner_user_id,
         })),
@@ -254,12 +259,17 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
       id: z.string().uuid(),
       status: z.enum(["PENDING", "UNDER_REVIEW", "APPROVED", "REJECTED", "INTRODUCED_TO_BUYERS"]),
       adminNotes: z.string().max(2000).optional(),
+      creatorFeedback: z.string().trim().min(10).max(2000).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     requireCurationStaff(actor);
+
+    if (data.status === "REJECTED" && !data.creatorFeedback?.trim()) {
+      throw new Error("Add clear creator-visible feedback before rejecting this concept.");
+    }
 
     const sql = await getSql();
     try {
@@ -279,7 +289,8 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
         update bridge_story_concept_submissions
         set
           curation_status = ${data.status},
-          admin_notes = ${data.adminNotes ?? null},
+          admin_notes = coalesce(${data.adminNotes ?? null}, admin_notes),
+          creator_feedback = case when ${data.status} = 'REJECTED' then ${data.creatorFeedback ?? null} else creator_feedback end,
           updated_at = now(),
           introduced_to_buyers_at = case
             when ${data.status} = 'INTRODUCED_TO_BUYERS' then coalesce(introduced_to_buyers_at, now())
