@@ -5,7 +5,24 @@ import { requireVerifiedActor } from "./session";
 import { hasPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 
-type CountRow = { status: string; count: number };
+type TitleLicenseDetailRow = {
+  id: string; title_id: string; title_name: string; status: string; scope: string;
+  exclusivity: string; revenue_share_percent: number | string | null; term_years: number | null;
+  effective_at: string | Date | null; expires_at: string | Date | null;
+  owner_accepted_at: string | Date | null; agreement_version: string;
+  rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
+};
+type LanguageRightDetailRow = {
+  id: string; title_id: string; title_name: string; language_code: string;
+  rights_type: string; territories: unknown; exploitation_models: unknown;
+  status: string; window_start: string | Date | null; window_end: string | Date | null;
+};
+type LicensePackageDetailRow = {
+  id: string; title_id: string; title_name: string; name: string;
+  territories: unknown; media: unknown; window_start: string | Date | null;
+  window_end: string | Date | null; exclusivity: string; price_paise: number | string | null;
+  status: string; delivery_status: string;
+};
 type StudioTitleRow = {
   id: string;
   name: string;
@@ -244,31 +261,55 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
     const canReadLicensing = hasPermission(actor, "studio.licensing.read");
     const licensing = canReadLicensing && titleIds.length
       ? await Promise.all([
-          sql<CountRow>`
-            select status, count(*)::int as count
-            from bridge_title_licenses
-            where title_id = any(${titleIds}::text[])
-            group by status
-            order by status
+          sql<TitleLicenseDetailRow>`
+            select l.id, l.title_id, t.name as title_name, l.status, l.scope,
+              l.exclusivity, l.revenue_share_percent, l.term_years,
+              l.effective_at, l.expires_at, l.owner_accepted_at,
+              l.agreement_version, l.rights_owner_share_percent,
+              l.distributor_share_percent
+            from bridge_title_licenses l
+            join bridge_titles t on t.id = l.title_id
+            where l.title_id = any(${titleIds}::text[])
+            order by l.created_at desc
+            limit 100
           `,
-          sql<CountRow>`
-            select status, count(*)::int as count
-            from bridge_language_rights
-            where title_id = any(${titleIds}::text[])
-            group by status
-            order by status
+          sql<LanguageRightDetailRow>`
+            select r.id, r.title_id, t.name as title_name, r.language_code,
+              r.rights_type, r.territories, r.exploitation_models, r.status,
+              r.window_start, r.window_end
+            from bridge_language_rights r
+            join bridge_titles t on t.id = r.title_id
+            where r.title_id = any(${titleIds}::text[])
+            order by r.updated_at desc
+            limit 100
           `,
-          sql<CountRow>`
-            select status, count(*)::int as count
-            from bridge_license_packages
-            where title_id = any(${titleIds}::text[])
-            group by status
-            order by status
+          sql<LicensePackageDetailRow>`
+            select p.id, p.title_id, t.name as title_name, p.name,
+              p.territories, p.media, p.window_start, p.window_end,
+              p.exclusivity, p.price_paise, p.status, p.delivery_status
+            from bridge_license_packages p
+            join bridge_titles t on t.id = p.title_id
+            where p.title_id = any(${titleIds}::text[])
+            order by p.updated_at desc
+            limit 100
           `,
         ]).then(([titleLicenses, languageRights, packages]) => ({
-          titleLicenses,
-          languageRights,
-          packages,
+          titleLicenses: titleLicenses.map((row) => ({
+            ...row,
+            effective_at: iso(row.effective_at),
+            expires_at: iso(row.expires_at),
+            owner_accepted_at: iso(row.owner_accepted_at),
+          })),
+          languageRights: languageRights.map((row) => ({
+            ...row,
+            window_start: iso(row.window_start),
+            window_end: iso(row.window_end),
+          })),
+          packages: packages.map((row) => ({
+            ...row,
+            window_start: iso(row.window_start),
+            window_end: iso(row.window_end),
+          })),
         }))
       : null;
 
