@@ -354,6 +354,9 @@ test("Studio dashboard reads are organization-scoped and finance/licensing data 
   assert.match(dashboard, /const finance = canReadFinance[\s\S]*?bridge_financial_ledger/);
   assert.match(dashboard, /const licensing = canReadLicensing[\s\S]*?bridge_title_licenses/);
   assert.match(dashboard, /recipient_user_id = \$\{actor\.userId\}/);
+  assert.match(dashboard, /bridge_service_quotes/);
+  assert.match(dashboard, /bridge_asset_versions/);
+  assert.match(dashboard, /bridge_delivery_jobs/);
   assert.match(route, /<StudioDashboardOverview actor=\{actor\} \/>/);
   assert.doesNotMatch(route, /comingSoonModules|Coming soon/);
   assert.match(overview, /data\.permissions\.canReadFinance/);
