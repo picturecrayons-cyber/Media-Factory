@@ -22,6 +22,20 @@ function date(value: string | null | undefined): string {
     : new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(parsed);
 }
 
+function displayValue(value: unknown): string {
+  if (value == null || value === "") return "Not specified";
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(", ");
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function statusSummary(rows: Array<{ status: string }>): string {
+  if (!rows.length) return "No records";
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.status, (counts.get(row.status) ?? 0) + 1);
+  return [...counts].map(([status, count]) => `${status.replaceAll("_", " ")}: ${count}`).join(" · ");
+}
+
 function statusClass(status: string): string {
   const value = status.toUpperCase();
   if (["ACTIVE", "AVAILABLE", "PAID", "PASSED", "VALID", "COMPLETED"].includes(value)) {
@@ -174,29 +188,81 @@ export function StudioDashboardOverview({ actor }: Props) {
         </Section>
       </div>
 
-      <Section title="Rights & licensing" description="Status counts only. Legal evidence, ownership certification and final approvals remain in the private internal review process.">
+      <Section title="Rights & licensing" description="Commercial terms and Studio-managed rights records. Documentary ownership evidence and internal Legal/QC/final-approval controls remain outside the public Studio workspace.">
         {data.permissions.canReadLicensing && data.licensing ? (
-          <div className="grid gap-4 sm:grid-cols-3">
-            {[
-              ["Title licences", data.licensing.titleLicenses],
-              ["Language rights", data.licensing.languageRights],
-              ["License packages", data.licensing.packages],
-            ].map(([label, rows]) => (
-              <div key={String(label)}>
-                <p className="text-sm font-semibold">{String(label)}</p>
-                {(rows as Array<{ status: string; count: number }>).length ? (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {(rows as Array<{ status: string; count: number }>).map((row) => (
-                      <span key={row.status} className="rounded-sm border border-line px-2 py-1 text-xs">
-                        {row.status.replaceAll("_", " ")} · <strong>{row.count}</strong>
-                      </span>
-                    ))}
-                  </div>
-                ) : <p className="mt-1 text-xs text-muted">No records.</p>}
+          <div className="space-y-5">
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-semibold">Title licences</h4>
+                <span className="text-xs text-muted">{statusSummary(data.licensing.titleLicenses)}</span>
               </div>
-            ))}
+              {data.licensing.titleLicenses.length ? (
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  {data.licensing.titleLicenses.slice(0, 12).map((item) => (
+                    <article key={item.id} className="rounded-sm border border-line p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="font-semibold">{item.title_name}</p>
+                        <Status value={item.status} />
+                      </div>
+                      <p className="mt-2 text-sm">Scope: {item.scope} · Exclusivity: {item.exclusivity}</p>
+                      <p className="mt-1 text-sm">Revenue share: {item.revenue_share_percent ?? "Not set"}%</p>
+                      <p className="mt-1 text-sm">Rights owner: {item.rights_owner_share_percent ?? "Not set"}% · Distributor: {item.distributor_share_percent ?? "Not set"}%</p>
+                      <p className="mt-1 text-xs text-muted">Term: {item.term_years ?? "Not set"} years · Version: {item.agreement_version}</p>
+                      <p className="mt-1 text-xs text-muted">Effective: {date(item.effective_at)} · Expires: {date(item.expires_at)}</p>
+                      <p className="mt-1 text-xs text-muted">Owner acceptance: {item.owner_accepted_at ? date(item.owner_accepted_at) : "Pending / not recorded"}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : <p className="mt-2 text-sm text-muted">No title licences recorded.</p>}
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-semibold">Language rights</h4>
+                <span className="text-xs text-muted">{statusSummary(data.licensing.languageRights)}</span>
+              </div>
+              {data.licensing.languageRights.length ? (
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  {data.licensing.languageRights.slice(0, 12).map((item) => (
+                    <article key={item.id} className="rounded-sm border border-line p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="font-semibold">{item.title_name} · {item.language_code}</p>
+                        <Status value={item.status} />
+                      </div>
+                      <p className="mt-2 text-sm">Rights type: {item.rights_type}</p>
+                      <p className="mt-1 text-xs text-muted">Territories: {displayValue(item.territories)}</p>
+                      <p className="mt-1 text-xs text-muted">Exploitation: {displayValue(item.exploitation_models)}</p>
+                      <p className="mt-1 text-xs text-muted">Window: {date(item.window_start)} – {date(item.window_end)}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : <p className="mt-2 text-sm text-muted">No language rights recorded.</p>}
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="font-semibold">License packages</h4>
+                <span className="text-xs text-muted">{statusSummary(data.licensing.packages)}</span>
+              </div>
+              {data.licensing.packages.length ? (
+                <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                  {data.licensing.packages.slice(0, 12).map((item) => (
+                    <article key={item.id} className="rounded-sm border border-line p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="font-semibold">{item.title_name} · {item.name}</p>
+                        <Status value={item.status} />
+                      </div>
+                      <p className="mt-2 text-sm">Price: {money(item.price_paise)} · Delivery: {item.delivery_status}</p>
+                      <p className="mt-1 text-xs text-muted">Territories: {displayValue(item.territories)}</p>
+                      <p className="mt-1 text-xs text-muted">Media: {displayValue(item.media)} · Exclusivity: {item.exclusivity}</p>
+                      <p className="mt-1 text-xs text-muted">Window: {date(item.window_start)} – {date(item.window_end)}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : <p className="mt-2 text-sm text-muted">No license packages recorded.</p>}
+            </div>
           </div>
-        ) : <p className="text-sm text-muted">Licensing summary is available to Studio Owner, Admin and Finance roles only.</p>}
+        ) : <p className="text-sm text-muted">Licensing terms are available to Studio Owner, Admin and Finance roles only.</p>}
       </Section>
 
       <Section title="Services & products" description="Customer-visible active services and current published prices. Internal cost, margin and commercial configuration are not exposed here.">
