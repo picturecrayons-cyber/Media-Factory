@@ -35,6 +35,17 @@ type StudioTitleRow = {
   updated_at: string | Date;
 };
 type MoneyRow = { entry_type: string; amount_paise: number | string };
+type TvodSummaryRow = {
+  captured_orders: number; refunded_orders: number; failed_orders: number;
+  reconciliation_required_orders: number; gross_amount_paise: number | string;
+  refunded_amount_paise: number | string;
+};
+type TitlePerformanceRow = {
+  title_id: string; title_name: string; captured_orders: number;
+  refunded_orders: number; failed_orders: number; active_rentals: number;
+  active_purchases: number; unique_viewers: number; completed_viewers: number;
+  average_completion_ratio: number | string | null;
+};
 type ProjectRow = {
   id: string; name: string; project_code: string | null; production_type: string;
   status: string; planned_start_date: string | null; planned_end_date: string | null;
@@ -327,36 +338,69 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
             group by l.entry_type
             order by l.entry_type
           `,
-          sql<{ receipt_count: number; amount_evidence_count: number; gross_amount_paise: number }>`
-            select count(*)::int as receipt_count,
-              count(*) filter (where currency = 'INR' and amount_text ~ '^[0-9]+$')::int as amount_evidence_count,
-              coalesce(sum(case
-                when currency = 'INR' and amount_text ~ '^[0-9]+$' then amount_text::numeric
-                else 0
-              end), 0)::bigint as gross_amount_paise
-            from (
-              select distinct on (e.razorpay_payment_id)
-                e.razorpay_payment_id,
-                coalesce(
-                  e.payload->>'amount',
-                  e.payload#>>'{payment,amount}',
-                  e.payload#>>'{payload,payment,entity,amount}'
-                ) as amount_text,
-                coalesce(
-                  e.payload->>'currency',
-                  e.payload#>>'{payment,currency}',
-                  e.payload#>>'{payload,payment,entity,currency}'
-                ) as currency
-              from loop_payment_events e
-              left join loop_user_tvod_entitlements entitlement
-                on entitlement.payment_transaction_id = e.razorpay_payment_id
-              join loop_titles loop_title
-                on loop_title.id::text = coalesce(e.payload->>'title_id', entitlement.title_id::text)
-              where loop_title.bridge_title_id = any(${titleIds}::text[])
-                and e.status in ('captured', 'processed')
-                and e.razorpay_payment_id is not null
-              order by e.razorpay_payment_id, e.received_at desc
-            ) captured
+          sql<TvodSummaryRow>`
+            select
+              count(*) filter (where o.status = 'captured')::int as captured_orders,
+              count(*) filter (where o.status = 'refunded')::int as refunded_orders,
+              count(*) filter (where o.status = 'failed')::int as failed_orders,
+              count(*) filter (where o.status = 'reconciliation_required')::int as reconciliation_required_orders,
+              coalesce(sum(o.amount_paise) filter (where o.status = 'captured'), 0)::bigint as gross_amount_paise,
+              coalesce(sum(o.amount_paise) filter (where o.status = 'refunded'), 0)::bigint as refunded_amount_paise
+            from loop_tvod_orders o
+            join loop_titles lt on lt.id = o.title_id
+            where lt.bridge_title_id = any(${titleIds}::text[])
+              and o.currency = 'INR'
+          `,
+          sql<TitlePerformanceRow>`
+            with scoped_loop_titles as (
+              select lt.id, lt.bridge_title_id, bt.name as title_name
+              from loop_titles lt
+              join bridge_titles bt on bt.id = lt.bridge_title_id
+              where lt.bridge_title_id = any(${titleIds}::text[])
+            ),
+            order_rollup as (
+              select o.title_id,
+                count(*) filter (where o.status = 'captured')::int as captured_orders,
+                count(*) filter (where o.status = 'refunded')::int as refunded_orders,
+                count(*) filter (where o.status = 'failed')::int as failed_orders
+              from loop_tvod_orders o
+              join scoped_loop_titles s on s.id = o.title_id
+              where o.currency = 'INR'
+              group by o.title_id
+            ),
+            entitlement_rollup as (
+              select e.title_id,
+                count(*) filter (where e.access_type = 'RENTAL' and e.status = 'ACTIVE' and (e.expires_at is null or e.expires_at > now()))::int as active_rentals,
+                count(*) filter (where e.access_type = 'PURCHASE' and e.status = 'ACTIVE')::int as active_purchases
+              from loop_user_tvod_entitlements e
+              join scoped_loop_titles s on s.id = e.title_id
+              group by e.title_id
+            ),
+            watch_rollup as (
+              select w.title_id,
+                count(distinct w.user_id)::int as unique_viewers,
+                count(distinct w.user_id) filter (where w.completed)::int as completed_viewers,
+                avg(case when w.duration_seconds > 0
+                  then least(w.position_seconds / nullif(w.duration_seconds, 0), 1.0)
+                  else null end) as average_completion_ratio
+              from loop_watch_progress w
+              join scoped_loop_titles s on s.id = w.title_id
+              group by w.title_id
+            )
+            select s.bridge_title_id as title_id, s.title_name,
+              coalesce(o.captured_orders, 0)::int as captured_orders,
+              coalesce(o.refunded_orders, 0)::int as refunded_orders,
+              coalesce(o.failed_orders, 0)::int as failed_orders,
+              coalesce(e.active_rentals, 0)::int as active_rentals,
+              coalesce(e.active_purchases, 0)::int as active_purchases,
+              coalesce(w.unique_viewers, 0)::int as unique_viewers,
+              coalesce(w.completed_viewers, 0)::int as completed_viewers,
+              w.average_completion_ratio
+            from scoped_loop_titles s
+            left join order_rollup o on o.title_id = s.id
+            left join entitlement_rollup e on e.title_id = s.id
+            left join watch_rollup w on w.title_id = s.id
+            order by s.title_name
           `,
           sql<{ receipt_count: number; gross_amount_paise: number; net_amount_paise: number }>`
             select count(*)::int as receipt_count,
@@ -385,9 +429,13 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
             where o.title_id = any(${titleIds}::text[])
               and i.currency = 'INR'
           `,
-        ]).then(([serviceLedger, tvod, licensingReceipts, allocations, invoices]) => ({
+        ]).then(([serviceLedger, tvod, performance, licensingReceipts, allocations, invoices]) => ({
           serviceLedger,
-          tvod: tvod[0] ?? { receipt_count: 0, amount_evidence_count: 0, gross_amount_paise: 0 },
+          tvod: tvod[0] ?? {
+            captured_orders: 0, refunded_orders: 0, failed_orders: 0,
+            reconciliation_required_orders: 0, gross_amount_paise: 0, refunded_amount_paise: 0,
+          },
+          performance,
           licensingReceipts: licensingReceipts[0] ?? { receipt_count: 0, gross_amount_paise: 0, net_amount_paise: 0 },
           licensingAllocations: allocations,
           serviceInvoices: invoices[0] ?? { invoice_count: 0, outstanding_count: 0, outstanding_amount_paise: 0 },
