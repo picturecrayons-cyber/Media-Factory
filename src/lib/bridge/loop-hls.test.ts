@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isSafeLoopHlsPath, parseLoopHlsPackage, rewriteLoopHlsPlaylist } from "./loop-hls";
+import { isSafeLoopHlsPath, parseLoopHlsPackage, rewriteLoopHlsPlaylist } from "./loop-hls.ts";
 
 const resources = [
   { path: "master.m3u8", assetVersionId: "a-master", kind: "PLAYLIST", version: 1, sha256: "a".repeat(64), byteSize: 500, contentType: "application/vnd.apple.mpegurl", qcCaseId: "qc-1" },
