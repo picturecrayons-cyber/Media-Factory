@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { createHash, randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { requireVerifiedActor, loadActor } from "./session";
 import { getSql } from "@/lib/db";
-import { requireVerifiedActor } from "./session";
+import { writeAudit } from "./audit";
+import { bridgeEnv } from "./env";
+import { bridgeInvitationUrl } from "./origin";
 import { assertNotDevUser } from "./guards";
 
 export type StudioMember = {
@@ -69,4 +74,179 @@ export const listStudioMembers = createServerFn({ method: "GET" })
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
       })),
     };
+  });
+
+
+function studioInviteToken() {
+  const token = randomBytes(32).toString("hex");
+  return { token, hash: createHash("sha256").update(token).digest("hex") };
+}
+
+async function sendStudioInviteMail(to: string, role: string, organizationName: string, url: string) {
+  const { sendBridgeMail } = await import("./mail.server");
+  await sendBridgeMail({
+    to,
+    subject: `Crayons Bridge Studio invitation — ${organizationName}`,
+    text: `You have been invited to join ${organizationName} on Crayons Bridge as ${role}.\n\nAccept the invitation:\n${url}\n\nThis invitation expires in 7 days and can be used once.\n`,
+  });
+}
+
+/** Owner/Admin invite Studio colleagues; internal staff and public SaaS roles cannot use this endpoint. */
+export const createStudioMemberInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    email: z.string().email().max(254),
+    role: z.enum(["admin", "producer", "finance", "project_member", "read_only", "dit", "member"]),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "studio" || !actor.organizationId) {
+      throw new Error("Active Studio organization membership required");
+    }
+    if (actor.membershipRole !== "owner" && actor.membershipRole !== "admin") {
+      throw new Error("Only Studio Owners and Admins can invite members");
+    }
+    if (actor.membershipRole === "admin" && data.role === "admin") {
+      throw new Error("Only a Studio Owner can invite another Admin");
+    }
+
+    const email = data.email.trim().toLowerCase();
+    if (email === actor.email.toLowerCase()) throw new Error("You cannot invite your own account");
+    const sql = await getSql();
+    const organization = await sql<{ legal_name: string }>`
+      select o.legal_name
+      from bridge_organizations o
+      join bridge_organization_memberships m on m.organization_id = o.id
+      where o.id = ${actor.organizationId}::uuid
+        and o.status = 'active'
+        and m.user_id = ${actor.userId}
+        and m.status = 'active'
+        and m.membership_role = ${actor.membershipRole}
+      limit 1
+    `;
+    if (!organization[0]) throw new Error("Active Studio organization not found");
+
+    const { token, hash } = studioInviteToken();
+    const inviteId = randomBytes(16).toString("hex");
+    await sql`
+      insert into bridge_studio_invites
+        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+      values (
+        ${inviteId}::uuid, ${actor.organizationId}::uuid, ${email}, ${data.role},
+        ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
+      )
+    `;
+    const url = bridgeInvitationUrl(token, bridgeEnv.appUrl());
+    try {
+      await sendStudioInviteMail(email, data.role, organization[0].legal_name, url);
+    } catch (error) {
+      await sql`update bridge_studio_invites set revoked_at = now() where id = ${inviteId}::uuid and accepted_at is null`;
+      throw error;
+    }
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "studio.member_invited",
+      entityType: "bridge_studio_invite",
+      entityId: inviteId,
+      metadata: { organizationId: actor.organizationId, email, role: data.role },
+    });
+    return { sent: true };
+  });
+
+/** Accept a single-use Studio invitation using the signed-in, email-verified Studio identity. */
+export const acceptStudioMemberInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ token: z.string().min(32).max(256) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    if (!context.emailConfirmedAt) throw new Error("Confirm your email before accepting a Studio invitation.");
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "studio") {
+      throw new Error("A verified public Studio account is required");
+    }
+    const hash = createHash("sha256").update(data.token).digest("hex");
+    const sql = await getSql();
+    const accepted = await sql.transaction(async (tx) => {
+      const invites = await tx<{
+        id: string; organization_id: string; email: string; membership_role: string;
+        invited_by: string; expires_at: string | Date; accepted_at: string | null; revoked_at: string | null;
+      }>`
+        select id, organization_id::text as organization_id, email, membership_role,
+          invited_by, expires_at, accepted_at, revoked_at
+        from bridge_studio_invites
+        where token_hash = ${hash}
+        for update
+      `;
+      const invite = invites[0];
+      if (!invite || invite.accepted_at || invite.revoked_at || new Date(invite.expires_at) <= new Date()) {
+        throw new Error("Studio invitation is invalid, expired, or already used");
+      }
+      if (invite.email.trim().toLowerCase() !== actor.email.trim().toLowerCase()) {
+        throw new Error("Invitation email does not match the signed-in Studio account");
+      }
+      const organizations = await tx<{ legal_name: string }>`
+        select legal_name from bridge_organizations
+        where id = ${invite.organization_id}::uuid and status = 'active'
+        limit 1
+      `;
+      if (!organizations[0]) throw new Error("Inviting Studio organization is not active");
+
+      const profiles = await tx<{ account_type: string; organization_id: string | null }>`
+        select account_type, organization_id::text as organization_id
+        from bridge_profiles
+        where user_id = ${actor.userId}
+        for update
+      `;
+      const profile = profiles[0];
+      if (!profile || profile.account_type !== "studio") throw new Error("Studio profile required");
+      if (profile.organization_id && profile.organization_id !== invite.organization_id) {
+        throw new Error("This account already belongs to another Studio organization");
+      }
+      const activeMemberships = await tx<{ organization_id: string }>`
+        select organization_id::text as organization_id
+        from bridge_organization_memberships
+        where user_id = ${actor.userId} and status = 'active'
+        limit 1
+      `;
+      if (activeMemberships[0] && activeMemberships[0].organization_id !== invite.organization_id) {
+        throw new Error("This account already has an active Studio membership elsewhere");
+      }
+      if (activeMemberships[0]) throw new Error("This Studio account is already an active member of the organization");
+
+      const memberships = await tx<{ user_id: string }>`
+        insert into bridge_organization_memberships
+          (organization_id, user_id, membership_role, status, created_by)
+        values (${invite.organization_id}::uuid, ${actor.userId}, ${invite.membership_role}, 'active', ${invite.invited_by})
+        on conflict (organization_id, user_id) do update
+          set membership_role = excluded.membership_role,
+              status = 'active',
+              created_by = excluded.created_by,
+              updated_at = now()
+          where bridge_organization_memberships.status in ('invited', 'suspended', 'removed')
+        returning user_id
+      `;
+      if (!memberships[0]) throw new Error("Existing Studio membership cannot be reactivated by this invitation");
+      await tx`
+        update bridge_profiles
+        set organization_id = ${invite.organization_id}::uuid,
+            organization_name = ${organizations[0].legal_name},
+            updated_at = now()
+        where user_id = ${actor.userId} and account_type = 'studio'
+      `;
+      await tx`
+        update bridge_studio_invites set accepted_at = now()
+        where id = ${invite.id}::uuid and accepted_at is null and revoked_at is null
+      `;
+      return { organizationId: invite.organization_id, role: invite.membership_role, inviteId: invite.id };
+    });
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "studio.member_invitation_accepted",
+      entityType: "bridge_studio_invite",
+      entityId: accepted.inviteId,
+      metadata: { organizationId: accepted.organizationId, role: accepted.role },
+    });
+    const updatedActor = await loadActor(context.userId);
+    return { accepted: true, profile: updatedActor };
   });
