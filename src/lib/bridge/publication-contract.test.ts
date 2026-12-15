@@ -20,8 +20,8 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-  approvedLicenseTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1" },
+  approvedLicenseTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1" },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -146,7 +146,7 @@ const grant = {
       rightsOwnerSharePct: 80,
       distributorSharePct: 20,
       exploitationModel: "TVOD",
-      agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+      agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1",
     },
   }],
   created_by: "grant-author",
@@ -234,7 +234,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("Bridge→Loop policy accepts non-exclusive 80:20 TVOD terms for every current production film", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -247,7 +247,11 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
-  assert.equal(loopLicenseInput.safeParse(valid).success, true);
+  for (const titleId of [
+    "cb8c141dc72d727a53a4f35d8851e100",
+    "f15e0a5385aaf8365f6ad730de747da0",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
+  ]) assert.equal(loopLicenseInput.safeParse({ ...valid, titleId }).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
@@ -255,7 +259,7 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
 });
 
 test("Loop publication rejects mismatched licence/grant terms and unsupported exploitation", async () => {
-  const canonicalAgreementVersion = "jananam-digital-nonexclusive-tvod-80-20-v1";
+  const canonicalAgreementVersion = "bridge-loop-nonexclusive-tvod-80-20-v1";
   const mismatchSnapshots = [
     { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: canonicalAgreementVersion },
     { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: canonicalAgreementVersion },
