@@ -15,6 +15,8 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "finance.read",
     "finance.record_settlement",
     "entitlement.read_own",
+    "delivery.read",
+    "delivery.read_finance",
     "audit.read",
   ],
   admin: [
