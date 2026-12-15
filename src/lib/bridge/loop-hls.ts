@@ -102,36 +102,47 @@ export function rewriteLoopHlsPlaylist(
   const lines = playlist.replace(/\r\n/g, "\n").split("\n");
   if (lines.length > 20_000) return null;
 
-  const rewrite = (rawUri: string): string | null => {
+  const rewrite = (rawUri: string, expectedKind: LoopHlsResourceKind): string | null => {
     const resolved = resolveRelativePath(playlistPath, rawUri);
     if (!resolved) return null;
     const resource = allowlist.get(resolved);
-    if (!resource) return null;
+    if (!resource || resource.kind !== expectedKind) return null;
     return makeResourceUri(resource.assetVersionId);
   };
 
   const output: string[] = [];
+  let nextUriIsPlaylist = false;
   for (const line of lines) {
     if (!line) { output.push(line); continue; }
     if (line.startsWith("#")) {
-      if (line.startsWith("#EXT-X-KEY:") || line.startsWith("#EXT-X-SESSION-KEY:")) {
+      const isKeyTag = line.startsWith("#EXT-X-KEY:") || line.startsWith("#EXT-X-SESSION-KEY:");
+      if (isKeyTag) {
         const method = /\bMETHOD=([^,]+)/.exec(line)?.[1];
         const keyFormat = /(?:^|,)KEYFORMAT="([^"]+)"/.exec(line)?.[1];
         if (!method || !["AES-128", "NONE"].includes(method) || (keyFormat && keyFormat !== "identity")) return null;
       }
+      if (line.startsWith("#EXT-X-STREAM-INF:")) nextUriIsPlaylist = true;
       const uriAttributes = [...line.matchAll(/\bURI\s*=\s*("[^"]*"|[^,]*)/g)];
       if (uriAttributes.some((match) => !match[1].startsWith('"') || !match[1].endsWith('"'))) return null;
-      let invalid = false;
-      const rewritten = line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
-        const target = rewrite(uri);
-        if (!target) { invalid = true; return _match; }
-        return `URI="${target}"`;
-      });
-      if (invalid) return null;
-      output.push(rewritten);
+      if (uriAttributes.length) {
+        const expectedKind = isKeyTag ? "KEY" :
+          line.startsWith("#EXT-X-MAP:") ? "INIT" :
+          line.startsWith("#EXT-X-MEDIA:") || line.startsWith("#EXT-X-I-FRAME-STREAM-INF:") ? "PLAYLIST" : null;
+        if (!expectedKind) return null;
+        let invalid = false;
+        const rewritten = line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
+          const target = rewrite(uri, expectedKind);
+          if (!target) { invalid = true; return _match; }
+          return `URI="${target}"`;
+        });
+        if (invalid) return null;
+        output.push(rewritten);
+      } else output.push(line);
       continue;
     }
-    const target = rewrite(line.trim());
+    const expectedKind = nextUriIsPlaylist ? "PLAYLIST" : "SEGMENT";
+    nextUriIsPlaylist = false;
+    const target = rewrite(line.trim(), expectedKind);
     if (!target) return null;
     output.push(target);
   }
