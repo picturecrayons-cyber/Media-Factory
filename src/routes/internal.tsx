@@ -18,6 +18,8 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import type { BridgeActor } from "@/lib/bridge/session";
+import { DistributionRevenueDesk } from "@/components/bridge/distribution-revenue-desk";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -30,6 +32,7 @@ function Internal() {
             {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
           </p>
           <InternalBody
+            actor={actor}
             canInvite={hasPermission(actor, "users.invite_internal")}
             canPublish={hasPermission(actor, "loop.publish")}
             canRevoke={hasPermission(actor, "loop.revoke")}
@@ -41,10 +44,12 @@ function Internal() {
 }
 
 function InternalBody({
+  actor,
   canInvite,
   canPublish,
   canRevoke,
 }: {
+  actor: BridgeActor;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
@@ -60,10 +65,13 @@ function InternalBody({
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
-      {/* 2. Team Invitation Module */}
+      {/* 2. Unified distribution finance */}
+      {hasPermission(actor, "finance.read") ? <DistributionRevenueDesk actor={actor} /> : null}
+
+      {/* 3. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
-      {/* 3. Catalog Queue */}
+      {/* 4. Catalog Queue */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <div>
@@ -78,7 +86,7 @@ function InternalBody({
         <TitlePosterGallery titles={titles} />
       </section>
 
-      {/* 4. Immutable Audit Trail */}
+      {/* 5. Immutable Audit Trail */}
       <section className="space-y-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-fg">Audit Ledger</h2>

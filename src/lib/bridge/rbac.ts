@@ -12,6 +12,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   finance: [
     "title.read_catalog",
     "finance.read",
+    "finance.configure",
     "finance.record_settlement",
     "entitlement.read_own",
     "audit.read",
@@ -31,6 +32,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "delivery.read_finance",
     "asset.sign_download",
     "finance.read",
+    "finance.configure",
     "finance.record_settlement",
     "users.invite_internal",
     "audit.read",
