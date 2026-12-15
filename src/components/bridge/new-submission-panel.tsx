@@ -12,10 +12,39 @@ export function NewSubmissionPanel() {
 
   if (path === "none") {
     return (
-      <div className="flex justify-end">
-        <Button type="button" onClick={() => setPath("finished_film")} className="rounded-full px-6">
-          + New submission
-        </Button>
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setPath("finished_film")}
+            className="group rounded-xl border border-line bg-white p-5 text-left transition hover:border-accent hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-accent/10 text-lg font-semibold text-accent">＋</span>
+            <span className="mt-3 block font-semibold">Finished Film</span>
+            <span className="mt-1 block text-xs leading-relaxed text-muted">Free submission · QC → Rights → Licensing → Delivery</span>
+            <span className="mt-4 block text-sm font-semibold text-accent">Start film submission →</span>
+          </button>
+
+          {STORY_CONCEPT_ENABLED ? (
+            <button
+              type="button"
+              onClick={() => setPath("story_concept")}
+              className="group rounded-xl border border-line bg-white p-5 text-left transition hover:border-accent hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-accent/10 text-lg font-semibold text-accent">✦</span>
+              <span className="mt-3 block font-semibold">Story / Concept</span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted">Separate network submission · Admin curation → Buyers & investors</span>
+              <span className="mt-4 block text-sm font-semibold text-accent">Submit a concept →</span>
+            </button>
+          ) : (
+            <div className="rounded-xl border border-dashed border-line bg-surface p-5">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-elevated text-lg">✦</span>
+              <span className="mt-3 block font-semibold">Story / Concept</span>
+              <span className="mt-1 block text-xs leading-relaxed text-muted">Temporarily unavailable until its feature and database gates are verified.</span>
+              <span className="mt-4 block text-xs font-semibold text-muted">Not accepting submissions</span>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -23,79 +52,27 @@ export function NewSubmissionPanel() {
   return (
     <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm font-medium">Choose submission type</p>
-        <button
-          type="button"
-          onClick={() => setPath("none")}
-          className="text-xs text-muted underline-offset-2 hover:underline"
-        >
-          Cancel
-        </button>
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-accent">New submission</p>
+          <h3 className="mt-1 font-semibold">{path === "finished_film" ? "Finished Film" : "Story / Concept"}</h3>
+        </div>
+        <Button type="button" variant="outline" onClick={() => setPath("none")}>Back</Button>
       </div>
 
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        <button
-          type="button"
-          onClick={() => setPath("finished_film")}
-          className={`rounded-xl border p-4 text-left transition ${
-            path === "finished_film" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
-          }`}
-        >
-          <p className="font-medium">Finished Film</p>
-          <p className="mt-1 text-xs leading-relaxed text-muted">
-            Free path. Record → QC → Rights → License → Deliver.
-          </p>
-        </button>
-
-        {STORY_CONCEPT_ENABLED ? (
-          <button
-            type="button"
-            onClick={() => setPath("story_concept")}
-            className={`rounded-xl border p-4 text-left transition ${
-              path === "story_concept" ? "border-fg bg-fg/5" : "border-line hover:border-line-strong"
-            }`}
-          >
-            <p className="font-medium">Story / Concept</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Network submission. Admin curation → buyers & investors.
-            </p>
-          </button>
-        ) : (
-          <div className="rounded-xl border border-dashed border-line p-4 text-left opacity-60">
-            <p className="font-medium">Story / Concept</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted">
-              Coming soon. Enable after migration + STORY_CONCEPT_ENABLED.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {path === "finished_film" && (
-        <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Add finished title</h2>
-          <div className="mt-3">
-            <CreateTitleForm concise />
-          </div>
+      {path === "finished_film" ? (
+        <div className="mt-4 border-t border-line pt-4">
+          <CreateTitleForm concise />
           <p className="mt-3 text-xs text-muted">
-            Prefer the full rights-ready form?{" "}
-            <Link to="/submit-film" className="underline underline-offset-2">
-              Open detailed submission
-            </Link>
+            Need the full metadata and rights workflow?{" "}
+            <Link to="/submit-film" className="font-semibold text-accent underline underline-offset-2">Open detailed submission</Link>
           </p>
         </div>
-      )}
-
-      {path === "story_concept" && STORY_CONCEPT_ENABLED && (
-        <div className="mt-6 border-t border-line pt-6">
-          <h2 className="text-sm font-semibold">Story / Concept</h2>
-          <p className="mt-1 text-xs text-muted">
-            Submit for admin curation. Not published to Loop automatically.
-          </p>
-          <div className="mt-4">
-            <StoryConceptForm />
-          </div>
+      ) : STORY_CONCEPT_ENABLED ? (
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="mb-3 text-xs text-muted">This enters separate admin curation. It does not create a finished-film title or publish to Loop.</p>
+          <StoryConceptForm />
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
