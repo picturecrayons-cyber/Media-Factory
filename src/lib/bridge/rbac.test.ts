@@ -66,7 +66,7 @@ describe("organization-scoped Studio membership RBAC", () => {
   });
 
   it("does not let a Studio role escape its organization or become internal staff", () => {
-    const owner = { ...studio(), organizationId: "org-a" };
+    const owner = { ...studio(), organizationId: "org-a", membershipRole: "owner" as const };
     const sameOrg = { ownerUserId: "another-user", ownerAccountType: "studio" as const, ownerOrganizationId: "org-a", status: "DRAFT" as const };
     const otherOrg = { ...sameOrg, ownerOrganizationId: "org-b" };
     assert.equal(canReadTitle(owner, sameOrg), true);
@@ -258,7 +258,7 @@ describe("PRD authorization matrix", () => {
     const member: Actor = {
       ...actor("studio-member", "studio"),
       organizationId: "11111111-1111-4111-8111-111111111111",
-      membershipRole: "project_member",
+      membershipRole: "owner",
     };
     const sameOrgTitle = {
       ownerUserId: "studio-owner",
