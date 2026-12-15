@@ -70,6 +70,19 @@ describe("organization-scoped Studio membership RBAC", () => {
     assert.equal(hasPermission(readOnly, "asset.sign_download"), false);
     assert.equal(hasPermission(readOnly, "delivery.read"), true);
     assert.equal(hasPermission(readOnly, "delivery.read_finance"), false);
+
+    const dit = member("dit");
+    const legacyMember = member("member");
+    for (const productionReader of [owner, adminMember, producer, projectMember, readOnly, dit, legacyMember]) {
+      assert.equal(hasPermission(productionReader, "studio.production.read"), true);
+    }
+    assert.equal(hasPermission(financeMember, "studio.production.read"), false);
+    for (const serviceReader of [owner, adminMember, producer, financeMember]) {
+      assert.equal(hasPermission(serviceReader, "studio.services.read"), true);
+    }
+    for (const nonServiceReader of [projectMember, readOnly, dit, legacyMember]) {
+      assert.equal(hasPermission(nonServiceReader, "studio.services.read"), false);
+    }
   });
 
   it("does not let a Studio role escape its organization or become internal staff", () => {
