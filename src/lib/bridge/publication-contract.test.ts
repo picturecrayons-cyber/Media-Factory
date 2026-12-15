@@ -234,7 +234,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Bridge→Loop policy accepts non-exclusive 80:20 TVOD terms for every current production film", () => {
+test("Bridge→Loop policy accepts non-exclusive 80:20 TVOD terms for any eligible finished film", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -251,6 +251,7 @@ test("Bridge→Loop policy accepts non-exclusive 80:20 TVOD terms for every curr
     "cb8c141dc72d727a53a4f35d8851e100",
     "f15e0a5385aaf8365f6ad730de747da0",
     "858f0ec5a11bc9acd2e9c20266541a3a",
+    "future-finished-film-id",
   ]) assert.equal(loopLicenseInput.safeParse({ ...valid, titleId }).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
