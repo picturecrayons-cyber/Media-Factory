@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession } from "@/lib/bridge/session";
+import { listPublicServiceCatalogue } from "@/lib/bridge/business-enquiries";
 
 export const Route = createFileRoute("/")({ component: Home });
 
@@ -17,15 +18,6 @@ const WORKFLOW_STEPS = [
   { step: "06", title: "Reconcile", description: "Track approved service revenue and licensing settlement records." },
 ];
 
-const SERVICES = [
-  { title: "Film & Media Ingest", description: "Assisted or self-service intake of film masters and supporting assets, with private, versioned file handling." },
-  { title: "Master & Artwork Preparation", description: "Organise picture, audio, trailer, poster, metadata and other delivery-ready materials." },
-  { title: "Technical Quality Control", description: "Review video, audio, subtitles and technical delivery requirements before release." },
-  { title: "Subtitles & Dubbing", description: "Request language localisation, subtitle preparation and dubbing coordination, subject to confirmed service availability." },
-  { title: "Platform Packaging & Delivery", description: "Prepare and authorise buyer-specific packages for eligible OTT, broadcaster and other media destinations." },
-  { title: "Media Storage & Transfer", description: "Manage master, proxy, artwork, subtitle, recovery and archive storage options." },
-];
-
 function Home() {
   const { user, isPending } = useCurrentUserState();
   const sessionQ = useQuery({
@@ -33,6 +25,12 @@ function Home() {
     queryFn: () => getBridgeSession(),
     enabled: !isPending && Boolean(user),
     retry: false,
+  });
+  const publicServicesQ = useQuery({
+    queryKey: ["bridge-public-service-catalogue"],
+    queryFn: () => listPublicServiceCatalogue(),
+    staleTime: 60_000,
+    retry: 1,
   });
 
   if (isPending || (user && sessionQ.isPending)) {
@@ -83,6 +81,57 @@ function Home() {
           </div>
         </section>
 
+        <section id="services" className="border-b border-line bg-surface py-12 sm:py-16">
+          <div className="mx-auto max-w-7xl px-4 sm:px-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Verified media services</p>
+                <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Services ready for your next delivery.</h2>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">Only services with a recorded availability decision appear here. Configured rates are shown as published; every request is confirmed before fulfilment.</p>
+              </div>
+              <Link to="/contact" className="inline-flex shrink-0 text-sm font-semibold text-accent hover:underline">Request a service →</Link>
+            </div>
+            {publicServicesQ.isPending ? (
+              <div className="mt-7 rounded-2xl border border-line bg-white p-6 text-sm text-muted">Checking verified service availability…</div>
+            ) : publicServicesQ.isError ? (
+              <div className="mt-7 rounded-2xl border border-line bg-white p-6">
+                <p className="font-semibold">Service availability is being confirmed.</p>
+                <p className="mt-1 text-sm text-muted">We cannot show a service as orderable until its availability and current rate are verified.</p>
+                <Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">Send a business enquiry →</Link>
+              </div>
+            ) : publicServicesQ.data?.length ? (
+              <div className="mt-7 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {publicServicesQ.data.map((service: any) => {
+                  const hasRate = service.base_price_paise !== null && service.base_price_paise !== undefined;
+                  const rate = hasRate ? new Intl.NumberFormat("en-IN", { style: "currency", currency: service.currency || "INR", maximumFractionDigits: 2 }).format(Number(service.base_price_paise) / 100) : null;
+                  const limited = service.fulfillment_status === "LIMITED";
+                  return (
+                    <article key={service.code} className="flex flex-col rounded-2xl border border-line bg-white p-5 shadow-sm">
+                      <div className="flex items-start justify-between gap-3">
+                        <span className="rounded-full bg-accent/10 px-3 py-1 text-[11px] font-semibold text-accent">{limited ? "Limited capacity" : "Availability verified"}</span>
+                        <span className="font-mono text-[10px] text-muted">{service.code}</span>
+                      </div>
+                      <h3 className="mt-4 font-display text-xl font-semibold">{service.name}</h3>
+                      <p className="mt-1 text-xs text-muted">{[service.category, service.pricing_method, service.unit_label].filter(Boolean).join(" · ")}</p>
+                      <div className="mt-5 flex-1 rounded-xl bg-surface p-3">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted">{hasRate ? "Published active rate" : "Pricing"}</p>
+                        {hasRate ? <p className="mt-1 text-xl font-semibold tabular-nums">{rate}<span className="ml-1 text-xs font-normal text-muted">/ {service.unit_label || "unit"}</span></p> : <p className="mt-1 text-sm font-semibold">Quote confirmed individually</p>}
+                      </div>
+                      <Link to="/contact" className="mt-4 inline-flex min-h-10 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-white transition hover:bg-accent">{limited ? "Enquire about availability" : hasRate ? "Request this service" : "Request a quote"}</Link>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="mt-7 rounded-2xl border border-line bg-white p-6">
+                <p className="font-semibold">No services are currently verified for fulfilment.</p>
+                <p className="mt-1 text-sm text-muted">We will show service options here once capacity and pricing are confirmed. You can still send an enquiry.</p>
+                <Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline">Enquire about media services →</Link>
+              </div>
+            )}
+          </div>
+        </section>
+
         <section id="platform" className="border-b border-line bg-surface py-14 sm:py-18">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
             <div className="max-w-3xl"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">One platform, distinct workspaces</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">What can you do with Crayons Bridge?</h2><p className="mt-3 text-sm leading-7 text-muted">Choose the workspace that matches your role. Each workspace supports a different part of the film business.</p></div>
@@ -91,16 +140,6 @@ function Home() {
               <article className="flex flex-col rounded-2xl border border-line bg-white p-6"><p className="text-xs font-semibold uppercase tracking-wide text-accent">For production houses</p><h3 className="mt-3 font-display text-2xl font-semibold">Studio Workspace</h3><p className="mt-3 flex-1 text-sm leading-6 text-muted">Manage a studio catalogue, coordinate teams and production submissions, and organise title, asset and rights workflows.</p><Link to="/signup" search={{ role: "studio" }} className="mt-6 text-sm font-semibold text-accent hover:underline">Create Studio Workspace →</Link></article>
               <article className="flex flex-col rounded-2xl border border-line bg-white p-6"><p className="text-xs font-semibold uppercase tracking-wide text-accent">For OTT & content acquisition teams</p><h3 className="mt-3 font-display text-2xl font-semibold">Buyer Workspace</h3><p className="mt-3 flex-1 text-sm leading-6 text-muted">Request buyer access, review eligible title listings and progress title-specific licensing and delivery workflows.</p><Link to="/signup" search={{ role: "buyer" }} className="mt-6 text-sm font-semibold text-accent hover:underline">Request Buyer Access →</Link></article>
             </div>
-          </div>
-        </section>
-
-        <section id="services" className="border-b border-line bg-white py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Media services</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Practical services for film and media delivery.</h2><p className="mt-3 max-w-3xl text-sm leading-7 text-muted">Understand the work involved before requesting a service. Scope, availability, turnaround and pricing are confirmed individually; catalogue presence alone is not a fulfilment commitment.</p>
-            <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {SERVICES.map((service, index) => <article key={service.title} className="rounded-2xl border border-line bg-surface p-6"><span className="font-mono text-xs text-accent">0{index + 1}</span><h3 className="mt-3 font-display text-xl font-semibold">{service.title}</h3><p className="mt-2 text-sm leading-6 text-muted">{service.description}</p></article>)}
-            </div>
-            <div className="mt-7 rounded-2xl border border-line bg-surface p-6 sm:flex sm:items-center sm:justify-between"><div><h3 className="font-semibold">Need help preparing a film or its delivery assets?</h3><p className="mt-1 text-sm text-muted">Tell us the title, required work and target delivery destination.</p></div><Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline sm:mt-0">Enquire about Media Services →</Link></div>
           </div>
         </section>
 
