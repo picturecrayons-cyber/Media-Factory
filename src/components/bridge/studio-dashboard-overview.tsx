@@ -89,15 +89,15 @@ export function StudioDashboardOverview({ actor }: Props) {
         </article>
         <article className="rounded-sm border border-line p-4">
           <p className="text-xs text-muted">Production projects</p>
-          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{data.production.projects.length}</p>
+          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{data.permissions.canReadProduction ? data.production.projects.length : "—"}</p>
         </article>
         <article className="rounded-sm border border-line p-4">
           <p className="text-xs text-muted">Open milestones</p>
-          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{openMilestones.length}</p>
+          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{data.permissions.canReadProduction ? openMilestones.length : "—"}</p>
         </article>
         <article className="rounded-sm border border-line p-4">
           <p className="text-xs text-muted">Upcoming schedule items</p>
-          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{upcomingEvents.length}</p>
+          <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{data.permissions.canReadProduction ? upcomingEvents.length : "—"}</p>
         </article>
       </section>
 
@@ -117,7 +117,7 @@ export function StudioDashboardOverview({ actor }: Props) {
       </Section>
 
       <Section title="Production projects" description="Organization-scoped project records. Project creation and editing remain in their authorized workflows.">
-        {data.production.projects.length ? (
+        {!data.permissions.canReadProduction ? <p className="text-sm text-muted">Production data is not included in this role's permissions.</p> : data.production.projects.length ? (
           <div className="divide-y divide-line">
             {data.production.projects.map((project) => (
               <div key={project.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
@@ -135,7 +135,7 @@ export function StudioDashboardOverview({ actor }: Props) {
 
       <div className="grid gap-5 lg:grid-cols-2">
         <Section title="Production milestones">
-          {data.production.milestones.length ? (
+          {!data.permissions.canReadProduction ? <p className="text-sm text-muted">Production data is not included in this role's permissions.</p> : data.production.milestones.length ? (
             <div className="space-y-3">
               {data.production.milestones.slice(0, 12).map((item) => (
                 <div key={item.id} className="border-b border-line pb-3 last:border-0 last:pb-0">
@@ -154,7 +154,7 @@ export function StudioDashboardOverview({ actor }: Props) {
         </Section>
 
         <Section title="Schedule">
-          {data.production.schedule.length ? (
+          {!data.permissions.canReadProduction ? <p className="text-sm text-muted">Schedule data is not included in this role's permissions.</p> : data.production.schedule.length ? (
             <div className="space-y-3">
               {data.production.schedule.slice(0, 12).map((item) => (
                 <div key={item.id} className="border-b border-line pb-3 last:border-0 last:pb-0">
@@ -325,7 +325,7 @@ export function StudioDashboardOverview({ actor }: Props) {
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
             <p className="text-sm font-semibold">Asset verification</p>
-            {data.assetsDelivery.assets.length ? (
+            {!data.permissions.canReadProduction ? <p className="text-sm text-muted">Asset and delivery summaries are not included in this role's permissions.</p> : data.assetsDelivery.assets.length ? (
               <div className="mt-2 space-y-2">
                 {data.assetsDelivery.assets.map((item) => (
                   <div key={item.asset_group + item.processing_state} className="flex items-center justify-between gap-3 text-sm">
