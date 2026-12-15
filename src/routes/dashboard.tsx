@@ -131,6 +131,18 @@ function DashboardBody() {
         <InvestorOverview />
       </section>
 
+      <section aria-labelledby="investor-dashboard-title" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Investor relations</p>
+            <h2 id="investor-dashboard-title" className="font-display text-xl font-semibold">Investor Dashboard</h2>
+            <p className="mt-1 text-sm text-muted">Read-only capital, participation and commercial pipeline overview.</p>
+          </div>
+          <Link to="/investor" className="text-sm font-semibold text-accent hover:underline">Investor portfolio →</Link>
+        </div>
+        <InvestorOverview />
+      </section>
+
       <section aria-labelledby="portfolio-title" className="space-y-3">
         <div className="flex items-center justify-between gap-3">
           <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
