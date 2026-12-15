@@ -7,7 +7,7 @@
 - Active migration SQL files: **108**, each named using the exact Production version and migration name.
 - Total source SQL bytes: **262668**.
 - Every source file is the exact UTF-8 statement text stored in the Production migration ledger, with statements joined by LF. SHA-256 values below are calculated over those exact bytes. No SQL formatting, whitespace normalization, or semantic rewriting is performed.
-- The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The two timestamp aliases were replaced with canonical Production-version filenames:
+- The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The three timestamp aliases were replaced with canonical Production-version filenames:
   - `20261207123932_bridge_title_license_control_plane_jananam_80_20.sql`
   - `20261208210531_bridge_authoritative_rights_oci_provenance_20261209.sql`
 - The previous `20261118123335_bridge_master_language.sql` source had one extra trailing byte relative to Production; it has been corrected to the exact 458-byte Production statement.
@@ -133,7 +133,7 @@
 
 All 17 files previously under `supabase/migrations/` are preserved byte-for-byte under `supabase/migrations_archive_unreconciled_20261116/`.
 
-Ten existing SQL files matched a Production ledger statement but used a different timestamped filename:
+Eleven existing SQL files matched a Production ledger statement but used a different timestamped filename:
 
 | Former file | Restored Production migration |
 |---|---|
@@ -147,6 +147,7 @@ Ten existing SQL files matched a Production ledger statement but used a differen
 | `20261114170000_bridge_delivery_job_ownership.sql` | `20261114135437_bridge_delivery_job_ownership_20261114.sql` |
 | `20261114180000_bridge_multilingual_rights_and_packages.sql` | `20261114135439_bridge_multilingual_rights_packages_20261114.sql` |
 | `20261114190000_bridge_notification_outbox.sql` | `20261114135443_bridge_notification_outbox_20261114.sql` |
+| `20261214133000_bridge_business_enquiries_service_availability.sql` | `20261214190235_bridge_business_enquiries_service_availability_20261214.sql` |
 
 Seven files did not match a Production ledger statement and remain archived for separate review:
 
