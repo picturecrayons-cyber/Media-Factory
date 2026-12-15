@@ -189,3 +189,32 @@ test("Studio delivery job visibility requires active organization membership", (
   assert.match(delivery, /t\.owner_account_type = 'independent_creator'[\s\S]*?j\.requested_by = \$\{actor\.userId\}/);
   assert.doesNotMatch(delivery, /where j\.requested_by = \$\{actor\.userId\}\s+or t\.owner_user_id = \$\{actor\.userId\}/);
 });
+
+
+test("DIT server operations require an active Studio DIT-capable membership", () => {
+  const dit = read("./dit-agent.ts");
+  const guard = dit.slice(dit.indexOf("async function requireDitOperator"), dit.indexOf("async function requireStudioTitle"));
+  assert.match(guard, /actor\.accountType !== "studio" \|\| actor\.internalRole \|\| !actor\.organizationId/);
+  assert.match(guard, /m?embership_role/);
+  assert.match(guard, /status = 'active'/);
+  assert.match(guard, /\["owner", "admin", "producer", "dit"\]/);
+  assert.equal((dit.match(/requireDitOperator\(context\.userId\)/g) ?? []).length, 6);
+});
+
+test("public Studio workspace does not expose private internal Legal, QC, or publication desks", () => {
+  const route = read("../../routes/studio.tsx");
+  const shell = read("../../components/bridge/shell.tsx");
+  assert.match(route, /<RequireBridge allow="studio">/);
+  assert.match(route, /<StudioMemberDesk \/>/);
+  assert.doesNotMatch(route, /Legal Reviewer|QC Reviewer|Loop Publication|Founder Centre|Super Admin/);
+  assert.match(shell, /actor\.internalRole === "super_admin"/);
+  assert.match(shell, /items\.unshift\(\{ to: "\/dashboard", label: "Founder Centre" \}\)/);
+});
+
+test("Super Admin does not inherit Legal or QC reviewer evidence permissions", () => {
+  const rbac = read("./rbac.ts");
+  const tests = read("./rbac.test.ts");
+  assert.match(rbac, /super_admin:\s*\[[\s\S]*?"title\.approve"[\s\S]*?\]/);
+  assert.doesNotMatch(rbac.slice(rbac.indexOf("super_admin:"), rbac.indexOf("\n};", rbac.indexOf("super_admin:"))), /"title\.rights_review"|"title\.qc_review"/);
+  assert.match(tests, /Super Admin must not receive/);
+});
