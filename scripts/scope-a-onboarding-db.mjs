@@ -77,6 +77,7 @@ async function verifyStudioInviteSchema() {
     );
 
     let duplicatePendingInviteBlocked = false;
+    await client.query("savepoint duplicate_pending_invite");
     try {
       await client.query(
         `insert into bridge_studio_invites
@@ -86,10 +87,13 @@ async function verifyStudioInviteSchema() {
       );
     } catch (error) {
       duplicatePendingInviteBlocked = error?.code === "23505";
+      await client.query("rollback to savepoint duplicate_pending_invite");
     }
+    await client.query("release savepoint duplicate_pending_invite");
     await assert(duplicatePendingInviteBlocked, "duplicate pending Studio invitation was not blocked");
 
     let ownerInviteBlocked = false;
+    await client.query("savepoint owner_invite_escalation");
     try {
       await client.query(
         `insert into bridge_studio_invites
@@ -99,7 +103,9 @@ async function verifyStudioInviteSchema() {
       );
     } catch (error) {
       ownerInviteBlocked = error?.code === "23514";
+      await client.query("rollback to savepoint owner_invite_escalation");
     }
+    await client.query("release savepoint owner_invite_escalation");
     await assert(ownerInviteBlocked, "Studio invitation constraint allowed self-assigned Owner role");
 
     const acl = await client.query(`
