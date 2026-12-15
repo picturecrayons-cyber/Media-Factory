@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { getStudioDashboardOverview } from "@/lib/bridge/studio-dashboard";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 type Props = { actor: BridgeActor };
 
-function money(paise: number | null | undefined): string {
+function money(paise: number | string | null | undefined): string {
   if (paise == null || !Number.isFinite(Number(paise))) return "Not available";
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -40,7 +41,7 @@ function Status({ value }: { value: string }) {
   );
 }
 
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
+function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <section className="space-y-3 rounded-sm border border-line p-4 sm:p-5">
       <div>
