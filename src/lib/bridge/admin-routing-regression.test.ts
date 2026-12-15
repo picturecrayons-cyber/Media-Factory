@@ -331,3 +331,12 @@ test("Studio story-concept reads cannot bypass active organization membership th
   assert.match(concepts, /m\.user_id = \$\{actor\.userId\}[\s\S]*m\.status = 'active'/);
   assert.doesNotMatch(concepts, /where t\.owner_user_id = \$\{actor\.userId\}\s+or/);
 });
+
+
+test("Studio license details require an active licensing-capable organization role", () => {
+  const licensing = read("./title-licensing.ts");
+  assert.match(licensing, /hasPermission\(actor, "studio\.licensing\.read"\)/);
+  assert.match(licensing, /title\.ownerOrganizationId === actor\.organizationId/);
+  assert.match(licensing, /canReadCreatorLicense \|\| canReadStudioLicense/);
+  assert.match(licensing, /\(\$\{canReadCreatorLicense\} and l\.owner_user_id=\$\{actor\.userId\}\) or \$\{canReadStudioLicense\}/);
+});
