@@ -1,3 +1,5 @@
+import { parseLoopHlsPackage, type LoopHlsPackage } from "./loop-hls";
+
 export type LoopManifestAsset = {
   role: "MASTER" | "POSTER" | "TRAILER";
   assetVersionId: string;
@@ -22,6 +24,7 @@ export type LoopDestinationManifest = {
   qcCaseIds: string[];
   assetVersionIds: string[];
   assets: LoopManifestAsset[];
+  hlsPackage?: LoopHlsPackage;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,9 +104,17 @@ export function parseLoopDestinationManifest(
     });
   }
   if (!assets.some((asset) => asset.role === "MASTER") ||
-      !assets.some((asset) => asset.role === "POSTER") ||
-      !sameSet(assets.map((asset) => asset.assetVersionId), metadata.assetVersionIds) ||
-      !sameSet(assets.map((asset) => asset.qcCaseId), metadata.qcCaseIds)) return null;
+      !assets.some((asset) => asset.role === "POSTER")) return null;
+
+  const hlsRaw = isRecord(metadata.hlsPackage) ? metadata.hlsPackage : null;
+  const hlsResourceIds = hlsRaw && Array.isArray(hlsRaw.resources)
+    ? hlsRaw.resources.map((resource) => isRecord(resource) ? resource.assetVersionId : null)
+    : [];
+  const hlsPackage = hlsRaw ? parseLoopHlsPackage(hlsRaw, hlsResourceIds) : null;
+  if (hlsRaw && !hlsPackage) return null;
+  const allAssetIds = [...assets.map((asset) => asset.assetVersionId), ...(hlsPackage?.resources.map((resource) => resource.assetVersionId) ?? [])];
+  const allQcCaseIds = [...assets.map((asset) => asset.qcCaseId), ...(hlsPackage?.resources.map((resource) => resource.qcCaseId) ?? [])];
+  if (!sameSet(allAssetIds, metadata.assetVersionIds) || !sameSet(allQcCaseIds, metadata.qcCaseIds)) return null;
 
   return {
     manifestVersion: 1,
@@ -120,6 +131,7 @@ export function parseLoopDestinationManifest(
     qcCaseIds: metadata.qcCaseIds,
     assetVersionIds: metadata.assetVersionIds,
     assets,
+    ...(hlsPackage ? { hlsPackage } : {}),
   };
 }
 
