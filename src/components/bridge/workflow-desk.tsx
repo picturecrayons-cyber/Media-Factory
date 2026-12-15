@@ -503,10 +503,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
+                            hasPermission(actor, "title.legal_final_approve") && ["IN_REVIEW", "ACTION_REQUIRED"].includes(workflow.data?.legal?.status ?? "") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
-                                  "Approve owner-accepted title licence",
+                                  "Final approve owner-accepted title licence",
                                   () => approveBridgeDigitalLicense({
                                     data: { licenseId: titleLicense.id, note },
                                   }),
