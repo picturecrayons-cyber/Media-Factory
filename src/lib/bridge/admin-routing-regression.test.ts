@@ -163,3 +163,29 @@ test("Studio invite records are private and constrained to non-owner roles", () 
   assert.match(migration, /membership_role text not null check/);
   assert.doesNotMatch(migration, /'owner'\s*,/);
 });
+
+test("new Studio invitees join the inviting organization without creating a separate Studio", () => {
+  const profiles = read("./profiles.ts");
+  const onboarding = profiles.slice(profiles.indexOf("export const completeStudioInviteOnboarding"), profiles.indexOf("export const requestEmailVerification"));
+  assert.match(onboarding, /context\.emailConfirmedAt/);
+  assert.match(onboarding, /bridge_studio_invites/);
+  assert.match(onboarding, /invite\.email\.trim\(\)\.toLowerCase\(\) !== email/);
+  assert.match(onboarding, /inviterMembership/);
+  assert.match(onboarding, /insert into bridge_profiles/);
+  assert.match(onboarding, /insert into bridge_organization_memberships/);
+  assert.match(onboarding, /set accepted_at = now\(\)/);
+  assert.doesNotMatch(onboarding, /insert into bridge_organizations/);
+  const signup = read("../../routes/signup.tsx");
+  const route = read("../../routes/onboarding.tsx");
+  assert.match(signup, /studioInvite/);
+  assert.match(signup, /localStorage\.setItem\("bridge-studio-invite"/);
+  assert.match(route, /completeStudioInviteOnboarding/);
+  assert.match(route, /localStorage\.removeItem\("bridge-studio-invite"/);
+});
+
+test("Studio delivery job visibility requires active organization membership", () => {
+  const delivery = read("./delivery-jobs.ts");
+  assert.match(delivery, /t\.owner_account_type = 'studio'[\s\S]*?m\.status = 'active'/);
+  assert.match(delivery, /t\.owner_account_type = 'independent_creator'[\s\S]*?j\.requested_by = \$\{actor\.userId\}/);
+  assert.doesNotMatch(delivery, /where j\.requested_by = \$\{actor\.userId\}\s+or t\.owner_user_id = \$\{actor\.userId\}/);
+});
