@@ -1,6 +1,6 @@
 # Supabase migrations
 
-This directory contains **108 exact SQL statements** recovered from the canonical Crayons Bridge Production migration ledger in Supabase project `mlmgugivsyoxzdgwkbpu` (snapshot: 2026-12-14).
+This directory contains **108 exact SQL statements** recovered from the canonical Crayons Bridge Production migration ledger in Supabase project `mlmgugivsyoxzdgwkbpu` (snapshot: 2026-12-15).
 
 The complete version, migration-name, byte-count and SHA-256 inventory is maintained at `docs/release/bridge-supabase-migration-reconciliation-2026-11-16.md`. The legacy document filename is retained because the controlled replay runner references it.
 
