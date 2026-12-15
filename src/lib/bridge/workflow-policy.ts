@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+export const LOOP_TVOD_POLICY = {
+  rightsOwnerSharePct: 80,
+  distributorSharePct: 20,
+  exploitationModel: "TVOD",
+  agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1",
+} as const;
+
 export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
@@ -19,7 +26,7 @@ export const loopLicenseInput = z
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
     if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
-      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
+      ctx.addIssue({ code: "custom", message: "Bridge→Loop standard TVOD terms allocate 80% to the rights holder and 20% to Crayons Loop" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
     
