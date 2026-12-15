@@ -43,6 +43,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "title.read_catalog",
     "title.merge_duplicate",
     "title.approve",
+    "title.legal_final_approve",
     "title.license",
     "title.negotiate",
     "title.deliver",
@@ -155,7 +156,7 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 /** Server-side data scopes for sensitive workflow payloads. */
 export function canReadLegalReviewData(actor: Actor): boolean {
   // Legal evidence is visible only to the designated independent Legal Reviewer.
-  return hasPermission(actor, "title.rights_review");
+  return hasPermission(actor, "title.rights_review") || hasPermission(actor, "title.legal_final_approve");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
