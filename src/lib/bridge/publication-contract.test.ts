@@ -260,8 +260,31 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
-    const h = harness([grant], true, false, undefined, true, commercialTerms);
+    const h = harness([{
+      ...grant,
+      evidence: [{ commercialTerms }],
+    }]);
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+test("publication rejects grants carrying unresolved legal or commercial reconciliation blockers", async () => {
+  const h = harness([{
+    ...grant,
+    evidence: [
+      ...grant.evidence,
+      {
+        type: "LEGAL_RECONCILIATION_BLOCKER",
+        rightsApproval: false,
+        status: "DRAFT_REMAINS_UNCHANGED",
+      },
+      {
+        type: "RIGHTS_GRANT_CONFLICT_RECONCILIATION",
+        resolutionState: "UNRESOLVED_PENDING_EXECUTED_AGREEMENT",
+      },
+    ],
+  }]);
+  await assert.rejects(h.authorize({ context, data }), /unresolved legal or commercial reconciliation blocker/);
+  assert.equal(h.writes.length, 0);
 });
