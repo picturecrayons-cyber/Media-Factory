@@ -369,3 +369,12 @@ test("Studio dashboard reads are organization-scoped and finance/licensing data 
   assert.match(overview, /data\.permissions\.canReadProduction/);
   assert.match(overview, /data\.permissions\.canReadServices/);
 });
+
+
+test("Studio service quotes can be accepted by an authorized active organization member", () => {
+  const service = read("./service-revenue.ts");
+  const accept = service.slice(service.indexOf("export const acceptServiceQuote"), service.indexOf("async function razorpayFetch"));
+  assert.match(accept, /assertPermission\(actor, "service\.order_create"\)/);
+  assert.match(accept, /canOperateOnTitle\(actor, title, "service\.order_create"\)/);
+  assert.doesNotMatch(accept, /quote\.user_id !== actor\.userId/);
+});
