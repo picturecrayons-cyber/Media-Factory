@@ -36,6 +36,10 @@ type DeliveryRow = {
   creator: string;
   investor_count: number;
   settlement_status: string | null;
+};
+
+type DestinationRow = {
+  title_id: string;
   destinations: DeliveryTrace["destinations"];
 };
 
@@ -50,7 +54,22 @@ export async function readDeliveryTraces(
     isInternal &&
     hasPermission(actor, "finance.read") &&
     hasPermission(actor, "delivery.read_finance");
-  const canReadOwnFinance = !isInternal && hasPermission(actor, "delivery.read_finance");
+  const isCreatorOwner = !isInternal && actor.accountType === "independent_creator";
+  const isStudioMember =
+    !isInternal && actor.accountType === "studio" && Boolean(actor.organizationId);
+  const canReadCreatorFinance =
+    isCreatorOwner && hasPermission(actor, "delivery.read_finance");
+  const canReadStudioFinance =
+    isStudioMember && hasPermission(actor, "delivery.read_finance");
+  const canReadDestinations =
+    isCreatorOwner ||
+    (isStudioMember && hasPermission(actor, "studio.licensing.read")) ||
+    (isInternal && (
+      hasPermission(actor, "title.rights_review") ||
+      hasPermission(actor, "title.license") ||
+      hasPermission(actor, "title.legal_final_approve") ||
+      hasPermission(actor, "finance.read")
+    ));
 
   assertPermission(actor, "delivery.read");
   // Title access never establishes authorization to another buyer's packages.
@@ -60,74 +79,154 @@ export async function readDeliveryTraces(
 
   const sql = await getSql();
   const rows = await sql<DeliveryRow>`
-      select
-        t.id as title_id,
-        t.name as title_name,
-        t.language,
-        t.year,
-        coalesce(nullif(p.organization_name, ''), nullif(p.display_name, ''), t.owner_user_id) as creator,
-        coalesce(i.investor_count, 0)::int as investor_count,
-        case when (${isFinanceViewer} or (${canReadOwnFinance} and t.owner_user_id = ${actor.userId})) then s.settlement_status else null end as settlement_status,
-        coalesce(d.destinations, '[]'::jsonb) as destinations
-      from bridge_titles t
-      left join bridge_profiles p on p.user_id = t.owner_user_id
-      left join lateral (
-        select count(*)::int as investor_count
-        from bridge_title_investors bi
-        where bi.title_id = t.id
-      ) i on true
-      left join lateral (
-        select case
-          when bool_or(bs.status = 'ON_HOLD') then 'ON_HOLD'
-          when count(*) > 0 and bool_and(bs.status = 'SETTLED') then 'SETTLED'
-          when bool_or(bs.status in ('PARTIAL','SETTLED')) then 'PARTIAL'
-          else 'PENDING'
-        end as settlement_status
-        from bridge_title_settlements bs
-        where bs.title_id = t.id
-          and (${isFinanceViewer} or (${canReadOwnFinance} and t.owner_user_id = ${actor.userId}))
-      ) s on true
-      left join lateral (
-        select jsonb_agg(
-          jsonb_build_object(
-            'id', dp.id,
-            'buyer', dp.destination,
-            'state', dp.readiness_state,
-            'territories', coalesce(rg.territories, '[]'::jsonb),
-            'languages', coalesce(rg.languages, '[]'::jsonb),
-            'media', coalesce(rg.media, '[]'::jsonb),
-            'windowStart', rg.window_start,
-            'windowEnd', rg.window_end,
-            'commercialModel', dp.commercial_model,
-            'distributorExclusivity', dp.distributor_exclusivity,
-            'revenueSharePercent', dp.revenue_share_percent
+    select
+      t.id as title_id,
+      t.name as title_name,
+      t.language,
+      t.year,
+      coalesce(nullif(p.organization_name, ''), nullif(p.display_name, ''), t.owner_user_id) as creator,
+      coalesce(i.investor_count, 0)::int as investor_count,
+      case when (
+        ${isFinanceViewer}
+        or (
+          ${canReadCreatorFinance}
+          and t.owner_account_type = 'independent_creator'
+          and t.owner_user_id = ${actor.userId}
+        )
+        or (
+          ${canReadStudioFinance}
+          and t.owner_account_type = 'studio'
+          and (
+            t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+            or (
+              t.owner_organization_id is null
+              and p.account_type = 'studio'
+              and p.organization_id = ${actor.organizationId ?? null}::uuid
+            )
           )
-          order by dp.created_at desc
-        ) as destinations
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${actor.organizationId ?? null}::uuid
+              and m.user_id = ${actor.userId}
+              and m.status = 'active'
+          )
+        )
+      ) then s.settlement_status else null end as settlement_status
+    from bridge_titles t
+    left join bridge_profiles p on p.user_id = t.owner_user_id
+    left join lateral (
+      select count(*)::int as investor_count
+      from bridge_title_investors bi
+      where bi.title_id = t.id
+    ) i on true
+    left join lateral (
+      select case
+        when bool_or(bs.status = 'ON_HOLD') then 'ON_HOLD'
+        when count(*) > 0 and bool_and(bs.status = 'SETTLED') then 'SETTLED'
+        when bool_or(bs.status in ('PARTIAL','SETTLED')) then 'PARTIAL'
+        else 'PENDING'
+      end as settlement_status
+      from bridge_title_settlements bs
+      where bs.title_id = t.id
+        and (
+          ${isFinanceViewer}
+          or (
+            ${canReadCreatorFinance}
+            and t.owner_account_type = 'independent_creator'
+            and t.owner_user_id = ${actor.userId}
+          )
+          or (
+            ${canReadStudioFinance}
+            and t.owner_account_type = 'studio'
+            and (
+              t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+              or (
+                t.owner_organization_id is null
+                and p.account_type = 'studio'
+                and p.organization_id = ${actor.organizationId ?? null}::uuid
+              )
+            )
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = ${actor.organizationId ?? null}::uuid
+                and m.user_id = ${actor.userId}
+                and m.status = 'active'
+            )
+          )
+        )
+    ) s on true
+    where (
+      ${isInternal}
+      or (
+        t.owner_account_type = 'independent_creator'
+        and ${isCreatorOwner}
+        and t.owner_user_id = ${actor.userId}
+      )
+      or (
+        t.owner_account_type = 'studio'
+        and ${isStudioMember}
+        and (
+          t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+          or (
+            t.owner_organization_id is null
+            and p.account_type = 'studio'
+            and p.organization_id = ${actor.organizationId ?? null}::uuid
+          )
+        )
+        and exists (
+          select 1 from bridge_organization_memberships m
+          where m.organization_id = ${actor.organizationId ?? null}::uuid
+            and m.user_id = ${actor.userId}
+            and m.status = 'active'
+        )
+      )
+    )
+    order by t.updated_at desc
+    limit 200
+  `;
+
+  // Destination and rights terms are a separate sensitive read. Do not query
+  // them at all for Studio roles without licensing access or internal roles
+  // without a rights/commercial permission.
+  const destinationRows = canReadDestinations && rows.length
+    ? await sql<DestinationRow>`
+        select dp.title_id,
+          jsonb_agg(
+            jsonb_build_object(
+              'id', dp.id,
+              'buyer', dp.destination,
+              'state', dp.readiness_state,
+              'territories', coalesce(rg.territories, '[]'::jsonb),
+              'languages', coalesce(rg.languages, '[]'::jsonb),
+              'media', coalesce(rg.media, '[]'::jsonb),
+              'windowStart', rg.window_start,
+              'windowEnd', rg.window_end,
+              'commercialModel', dp.commercial_model,
+              'distributorExclusivity', dp.distributor_exclusivity,
+              'revenueSharePercent', dp.revenue_share_percent
+            )
+            order by dp.created_at desc
+          ) as destinations
         from bridge_destination_packages dp
         left join bridge_rights_grants rg on rg.id = dp.rights_grant_id
-        where dp.title_id = t.id
-
-      ) d on true
-      where (
-        ${isInternal}
-        or t.owner_user_id = ${actor.userId}
-
-      )
-      order by t.updated_at desc
-      limit 200
-    `;
+        where dp.title_id = any(${rows.map((row) => row.title_id)}::text[])
+        group by dp.title_id
+      `
+    : [];
+  const destinationsByTitle = new Map(
+    destinationRows.map((row) => [row.title_id, row.destinations]),
+  );
 
   return {
-    deliveries: rows.map((r) => ({
-      titleId: r.title_id,
-      titleName: r.title_name,
-      language: r.language,
-      year: r.year,
-      creator: r.creator,
-      destinations: Array.isArray(r.destinations) ? r.destinations : [],
-      investorCount: Number(r.investor_count ?? 0),
-      settlementStatus: r.settlement_status,
+    deliveries: rows.map((row) => ({
+      titleId: row.title_id,
+      titleName: row.title_name,
+      language: row.language,
+      year: row.year,
+      creator: row.creator,
+      destinations: destinationsByTitle.get(row.title_id) ?? [],
+      investorCount: Number(row.investor_count ?? 0),
+      settlementStatus: row.settlement_status,
     })),
   };
 }
