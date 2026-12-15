@@ -127,3 +127,11 @@ test("Studio media RLS respects membership roles and removes stale owner bypass"
   assert.match(migration, /t\.owner_account_type = 'independent_creator'[\s\S]*t\.owner_user_id = private\.bridge_current_user_id\(\)/);
   assert.doesNotMatch(migration, /t\.owner_user_id = private\.bridge_current_user_id\(\)\s*\n\s*or private\.bridge_is_internal/);
 });
+
+test("internal invitations cannot create privileged staff roles inside public SaaS onboarding", () => {
+  const profiles = read("./profiles.ts");
+  assert.match(profiles, /bridge_invites are for private internal staff only/);
+  assert.match(profiles, /data\.accountType !== "independent_creator"/);
+  assert.match(profiles, /Internal staff invites must use the internal staff workspace account type/);
+  assert.match(profiles, /assertPermission\(actor, "users\.invite_internal"\)/);
+});
