@@ -61,6 +61,18 @@ The following **15** additional versions still have no source candidate mapped i
 5. Reconstruct a Testing-specific disposable replay set only after source provenance and order are proven; never use Production's 108-entry manifest as a substitute.
 6. Obtain separate approval before any Testing branch repair, reset, rebase, migration execution or hosted write.
 
+## Additional read-only fingerprint pass — 2026-12-15
+
+A follow-up SELECT-only query retrieved the reconstructed SQL statement bodies for all 15 versions previously classified as unmapped. Their ledger-side SHA-256 values and exact byte counts are now recorded in the CSV. This improves the evidence baseline but does **not** recover repository source files or prove source provenance.
+
+- 15/15 ledger bodies are now fingerprinted (byte count + SHA-256).
+- 0/15 authoritative source-file/commit/PR matches were established by the additional exact-name searches and commit searches in this pass.
+- Historical PRs were inspected for related topics (including PRs #499, #681, #741, #913, #971, #1051 and others); related artifacts with different filenames or migration bodies remain candidates only and are not treated as the applied SQL.
+- In particular, similar StreamVista, Story/Concept, Loop account-view and viewer-profile changes found in historical PRs are not accepted as equivalent without exact SHA-256/body comparison.
+- The 15 rows remain `LEDGER_BODY_HASH_CAPTURED_SOURCE_UNMAPPED`; no synthetic replacement SQL has been created.
+
+This query was read-only against Testing project `jbymleftneggcgutlcqu`. No schema, data, migration history, branch status or configuration was changed.
+
 ## Decision
 
 - Immediate workflow failure category: **remote/local migration filename-history divergence — evidenced**.
