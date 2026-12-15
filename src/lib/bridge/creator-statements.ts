@@ -44,7 +44,7 @@ export const listMyCreatorStatements = createServerFn({ method: "GET" })
         so.title_id,
         t.name as title_name,
         sl.amount_paise,
-        'INR'::text as currency,
+        so.currency,
         sl.status,
         sl.paid_at,
         sl.created_at,
