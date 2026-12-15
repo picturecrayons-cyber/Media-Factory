@@ -178,7 +178,15 @@ function slugify(name: string, id: string): string {
 export async function loadTitle(id: string): Promise<BridgeTitle | null> {
   const sql = await getSql();
   const rows = await sql<TitleRow>`
-    select t.* from bridge_titles t
+    select t.*,
+      case when t.owner_account_type = 'studio'
+        then coalesce(t.owner_organization_id, owner_profile.organization_id)
+        else t.owner_organization_id
+      end as owner_organization_id
+    from bridge_titles t
+    left join bridge_profiles owner_profile
+      on owner_profile.user_id = t.owner_user_id
+      and owner_profile.account_type = 'studio'
     where t.id = ${id}
     limit 1
   `;
