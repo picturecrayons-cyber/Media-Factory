@@ -4,9 +4,9 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { reviewWorkflow as runWorkflowReview } from "./workflow";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -369,77 +369,18 @@ export const markOwnTitleNotificationRead = createServerFn({ method: "POST" })
 const reviewInput = z.object({
   titleId: z.string().min(8),
   stage: z.enum(["QC", "LEGAL"]),
-  decision: z.enum(["APPROVE", "REJECT"]),
+  decision: z.enum(["APPROVE", "REJECT", "FINDING"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
 });
 
-export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
-  data = reviewInput.parse(data);
-  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
-  const [title] = await tx<{
-    status: string;
-    master_key: string | null;
-    poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
-  if (!title) throw new Error("Not found");
-  const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
-  if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
-  if (data.stage === "QC") {
-    const assets = await tx<{
-      id: string;
-      kind: string;
-      s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
-    if (
-      data.decision === "APPROVE" &&
-      !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
-    )
-      throw new Error("Verified current master and artwork are required");
-    await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
-      ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
-  }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
-  await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
-  await audit(
-    tx,
-    actor.userId,
-    data.titleId,
-    `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
-  );
-  return { status: next };
-}
 
 export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getSql()).transaction((tx) => runWorkflowReview(tx, actor, data));
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
