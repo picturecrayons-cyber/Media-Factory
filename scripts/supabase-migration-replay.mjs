@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 106;
+const EXPECTED_MIGRATIONS = 108;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -88,16 +88,10 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+if (previewOnlyNames.length > 0) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      previewOnlyNames.join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
@@ -170,7 +164,7 @@ try {
     await client.query("BEGIN");
     try {
       // Production contains this legacy trigger helper, but it is not part
-      // of the 106-row migration ledger (it predates the recorded history).
+      // of the 108-row migration ledger (it predates the recorded history).
       // Recreate that verified baseline object only in the disposable replay DB
       // before the historical migration alters its search_path.
       if (name === "20261006154551_harden_authz_server_only_surfaces_20261006.sql") {
@@ -234,7 +228,7 @@ try {
       }
 
       // Three server-only tables exist in the Production baseline but are
-      // intentionally absent from the 106-row Supabase migration ledger.
+      // intentionally absent from the 108-row Supabase migration ledger.
       // Recreate their verified, empty schemas only in this disposable local
       // replay DB. The historical deep-clean migration below adds the deny
       // policies, so this fixture enables RLS but does not create policies.
