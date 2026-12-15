@@ -120,6 +120,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
 
     if (data.decision === "FINDING") {
+      if (grant.created_by === actor.userId)
+        throw new Error("Legal Reviewer cannot record findings on a draft they authored");
       await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
         values (${data.titleId},'IN_REVIEW',
           ${JSON.stringify([{ grantId: data.grantId, note: data.note, findingOnly: true }])}::jsonb,
@@ -134,6 +136,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       where title_id=${data.titleId} and status in ('IN_REVIEW','ACTION_REQUIRED')
         and evidence @> ${JSON.stringify([{ grantId: data.grantId }])}::jsonb
         and reviewed_by <> ${actor.userId}
+        and reviewed_by <> ${grant.created_by}
       order by created_at desc limit 1 for update`;
     if (!finding) throw new Error("Independent Legal Reviewer findings are required before Super Admin final approval");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
