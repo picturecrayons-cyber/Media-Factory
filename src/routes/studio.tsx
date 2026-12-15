@@ -5,15 +5,9 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { StudioDashboardOverview } from "@/components/bridge/studio-dashboard-overview";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
-
-const comingSoonModules = [
-  ["Productions", "Project-level production tracking and milestone management."],
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
-  ["Insights", "Verified portfolio and performance analytics."],
-] as const;
 
 function Studio() {
   return (
@@ -30,11 +24,14 @@ function Studio() {
               <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
             </section>
 
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
-              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
-              <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
+            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Studio workspace navigation">
+              <a href="#studio-overview" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Overview</strong><p className="mt-1 text-sm text-muted">Portfolio, operations and finance</p></a>
+              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Titles & Licensing</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
+              <a href="#studio-members" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Team & Invitations</strong><p className="mt-1 text-sm text-muted">Organization-scoped membership</p></a>
+              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT & Delivery</strong><p className="mt-1 text-sm text-muted">Media handover and delivery status</p></a>
+            </section>
+            <section id="studio-overview" aria-label="Studio overview">
+              <StudioDashboardOverview actor={actor} />
             </section>
 
             <section id="studio-titles" className="space-y-6">
@@ -66,11 +63,8 @@ function Studio() {
 
             <section id="studio-members" className="space-y-3">
               <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
-                </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
+                <h3 className="font-display text-xl font-semibold">Team & Invitations</h3>
+                <p className="mt-1 text-sm text-muted">Studio Owners and Admins can invite colleagues into this organization. Each invitation is email-bound, single-use and role-scoped. Suspension, removal and ownership transfers remain restricted to their dedicated authorization workflows.</p>
               </div>
               <StudioMemberDesk />
             </section>
@@ -83,23 +77,6 @@ function Studio() {
               <DitAgentDesk actor={actor} />
             </section>
 
-            <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
           </div>
         </BridgeShell>
       )}
