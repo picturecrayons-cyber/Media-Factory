@@ -298,3 +298,26 @@ test("Admin Workstations exposes no Legal Reviewer approval or rejection control
   assert.match(route, /canAct=\{false\} actions=\{\[\]\}/);
   assert.doesNotMatch(route, /actions=\{\[\["APPROVE", "Approve → Licensing"\], \["REJECT", "Reject"\]\]\}/);
 });
+
+
+test("multilingual rights separates Studio drafting, Legal findings, and Super Admin approval", () => {
+  const rights = read("./multilingual-rights.ts");
+  const concepts = read("./story-concept-api.ts");
+  assert.match(rights, /studio\.licensing\.manage/);
+  assert.match(rights, /studio\.licensing\.read/);
+  assert.match(rights, /data\.decision === "FINDING"[\s\S]*title\.rights_review/);
+  assert.match(rights, /title\.legal_final_approve/);
+  assert.match(rights, /languageRightSnapshot/);
+  assert.match(rights, /reviewed_by <> \$\{right\.created_by\}/);
+  assert.match(concepts, /story_concept\.curate/);
+  assert.doesNotMatch(concepts, /requireCurationStaff[\s\S]{0,220}title\.rights_review/);
+});
+
+test("multilingual rights UI exposes draft and review actions only to matching roles", () => {
+  const panel = read("../../components/bridge/multilingual-rights-panel.tsx");
+  assert.match(panel, /studio\.licensing\.manage/);
+  assert.match(panel, /Record findings/);
+  assert.match(panel, /Final approve/);
+  assert.match(panel, /canReview/);
+  assert.match(panel, /canFinalApprove/);
+});
