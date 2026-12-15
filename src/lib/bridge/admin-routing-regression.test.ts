@@ -351,6 +351,10 @@ test("Studio dashboard reads are organization-scoped and finance/licensing data 
   assert.match(dashboard, /t\.owner_organization_id = \$\{actor\.organizationId\}::uuid/);
   assert.match(dashboard, /const canReadLicensing = hasPermission\(actor, "studio\.licensing\.read"\)/);
   assert.match(dashboard, /const canReadFinance = hasPermission\(actor, "studio\.finance\.read"\)/);
+  assert.match(dashboard, /const canReadProduction = hasPermission\(actor, "studio\.production\.read"\)/);
+  assert.match(dashboard, /const canReadServices = hasPermission\(actor, "studio\.services\.read"\)/);
+  assert.match(dashboard, /canReadProduction \? sql<ProjectRow>/);
+  assert.match(dashboard, /canReadServices \? sql<ServiceRequestRow>/);
   assert.match(dashboard, /const finance = canReadFinance[\s\S]*?bridge_financial_ledger/);
   assert.match(dashboard, /const licensing = canReadLicensing[\s\S]*?bridge_title_licenses/);
   assert.match(dashboard, /recipient_user_id = \$\{actor\.userId\}/);
@@ -362,4 +366,6 @@ test("Studio dashboard reads are organization-scoped and finance/licensing data 
   assert.doesNotMatch(route, /comingSoonModules|Coming soon/);
   assert.match(overview, /data\.permissions\.canReadFinance/);
   assert.match(overview, /data\.permissions\.canReadLicensing/);
+  assert.match(overview, /data\.permissions\.canReadProduction/);
+  assert.match(overview, /data\.permissions\.canReadServices/);
 });
