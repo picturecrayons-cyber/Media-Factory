@@ -340,3 +340,22 @@ test("Studio license details require an active licensing-capable organization ro
   assert.match(licensing, /canReadCreatorLicense \|\| canReadStudioLicense/);
   assert.match(licensing, /\(\$\{canReadCreatorLicense\} and l\.owner_user_id=\$\{actor\.userId\}\) or \$\{canReadStudioLicense\}/);
 });
+
+
+test("Studio dashboard reads are organization-scoped and finance/licensing data is role-gated", () => {
+  const dashboard = read("./studio-dashboard.ts");
+  const route = read("../../routes/studio.tsx");
+  const overview = read("../../components/bridge/studio-dashboard-overview.tsx");
+  assert.match(dashboard, /actor\.accountType !== "studio" \|\| actor\.internalRole \|\| !actor\.organizationId/);
+  assert.match(dashboard, /m\.organization_id = \$\{actor\.organizationId\}::uuid[\s\S]*m\.user_id = \$\{actor\.userId\}[\s\S]*m\.status = 'active'/);
+  assert.match(dashboard, /t\.owner_organization_id = \$\{actor\.organizationId\}::uuid/);
+  assert.match(dashboard, /const canReadLicensing = hasPermission\(actor, "studio\.licensing\.read"\)/);
+  assert.match(dashboard, /const canReadFinance = hasPermission\(actor, "studio\.finance\.read"\)/);
+  assert.match(dashboard, /const finance = canReadFinance[\s\S]*?bridge_financial_ledger/);
+  assert.match(dashboard, /const licensing = canReadLicensing[\s\S]*?bridge_title_licenses/);
+  assert.match(dashboard, /recipient_user_id = \$\{actor\.userId\}/);
+  assert.match(route, /<StudioDashboardOverview actor=\{actor\} \/>/);
+  assert.doesNotMatch(route, /comingSoonModules|Coming soon/);
+  assert.match(overview, /data\.permissions\.canReadFinance/);
+  assert.match(overview, /data\.permissions\.canReadLicensing/);
+});
