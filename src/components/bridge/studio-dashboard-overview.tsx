@@ -201,25 +201,48 @@ export function StudioDashboardOverview({ actor }: Props) {
 
       <Section title="Services & products" description="Customer-visible active services and current published prices. Internal cost, margin and commercial configuration are not exposed here.">
         {data.services.catalog.length ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {data.services.catalog.map((item) => (
-              <article key={item.code} className="rounded-sm border border-line p-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold">{item.name}</p>
-                    <p className="text-xs text-muted">{item.category} · {item.unit_label}</p>
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {data.services.catalog.slice(0, 12).map((item) => (
+                <article key={item.code} className="rounded-sm border border-line p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold">{item.name}</p>
+                      <p className="text-xs text-muted">{item.category} · {item.unit_label}</p>
+                    </div>
+                    <Status value={item.fulfillment_status} />
                   </div>
-                  <Status value={item.fulfillment_status} />
+                  <p className="mt-2 text-sm text-muted">{item.description}</p>
+                  <p className="mt-2 text-sm font-semibold">
+                    {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
+                    {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
+                  </p>
+                  {item.fulfillment_note ? <p className="mt-1 text-xs text-muted">{item.fulfillment_note}</p> : null}
+                </article>
+              ))}
+            </div>
+            {data.services.catalog.length > 12 ? (
+              <details className="rounded-sm border border-line p-3">
+                <summary className="cursor-pointer text-sm font-semibold">View full service catalogue ({data.services.catalog.length} services)</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {data.services.catalog.slice(12).map((item) => (
+                    <article key={item.code} className="rounded-sm border border-line p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div><p className="font-semibold">{item.name}</p><p className="text-xs text-muted">{item.category} · {item.unit_label}</p></div>
+                        <Status value={item.fulfillment_status} />
+                      </div>
+                      <p className="mt-2 text-sm text-muted">{item.description}</p>
+                      <p className="mt-2 text-sm font-semibold">
+                        {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
+                        {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
+                      </p>
+                      {item.fulfillment_note ? <p className="mt-1 text-xs text-muted">{item.fulfillment_note}</p> : null}
+                    </article>
+                  ))}
                 </div>
-                <p className="mt-2 text-sm text-muted">{item.description}</p>
-                <p className="mt-2 text-sm font-semibold">
-                  {item.base_price_paise == null ? "Quote required" : money(item.base_price_paise)}
-                  {item.minimum_price_paise != null ? ` · minimum ${money(item.minimum_price_paise)}` : ""}
-                </p>
-                {item.fulfillment_note ? <p className="mt-1 text-xs text-muted">{item.fulfillment_note}</p> : null}
-              </article>
-            ))}
-          </div>
+              </details>
+            ) : null}
+          </>
         ) : <p className="text-sm text-muted">No customer-visible services are currently listed.</p>}
       </Section>
 
