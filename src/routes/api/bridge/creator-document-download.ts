@@ -4,6 +4,7 @@ import { requireUser, UnauthorizedError } from "@/lib/auth/verify.server";
 import { assertNotDevUser } from "@/lib/bridge/guards";
 import { canReadLegalReviewData, canReadTitle } from "@/lib/bridge/rbac";
 import { requireVerifiedActor } from "@/lib/bridge/session";
+import type { TitleStatus } from "@/lib/bridge/types";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { writeAudit } from "@/lib/bridge/audit";
 import { getSql } from "@/lib/db";
@@ -11,7 +12,7 @@ import { getSql } from "@/lib/db";
 const MAX_CREATOR_DOCUMENT_BYTES = 50 * 1024 * 1024;
 
 function safeDownloadName(value: string) {
-  const name = value.replace(/[\\r\\n\\0"]/g, "_").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120);
+  const name = value.replace(/[\r\n\0"]/g, "_").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120);
   return name.toLowerCase().endsWith(".pdf") ? name : "creator-evidence.pdf";
 }
 
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/api/bridge/creator-document-download")({
         try {
           assertSameSiteRequest();
           const authorization = request.headers.get("authorization") ?? "";
-          const bearerToken = /^Bearer\\s+(.+)$/i.exec(authorization)?.[1];
+          const bearerToken = /^Bearer\s+(.+)$/i.exec(authorization)?.[1];
           if (!bearerToken) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
           const user = await requireUser(bearerToken);
@@ -95,7 +96,7 @@ export const Route = createFileRoute("/api/bridge/creator-document-download")({
             ownerUserId: title.owner_user_id,
             ownerAccountType: title.owner_account_type,
             ownerOrganizationId: title.owner_organization_id,
-            status: title.status as never,
+            status: title.status as TitleStatus,
           })) return new Response(null, { status: 404 });
 
           // Owners/collaborators may read their own linked evidence. Internal
