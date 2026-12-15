@@ -105,7 +105,7 @@ function Onboarding() {
   const [studioInviteToken, setStudioInviteToken] = useState<string | null>(null);
 
   useEffect(() => {
-    try { setStudioInviteToken(localStorage.getItem("bridge-studio-invite"); } catch { setStudioInviteToken(null); }
+    try { setStudioInviteToken(localStorage.getItem("bridge-studio-invite")); } catch { setStudioInviteToken(null); }
   }, []);
 
   const [titleName, setTitleName] = useState("");
