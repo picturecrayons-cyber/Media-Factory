@@ -62,12 +62,9 @@ type ServiceItemRow = {
   category: string;
   name: string;
   description: string;
-  why: string;
-  classification: string;
   pricing_method: string;
   unit_label: string;
   fulfillment_status: string;
-  fulfillment_note: string;
   availability_verified_at: string | Date | null;
   currency: string | null;
   base_price_paise: number | null;
@@ -215,9 +212,9 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         order by job_type, status
       `,
       sql<ServiceItemRow>`
-        select c.code, c.category, c.name, c.description, c.why,
-          c.classification, c.pricing_method, c.unit_label,
-          c.fulfillment_status, c.fulfillment_note, c.availability_verified_at,
+        select c.code, c.category, c.name, c.description,
+          c.pricing_method, c.unit_label,
+          c.fulfillment_status, c.availability_verified_at,
           rate.currency, rate.base_price_paise, rate.minimum_price_paise
         from bridge_service_catalog c
         left join lateral (
