@@ -70,9 +70,9 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
 
 const STUDIO_ROLE_PERMISSIONS: Record<StudioMembershipRole, readonly Permission[]> = {
   owner: ["title.create", "title.read_own", "title.update_own", "title.advance_upload", "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download", "entitlement.read_own", "delivery.read", "delivery.read_finance", "studio.finance.read", "studio.licensing.read", "studio.licensing.manage"],
-  admin: ["title.create", "title.read_own", "title.update_own", "title.advance_upload", "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download", "entitlement.read_own", "delivery.read", "delivery.read_finance", "studio.finance.read"],
+  admin: ["title.create", "title.read_own", "title.update_own", "title.advance_upload", "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download", "entitlement.read_own", "delivery.read", "delivery.read_finance", "studio.finance.read", "studio.licensing.read", "studio.licensing.manage"],
   producer: ["title.create", "title.read_own", "title.update_own", "title.advance_upload", "service.quote_create", "service.order_create", "asset.sign_upload", "asset.sign_download", "entitlement.read_own", "delivery.read"],
-  finance: ["title.read_own", "entitlement.read_own", "delivery.read", "delivery.read_finance", "studio.finance.read"],
+  finance: ["title.read_own", "entitlement.read_own", "delivery.read", "delivery.read_finance", "studio.finance.read", "studio.licensing.read"],
   project_member: ["title.read_own", "asset.sign_download", "delivery.read"],
   read_only: ["title.read_own", "delivery.read"],
   dit: ["title.read_own", "asset.sign_download", "delivery.read"],
