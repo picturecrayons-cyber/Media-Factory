@@ -281,6 +281,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     where title_id=${lic.title_id} and status in ('IN_REVIEW','ACTION_REQUIRED')
       and evidence @> ${JSON.stringify([{ grantId: lic.rights_grant_id }])}::jsonb
       and reviewed_by <> ${actor.userId}
+      and reviewed_by <> ${lic.created_by}
     order by created_at desc limit 1 for update`;
   if (!finding) throw new Error("Independent Legal Reviewer findings are required before Super Admin final approval");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
