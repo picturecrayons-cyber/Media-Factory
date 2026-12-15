@@ -7,7 +7,7 @@ const resources = [
   { path: "720/index.m3u8", assetVersionId: "a-variant", kind: "PLAYLIST", version: 1, sha256: "b".repeat(64), byteSize: 400, contentType: "application/vnd.apple.mpegurl", qcCaseId: "qc-2" },
   { path: "720/init.mp4", assetVersionId: "a-init", kind: "INIT", version: 1, sha256: "c".repeat(64), byteSize: 100, contentType: "video/mp4", qcCaseId: "qc-2" },
   { path: "720/seg-1.m4s", assetVersionId: "a-seg", kind: "SEGMENT", version: 1, sha256: "d".repeat(64), byteSize: 1000, contentType: "video/iso.segment", qcCaseId: "qc-2" },
-  { path: "keys/key.bin", assetVersionId: "a-key", kind: "KEY", version: 1, sha256: "e".repeat(64), byteSize: 16, contentType: "application/octet-stream", qcCaseId: "qc-3" },
+  { path: "720/key.bin", assetVersionId: "a-key", kind: "KEY", version: 1, sha256: "e".repeat(64), byteSize: 16, contentType: "application/octet-stream", qcCaseId: "qc-3" },
 ];
 const pkg = parseLoopHlsPackage({ packageVersion: 1, masterPlaylistPath: "master.m3u8", resources }, resources.map((item) => item.assetVersionId));
 
@@ -29,7 +29,7 @@ test("rewrites variant, init-map, key and segment references to opaque resource 
   const master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\n720/index.m3u8\n";
   const rewrittenMaster = rewriteLoopHlsPlaylist(master, "master.m3u8", pkg, (id) => `/api/media/hls?resource=${id}`);
   assert.match(rewrittenMaster || "", /resource=a-variant/);
-  const variant = '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="../keys/key.bin"\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4.0,\nseg-1.m4s\n';
+  const variant = '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4.0,\nseg-1.m4s\n';
   const rewrittenVariant = rewriteLoopHlsPlaylist(variant, "720/index.m3u8", pkg, (id) => `/api/media/hls?resource=${id}`);
   assert.match(rewrittenVariant || "", /resource=a-key/);
   assert.match(rewrittenVariant || "", /resource=a-init/);
