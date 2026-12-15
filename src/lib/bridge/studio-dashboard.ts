@@ -44,6 +44,15 @@ type ServiceOrderRow = {
   invoice_status: string | null; total_paise: number | string | null;
   refunded_amount_paise: number | string | null; paid_at: string | Date | null;
 };
+type ServiceQuoteRow = {
+  id: string; quote_number: string; title_id: string; title_name: string;
+  status: string; subtotal_paise: number | string; tax_paise: number | string;
+  total_paise: number | string; created_at: string | Date;
+  expires_at: string | Date | null; accepted_at: string | Date | null;
+  paid_at: string | Date | null;
+};
+type AssetSummaryRow = { asset_group: string; processing_state: string; count: number };
+type DeliverySummaryRow = { job_type: string; status: string; count: number };
 type NotificationRow = {
   id: string; category: string; title: string; message: string;
   target_path: string | null; read_at: string | Date | null; created_at: string | Date;
@@ -124,6 +133,9 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
       schedule,
       serviceRequests,
       serviceOrders,
+      serviceQuotes,
+      assetSummary,
+      deliverySummary,
       serviceCatalog,
       notifications,
     ] = await Promise.all([
@@ -177,6 +189,30 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
         where t.id = any(${titleIds}::text[])
         order by o.created_at desc
         limit 100
+      `,
+      sql<ServiceQuoteRow>`
+        select q.id, q.quote_number, q.title_id, t.name as title_name,
+          q.status, q.subtotal_paise, q.tax_paise, q.total_paise,
+          q.created_at, q.expires_at, q.accepted_at, q.paid_at
+        from bridge_service_quotes q
+        join bridge_titles t on t.id = q.title_id
+        where t.id = any(${titleIds}::text[])
+        order by q.created_at desc
+        limit 100
+      `,
+      sql<AssetSummaryRow>`
+        select asset_group, processing_state, count(*)::int as count
+        from bridge_asset_versions
+        where title_id = any(${titleIds}::text[])
+        group by asset_group, processing_state
+        order by asset_group, processing_state
+      `,
+      sql<DeliverySummaryRow>`
+        select job_type, status, count(*)::int as count
+        from bridge_delivery_jobs
+        where title_id = any(${titleIds}::text[])
+        group by job_type, status
+        order by job_type, status
       `,
       sql<ServiceItemRow>`
         select c.code, c.category, c.name, c.description, c.why,
@@ -360,6 +396,17 @@ export const getStudioDashboardOverview = createServerFn({ method: "GET" })
           updated_at: iso(row.updated_at as DateValue),
           paid_at: iso(row.paid_at as DateValue),
         })),
+        quotes: serviceQuotes.map((row) => ({
+          ...row,
+          created_at: iso(row.created_at as DateValue),
+          expires_at: iso(row.expires_at as DateValue),
+          accepted_at: iso(row.accepted_at as DateValue),
+          paid_at: iso(row.paid_at as DateValue),
+        })),
+      },
+      assetsDelivery: {
+        assets: assetSummary,
+        jobs: deliverySummary,
       },
       licensing,
       finance,
