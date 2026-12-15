@@ -325,7 +325,7 @@ test("multilingual rights UI exposes draft and review actions only to matching r
 
 test("Studio story-concept reads cannot bypass active organization membership through owner_user_id", () => {
   const concepts = read("./story-concept-api.ts");
-  assert.match(concepts, /t\.owner_account_type = 'independent_creator'[\s\S]*t\.owner_user_id = \$\{actor\.userId\}/);
+  assert.match(concepts, /t\.owner_account_type = 'independent_creator'[\s\S]*actor\.accountType === "independent_creator" && !actor\.internalRole[\s\S]*t\.owner_user_id = \$\{actor\.userId\}/);
   assert.match(concepts, /actor\.accountType === "studio" && Boolean\(actor\.organizationId\)/);
   assert.match(concepts, /t\.owner_organization_id = \$\{actor\.organizationId \?\? null\}::uuid/);
   assert.match(concepts, /m\.user_id = \$\{actor\.userId\}[\s\S]*m\.status = 'active'/);
