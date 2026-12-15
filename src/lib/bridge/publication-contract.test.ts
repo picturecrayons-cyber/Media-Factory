@@ -29,6 +29,7 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    owner_user_id: "owner-1",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
@@ -42,6 +43,7 @@ function harness(
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
+    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
     exclusivity: "NON_EXCLUSIVE",
     rights_owner_share_percent: 80,
     distributor_share_percent: 20,
@@ -69,7 +71,7 @@ function harness(
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
-    if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
+    if (query.includes("from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
     if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
@@ -104,7 +106,7 @@ function harness(
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
-    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
+    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true, internalRole: "super_admin" }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
@@ -137,6 +139,15 @@ const grant = {
   window_start: null,
   window_end: null,
   exclusivity: "NON_EXCLUSIVE",
+  evidence: [{
+    commercialTerms: {
+      rightsOwnerSharePct: 80,
+      distributorSharePct: 20,
+      exploitationModel: "TVOD",
+      agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+    },
+  }],
+  created_by: "grant-author",
 };
 const data = {
   bridgeTitleId: "title-1",
