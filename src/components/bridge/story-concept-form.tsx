@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { createStoryConceptSubmission } from "@/lib/bridge/story-concept-api";
+import { createNetworkSubmissionTestOrder, verifyNetworkSubmissionTestPayment } from "@/lib/bridge/payments";
 import {
   createNetworkSubmissionPdfUpload,
   confirmNetworkSubmissionPdfUpload,
@@ -12,6 +13,29 @@ const GENRES = ["Drama", "Thriller", "Comedy", "Romance", "Action", "Documentary
 const PLATFORMS = ["OTT", "Theatrical", "Broadcast", "Festival", "International", "Investor pitch"];
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const MAX_PDF_FILES = 10;
+type RazorpayResponse = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+type RazorpayCheckout = new (options: {
+  key: string; amount: number; currency: string; order_id: string;
+  name: string; description: string; notes?: Record<string, string>;
+  handler: (response: RazorpayResponse) => void | Promise<void>;
+  modal?: { ondismiss?: () => void };
+}) => { open: () => void; on: (event: string, callback: (response: unknown) => void) => void };
+
+async function loadRazorpayCheckout(): Promise<RazorpayCheckout> {
+  const current = (window as Window & { Razorpay?: RazorpayCheckout }).Razorpay;
+  if (current) return current;
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Could not load Razorpay Checkout"));
+    document.body.appendChild(script);
+  });
+  const loaded = (window as Window & { Razorpay?: RazorpayCheckout }).Razorpay;
+  if (!loaded) throw new Error("Razorpay Checkout did not initialize");
+  return loaded;
+}
 
 export function StoryConceptForm() {
   const [titleName, setTitleName] = useState("");
@@ -27,6 +51,8 @@ export function StoryConceptForm() {
   const [submissionId, setSubmissionId] = useState<string | null>(null);
   const [uploadedNames, setUploadedNames] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [paymentVerified, setPaymentVerified] = useState(false);
 
   const mut = useMutation({
     mutationFn: () => createStoryConceptSubmission({ data: {
@@ -88,6 +114,49 @@ export function StoryConceptForm() {
       }
     } finally {
       setUploading(false);
+    }
+  }
+
+  async function startTestCheckout() {
+    if (!submissionId || paying || paymentVerified) return;
+    setPaying(true);
+    try {
+      const order = await createNetworkSubmissionTestOrder({ data: { submissionId } });
+      const Razorpay = await loadRazorpayCheckout();
+      const checkout = new Razorpay({
+        key: order.keyId,
+        amount: order.amount,
+        currency: order.currency,
+        order_id: order.orderId,
+        name: "Crayons Bridge",
+        description: "Network submission fee · Test Mode",
+        notes: { submission_id: submissionId },
+        handler: async (response) => {
+          try {
+            await verifyNetworkSubmissionTestPayment({ data: {
+              submissionId,
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+            }});
+            setPaymentVerified(true);
+            toast("Razorpay Test Mode payment captured and verified. Final submission remains gated by document review.");
+          } catch (error) {
+            toast(error instanceof Error ? error.message : "Payment verification failed");
+          } finally {
+            setPaying(false);
+          }
+        },
+        modal: { ondismiss: () => setPaying(false) },
+      });
+      checkout.on("payment.failed", () => {
+        setPaying(false);
+        toast("Test payment failed. Your private draft remains saved.");
+      });
+      checkout.open();
+    } catch (error) {
+      setPaying(false);
+      toast(error instanceof Error ? error.message : "Could not start Test Mode checkout");
     }
   }
 
@@ -160,6 +229,15 @@ export function StoryConceptForm() {
           {mut.isPending ? "Saving draft…" : uploading ? "Uploading PDFs…" : submissionId ? "Upload selected PDFs" : "Save private draft"}
         </Button>
       </div>
+      {submissionId ? (
+        <div className="sm:col-span-2 rounded-xl border border-line p-4">
+          <p className="text-sm font-medium">Submission fee payment</p>
+          <p className="mt-1 text-xs text-muted">Checkout is Test Mode only and remains unavailable until Super Admin certifies and enables the fee. No live payment can be created by this workflow.</p>
+          <Button type="button" className="mt-3" variant="outline" disabled={paying || paymentVerified || uploading} onClick={() => void startTestCheckout()}>
+            {paymentVerified ? "Test payment verified" : paying ? "Opening checkout…" : "Pay submission fee · Test Mode"}
+          </Button>
+        </div>
+      ) : null}
       {submissionId ? <p className="sm:col-span-2 text-xs text-muted">Draft saved. Reference ID: {submissionId}. You may attach more PDFs in another batch. Do not close this page until uploads finish.</p> : null}
     </form>
   );
