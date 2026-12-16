@@ -65,76 +65,76 @@ function Home() {
         </div>
       </header>
 
-      <main className="bg-[#f7f6f2]">
-        <section className="relative overflow-hidden border-b border-[#173d49] bg-[#102e39] text-white">
+      <main className="bg-[#f5f8fd]">
+        <section className="relative overflow-hidden border-b border-[#0b2b5c] bg-[#071b3b] text-white">
           <div className="pointer-events-none absolute -right-28 -top-32 h-[34rem] w-[34rem] rounded-full border border-white/10" />
           <div className="pointer-events-none absolute right-[-5rem] top-12 h-[26rem] w-[26rem] rounded-full border border-white/10" />
           <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1.15fr_.85fr] lg:items-center lg:gap-14">
             <div className="relative z-10 max-w-3xl">
-              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#b9d8d9]"><span className="h-1.5 w-1.5 rounded-full bg-[#8ed1c6]" /> Film business infrastructure</div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[#a9dfff]"><span className="h-1.5 w-1.5 rounded-full bg-[#18baff]" /> Film business infrastructure</div>
               <h1 className="mt-7 font-display text-5xl font-semibold leading-[.98] tracking-[-.045em] sm:text-6xl lg:text-[4.6rem]">From film delivery to the right deal.</h1>
               <p className="mt-6 max-w-2xl text-base leading-8 text-white/75 sm:text-lg">One professional workspace to prepare media, organise title rights, manage licensing conversations and deliver only what has been authorised.</p>
               <div className="mt-9 flex flex-wrap gap-3">
-                <Link to="/signup" search={{ role: "creator" }}><Button className="h-12 rounded-full bg-[#d4eee7] px-6 text-sm font-semibold text-[#102e39] hover:bg-white">Bring a film to Bridge</Button></Link>
+                <Link to="/signup" search={{ role: "creator" }}><Button className="h-12 rounded-full bg-[#087dff] px-6 text-sm font-semibold text-white hover:bg-white">Bring a film to Bridge</Button></Link>
                 <Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="h-12 rounded-full border-white/35 bg-transparent px-6 text-sm text-white hover:bg-white/10">Request buyer access</Button></Link>
               </div>
               <p className="mt-6 text-xs text-white/55">Access, rights, service fulfilment and delivery remain subject to verification and written authorisation.</p>
             </div>
             <div className="relative z-10">
-              <div className="rounded-[2rem] border border-white/15 bg-[#173d49] p-5 shadow-2xl shadow-black/20 sm:p-7">
-                <div className="flex items-center justify-between border-b border-white/10 pb-4"><div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#9cc8c7]">Bridge workflow</p><p className="mt-1 font-display text-xl font-semibold">A clear path to delivery</p></div><span className="rounded-full border border-[#8ed1c6]/30 px-3 py-1 text-[10px] text-[#b9d8d9]">Evidence-led</span></div>
+              <div className="rounded-[2rem] border border-white/15 bg-[#0b2b5c] p-5 shadow-2xl shadow-black/20 sm:p-7">
+                <div className="flex items-center justify-between border-b border-white/10 pb-4"><div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#9bd7ff]">Bridge workflow</p><p className="mt-1 font-display text-xl font-semibold">A clear path to delivery</p></div><span className="rounded-full border border-[#19b9ff]/40 px-3 py-1 text-[10px] text-[#a9dfff]">Evidence-led</span></div>
                 <div className="mt-5 space-y-4">
                   {[
                     ["01","Prepare","Title, master, artwork and metadata"],
                     ["02","Verify","Technical QC and separate rights review"],
                     ["03","Agree","Buyer, scope, territory and commercial terms"],
                     ["04","Authorise","Approved package and destination delivery"]
-                  ].map(([n,title,desc],i)=><div key={n} className="flex gap-4"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 font-mono text-xs text-[#b9d8d9]">{n}</div><div className="min-w-0 flex-1 border-b border-white/10 pb-4"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{title}</h2><span className="text-[10px] uppercase tracking-wider text-white/35">0{i+1}/04</span></div><p className="mt-1 text-sm text-white/60">{desc}</p></div></div>)}
+                  ].map(([n,title,desc],i)=><div key={n} className="flex gap-4"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 font-mono text-xs text-[#a9dfff]">{n}</div><div className="min-w-0 flex-1 border-b border-white/10 pb-4"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">{title}</h2><span className="text-[10px] uppercase tracking-wider text-white/35">0{i+1}/04</span></div><p className="mt-1 text-sm text-white/60">{desc}</p></div></div>)}
                 </div>
-                <div className="mt-5 grid grid-cols-2 gap-3"><div className="rounded-xl bg-[#0d2731] p-3"><p className="text-[10px] uppercase tracking-widest text-white/45">Authority</p><p className="mt-1 text-sm font-semibold">Crayons Bridge</p></div><div className="rounded-xl bg-[#0d2731] p-3"><p className="text-[10px] uppercase tracking-widest text-white/45">Streaming</p><p className="mt-1 text-sm font-semibold">Crayons Loop</p></div></div>
+                <div className="mt-5 grid grid-cols-2 gap-3"><div className="rounded-xl bg-[#06152f] p-3"><p className="text-[10px] uppercase tracking-widest text-white/45">Authority</p><p className="mt-1 text-sm font-semibold">Crayons Bridge</p></div><div className="rounded-xl bg-[#06152f] p-3"><p className="text-[10px] uppercase tracking-widest text-white/45">Streaming</p><p className="mt-1 text-sm font-semibold">Crayons Loop</p></div></div>
               </div>
             </div>
           </div>
         </section>
-        <section className="border-b border-[#e4e1d9] bg-white">
+        <section className="border-b border-[#dfe6f0] bg-white">
           <div className="mx-auto grid max-w-7xl gap-8 px-5 py-12 sm:px-8 lg:grid-cols-[.7fr_1.3fr] lg:items-center">
-            <div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#087b86]">Built around your role</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#17343d]">Three workspaces.<br/>One accountable process.</h2></div>
+            <div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#006fe8]">Built around your role</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#10284a]">Three workspaces.<br/>One accountable process.</h2></div>
             <div className="grid gap-3 md:grid-cols-3">
               {[
                 ["01","Creator","Your films, evidence, assets and progress.","creator"],
                 ["02","Studio","Team coordination and a managed catalogue.","studio"],
                 ["03","Buyer","Eligible titles, enquiries and licensing deals.","buyer"]
-              ].map(([n,title,desc,role])=><Link key={title} to="/signup" search={{ role }} className="group rounded-2xl border border-[#e5e2da] bg-[#faf9f6] p-5 transition hover:-translate-y-1 hover:border-[#87b8b6] hover:shadow-lg"><span className="font-mono text-[11px] text-[#087b86]">{n} / WORKSPACE</span><h3 className="mt-5 font-display text-xl font-semibold text-[#17343d]">{title}</h3><p className="mt-2 min-h-12 text-sm leading-6 text-[#69777a]">{desc}</p><span className="mt-5 inline-block text-sm font-semibold text-[#087b86]">Explore workspace ↗</span></Link>)}
+              ].map(([n,title,desc,role])=><Link key={title} to="/signup" search={{ role }} className="group rounded-2xl border border-[#dfe6f0] bg-[#f7faff] p-5 transition hover:-translate-y-1 hover:border-[#73baff] hover:shadow-lg"><span className="font-mono text-[11px] text-[#006fe8]">{n} / WORKSPACE</span><h3 className="mt-5 font-display text-xl font-semibold text-[#10284a]">{title}</h3><p className="mt-2 min-h-12 text-sm leading-6 text-[#65758b]">{desc}</p><span className="mt-5 inline-block text-sm font-semibold text-[#006fe8]">Explore workspace ↗</span></Link>)}
             </div>
           </div>
         </section>
-        <section id="services" className="border-b border-[#e4e1d9] bg-[#f7f6f2]">
+        <section id="services" className="border-b border-[#dfe6f0] bg-[#f5f8fd]">
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:py-20">
-            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d9e3e1] bg-white/70 p-4"><div><p className="text-sm font-semibold text-[#17343d]">Investment & strategic partnerships</p><p className="mt-1 text-xs text-[#69777a]">For investor enquiries, request a reviewed introduction.</p></div><Link to="/contact" className="text-sm font-semibold text-[#087b86] hover:underline">Request Investor Access →</Link></div>
-            <div className="flex flex-wrap items-end justify-between gap-6"><div className="max-w-2xl"><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#087b86]">Media services</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#17343d] sm:text-4xl">The work behind a release.</h2><p className="mt-3 text-sm leading-7 text-[#69777a]">Request production-ready support through a service scope. Each request is confirmed against real capacity, price and delivery terms.</p></div><Link to="/contact" className="text-sm font-semibold text-[#087b86] hover:underline">Discuss a service request →</Link></div>
-            <div className="mt-9 grid gap-px overflow-hidden rounded-2xl border border-[#e2dfd7] bg-[#e2dfd7] md:grid-cols-2 xl:grid-cols-3">
-              {SERVICES.map((service,i)=><article key={service.title} className="bg-white p-6 sm:p-7"><span className="font-mono text-xs text-[#087b86]">0{i+1} / SERVICE</span><h3 className="mt-4 font-display text-xl font-semibold text-[#17343d]">{service.title}</h3><p className="mt-2 text-sm leading-6 text-[#69777a]">{service.description}</p></article>)}
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d7e5f7] bg-white/70 p-4"><div><p className="text-sm font-semibold text-[#10284a]">Investment & strategic partnerships</p><p className="mt-1 text-xs text-[#65758b]">For investor enquiries, request a reviewed introduction.</p></div><Link to="/contact" className="text-sm font-semibold text-[#006fe8] hover:underline">Request Investor Access →</Link></div>
+            <div className="flex flex-wrap items-end justify-between gap-6"><div className="max-w-2xl"><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#006fe8]">Media services</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#10284a] sm:text-4xl">The work behind a release.</h2><p className="mt-3 text-sm leading-7 text-[#65758b]">Request production-ready support through a service scope. Each request is confirmed against real capacity, price and delivery terms.</p></div><Link to="/contact" className="text-sm font-semibold text-[#006fe8] hover:underline">Discuss a service request →</Link></div>
+            <div className="mt-9 grid gap-px overflow-hidden rounded-2xl border border-[#dfe6f0] bg-[#e2dfd7] md:grid-cols-2 xl:grid-cols-3">
+              {SERVICES.map((service,i)=><article key={service.title} className="bg-white p-6 sm:p-7"><span className="font-mono text-xs text-[#006fe8]">0{i+1} / SERVICE</span><h3 className="mt-4 font-display text-xl font-semibold text-[#10284a]">{service.title}</h3><p className="mt-2 text-sm leading-6 text-[#65758b]">{service.description}</p></article>)}
             </div>
           </div>
         </section>
-        <section className="border-b border-[#e4e1d9] bg-white">
+        <section className="border-b border-[#dfe6f0] bg-white">
           <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-8 lg:grid-cols-2 lg:items-center lg:py-20">
-            <div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#087b86]">Rights & licensing</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#17343d] sm:text-4xl">Define the rights.<br/>Then make the deal.</h2><p className="mt-4 max-w-xl text-sm leading-7 text-[#69777a]">A platform name is not a licence. Bridge keeps territory, language, term, exclusivity, permitted uses and commercial terms attached to the specific title and agreement.</p><Link to="/film-licensing" className="mt-6 inline-flex text-sm font-semibold text-[#087b86] hover:underline">Explore film licensing →</Link></div>
+            <div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#006fe8]">Rights & licensing</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#10284a] sm:text-4xl">Define the rights.<br/>Then make the deal.</h2><p className="mt-4 max-w-xl text-sm leading-7 text-[#65758b]">A platform name is not a licence. Bridge keeps territory, language, term, exclusivity, permitted uses and commercial terms attached to the specific title and agreement.</p><Link to="/film-licensing" className="mt-6 inline-flex text-sm font-semibold text-[#006fe8] hover:underline">Explore film licensing →</Link></div>
             <div className="grid grid-cols-2 gap-3">
               {[
                 ["01 / CONTENT","Feature films, series and eligible screen content."],
                 ["02 / RIGHTS","Territory, language, licence window and exclusivity."],
                 ["03 / USE","SVOD, TVOD, AVOD, FAST, broadcast and more."],
                 ["04 / COMMERCIAL","Fixed fee, minimum guarantee or revenue share."]
-              ].map(([h,d])=><div key={h} className="rounded-2xl border border-[#e5e2da] bg-[#faf9f6] p-5"><p className="text-[10px] font-semibold tracking-widest text-[#087b86]">{h}</p><p className="mt-3 text-sm leading-6 text-[#465c62]">{d}</p></div>)}
+              ].map(([h,d])=><div key={h} className="rounded-2xl border border-[#dfe6f0] bg-[#f7faff] p-5"><p className="text-[10px] font-semibold tracking-widest text-[#006fe8]">{h}</p><p className="mt-3 text-sm leading-6 text-[#415a79]">{d}</p></div>)}
             </div>
           </div>
         </section>
-        <section className="overflow-hidden bg-[#173d49] text-white">
+        <section className="overflow-hidden bg-[#0b2b5c] text-white">
           <div className="mx-auto grid max-w-7xl gap-8 px-5 py-14 sm:px-8 lg:grid-cols-[1fr_auto] lg:items-center lg:py-16"><div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#a6d3cc]">Distribution destination</p><h2 className="mt-3 font-display text-3xl font-semibold">Crayons Loop</h2><p className="mt-2 max-w-2xl text-sm leading-7 text-white/70">Crayons Loop is the owned consumer streaming destination. Only titles authorised by Crayons Bridge can enter its public catalogue.</p></div><a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center rounded-full border border-white/30 px-5 text-sm font-semibold hover:bg-white/10">Visit Crayons Loop ↗</a></div>
         </section>
-        <section className="bg-[#f7f6f2]">
-          <div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-14 sm:px-8 md:flex-row md:items-center md:justify-between"><div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#087b86]">Get started</p><h2 className="mt-2 font-display text-3xl font-semibold text-[#17343d]">Start with the right workspace.</h2><p className="mt-2 text-sm text-[#69777a]">Create an account for your role. Review and service gates remain visible throughout.</p></div><div className="flex flex-wrap gap-2"><Link to="/signup" search={{role:"creator"}}><Button className="rounded-full px-5">Film owner</Button></Link><Link to="/signup" search={{role:"studio"}}><Button variant="outline" className="rounded-full px-5">Studio</Button></Link><Link to="/signup" search={{role:"buyer"}}><Button variant="outline" className="rounded-full px-5">Buyer</Button></Link></div></div>
+        <section className="bg-[#f5f8fd]">
+          <div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-14 sm:px-8 md:flex-row md:items-center md:justify-between"><div><p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#006fe8]">Get started</p><h2 className="mt-2 font-display text-3xl font-semibold text-[#10284a]">Start with the right workspace.</h2><p className="mt-2 text-sm text-[#65758b]">Create an account for your role. Review and service gates remain visible throughout.</p></div><div className="flex flex-wrap gap-2"><Link to="/signup" search={{role:"creator"}}><Button className="rounded-full px-5">Film owner</Button></Link><Link to="/signup" search={{role:"studio"}}><Button variant="outline" className="rounded-full px-5">Studio</Button></Link><Link to="/signup" search={{role:"buyer"}}><Button variant="outline" className="rounded-full px-5">Buyer</Button></Link></div></div>
         </section>
       </main>
 
