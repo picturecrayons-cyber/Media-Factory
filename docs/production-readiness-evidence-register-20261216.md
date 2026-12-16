@@ -87,3 +87,15 @@ Using separate Testing identities with PostgreSQL role `authenticated` and JWT s
 - Only the Testing database received the additive Realtime publication migration.
 - No Production schema, setting, secret, title, rights, QC/Legal decision, payment, settlement, entitlement, delivery or publication state changed.
 - Production remains HOLD / NOT CERTIFIED. PR remains Draft and unmerged.
+
+
+## Follow-up implementation — Legal Reviewer title-read isolation — 2026-12-16
+
+- Added migration `20261216103000_scope_legal_reviewer_title_reads.sql` in PR #1260.
+- The change removes the broad `is_staff()` shortcut for the Legal Reviewer role inside `bridge_private.can_read_title(text)`.
+- A Legal Reviewer can read title metadata only when an active, non-revoked `LEGAL` assignment matches both the title and the current user. Other staff roles retain the existing staff visibility path; title owners/managers and Buyer access retain their existing checks.
+- This migration does not grant browser access to private evidence/reviewer tables and does not authorize a review decision.
+- Testing database inspection confirmed the assignment table currently contains zero assignments. No Testing or Production database was changed for this code-only migration.
+- Migration replay, exact-head CI, and Preview redeployment are pending for the new commit. The correction is NOT VERIFIED until isolated replay and role-isolation regression checks pass.
+- Studio owner/profile classification mismatches remain investigation-only; no title records were edited.
+- Production remains HOLD / NOT CERTIFIED. No Production deployment or database mutation was performed.
