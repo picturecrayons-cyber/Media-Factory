@@ -808,14 +808,23 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
       throw new Error("Every HLS manifest and segment must be verified in Primary and Recovery before finalization");
     }
     const master = resources.find((resource) => resource.resource_id === "master" && resource.resource_kind === "MANIFEST");
-    if (!master || !master.primary_object_key || !master.primary_bucket) throw new Error("HLS master manifest is missing");
+    if (!master) throw new Error("HLS master manifest is missing");
     const { fetchObjectResponse } = await loadDitOciStorage();
-    const response = await fetchObjectResponse(master.primary_object_key, master.primary_bucket);
-    if (!response.ok || !response.body) { await response.body?.cancel(); throw new Error("HLS master manifest could not be read from OCI Primary"); }
-    const playlist = await response.text();
-    rewriteBridgeHlsPlaylist(playlist, master.relative_path, resources.filter((resource) => resource.resource_id !== "master").map((resource) => ({
+    const registeredResources = resources.filter((resource) => resource.resource_id !== "master").map((resource) => ({
       resourceId: resource.resource_id, relativePath: resource.relative_path, resourceKind: resource.resource_kind,
-    })));
+    }));
+    for (const manifest of resources.filter((resource) => resource.resource_kind === "MANIFEST")) {
+      if (!manifest.primary_object_key || !manifest.primary_bucket) {
+        throw new Error("A verified HLS manifest is missing its Primary Vault object mapping");
+      }
+      const response = await fetchObjectResponse(manifest.primary_object_key, manifest.primary_bucket);
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error("An HLS manifest could not be read from OCI Primary: " + manifest.relative_path);
+      }
+      const playlist = await response.text();
+      rewriteBridgeHlsPlaylist(playlist, manifest.relative_path, registeredResources.filter((resource) => resource.resourceId !== manifest.resource_id));
+    }
     const files = normalizeDitFiles(resources.map((resource) => ({
       relativePath: resource.relative_path, byteSize: Number(resource.byte_size), sha256: resource.sha256,
     })));
