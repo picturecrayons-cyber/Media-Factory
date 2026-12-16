@@ -5,6 +5,7 @@ import {
   getTitleRevenue,
   recordSettlementEvidence,
   reviewTitleWorkflow,
+  submitLoopLicense,
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
@@ -128,6 +129,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
+  const [licenseStart, setLicenseStart] = useState("");
+  const [licenseEnd, setLicenseEnd] = useState("");
+  const [licenseAgreementReference, setLicenseAgreementReference] = useState("");
+  const [licenseAgreementVersion, setLicenseAgreementVersion] = useState("");
+  const [licenseOwnershipReference, setLicenseOwnershipReference] = useState("");
+  const [rightsOwnerShare, setRightsOwnerShare] = useState("");
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
@@ -349,6 +356,56 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     </div>
                   ) : null}
                   <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
+                </section>
+              ) : null}
+
+              {actor.internalRole === "super_admin" && hasPermission(actor, "title.license") ? (
+                <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-title-license-draft">
+                  <div>
+                    <h3 id="create-title-license-draft" className="font-semibold">Create title-specific TVOD rights draft</h3>
+                    <p className="mt-1 text-xs text-muted">Super Admin only. Enter terms from this title's executed agreement. This saves a DRAFT rights grant only; it does not create owner acceptance, Legal approval, a Title License, or Loop publication.</p>
+                  </div>
+                  <div className="rounded-lg bg-elevated p-3 text-sm">
+                    <p><strong>Title:</strong> {title.name}</p>
+                    <p><strong>Language:</strong> {title.language || "NOT VERIFIED — title language required"}</p>
+                    <p><strong>Territory:</strong> WORLDWIDE · current Loop TVOD scope</p>
+                    <p><strong>Exploitation:</strong> TVOD · <strong>Exclusivity:</strong> NON-EXCLUSIVE</p>
+                  </div>
+                  <form
+                    className="grid gap-3 sm:grid-cols-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const ownerShare = Number(rightsOwnerShare);
+                      action.mutate(() => submitLoopLicense({ data: {
+                        titleId: title.id,
+                        territories: ["WORLDWIDE"],
+                        languages: [title.language],
+                        windowStart: new Date(licenseStart).toISOString(),
+                        windowEnd: new Date(licenseEnd).toISOString(),
+                        exclusivity: "NON_EXCLUSIVE",
+                        agreementReference: licenseAgreementReference.trim(),
+                        ownershipReference: licenseOwnershipReference.trim(),
+                        agreementVersion: licenseAgreementVersion.trim(),
+                        rightsOwnerSharePct: ownerShare,
+                        distributorSharePct: 100 - ownerShare,
+                      }}));
+                    }}
+                  >
+                    {input("Rights start date", licenseStart, setLicenseStart, "datetime-local")}
+                    {input("Rights end date", licenseEnd, setLicenseEnd, "datetime-local")}
+                    {input("Executed agreement reference", licenseAgreementReference, setLicenseAgreementReference)}
+                    {input("Agreement version", licenseAgreementVersion, setLicenseAgreementVersion)}
+                    {input("Ownership / chain-of-title reference", licenseOwnershipReference, setLicenseOwnershipReference)}
+                    {input("Rights-holder share (%)", rightsOwnerShare, setRightsOwnerShare, "number")}
+                    <p className="self-end text-sm text-muted">Crayons Loop share: {rightsOwnerShare !== "" && Number.isInteger(Number(rightsOwnerShare)) && Number(rightsOwnerShare) >= 1 && Number(rightsOwnerShare) <= 99 ? `${100 - Number(rightsOwnerShare)}%` : "Enter a valid split"} · both shares must total 100%.</p>
+                    <button
+                      type="submit"
+                      disabled={action.isPending || !title.language || !licenseStart || !licenseEnd || licenseAgreementReference.trim().length < 8 || !licenseAgreementVersion.trim() || licenseOwnershipReference.trim().length < 8 || !Number.isInteger(Number(rightsOwnerShare)) || Number(rightsOwnerShare) < 1 || Number(rightsOwnerShare) > 99}
+                      className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2 disabled:opacity-50"
+                    >
+                      {action.isPending ? "Saving draft…" : "Save DRAFT rights grant"}
+                    </button>
+                  </form>
                 </section>
               ) : null}
 
