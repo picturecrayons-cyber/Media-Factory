@@ -1,13 +1,28 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+const loadWorkflowPolicy = createServerOnlyFn(() => import("./workflow-policy.server"));
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+
+const loopLicenseRequestInput = z.object({
+  titleId: z.string().min(8),
+  territories: z.array(z.string().trim().min(2).max(32)).length(1),
+  languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+  windowStart: z.string().datetime(),
+  windowEnd: z.string().datetime(),
+  exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
+  agreementReference: z.string().trim().min(8).max(500),
+  ownershipReference: z.string().trim().min(8).max(500),
+}).superRefine((v, ctx) => {
+  if (v.territories[0] !== "WORLDWIDE") ctx.addIssue({ code: "custom", message: "The distribution package requires WORLDWIDE territory" });
+  if (v.exclusivity !== "NON_EXCLUSIVE") ctx.addIssue({ code: "custom", message: "The digital licence is non-exclusive" });
+  if (new Date(v.windowEnd) <= new Date(v.windowStart)) ctx.addIssue({ code: "custom", message: "License end must follow start" });
+});
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -18,9 +33,9 @@ async function audit(tx: Sql, user: string, title: string, action: string, metad
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
-  data: z.infer<typeof loopLicenseInput>,
+  data: z.infer<typeof loopLicenseRequestInput>,
 ) {
-  data = loopLicenseInput.parse(data);
+  data = loopLicenseRequestInput.parse(data);
   // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
   // Draft creation is a licensing operation, not a legal approval action.
   // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
@@ -50,10 +65,6 @@ export async function saveLoopLicense(
         {
           agreementReference: data.agreementReference,
           ownershipReference: data.ownershipReference,
-          commercialTerms: {
-            rightsOwnerSharePct: data.rightsOwnerSharePct,
-            distributorSharePct: data.distributorSharePct,
-          },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   await audit(tx, actor.userId, data.titleId, "license.loop_draft", { grantId: grant.id });
@@ -62,7 +73,7 @@ export async function saveLoopLicense(
 
 export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(loopLicenseInput)
+  .validator(loopLicenseRequestInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
@@ -384,6 +395,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
       where g.title_id=${data.titleId} and l.status='APPROVED'`;
+    const { producerSharePaise } = await loadWorkflowPolicy();
     return {
       receipts: receipts.map((receipt) => {
         const at = new Date(receipt.purchasedAt).getTime();
