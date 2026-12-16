@@ -106,9 +106,21 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       asset_checksum: string | null;
       asset_byte_size: number | null;
       storage_verified_at: string | Date | null;
+      storage_provider: string | null;
+      storage_bucket: string | null;
+      verified_object_key: string | null;
+      storage_business_state: string;
+      restore_state: string;
+      legal_hold: boolean;
+      commercial_hold: boolean;
+      version_asset_group: string;
+      version_asset_type: string;
     }>`select v.id,v.s3_key,v.checksum_sha256,v.byte_size,v.processing_state,
+        v.asset_group as version_asset_group,v.asset_type as version_asset_type,
         a.s3_key as asset_key,a.checksum_sha256 as asset_checksum,
-        a.byte_size as asset_byte_size,a.storage_verified_at
+        a.byte_size as asset_byte_size,a.storage_verified_at,a.storage_provider,
+        a.storage_bucket,a.verified_object_key,a.storage_business_state,a.restore_state,
+        a.legal_hold,a.commercial_hold
       from bridge_assets a
       join bridge_asset_versions v on v.id=a.asset_version_id and v.title_id=a.title_id
       where a.title_id=${data.titleId} and a.kind='master'
@@ -120,7 +132,15 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     const validVersion = Boolean(
       version &&
       version.processing_state === "PASSED" &&
+      version.version_asset_group === "VIDEO" &&
+      version.version_asset_type === "MASTER" &&
+      version.storage_provider === "OCI" &&
+      Boolean(version.storage_bucket) &&
       version.storage_verified_at &&
+      version.verified_object_key === version.asset_key &&
+      version.storage_business_state.toUpperCase() === "ACTIVE" &&
+      version.restore_state.toUpperCase() === "READY" &&
+      !version.legal_hold && !version.commercial_hold &&
       /^[a-f0-9]{64}$/.test(checksum ?? "") &&
       checksum === assetChecksum &&
       version.s3_key === version.asset_key &&
@@ -133,6 +153,10 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       select 1 from bridge_assets
       where title_id=${data.titleId} and s3_key=${title.poster_key}
         and byte_size>0 and storage_verified_at is not null
+        and storage_provider='OCI' and storage_bucket is not null
+        and verified_object_key=s3_key
+        and storage_business_state='ACTIVE' and restore_state='READY'
+        and legal_hold=false and commercial_hold=false
         and checksum_sha256 is not null and length(checksum_sha256)=64
         and checksum_sha256 !~ '[^0-9a-f]'
     ) as verified`;
