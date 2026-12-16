@@ -219,6 +219,10 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
+    assert.equal(
+      (await f.sql.query<{ asset_version_id: string }>("select asset_version_id from bridge_qc_cases"))[0].asset_version_id,
+      "00000000-0000-4000-8000-000000000001",
+    );
     await f.sql.transaction((tx) =>
       f.review(tx, legal, {
         titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
@@ -449,6 +453,44 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
       )).length,
       0,
     );
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Super Admin cannot bypass the independent Legal Reviewer gate", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, superAdmin, {
+        titleId: "title-123", stage: "SUPER_ADMIN", decision: "APPROVE",
+        note: "Attempt final approval without legal review", grantId: saved.grantId,
+      })),
+      /separate independent Legal Reviewer approval is required/,
+    );
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,"DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_founder_rights_approvals")).length,0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("Legal Reviewer assignment must be active and title-specific", async () => {
+  const f = await fixture();
+  try {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.query("update bridge_title_legal_reviewer_assignments set status='REVOKED'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
+        note: "Review without active assignment", grantId: saved.grantId,
+      })),
+      /No valid independent Legal Reviewer assignment exists/,
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_review_events")).length,0);
   } finally {
     await f.db.close();
   }
