@@ -59,16 +59,18 @@ export function parseHostingerIncomingPayload(
   expectedMailbox: string,
 ): HostingerIncomingMailRecord {
   const payload = asRecord(value);
-  if (!payload || payload.event !== "message.received") {
-    throw new Error("Unsupported Hostinger event");
-  }
+  if (!payload) throw new Error("Unsupported Hostinger event");
+  const data = asRecord(payload.data);
+  const eventName = firstString(payload, ["event"]) ?? (data ? firstString(data, ["event"]) : null);
+  if (eventName !== "message.received") throw new Error("Unsupported Hostinger event");
 
-  const message = asRecord(payload.message);
+  const message = asRecord(payload.message) ?? (data ? asRecord(data.message) : null);
   if (!message) throw new Error("Missing message metadata");
 
-  const mailboxValue = typeof payload.mailbox === "string"
-    ? payload.mailbox
-    : asRecord(payload.mailbox)?.address;
+  const mailboxSource = payload.mailbox ?? data?.mailbox;
+  const mailboxValue = typeof mailboxSource === "string"
+    ? mailboxSource
+    : asRecord(mailboxSource)?.address;
   if (typeof mailboxValue !== "string" || !expectedMailbox.trim()) {
     throw new Error("Missing mailbox");
   }
@@ -83,6 +85,7 @@ export function parseHostingerIncomingPayload(
   const sender = normalizeSender(rawSender);
 
   const providerMessageId = firstString(message, ["message_id", "messageId", "id"]) ??
+    (data ? firstString(data, ["message_id", "messageId", "id"]) : null) ??
     firstString(payload, ["message_id", "messageId", "id"]);
   const subject = (firstString(message, ["subject"]) ?? "").slice(0, 998);
   const threadId = firstString(message, ["thread_id", "threadId"]);
@@ -100,7 +103,8 @@ export function parseHostingerIncomingPayload(
     "received_at",
     "receivedAt",
     "date",
-  ]) ?? firstString(payload, ["timestamp", "received_at", "receivedAt"]);
+  ]) ?? (data ? firstString(data, ["timestamp", "received_at", "receivedAt"]) : null) ??
+    firstString(payload, ["timestamp", "received_at", "receivedAt"]);
   const timestamp = rawTimestamp ? new Date(rawTimestamp) : null;
   const messageReceivedAt = timestamp && Number.isFinite(timestamp.getTime())
     ? timestamp.toISOString()
