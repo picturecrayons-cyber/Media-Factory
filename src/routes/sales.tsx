@@ -9,7 +9,7 @@ import { listBusinessEnquiries, listServiceReadiness } from "@/lib/bridge/busine
 export const Route = createFileRoute("/sales")({ component: SalesCentre });
 
 const number = (value: unknown) => new Intl.NumberFormat("en-IN").format(Number(value ?? 0));
-const money = (paise: unknown) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(paise ?? 0) / 100);
+const money = (paise: unknown) => { const value = BigInt(String(paise ?? 0)); const rupees = value / 100n; const subunits = String(value % 100n).padStart(2, "0"); return `₹${new Intl.NumberFormat("en-IN").format(rupees)}.${subunits}`; };
 
 function SalesCentre() {
   return <RequireBridge allow="internal">{(actor) => <BridgeShell actor={actor} title="Sales Centre"><SalesBody actor={actor} /></BridgeShell>}</RequireBridge>;
