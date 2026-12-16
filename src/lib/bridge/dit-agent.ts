@@ -797,7 +797,7 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
       resource_id: string; resource_kind: "MANIFEST" | "SEGMENT"; relative_path: string;
       content_type: string; byte_size: number | string; sha256: string;
       primary_bucket: string; primary_object_key: string; status: string;
-    }[]>`
+    }>`
       select resource_id, resource_kind, relative_path, content_type, byte_size, sha256,
         primary_bucket, primary_object_key, status
       from bridge_hls_package_resources
