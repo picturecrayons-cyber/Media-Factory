@@ -33,13 +33,13 @@ create table if not exists public.bridge_hls_package_resources (
     foreign key (session_id, relative_path)
     references public.bridge_dit_ingest_files(session_id, relative_path)
     on delete cascade,
-  constraint bridge_hls_resource_session_resource_key unique (session_id, resource_id),
+  constraint bridge_hls_resource_title_resource_key unique (title_id, resource_id),
   constraint bridge_hls_resource_session_path_key unique (session_id, relative_path)
 );
 
-create unique index if not exists bridge_hls_one_entrypoint_per_session
-  on public.bridge_hls_package_resources(session_id)
-  where is_entrypoint is true;
+create unique index if not exists bridge_hls_one_ready_entrypoint_per_title
+  on public.bridge_hls_package_resources(title_id)
+  where is_entrypoint is true and status = 'READY';
 
 create index if not exists bridge_hls_title_session_status_idx
   on public.bridge_hls_package_resources(title_id, session_id, status);
