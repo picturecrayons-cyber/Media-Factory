@@ -60,3 +60,31 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+
+test("Sales role migration is isolated, explicit and preserves existing role rows", () => {
+  const migration = readFileSync(
+    fileURLToPath(new URL("../supabase/migrations/20261216100000_bridge_sales_role.sql", import.meta.url)),
+    "utf8",
+  );
+  assert.match(migration, /drop constraint if exists bridge_profiles_internal_role_chk/i);
+  assert.match(migration, /'sales'/);
+  assert.match(migration, /internal_role is null/i);
+  assert.doesNotMatch(migration, /update\s+public\.bridge_profiles/i);
+  assert.doesNotMatch(migration, /grant\s+/i);
+  assert.ok(replaySource.includes("20261216100000_bridge_sales_role.sql"));
+});
+
+test("Sales role is granted only commercial lead, pipeline and revenue-read capabilities", () => {
+  const types = readFileSync(fileURLToPath(new URL("../src/lib/bridge/types.ts", import.meta.url)), "utf8");
+  const rbac = readFileSync(fileURLToPath(new URL("../src/lib/bridge/rbac.ts", import.meta.url)), "utf8");
+  const salesBlock = rbac.match(/  sales: \[([\s\S]*?)\n  \],/);
+  assert.ok(salesBlock, "Sales permission block must exist");
+  for (const permission of ["sales.leads.read", "sales.leads.manage", "sales.pipeline.read", "sales.revenue.read", "title.read_catalog"]) {
+    assert.ok(salesBlock[1].includes(permission), `missing ${permission}`);
+    assert.ok(types.includes(permission), `permission not registered: ${permission}`);
+  }
+  for (const forbidden of ["title.qc_review", "title.rights_review", "title.license", "title.approve", "finance.configure", "finance.record_settlement", "users.invite_internal", "loop.publish", "loop.revoke", "loop.certify_playback", "service.fulfill"]) {
+    assert.ok(!salesBlock[1].includes(forbidden), `Sales must not receive ${forbidden}`);
+  }
+});
