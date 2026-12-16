@@ -473,6 +473,7 @@ test("Super Admin can assign only a verified independent Legal Reviewer", async 
       titleId: "title-123",
       reviewerUserId: "legal",
       reason: "Independent legal reviewer appointed for this title",
+      independenceConfirmed: true,
     }));
     assert.deepEqual(result, { status: "ACTIVE", reviewerUserId: "legal" });
     const assignment = (await f.sql.query<{ reviewer_user_id: string; assigned_by: string; reviewer_role: string; status: string }>(
