@@ -135,8 +135,8 @@ function RevisionForm({ submissionId, onDone }: { submissionId: string; onDone: 
 
   function onSave(event: FormEvent) {
     event.preventDefault();
-    if ((logline ?? submission.logline ?? "").trim().length < 10) return void toast("Logline must be at least 10 characters");
-    if ((synopsis ?? submission.synopsis ?? "").trim().length < 40) return void toast("Synopsis must be at least 40 characters");
+    if ((logline ?? submission!.logline ?? "").trim().length < 10) return void toast("Logline must be at least 10 characters");
+    if ((synopsis ?? submission!.synopsis ?? "").trim().length < 40) return void toast("Synopsis must be at least 40 characters");
     save.mutate();
   }
 
