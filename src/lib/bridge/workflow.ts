@@ -134,6 +134,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       where title_id=${data.titleId} and s3_key=${title.poster_key}
         and byte_size>0 and storage_verified_at is not null
         and checksum_sha256 is not null and length(checksum_sha256)=64
+        and checksum_sha256 !~ '[^0-9a-f]'
     ) as verified`;
     if (data.decision === "APPROVE" && (!validVersion || !verifiedArtwork?.verified ||
       !hasVerifiedMasterAndArtwork(artwork, title.master_key, title.poster_key))) {
