@@ -466,6 +466,22 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  // Replay the explicitly allowlisted Preview-only migrations after the
+  // reconciled Production ledger in this same disposable local database.
+  // This validates feature migrations without changing the Production ledger.
+  for (const name of previewOnlyNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Preview migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied preview migration ${name}`);
+  }
+
   // These objects are created by the recovered Production migration ledger.
   // Assert their presence after replay instead of masking a missing migration
   // with a post-replay fixture.
