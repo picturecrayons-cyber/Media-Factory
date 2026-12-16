@@ -23,6 +23,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
 
     if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
       items.push(
+        { to: "/sales", label: "Sales Centre" },
         { to: "/admin", label: "Admin" },
         { to: "/admin-cms", label: "Website CMS" },
         { to: "/admin/enquiries", label: "Enquiries" },
