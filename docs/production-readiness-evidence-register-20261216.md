@@ -121,3 +121,28 @@ Using separate Testing identities with PostgreSQL role `authenticated` and JWT s
 - Previous exact-head CI gate on `868a0d86108a6611d30a1ac860de592bd9344ccb`: main gate PASS, including build, TypeScript, ESLint, unit tests and secret scan; Scope A PostgreSQL PASS. Isolated Supabase migration replay and workflow PostgreSQL checks were still running at last observation.
 - Latest Preview deployment for `868a0d8` was READY and `/studio` returned HTTP 200. The newer `20d75c4` code commit requires its own CI and Preview verification.
 - Production migration-source reconciliation, authenticated browser E2E, Realtime websocket delivery/reconnect, and Production DB credential authentication remain BLOCKED / NOT VERIFIED. Production remains HOLD / NOT CERTIFIED.
+
+## Coordinated Preview and public-route smoke verification — 2026-12-16
+
+### Bridge Preview
+- PR #1264 public Creator-experience Preview: `/` and `/creator` returned HTTP 200 from Vercel's authenticated deployment fetch.
+- PR #1260 integration Preview: `/` and `/creator` returned HTTP 200 from Vercel's authenticated deployment fetch.
+- Additional PR #1264 public routes returned HTTP 200: `/for-film-owners`, `/for-studios`, `/for-buyers`, `/film-licensing`, `/media-storage`, `/contact`, `/privacy`, `/terms`, `/login`, and `/signup`.
+- These checks establish HTTP route availability only. They do not establish successful client hydration, authenticated login, dashboard data access, role isolation, or database connectivity.
+- Current Vercel Preview environment inventory for PR #1260 contains the Testing-only selector and Supabase API/public client settings but does **not** contain a branch-scoped `DATABASE_URL`. Do not infer a working server-side PostgreSQL connection from HTTP 200 HTML-shell responses.
+- The protected Testing-only `DATABASE_URL` remains present on PR #1264's branch. Do not move or replace that secret as a shortcut; preserve the existing Preview configuration.
+
+### Crayons Loop Production public routes
+- `/browse`, `/login`, `/my-list`, `/terms`, `/privacy`, and `/refund` returned HTTP 200.
+- `/api/titles/public` returned HTTP 200 with `count: 0` and an empty title list. This is consistent with the current Bridge publication-authority gate; no title was added or authorized.
+- These are public HTTP smoke checks, not signed-in viewer, payment, entitlement, rental, HLS, or OCI playback E2E.
+- The inspected Loop runtime-error query returned no runtime errors in the selected 24-hour window; this does not certify media delivery or payment flows.
+
+### Current execution blockers
+1. PR #1260 requires a verified, branch-scoped Testing PostgreSQL credential before authenticated Bridge server workflows can be certified. The existing credential on PR #1264 is protected and is not being exposed or reassigned.
+2. Legal Reviewer and cross-tenant isolation still require a verified test identity and authenticated negative/positive E2E. The Testing database currently has no email-verified Legal Reviewer profile available for this pass.
+3. Loop still requires positive and negative protected playback tests against synthetic-only Testing media, including OCI Primary/Recovery read-back and HLS manifest/segment authorization.
+4. Razorpay checkout/capture/refund and Bridge ledger reconciliation require isolated Testing service credentials and controlled test transactions.
+
+### Safety
+No Production database, migration, environment variable, deployment, title, rights, QC/Legal decision, payment, entitlement, delivery, publication, or playback state was changed by these smoke checks. PRs remain unmerged; Production remains HOLD / NOT CERTIFIED.
