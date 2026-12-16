@@ -77,6 +77,7 @@ export const Route = createFileRoute("/api/internal/creator-document")({
             owner_user_id: string;
             owner_account_type: string;
             owner_organization_id: string | null;
+            created_by: string;
             file_name: string;
             content_type: string;
             byte_size: number | string | null;
@@ -88,7 +89,7 @@ export const Route = createFileRoute("/api/internal/creator-document")({
             title_owner_organization_id: string | null;
             studio_scope_active: boolean;
           }>`select
-              d.id, d.owner_user_id, d.owner_account_type, d.owner_organization_id,
+              d.id, d.owner_user_id, d.owner_account_type, d.owner_organization_id, d.created_by,
               d.file_name, d.content_type, d.byte_size, d.storage_key, d.status, d.revoked_at,
               t.owner_user_id as title_owner_user_id,
               t.owner_account_type as title_owner_account_type,
@@ -115,7 +116,7 @@ export const Route = createFileRoute("/api/internal/creator-document")({
             limit 1`;
 
           const document = rows[0];
-          if (!document || !isJananamDocumentRecordEligible(document)) {
+          if (!document || !isJananamDocumentRecordEligible(document, actor.userId)) {
             return await auditDenied("document_scope_or_metadata_check_failed", 404);
           }
 
