@@ -424,3 +424,68 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
     await f.db.close();
   }
 });
+
+
+test("a DRAFT grant without a recorded validity window is pending, not expired, and cannot be approved", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const [grant] = await f.sql.query<{ id: string }>(
+      "insert into bridge_rights_grants(title_id,window_start,window_end,created_by) values('title-123',null,null,'admin') returning id",
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, legal, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Check missing grant validity window",
+          grantId: grant.id,
+        }),
+      ),
+      /Rights-grant validity window is missing or invalid; legal approval is blocked/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants where id=$1", [grant.id]))[0].status,
+      "DRAFT",
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles where id='title-123'"))[0].status,
+      "RIGHTS_REVIEW",
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_title_events")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("a DRAFT grant with an explicitly past validity end is distinguished from a missing window", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const [grant] = await f.sql.query<{ id: string }>(
+      "insert into bridge_rights_grants(title_id,window_start,window_end,created_by) values('title-123','2020-01-01T00:00:00.000Z','2021-01-01T00:00:00.000Z','admin') returning id",
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, legal, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Check recorded past end date",
+          grantId: grant.id,
+        }),
+      ),
+      /DRAFT grant has a recorded end date in the past; verify the executed agreement/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants where id=$1", [grant.id]))[0].status,
+      "DRAFT",
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
