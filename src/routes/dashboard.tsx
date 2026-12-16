@@ -136,11 +136,11 @@ function DashboardBody() {
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           <Command to="/admin/workstations" title="Submissions & approvals" />
           <Command to="/cms?tab=ingest" title="Direct ingest / Create Title" />
-          <Command to="/cms?tab=licensing" title="Licensing control" />
-          <Command to="/cms?tab=publishing" title="Publishing control" />
-          <Command to="/buyer" title="Business & buyer network" />
+          <Command to="/admin/licensing" title="Licensing control" />
+          <Command to="/internal" title="Publishing & distribution authorization" />
+          <Command to="/admin/business-network" title="Business & buyer network" />
           <Command to="/deliveries" title="Delivery operations" />
-          <Command to="/internal" title="People, roles & access" />
+          <Command to="/admin/access" title="People, roles & Studio access" />
           <Command to="/admin-cms" title="Website control" />
           <Command to="/workspace" title="Full title workspace" />
         </div>

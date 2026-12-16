@@ -86,7 +86,7 @@ function migrationHint(err: unknown): never {
 function requireCurationStaff(actor: { internalRole?: string | null }) {
   if (!actor.internalRole) throw new Error("Forbidden");
   // Align with rights/QC operators — not read-only viewers.
-  assertPermission(actor as Parameters<typeof assertPermission>[0], "title.rights_review");
+  assertPermission(actor as Parameters<typeof assertPermission>[0], "story_concept.curate");
 }
 
 const createPayloadSchema = z.object({
@@ -192,12 +192,34 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
         select c.*, t.name as title_name
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
-        where t.owner_user_id = ${actor.userId}
-           or (
-             t.owner_account_type = 'studio'
-             and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
-           )
+        left join bridge_profiles owner_profile
+          on owner_profile.user_id = t.owner_user_id
+          and owner_profile.account_type = 'studio'
+        where (
+          (
+            t.owner_account_type = 'independent_creator'
+            and ${actor.accountType === "independent_creator" && !actor.internalRole}
+            and t.owner_user_id = ${actor.userId}
+          )
+          or (
+            t.owner_account_type = 'studio'
+            and ${actor.accountType === "studio" && Boolean(actor.organizationId)}
+            and (
+              t.owner_organization_id = ${actor.organizationId ?? null}::uuid
+              or (
+                t.owner_organization_id is null
+                and owner_profile.organization_id = ${actor.organizationId ?? null}::uuid
+              )
+            )
+            and exists (
+              select 1
+              from bridge_organization_memberships m
+              where m.organization_id = t.owner_organization_id
+                and m.user_id = ${actor.userId}
+                and m.status = 'active'
+            )
+          )
+        )
         order by c.created_at desc
         limit 100
       `;

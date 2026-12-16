@@ -60,3 +60,17 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+
+test("new Studio migrations are allowlisted as Preview-only and excluded from the historical Production ledger", () => {
+  assert.match(replaySource, /approvedPreviewOnlyMigrations = new Set\(\[/);
+  for (const name of [
+    "20261215090000_bridge_studio_membership_roles.sql",
+    "20261215091000_bridge_studio_media_role_rls.sql",
+    "20261215092000_bridge_studio_invitations.sql",
+    "20261215100000_bridge_single_super_admin.sql",
+  ]) {
+    assert.ok(replaySource.includes(name), `missing Preview-only migration allowlist entry: ${name}`);
+  }
+  assert.match(replaySource, /const names = allNames\.filter\(\(name\) => manifestRows\.has\(name\)\)/);
+});

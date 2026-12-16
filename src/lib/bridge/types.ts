@@ -11,6 +11,12 @@ export const INTERNAL_ROLES = [
 ] as const;
 export type InternalRole = (typeof INTERNAL_ROLES)[number];
 
+/** Organization-scoped public Studio roles; never interchangeable with InternalRole. */
+export const STUDIO_MEMBERSHIP_ROLES = [
+  "owner", "admin", "producer", "finance", "project_member", "read_only", "dit", "member",
+] as const;
+export type StudioMembershipRole = (typeof STUDIO_MEMBERSHIP_ROLES)[number];
+
 export const TITLE_STATUSES = [
   "DRAFT",
   "UPLOADING",
@@ -35,6 +41,7 @@ export type BridgeProfile = {
   accountType: AccountType;
   organizationName: string | null;
   organizationId?: string | null;
+  membershipRole?: StudioMembershipRole | null;
   internalRole: InternalRole | null;
   emailVerified: boolean;
 };
@@ -88,6 +95,7 @@ export const PERMISSIONS = [
   "title.advance_upload",
   "title.qc_review",
   "title.rights_review",
+  "title.legal_final_approve",
   "title.license",
   "title.approve",
   "title.negotiate",
@@ -100,6 +108,12 @@ export const PERMISSIONS = [
   "service.fulfill",
   "entitlement.read_own",
   "finance.read",
+  "studio.finance.read",
+  "studio.production.read",
+  "studio.services.read",
+  "studio.licensing.read",
+  "studio.licensing.manage",
+  "story_concept.curate",
   "finance.configure",
   "finance.record_settlement",
   "delivery.read",

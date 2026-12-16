@@ -84,20 +84,24 @@ const allNames = (await readdir(MIGRATIONS_DIR))
   .sort((a, b) => a.localeCompare(b));
 // This workflow replays the reconciled Production ledger, not new feature
 // migrations introduced by the Preview branch. Only manifest-listed files
-// belong to that historical ledger; newer Preview-only migrations are tested
-// by their own isolated Testing DB migration workflow.
+// belong to that historical ledger; explicitly allowlisted Preview-only
+// migrations are exercised by their isolated Testing/PostgreSQL workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const approvedPreviewOnlyMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  "20261215090000_bridge_studio_membership_roles.sql",
+  "20261215091000_bridge_studio_media_role_rls.sql",
+  "20261215092000_bridge_studio_invitations.sql",
+  "20261215100000_bridge_single_super_admin.sql",
+]);
+const unexpectedPreviewOnlyNames = previewOnlyNames.filter(
+  (name) => !approvedPreviewOnlyMigrations.has(name),
+);
+if (unexpectedPreviewOnlyNames.length > 0) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      unexpectedPreviewOnlyNames.join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {

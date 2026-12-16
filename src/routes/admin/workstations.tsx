@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { StudioInvitationAdminDesk } from "@/components/bridge/studio-invitation-admin-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
@@ -64,6 +65,8 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         </div>
       </section>
 
+      {actor.internalRole === "super_admin" ? <StudioInvitationAdminDesk /> : null}
+
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
         {TABS.map((tab) => (
           <button key={tab} type="button" onClick={() => setActiveTab(tab)}
@@ -81,8 +84,8 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
           canAct={hasPermission(actor, "title.qc_review")} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
       ) : activeTab === "Rights" ? (
-        <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
-          canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
+        <ReviewQueue title="Rights Review" description="Legal Reviewer findings are recorded in the title workflow. Final approval is a separate Super Admin action after independent findings." titles={rightsQueue}
+          canAct={false} actions={[]} mutation={review} />
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />

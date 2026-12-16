@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RedirectToSignIn } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { completeOnboarding } from "@/lib/bridge/profiles";
+import { completeOnboarding, completeStudioInviteOnboarding } from "@/lib/bridge/profiles";
 import { createTitle } from "@/lib/bridge/titles";
 import { getBridgeSession } from "@/lib/bridge/session";
 import { retryWorkspaceSession } from "@/lib/auth/workspace-session-retry";
@@ -102,6 +102,11 @@ function Onboarding() {
   const [displayName, setDisplayName] = useState("");
   const [accountType, setAccountType] = useState<PublicAccountType>("independent_creator");
   const [organizationName, setOrganizationName] = useState("");
+  const [studioInviteToken, setStudioInviteToken] = useState<string | null>(null);
+
+  useEffect(() => {
+    try { setStudioInviteToken(localStorage.getItem("bridge-studio-invite")); } catch { setStudioInviteToken(null); }
+  }, []);
 
   const [titleName, setTitleName] = useState("");
   const [originalTitle, setOriginalTitle] = useState("");
@@ -236,6 +241,13 @@ function Onboarding() {
     setBusy(true);
     setError(null);
     try {
+      if (studioInviteToken) {
+        await completeStudioInviteOnboarding({ data: { displayName: displayName.trim(), token: studioInviteToken } });
+        await sessionQ.refetch();
+        try { localStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
+        void navigate({ to: "/studio", replace: true });
+        return;
+      }
       let inviteToken: string | undefined;
       try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
       await completeOnboarding({
@@ -268,6 +280,13 @@ function Onboarding() {
     setError(null);
 
     try {
+      if (studioInviteToken) {
+        await completeStudioInviteOnboarding({ data: { displayName: displayName.trim(), token: studioInviteToken } });
+        await sessionQ.refetch();
+        try { localStorage.removeItem("bridge-studio-invite"); } catch { /* ignore */ }
+        void navigate({ to: "/studio", replace: true });
+        return;
+      }
       let inviteToken: string | undefined;
       try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
 

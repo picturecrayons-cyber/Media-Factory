@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { authorizeLanguagePackage, createLanguageRight, createLicensePackage, listLanguageRights, listLicensePackages } from "@/lib/bridge/multilingual-rights";
+import { approveLanguageRight, authorizeLanguagePackage, createLanguageRight, createLicensePackage, listLanguageRights, listLicensePackages } from "@/lib/bridge/multilingual-rights";
 import { createLicenseOrder, verifyLicensePayment } from "@/lib/bridge/payments";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -32,10 +32,16 @@ function loadRazorpay(): Promise<RzCtor> {
 
 export function MultilingualRightsPanel({ titleId, actor }: Props) {
   const qc = useQueryClient();
-  const canManage = hasPermission(actor, "title.rights_review") && Boolean(actor.internalRole);
+  const canManage = hasPermission(actor, "studio.licensing.manage") || hasPermission(actor, "title.license");
+  const canReadRights = hasPermission(actor, "studio.licensing.read") ||
+    hasPermission(actor, "title.license") ||
+    hasPermission(actor, "title.rights_review") ||
+    hasPermission(actor, "title.legal_final_approve");
+  const canReview = hasPermission(actor, "title.rights_review");
+  const canFinalApprove = hasPermission(actor, "title.legal_final_approve");
   const canPackage = hasPermission(actor, "title.license") && Boolean(actor.internalRole);
-  const rightsQ = useQuery({ enabled: canManage, queryKey: ["bridge-language-rights", titleId], queryFn: () => listLanguageRights({ data: { titleId } }) });
-  const packagesQ = useQuery({ queryKey: ["bridge-language-packages", titleId], queryFn: () => listLicensePackages({ data: { titleId } }) });
+  const rightsQ = useQuery({ enabled: canReadRights, queryKey: ["bridge-language-rights", titleId], queryFn: () => listLanguageRights({ data: { titleId } }) });
+  const packagesQ = useQuery({ enabled: canReadRights || actor.accountType === "buyer", queryKey: ["bridge-language-packages", titleId], queryFn: () => listLicensePackages({ data: { titleId } }) });
   const rights = rightsQ.data?.rights ?? [];
   const packages = packagesQ.data?.packages ?? [];
 
@@ -48,6 +54,7 @@ export function MultilingualRightsPanel({ titleId, actor }: Props) {
   const [exclusivity, setExclusivity] = useState<"EXCLUSIVE" | "NON_EXCLUSIVE">("NON_EXCLUSIVE");
   const [askingPrice, setAskingPrice] = useState("");
   const [evidence, setEvidence] = useState("");
+  const [reviewNote, setReviewNote] = useState("");
 
   const [packageName, setPackageName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -69,6 +76,17 @@ export function MultilingualRightsPanel({ titleId, actor }: Props) {
     }),
     onSuccess: () => { toast("Language right added"); setLanguage(""); setEvidence(""); void qc.invalidateQueries({ queryKey: ["bridge-language-rights", titleId] }); },
     onError: (e) => toast(e instanceof Error ? e.message : "Could not add language right"),
+  });
+
+  const reviewRight = useMutation({
+    mutationFn: (input: { rightId: string; decision: "FINDING" | "APPROVE" | "REJECT" }) =>
+      approveLanguageRight({ data: { ...input, evidenceNote: reviewNote } }),
+    onSuccess: () => {
+      toast("Language-right review recorded");
+      setReviewNote("");
+      void qc.invalidateQueries({ queryKey: ["bridge-language-rights", titleId] });
+    },
+    onError: (e) => toast(e instanceof Error ? e.message : "Could not record language-right review"),
   });
 
   const authorizePackage = useMutation({
@@ -157,11 +175,18 @@ export function MultilingualRightsPanel({ titleId, actor }: Props) {
         </div>
       ) : null}
 
-      {rights.length ? (
-        <div className="overflow-x-auto rounded-xl border border-line">
-          <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Language</th><th className="px-3 py-3">Right</th><th className="px-3 py-3">Territory</th><th className="px-3 py-3">Window</th><th className="px-3 py-3">Status</th></tr></thead><tbody>{rights.map((r) => <tr key={r.id} className="border-b border-line last:border-0"><td className="px-3 py-3 font-medium">{r.language}</td><td className="px-3 py-3">{r.rightType}</td><td className="px-3 py-3">{r.territories.join(", ")}</td><td className="px-3 py-3">{r.windowStart ? new Date(r.windowStart).toLocaleDateString() : "Open"} – {r.windowEnd ? new Date(r.windowEnd).toLocaleDateString() : "Open"}</td><td className="px-3 py-3">{r.status}</td></tr>)}</tbody></table>
+      {canReadRights ? (
+        <div className="space-y-3">
+          {(canReview || canFinalApprove) ? (
+            <input value={reviewNote} onChange={(e) => setReviewNote(e.target.value)} placeholder="Legal finding / final decision note (minimum 8 characters)" className="h-10 w-full rounded-lg border border-line-strong bg-elevated px-3 text-sm" />
+          ) : null}
+          {rights.length ? (
+            <div className="overflow-x-auto rounded-xl border border-line">
+              <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Language</th><th className="px-3 py-3">Right</th><th className="px-3 py-3">Territory</th><th className="px-3 py-3">Window</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Legal review</th><th className="px-3 py-3">Action</th></tr></thead><tbody>{rights.map((r) => <tr key={r.id} className="border-b border-line last:border-0"><td className="px-3 py-3 font-medium">{r.language}</td><td className="px-3 py-3">{r.rightType}</td><td className="px-3 py-3">{r.territories.join(", ")}</td><td className="px-3 py-3">{r.windowStart ? new Date(r.windowStart).toLocaleDateString() : "Open"} – {r.windowEnd ? new Date(r.windowEnd).toLocaleDateString() : "Open"}</td><td className="px-3 py-3">{r.status}</td><td className="px-3 py-3">{r.legalReviewStatus ?? "No finding recorded"}</td><td className="px-3 py-3"><div className="flex flex-wrap gap-2">{r.status === "DRAFT" && canReview ? <Button type="button" size="sm" disabled={reviewRight.isPending || reviewNote.trim().length < 8} onClick={() => reviewRight.mutate({ rightId: r.id, decision: "FINDING" })}>Record findings</Button> : null}{r.status === "DRAFT" && r.legalReviewStatus === "IN_REVIEW" && canFinalApprove ? <><Button type="button" size="sm" disabled={reviewRight.isPending || reviewNote.trim().length < 8} onClick={() => reviewRight.mutate({ rightId: r.id, decision: "APPROVE" })}>Final approve</Button><Button type="button" size="sm" variant="outline" disabled={reviewRight.isPending || reviewNote.trim().length < 8} onClick={() => reviewRight.mutate({ rightId: r.id, decision: "REJECT" })}>Reject</Button></> : null}</div></td></tr>)}</tbody></table>
+            </div>
+          ) : <p className="text-sm text-muted">No language rights recorded yet.</p>}
         </div>
-      ) : <p className="text-sm text-muted">No language rights recorded yet.</p>}
+      ) : null}
 
       {packages.length ? (
         <div className="space-y-2">

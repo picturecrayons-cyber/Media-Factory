@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { ASSET_KINDS } from "./types";
-import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission } from "./rbac";
+import { assertPermission, canOperateOnTitle, canReadTitle, hasPermission, hasStaffPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
@@ -316,6 +316,9 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
+    const canReadObjectKeys = hasPermission(actor, "asset.sign_download");
+    const studioReadOnly = actor.accountType === "studio" && actor.membershipRole === "read_only";
+    const studioFinance = actor.accountType === "studio" && actor.membershipRole === "finance";
     const rows = await sql<{
       id: string;
       kind: string;
@@ -330,10 +333,13 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     return {
       assets: rows
         .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
+        .filter((r) => !studioFinance)
+        .filter((r) => !studioReadOnly || ["poster", "poster_vertical", "poster_horizontal", "thumbnail", "ARTWORK", "PROMO"].includes(r.kind))
         .map((r) => ({
           id: r.id,
           kind: r.kind,
-          key: buyer ? null : r.s3_key,
+          // Listing an asset is not authority to expose its private OCI object key.
+          key: canReadObjectKeys && !buyer ? r.s3_key : null,
           contentType: r.content_type,
           byteSize: r.byte_size,
           verified: Number(r.byte_size) > 0,

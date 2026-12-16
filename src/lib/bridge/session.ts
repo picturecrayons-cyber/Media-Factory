@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import type { AccountType, InternalRole, Permission } from "./types";
+import type { AccountType, InternalRole, Permission, StudioMembershipRole } from "./types";
 import type { Actor } from "./rbac";
 import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
@@ -26,6 +26,7 @@ type BridgeProfileRow = {
   organization_id: string | null;
   internal_role: string | null;
   email_verified: boolean;
+  membership_role: string | null;
 };
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
@@ -36,9 +37,9 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
   );
   if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
     // Preserve the valid account workspace, but never inherit a conflicting
-    // Super Admin grant. This is an in-memory fail-closed resolution only;
+    // internal staff grant. This is an in-memory fail-closed resolution only;
     // the stored profile is not changed by session loading.
-    console.warn("[bridge-session] invalid Super Admin/account-type combination; applying account-only permissions", {
+    console.warn("[bridge-session] invalid internal-role/public-account combination; applying public account-only permissions", {
       userId: r.user_id,
       accountType: r.account_type,
     });
@@ -61,10 +62,11 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const sql = await getSql();
 
   // Profile resolution must not depend on optional Studio organization schema.
-  // In particular, the production super-admin profile is an independent_creator.
+  // A designated internal Super Admin may retain the Studio account type; the
+  // explicit internal_role grant, never the public account type, controls access.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
-      null::text as organization_id, bp.internal_role, bp.email_verified
+      null::text as organization_id, bp.internal_role, bp.email_verified, null::text as membership_role
     from bridge_profiles bp where bp.user_id = ${userId} limit 1
   `;
   if (!rows[0]) return null;
@@ -76,8 +78,8 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
-    const memberships = await sql<{ organization_id: string }>`
-      select bp.organization_id
+    const memberships = await sql<{ organization_id: string; membership_role: string }>`
+      select bp.organization_id, m.membership_role
       from bridge_profiles bp
       join bridge_organization_memberships m
         on m.organization_id = bp.organization_id
@@ -91,9 +93,11 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
       limit 1
     `;
     actor.organizationId = memberships[0]?.organization_id ?? null;
+    actor.membershipRole = (memberships[0]?.membership_role as StudioMembershipRole | undefined) ?? null;
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
     actor.organizationId = null;
+    actor.membershipRole = null;
     console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
       code: workspaceFailureCode(error),
     });
