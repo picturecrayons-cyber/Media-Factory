@@ -159,7 +159,7 @@ describe("Hostinger-to-Sales CRM mapping", () => {
       enquiryType: "OTHER",
       contactName: "Producer Name",
       email: "producer@example.com",
-      companyName: null,
+      companyName: "",
       phone: null,
       country: "Unknown",
       message: "Subject: Film licensing enquiry\nPreview: Please share the licensing information for our title.\nHostinger thread: thread_123",
