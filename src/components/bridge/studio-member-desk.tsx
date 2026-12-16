@@ -2,13 +2,20 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listStudioMembers } from "@/lib/bridge/studio-members";
-import { updateStudioMemberRole, updateStudioMemberStatus, transferStudioOwnership } from "@/lib/bridge/studio-membership-management";
+import { updateStudioMemberRole, updateStudioMemberStatus, transferStudioOwnership, setStudioAdminPermission } from "@/lib/bridge/studio-membership-management";
 
 const roleOptions = ["admin", "member", "producer", "dit"] as const;
+const adminPermissionOptions = [
+  "studio.members.manage_operational",
+  "studio.invitations.manage_operational",
+  "studio.production.assign",
+  "studio.dit.assign",
+] as const;
 
 export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
   const queryClient = useQueryClient();
   const [roles, setRoles] = useState<Record<string, string>>({});
+  const [adminPermissions, setAdminPermissions] = useState<Record<string, string>>({});
   const [confirmation, setConfirmation] = useState<Record<string, string>>({});
   const [transferTarget, setTransferTarget] = useState("");
   const [transferConfirmation, setTransferConfirmation] = useState("");
@@ -34,6 +41,12 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
       updateStudioMemberStatus({ data: input }),
     onSuccess: refresh,
     onError: (cause) => setError(cause instanceof Error ? cause.message : "Access update failed"),
+  });
+  const adminPermissionMutation = useMutation({
+    mutationFn: (input: { targetUserId: string; permission: typeof adminPermissionOptions[number]; enabled: boolean; reason: string; confirmation: string }) =>
+      setStudioAdminPermission({ data: input }),
+    onSuccess: refresh,
+    onError: (cause) => setError(cause instanceof Error ? cause.message : "Admin permission update failed"),
   });
   const transferMutation = useMutation({
     mutationFn: (input: { targetUserId: string; reason: string; confirmation: string }) =>
@@ -98,6 +111,20 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
                               <input value={confirmation[confirmKey] ?? ""} onChange={(event) => setConfirmation((current) => ({ ...current, [confirmKey]: event.target.value }))} className="mt-1 h-9 w-full rounded-md border border-line bg-white px-2 text-sm" />
                             </label>
                             <button type="button" disabled={roleMutation.isPending || member.status !== "active" || selectedRole === member.membershipRole || (confirmation[confirmKey] ?? "") !== "CONFIRM ROLE CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => roleMutation.mutate({ targetUserId: member.userId, role: selectedRole as typeof roleOptions[number], reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: confirmation[confirmKey] ?? "" })} className="rounded-md bg-[#007291] px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">Save role</button>
+                            {isOwner && member.membershipRole === "admin" ? (
+                              <div className="space-y-2 border-t border-line pt-3">
+                                <p className="text-xs font-semibold">Owner-granted Admin permissions</p>
+                                <select className="h-9 w-full rounded-md border border-line bg-white px-2 text-xs" value={adminPermissions[member.userId] ?? adminPermissionOptions[0]} onChange={(event) => setAdminPermissions((current) => ({ ...current, [member.userId]: event.target.value }))}>
+                                  {adminPermissionOptions.map((permission) => <option key={permission} value={permission}>{permission}</option>)}
+                                </select>
+                                <p className="text-xs text-muted">Active: {member.adminPermissions.length ? member.adminPermissions.join(", ") : "No permissions granted"}</p>
+                                <label className="block text-xs font-medium">Type CONFIRM ADMIN PERMISSION CHANGE
+                                  <input value={confirmation[member.userId + ":admin-permission"] ?? ""} onChange={(event) => setConfirmation((current) => ({ ...current, [member.userId + ":admin-permission"]: event.target.value }))} className="mt-1 h-9 w-full rounded-md border border-line bg-white px-2 text-sm" />
+                                </label>
+                                <button type="button" disabled={adminPermissionMutation.isPending || (confirmation[member.userId + ":admin-permission"] ?? "") !== "CONFIRM ADMIN PERMISSION CHANGE" || (confirmation[member.userId + ":reason"] ?? "").trim().length < 8} onClick={() => adminPermissionMutation.mutate({ targetUserId: member.userId, permission: (adminPermissions[member.userId] ?? adminPermissionOptions[0]) as typeof adminPermissionOptions[number], enabled: !member.adminPermissions.includes(adminPermissions[member.userId] ?? adminPermissionOptions[0]), reason: confirmation[member.userId + ":reason"] ?? "", confirmation: "CONFIRM ADMIN PERMISSION CHANGE" })} className="rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-40">{member.adminPermissions.includes(adminPermissions[member.userId] ?? adminPermissionOptions[0]) ? "Revoke selected permission" : "Grant selected permission"}</button>
+                              </div>
+                            ) : null}
+
                             {member.status === "active" ? (
                               <button type="button" disabled={statusMutation.isPending || (confirmation[`${member.userId}:access`] ?? "") !== "CONFIRM ACCESS CHANGE" || (confirmation[`${member.userId}:reason`] ?? "").trim().length < 8} onClick={() => statusMutation.mutate({ targetUserId: member.userId, status: "suspended", reason: confirmation[`${member.userId}:reason`] ?? "", confirmation: confirmation[`${member.userId}:access`] ?? "" })} className="ml-2 rounded-md border border-line px-3 py-2 text-xs font-semibold disabled:opacity-40">Suspend</button>
                             ) : (
@@ -140,7 +167,7 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
           <button type="button" disabled={!transferTarget || transferConfirmation !== `TRANSFER OWNERSHIP TO ${transferTarget}` || (confirmation["transfer:reason"] ?? "").trim().length < 8 || transferMutation.isPending} onClick={() => transferMutation.mutate({ targetUserId: transferTarget, reason: confirmation["transfer:reason"] ?? "", confirmation: transferConfirmation })} className="mt-3 rounded-md bg-[#7a3f13] px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40">{transferMutation.isPending ? "Transferring…" : "Confirm ownership transfer"}</button>
         </section>
       ) : null}
-      <p className="border-t border-line pt-3 text-xs leading-5 text-muted">Only existing Studio memberships can be managed here. New invitations are not enabled. Studio roles remain separate from internal Bridge QC, Legal, Finance and Admin reviewer roles.</p>
+      <p className="border-t border-line pt-3 text-xs leading-5 text-muted">Only existing Studio memberships can be managed here. Studio Admin permissions are deny-by-default and must be granted individually by the Owner. Studio roles remain separate from internal Bridge QC, Legal, Finance and Admin reviewer roles.</p>
     </div>
   );
 }
