@@ -624,7 +624,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
 
 
 async function requireHlsPackage(sql: Awaited<ReturnType<typeof getSql>>, packageId: string, organizationId: string) {
-  const rows = await sql<{ id: string; title_id: string; package_version: number; status: string }`
+  const rows = await sql<{ id: string; title_id: string; package_version: number; status: string }>`
     select p.id, p.title_id, p.package_version, p.status
     from bridge_hls_packages p
     where p.id = ${packageId}::uuid
@@ -697,7 +697,7 @@ export const requestHlsPackageResourceUpload = createServerFn({ method: "POST" }
     if (pkg.status !== "DRAFT") throw new Error("Only a draft HLS package can accept uploads");
     const rows = await sql<{
       relative_path: string; content_type: string; status: string;
-    }`
+    }>`
       select relative_path, content_type, status
       from bridge_hls_package_resources
       where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
@@ -737,7 +737,7 @@ export const verifyHlsPackageResource = createServerFn({ method: "POST" })
     const rows = await sql<{
       relative_path: string; content_type: string; byte_size: number | string; sha256: string;
       primary_bucket: string | null; primary_object_key: string | null; status: string;
-    }`
+    }>`
       select relative_path, content_type, byte_size, sha256, primary_bucket, primary_object_key, status
       from bridge_hls_package_resources
       where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
