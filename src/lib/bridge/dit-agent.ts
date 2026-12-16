@@ -138,7 +138,7 @@ async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId
       status, signoff_note, created_at, signed_off_at
     from bridge_dit_ingest_sessions
     where id = ${sessionId}::uuid and organization_id = ${actor.organizationId}
-      and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"} or assigned_user_id = ${actor.userId})
+      and assigned_user_id = ${actor.userId}
     limit 1
   `;
   if (!rows[0]) throw new Error("DIT ingest session was not found");
@@ -211,6 +211,7 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       : [];
     return {
       organizationId: actor.organizationId,
+      studioMembershipRole: actor.studioMembershipRole,
       assignableDitMembers: actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"
         ? await sql<AssignableDitMember>`select m.user_id, p.display_name, m.membership_role
             from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
@@ -284,6 +285,46 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
       });
     });
     return { sessionId: id, titleName: title.name, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
+  });
+
+const assignDitSessionInput = z.object({
+  sessionId: z.string().uuid(),
+  assignedUserId: z.string().min(1).max(160),
+});
+
+export const assignDitIngestSession = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(assignDitSessionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    if (actor.studioMembershipRole !== "owner" && actor.studioMembershipRole !== "admin") {
+      throw new Error("Only Studio Owner or explicitly authorized Admin can assign DIT sessions");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const sessions = await tx<{ id: string; status: string; assigned_user_id: string }>`select id, status, assigned_user_id
+        from bridge_dit_ingest_sessions
+        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
+        for update`;
+      if (!sessions[0]) throw new Error("DIT ingest session was not found in this Studio");
+      if (sessions[0].status === "SIGNED_OFF") throw new Error("Signed-off DIT sessions cannot be reassigned");
+      const assignees = await tx<{ user_id: string }>`select m.user_id
+        from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
+        where m.organization_id = ${actor.organizationId} and m.user_id = ${data.assignedUserId}
+          and m.membership_role = 'dit' and m.status = 'active'
+          and p.account_type = 'studio' and p.email_verified = true
+          and p.organization_id = ${actor.organizationId}
+        limit 1`;
+      if (!assignees[0]) throw new Error("Assignee must be a verified, active DIT member of this Studio");
+      await tx`update bridge_dit_ingest_sessions set assigned_user_id = ${data.assignedUserId}, updated_at = now()
+        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}`;
+      await audit(tx, actor.userId, "dit.ingest_reassigned", data.sessionId, {
+        previousAssigneeUserId: sessions[0].assigned_user_id,
+        assignedUserId: data.assignedUserId,
+      });
+      return { sessionId: data.sessionId, assignedUserId: data.assignedUserId };
+    });
   });
 
 /** Issue a short-lived OCI upload URL for one manifest file in the Primary Vault. */
@@ -549,7 +590,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
           source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
         from bridge_dit_ingest_sessions
         where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
-          and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"} or assigned_user_id = ${actor.userId})
+          and assigned_user_id = ${actor.userId}
         for update
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");
