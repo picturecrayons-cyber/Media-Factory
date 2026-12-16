@@ -26,6 +26,7 @@ const manifestInput = z.object({
 const copyType = z.enum(["PRIMARY", "RECOVERY"]);
 const createInput = z.object({
   titleId: z.string().min(8).max(160),
+  assignedUserId: z.string().min(1).max(160),
   cameraUnit: z.enum(["A", "B", "C"]),
   cameraLabel: z.string().trim().min(1).max(160),
   cardLabel: z.string().trim().min(1).max(120),
@@ -57,10 +58,12 @@ const signoffInput = z.object({
 });
 
 type DitRoleRow = { membership_role: string };
+type AssignableDitMember = { user_id: string; display_name: string; membership_role: string };
 type SessionRow = {
   id: string;
   title_id: string;
   organization_id: string;
+  assigned_user_id: string;
   camera_unit: string;
   camera_label: string;
   card_label: string;
@@ -90,10 +93,10 @@ async function requireDitOperator(userId: string) {
       and status = 'active'
     limit 1
   `;
-  if (!roles[0] || !["owner", "admin", "producer", "dit"].includes(roles[0].membership_role)) {
-    throw new Error("An active Studio owner, admin, producer or DIT membership is required");
+  if (!roles[0] || !["owner", "admin", "dit"].includes(roles[0].membership_role)) {
+    throw new Error("An active Studio owner, admin or DIT membership is required");
   }
-  return actor;
+  return { ...actor, studioMembershipRole: roles[0].membership_role };
 }
 
 async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, organizationId: string) {
@@ -122,13 +125,14 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
   return rows[0];
 }
 
-async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, organizationId: string) {
+async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, actor: Awaited<ReturnType<typeof requireDitOperator>>) {
   const rows = await sql<SessionRow>`
-    select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
+    select id, title_id, organization_id, assigned_user_id, camera_unit, camera_label, card_label, shoot_date,
       source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
       status, signoff_note, created_at, signed_off_at
     from bridge_dit_ingest_sessions
-    where id = ${sessionId}::uuid and organization_id = ${organizationId}
+    where id = ${sessionId}::uuid and organization_id = ${actor.organizationId}
+      and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"} or assigned_user_id = ${actor.userId})
     limit 1
   `;
   if (!rows[0]) throw new Error("DIT ingest session was not found");
