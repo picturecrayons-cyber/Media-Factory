@@ -680,6 +680,7 @@ function InviteForm() {
 
   return (
     <form
+      id="internal-team-access"
       onSubmit={onSubmit}
       className="grid gap-4 rounded-2xl border border-line bg-surface p-5 sm:grid-cols-3"
     >
