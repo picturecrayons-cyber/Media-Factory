@@ -49,6 +49,12 @@ async function lockAndAuthorizeManager(tx: Awaited<ReturnType<typeof getSql>>, a
       and user_id = ${actor.userId} and status = 'active' for update`;
   const role = memberships[0]?.membership_role;
   if (role !== "owner" && role !== "admin") throw new Error("Active Studio owner/admin membership required");
+  if (role === "admin") {
+    const grants = await tx<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+      where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+        and permission_key = ${"studio.invitations.manage_operational"} and revoked_at is null limit 1`;
+    if (!grants[0]) throw new Error("Studio Admin has not been granted invitation-management permission by the Studio Owner");
+  }
   return { organization, role };
 }
 
