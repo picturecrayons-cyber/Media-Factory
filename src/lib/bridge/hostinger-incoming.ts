@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 export type HostingerIncomingMailRecord = {
   eventName: "message.received";
+  providerMessageId: string | null;
   mailbox: string;
   sender: string;
   subject: string;
@@ -81,6 +82,8 @@ export function parseHostingerIncomingPayload(
   if (!rawSender) throw new Error("Missing sender");
   const sender = normalizeSender(rawSender);
 
+  const providerMessageId = firstString(message, ["message_id", "messageId", "id"]) ??
+    firstString(payload, ["message_id", "messageId", "id"]);
   const subject = (firstString(message, ["subject"]) ?? "").slice(0, 998);
   const threadId = firstString(message, ["thread_id", "threadId"]);
   const rawPreview = firstString(message, [
@@ -105,6 +108,7 @@ export function parseHostingerIncomingPayload(
 
   return {
     eventName: "message.received",
+    providerMessageId: providerMessageId ? providerMessageId.slice(0, 256) : null,
     mailbox,
     sender,
     subject,
