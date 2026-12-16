@@ -509,9 +509,12 @@ export const getTitle = createServerFn({ method: "GET" })
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
     return {
-      title: buyerView
-        ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
-        : title,
+      title: {
+        ...title,
+        ...(buyerView ? { ownerUserId: "", ownerOrganizationId: null } : {}),
+        posterKey: null,
+        masterKey: null,
+      },
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
