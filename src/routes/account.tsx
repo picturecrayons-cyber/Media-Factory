@@ -6,6 +6,8 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { requestEmailVerification, getMyBusinessProfile, saveMyBusinessProfile } from "@/lib/bridge/profiles";
+import { getMyAccountBilling } from "@/lib/bridge/account-billing";
+import { listInvestorInvestments } from "@/lib/bridge/investor";
 
 export const Route = createFileRoute("/account")({ component: Account });
 
@@ -66,20 +68,11 @@ function Account() {
 
               {customerAccount ? <BusinessProfileForm actorUserId={actor.userId} /> : null}
 
-              {customerAccount ? (
-                <section className="space-y-4 border-t border-line pt-8">
-                  <header>
-                    <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Billing & finance</p>
-                    <h2 className="mt-1 font-display text-xl font-semibold">Invoices, statements & payments</h2>
-                    <p className="mt-1 text-sm text-muted">Business identity is used for future invoices after verification. Creator earnings are displayed only from verified settlement allocations.</p>
-                  </header>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <InfoCard title="Invoices" description="Bridge service invoices and payment receipts." status="Invoice history is being connected" />
-                    <InfoCard title="Creator statements" description="Verified amounts payable to you; not film licensing headline values." status="Shown when verified settlement records exist" />
-                    <InfoCard title="Razorpay" description="Secure payment-provider integration for eligible Bridge services." status="Connection not verified" />
-                    <InfoCard title="Tax details" description="PAN, GSTIN and billing address for compliant invoices." status="See Business Profile verification status" />
-                  </div>
-                </section>
+              {customerAccount || actor.accountType === "buyer" ? (
+                <AccountBillingPanel actorUserId={actor.userId} customerAccount={customerAccount} />
+              ) : null}
+              {actor.accountType === "investor" && !actor.internalRole ? (
+                <InvestorAccountSummary userId={actor.userId} />
               ) : null}
 
               {isInternal ? (
@@ -180,4 +173,114 @@ function InfoCard({title,description,status}:{title:string;description:string;st
 function ResendVerify() {
   const mut=useMutation({mutationFn:()=>requestEmailVerification(),onSuccess:()=>toast("Verification mail requested"),onError:err=>toast(err instanceof Error?err.message:"Mail is not configured")});
   return <Button type="button" variant="outline" disabled={mut.isPending} onClick={()=>mut.mutate()}>{mut.isPending?"Sending…":"Send verification mail"}</Button>;
+}
+ 
+function AccountBillingPanel({ actorUserId, customerAccount }: { actorUserId: string; customerAccount: boolean }) {
+  const query = useQuery({
+    queryKey: ["my-account-billing", actorUserId],
+    queryFn: () => getMyAccountBilling(),
+    retry: 1,
+  });
+  if (query.isPending) return <section className="border-t border-line pt-8 text-sm text-muted">Loading verified billing records…</section>;
+  if (query.isError || !query.data) return <section className="border-t border-line pt-8 text-sm" role="alert">Billing records could not be loaded. No totals are shown until the authenticated source responds.</section>;
+  const data = query.data;
+  const rupees = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  const paidStatements = data.statements.filter((row) => row.status === "PAID");
+  const pendingStatements = data.statements.filter((row) => ["PENDING", "ON_HOLD", "APPROVED"].includes(row.status));
+  const paidTotal = paidStatements.reduce((sum, row) => sum + row.amountPaise, 0);
+  const pendingTotal = pendingStatements.reduce((sum, row) => sum + row.amountPaise, 0);
+  const verifiedPayments = data.buyerPayments.filter((row) => row.status === "captured" && row.verifiedAt);
+  const verifiedPaidTotal = verifiedPayments.reduce((sum, row) => sum + row.amountPaise, 0);
+  const integrations = data.integrations;
+  return (
+    <section className="space-y-5 border-t border-line pt-8">
+      <header>
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Billing & finance</p>
+        <h2 className="mt-1 font-display text-xl font-semibold">Invoices, statements & payments</h2>
+        <p className="mt-1 text-sm text-muted">Only records linked to this signed-in Bridge account are shown.</p>
+      </header>
+      {customerAccount ? <>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Invoices</p><p className="mt-1 text-2xl font-semibold">{data.invoices.length}</p></article>
+          <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Verified paid settlements</p><p className="mt-1 text-xl font-semibold">{rupees(paidTotal)}</p></article>
+          <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Pending / on hold / approved</p><p className="mt-1 text-xl font-semibold">{rupees(pendingTotal)}</p></article>
+        </div>
+        <div className="space-y-2">
+          <h3 className="font-semibold">Invoice history</h3>
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[680px] text-left text-sm">
+              <thead className="border-b border-line text-xs text-muted"><tr><th className="p-3">Invoice</th><th className="p-3">Title / service</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">From → To</th><th className="p-3">Issued</th></tr></thead>
+              <tbody className="divide-y divide-line">
+                {data.invoices.map((row) => <tr key={row.id}><td className="p-3 font-medium">{row.invoiceNumber}</td><td className="p-3">{row.titleName || "Bridge service"}</td><td className="p-3">{rupees(row.totalPaise)}</td><td className="p-3">{row.status}</td><td className="p-3">{row.fromStatus || "—"} → {row.toStatus || row.status}</td><td className="p-3">{row.issuedAt ? new Date(row.issuedAt).toLocaleDateString("en-IN") : "—"}</td></tr>)}
+                {!data.invoices.length ? <tr><td colSpan={6} className="p-5 text-center text-muted">No issued invoices are recorded for this account.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div className="space-y-2">
+          <h3 className="font-semibold">Creator / Studio statements</h3>
+          <div className="overflow-x-auto rounded-xl border border-line">
+            <table className="w-full min-w-[620px] text-left text-sm">
+              <thead className="border-b border-line text-xs text-muted"><tr><th className="p-3">Title</th><th className="p-3">Basis</th><th className="p-3">Share</th><th className="p-3">Amount</th><th className="p-3">Status</th></tr></thead>
+              <tbody className="divide-y divide-line">
+                {data.statements.map((row) => <tr key={row.id}><td className="p-3">{row.titleName || "Service settlement"}</td><td className="p-3">{row.basis.replaceAll("_"," ")}</td><td className="p-3">{row.percentageBps == null ? "—" : (row.percentageBps / 100).toFixed(2) + "%"}</td><td className="p-3">{rupees(row.amountPaise)}</td><td className="p-3">{row.status}</td></tr>)}
+                {!data.statements.length ? <tr><td colSpan={5} className="p-5 text-center text-muted">No settlement allocations are recorded for this account.</td></tr> : null}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </> : null}
+      {data.accountType === "buyer" ? <>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Verified captured payments</p><p className="mt-1 text-2xl font-semibold">{rupees(verifiedPaidTotal)}</p></article>
+          <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Payment records</p><p className="mt-1 text-2xl font-semibold">{data.buyerPayments.length}</p></article>
+        </div>
+        <h3 className="font-semibold">Buyer payment history</h3>
+        <div className="overflow-x-auto rounded-xl border border-line">
+          <table className="w-full min-w-[620px] text-left text-sm">
+            <thead className="border-b border-line text-xs text-muted"><tr><th className="p-3">Title</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Payment reference</th><th className="p-3">Recorded</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {data.buyerPayments.map((row) => <tr key={row.id}><td className="p-3">{row.titleName || "Title licence"}</td><td className="p-3">{rupees(row.amountPaise)}</td><td className="p-3">{row.status}{row.status === "captured" && row.verifiedAt ? " · verified" : ""}</td><td className="p-3">{row.paymentReference || "—"}</td><td className="p-3">{new Date(row.createdAt).toLocaleDateString("en-IN")}</td></tr>)}
+              {!data.buyerPayments.length ? <tr><td colSpan={5} className="p-5 text-center text-muted">No payment records are recorded for this buyer account.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </> : null}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <article className="rounded-xl border border-line p-4">
+          <h3 className="font-semibold">Razorpay</h3>
+          <p className="mt-2 text-sm">{integrations.razorpayCredentialsConfigured ? "Application credentials configured" : "Application credentials not configured"}</p>
+          <p className="text-xs text-muted">Webhook: {integrations.razorpayWebhookConfigured ? "secret configured" : "not configured"}. This is configuration status, not a live provider health check.</p>
+        </article>
+        <article className="rounded-xl border border-line p-4">
+          <h3 className="font-semibold">Hostinger email notifications</h3>
+          <p className="mt-2 text-sm">{integrations.emailNotificationsReady ? "SMTP configured; sender domain matches .in" : "Not ready for production .in notifications"}</p>
+          <p className="text-xs text-muted">SMTP: {integrations.smtpConfigured ? "configured" : "not configured"} · Sender: {integrations.notificationSender || "not set"}</p>
+          <p className="text-xs text-muted">No email is sent from this status panel.</p>
+        </article>
+      </div>
+    </section>
+  );
+}
+
+function InvestorAccountSummary({ userId }: { userId: string }) {
+  const query = useQuery({
+    queryKey: ["bridge-investor-account-summary", userId],
+    queryFn: () => listInvestorInvestments(),
+    retry: 1,
+  });
+  if (query.isPending) return <section className="border-t border-line pt-8 text-sm text-muted">Loading assigned investment records…</section>;
+  if (query.isError || !query.data) return <section className="border-t border-line pt-8 text-sm" role="alert">Investment records could not be loaded. Totals are hidden.</section>;
+  const rows = query.data.investments;
+  const total = rows.reduce((sum, row) => sum + Number(row.investedAmountPaise ?? 0), 0);
+  return (
+    <section className="space-y-3 border-t border-line pt-8">
+      <header><p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Investor summary</p><h2 className="mt-1 font-display text-xl font-semibold">Assigned capital & participation</h2></header>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Recorded assigned capital</p><p className="mt-1 text-2xl font-semibold">₹{(total / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</p></article>
+        <article className="rounded-xl border border-line p-4"><p className="text-xs text-muted">Assigned investments</p><p className="mt-1 text-2xl font-semibold">{rows.length}</p></article>
+      </div>
+      <p className="text-xs text-muted">Read-only values from investor-assigned records; this does not represent a verified bank payout.</p>
+    </section>
+  );
 }
