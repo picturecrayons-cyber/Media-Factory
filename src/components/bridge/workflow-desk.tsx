@@ -42,12 +42,8 @@ type GrantEvidenceRecord = {
   source?: string;
   declarant?: string;
   recorded_at?: string;
-  commercialTerms?: {
-    rightsOwnerSharePct?: number;
-    distributorSharePct?: number;
-    exploitationModel?: string;
-    agreementVersion?: string;
-  };
+  commercialSummary?: string;
+  exploitationModel?: string;
 };
 
 function summarizeGrantEvidence(
@@ -58,7 +54,6 @@ function summarizeGrantEvidence(
   const agreement = entries.find((entry) => entry.agreementReference?.trim());
   const ownership = entries.find((entry) => entry.ownershipReference?.trim());
   const declaration = entries.find((entry) => entry.declarationReference?.trim());
-  const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
   const agreementDocument = documents.find((document) =>
     ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
     document.status === "VERIFIED" && !document.revoked_at,
@@ -74,7 +69,8 @@ function summarizeGrantEvidence(
     declarationReference: declaration?.declarationReference?.trim() ?? "",
     agreementDocument,
     ownershipDocument,
-    commercialTerms: terms,
+    commercialSummary: entries.find((entry) => entry.commercialSummary)?.commercialSummary,
+    exploitationModel: entries.find((entry) => entry.exploitationModel)?.exploitationModel,
   };
 }
 
@@ -297,10 +293,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
                       ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
                       ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
-                      ["Revenue split", latestGrantEvidence.commercialTerms
-                        ? `${latestGrantEvidence.commercialTerms.rightsOwnerSharePct ?? "?"}% rights holder / ${latestGrantEvidence.commercialTerms.distributorSharePct ?? "?"}% distributor`
-                        : "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.rightsOwnerSharePct !== undefined && latestGrantEvidence.commercialTerms?.distributorSharePct !== undefined)],
-                      ["Exploitation model", latestGrantEvidence.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.exploitationModel)],
+                      ["Commercial terms", latestGrantEvidence.commercialSummary || "Pending", "Server-verified title licence terms", Boolean(latestGrantEvidence.commercialSummary)],
+                      ["Exploitation model", latestGrantEvidence.exploitationModel || "Pending", "Server-verified title licence terms", Boolean(latestGrantEvidence.exploitationModel)],
                       ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
                       ["End date", safeDateLabel(latestGrant?.window_end), "Saved rights-grant window", Boolean(latestGrant?.window_end && safeDateLabel(latestGrant.window_end) !== "Not recorded")],
                       ["Agreement reference", latestGrantEvidence.agreementReference || "Pending", latestGrantEvidence.agreementDocument ? `Verified linked document · Legal ${latestGrantEvidence.agreementDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.agreementReference)],
@@ -442,24 +436,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           </div>
                           {(() => {
                             const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
-                            const terms = evidence.commercialTerms;
-                            const ownerShare = terms?.rightsOwnerSharePct;
-                            const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
-                            const validWindow =
-                              Boolean(selectedGrant.window_start) &&
-                              Boolean(selectedGrant.window_end) &&
-                              Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
-                              Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
-                              new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
-                              new Date(selectedGrant.window_end) > new Date();
+                            const checklist = workflow.data?.rightsReviewChecklistByGrant?.[selectedGrant.id];
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Ownership evidence reference recorded", checklist?.ownershipEvidenceRecorded === true],
+                              ["Agreement evidence reference recorded", checklist?.agreementEvidenceRecorded === true],
+                              ["Non-exclusive terms recorded", checklist?.nonExclusive === true],
+                              ["Approved commercial terms recorded", checklist?.commercialTermsValid === true],
+                              ["Territory, language and validity window recorded", checklist?.windowAndCoverageValid === true],
+                              ["Independent Legal approval recorded", checklist?.legalApproved === true],
                             ] as const;
                             return (
                               <>
@@ -562,22 +546,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               </p>
               {hasPermission(actor, "loop.publish")
                 ? button("Publish approved license to Loop", () =>
-                    authorizeLoopPublication({
-                      data: {
-                        bridgeTitleId: title.id,
-                        destination: "CRAYONS_LOOP",
-                        territories: valid.territories,
-                        languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
-                        windowStart: valid.window_start,
-                        windowEnd: valid.window_end,
-                        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                      },
-                    }),
+                    authorizeLoopPublication({ data: { bridgeTitleId: title.id } }),
                   )
                 : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>
