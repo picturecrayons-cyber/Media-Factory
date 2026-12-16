@@ -86,7 +86,7 @@ async function fixture() {
     create table bridge_assets(
       id text,title_id text,kind text,s3_key text,byte_size bigint,
       created_by text default 'uploader',asset_version_id uuid,
-      storage_verified_at timestamptz,checksum_sha256 text
+      storage_verified_at timestamptz,checksum_sha256 text,created_at timestamptz default now()
     );
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
