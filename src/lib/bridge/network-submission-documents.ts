@@ -5,9 +5,55 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
+import { bridgeEnv } from "./env";
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
 const safeName = (value: string) => value.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 180) || "document.pdf";
+
+type MalwareScanStatus = "CLEAN" | "INFECTED" | "ERROR" | "NOT_CONFIGURED";
+
+async function scanUploadedPdf(bytes: Uint8Array, sha256: string): Promise<{
+  status: MalwareScanStatus;
+  provider: string | null;
+  scannedAt: Date | null;
+}> {
+  const endpointValue = bridgeEnv.malwareScannerUrl();
+  const token = bridgeEnv.malwareScannerToken();
+  if (!endpointValue || !token) {
+    return { status: "NOT_CONFIGURED", provider: null, scannedAt: null };
+  }
+
+  const scannedAt = new Date();
+  try {
+    const endpoint = new URL(endpointValue);
+    if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) {
+      throw new Error("Scanner endpoint must use HTTPS without embedded credentials");
+    }
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/pdf",
+        "x-content-sha256": sha256,
+      },
+      body: bytes,
+      redirect: "error",
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!response.ok) {
+      return { status: "ERROR", provider: "CONFIGURED_HTTP_SCANNER", scannedAt };
+    }
+    const result = await response.json() as { status?: string; engine?: string };
+    const provider = (result.engine || "CONFIGURED_HTTP_SCANNER")
+      .replace(/[^a-zA-Z0-9 ._-]/g, "")
+      .slice(0, 80);
+    if (result.status === "clean") return { status: "CLEAN", provider, scannedAt };
+    if (result.status === "infected") return { status: "INFECTED", provider, scannedAt };
+    return { status: "ERROR", provider, scannedAt };
+  } catch {
+    return { status: "ERROR", provider: "CONFIGURED_HTTP_SCANNER", scannedAt };
+  }
+}
 
 async function ownedSubmission(sql: Awaited<ReturnType<typeof getSql>>, submissionId: string, userId: string, organizationId?: string | null) {
   const rows = await sql<{ id: string; title_id: string }>`
@@ -70,15 +116,18 @@ export const confirmNetworkSubmissionPdfUpload = createServerFn({ method: "POST"
       throw new Error("Uploaded file is not a valid PDF");
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const malwareScan = await scanUploadedPdf(bytes, sha256);
     const rows = await sql<{ id: string }>`
       insert into bridge_network_submission_documents
-        (submission_id, owner_user_id, original_name, object_key, content_type, byte_size, sha256, verification_status)
+        (submission_id, owner_user_id, original_name, object_key, content_type, byte_size, sha256,
+         verification_status, malware_scan_status, malware_scan_provider, malware_scanned_at)
       values
         (${data.submissionId}, ${actor.userId}, ${safeName(data.fileName)}, ${data.objectKey},
-         'application/pdf', ${bytes.byteLength}, ${sha256}, 'PENDING')
+         'application/pdf', ${bytes.byteLength}, ${sha256}, 'PENDING',
+         ${malwareScan.status}, ${malwareScan.provider}, ${malwareScan.scannedAt})
       returning id
     `;
-    return { documentId: rows[0]?.id, byteSize: bytes.byteLength, sha256, verificationStatus: "PENDING" as const };
+    return { documentId: rows[0]?.id, byteSize: bytes.byteLength, sha256, verificationStatus: "PENDING" as const, malwareScanStatus: malwareScan.status };
   });
 
 export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" })
@@ -88,8 +137,8 @@ export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" }
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const rows = await sql<{ object_key: string; owner_user_id: string; owner_organization_id: string | null; submission_id: string }>`
-      select d.object_key, d.owner_user_id, t.owner_organization_id, d.submission_id
+    const rows = await sql<{ object_key: string; owner_user_id: string; owner_organization_id: string | null; submission_id: string; malware_scan_status: string }>`
+      select d.object_key, d.owner_user_id, t.owner_organization_id, d.submission_id, d.malware_scan_status
       from bridge_network_submission_documents d
       join bridge_story_concept_submissions s on s.id = d.submission_id
       join bridge_titles t on t.id = s.title_id
@@ -101,6 +150,7 @@ export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" }
     const isOwner = doc.owner_user_id === actor.userId;
     const isStudioMember = actor.accountType === "studio" && !actor.internalRole && Boolean(actor.organizationId) && actor.organizationId === doc.owner_organization_id;
     if (!isOwner && !isStudioMember && actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    if (doc.malware_scan_status !== "CLEAN") throw new Error("This PDF is unavailable until automated malware scanning reports CLEAN.");
     const { signDownload } = await import("./oci-object-storage.server");
     const signed = await signDownload({ key: doc.object_key, expiresIn: 120 });
     return { downloadUrl: signed.url, expiresInSeconds: 120 };
@@ -121,6 +171,9 @@ export const listNetworkSubmissionDocumentsForReview = createServerFn({ method: 
       byte_size: number;
       sha256: string | null;
       verification_status: "PENDING" | "VERIFIED" | "REJECTED";
+      malware_scan_status: MalwareScanStatus;
+      malware_scan_provider: string | null;
+      malware_scanned_at: string | Date | null;
       reviewed_by: string | null;
       reviewed_at: string | Date | null;
       review_note: string | null;
@@ -156,7 +209,7 @@ export const reviewNetworkSubmissionPdf = createServerFn({ method: "POST" })
         submission_id: string;
         verification_status: string;
       }>`
-        select id, submission_id, verification_status
+        select id, submission_id, verification_status, malware_scan_status
         from bridge_network_submission_documents
         where id = ${data.documentId}
         for update
@@ -166,7 +219,7 @@ export const reviewNetworkSubmissionPdf = createServerFn({ method: "POST" })
       if (doc.verification_status !== "PENDING") {
         throw new Error("Only pending documents can be reviewed");
       }
-      const rows = await tx<{ id: string; verification_status: string }>`
+      if (data.decision === "VERIFIED" && doc.malware_scan_status !== "CLEAN") {\n        throw new Error("Automated malware scan must report CLEAN before a PDF can be verified");\n      }\n      const rows = await tx<{ id: string; verification_status: string }>`
         update bridge_network_submission_documents
         set verification_status = ${data.decision},
             reviewed_by = ${actor.userId},
