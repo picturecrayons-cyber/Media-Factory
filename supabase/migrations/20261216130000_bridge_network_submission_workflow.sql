@@ -56,8 +56,16 @@ create table if not exists public.bridge_network_submission_documents (
   sha256 text,
   verification_status text not null default 'PENDING'
     check (verification_status in ('PENDING','VERIFIED','REJECTED')),
+  reviewed_by text references public.bridge_profiles(user_id),
+  reviewed_at timestamptz,
+  review_note text check (review_note is null or length(review_note) <= 2000),
   created_at timestamptz not null default now()
 );
+
+alter table public.bridge_network_submission_documents
+  add column if not exists reviewed_by text references public.bridge_profiles(user_id),
+  add column if not exists reviewed_at timestamptz,
+  add column if not exists review_note text;
 
 create index if not exists bridge_network_submission_documents_submission_idx
   on public.bridge_network_submission_documents(submission_id, created_at);
