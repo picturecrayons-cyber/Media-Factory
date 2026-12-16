@@ -2,10 +2,10 @@
 
 - Authoritative source: Supabase Production `supabase_migrations.schema_migrations`.
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
-- Snapshot date: 2026-12-15.
-- Production migration ledger: **108** entries.
-- Active migration SQL files: **108**, each named using the exact Production version and migration name.
-- Total source SQL bytes: **262668**.
+- Snapshot date: 2026-12-16.
+- Production migration ledger: **109** entries.
+- Active migration SQL files: **109**, each named using the exact Production version and migration name.
+- Total source SQL bytes: **270791**.
 - Every source file is the exact UTF-8 statement text stored in the Production migration ledger, with statements joined by LF. SHA-256 values below are calculated over those exact bytes. No SQL formatting, whitespace normalization, or semantic rewriting is performed.
 - The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The two timestamp aliases were replaced with canonical Production-version filenames:
   - `20261207123932_bridge_title_license_control_plane_jananam_80_20.sql`
@@ -128,6 +128,7 @@
 
 | 20261214084802 | bridge_table_privilege_least_privilege_20261214 | 1179 | `8cb7005a903b607b573518002470962e6ba125d02d4f0f6ed58b2ca3ff0edc75` |
 | 20261214190235 | bridge_business_enquiries_service_availability_20261214 | 3684 | `c3746d3ec476f2c6a371e1584966bb424d553d9b7fd05fde51cbad485b0b7212` |
+| 20261215094143 | loop_rental_fulfillment_readiness_fail_closed_20261215 | 3260 | `2387436c5dc7d79af78116dd95ac6350f0bb8e65bc3ffdaee25901fb7411adba` |
 
 ## Previously committed files
 
