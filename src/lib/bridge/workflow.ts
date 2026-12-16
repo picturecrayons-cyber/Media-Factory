@@ -463,6 +463,29 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       status: string;
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+    const activeLegalReviewerAssignment = actor.internalRole === "super_admin"
+      ? await sql<{ user_id: string; display_name: string; email: string; assigned_by: string; reason: string }>`select p.user_id,p.display_name,p.email,a.assigned_by,a.reason
+          from bridge_title_legal_reviewer_assignments a
+          join bridge_profiles p on p.user_id=a.reviewer_user_id
+          where a.title_id=${data.titleId} and a.status='ACTIVE' and a.reviewer_role='LEGAL'
+          order by a.assigned_at desc limit 1`
+      : [];
+    const legalReviewerCandidates = actor.internalRole === "super_admin"
+      ? await sql<{ user_id: string; display_name: string; email: string }>`select p.user_id,p.display_name,p.email
+          from bridge_profiles p
+          join bridge_titles t on t.id=${data.titleId}
+          where p.internal_role='legal_reviewer' and p.email_verified=true
+            and p.user_id<>t.owner_user_id
+            and not exists (select 1 from bridge_organization_memberships m
+              where m.user_id=p.user_id and m.organization_id=t.owner_organization_id and m.status='ACTIVE')
+            and not exists (select 1 from bridge_assets a
+              where a.title_id=t.id and a.created_by=p.user_id)
+            and not exists (select 1 from bridge_rights_grants g
+              where g.title_id=t.id and g.created_by=p.user_id)
+            and not exists (select 1 from bridge_title_legal_reviewer_assignments a
+              where a.title_id=t.id and a.status='ACTIVE')
+          order by p.display_name`
+      : [];
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -489,6 +512,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
+      activeLegalReviewerAssignment: activeLegalReviewerAssignment[0] ?? null,
+      legalReviewerCandidates,
     };
   });
 
