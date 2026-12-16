@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
-import { getTitleWorkflow } from "@/lib/bridge/workflow";
+import { getTitleWorkflow, getOwnerTitleRightsStatus } from "@/lib/bridge/workflow";
 import { getMyTitlePublicationStatus } from "@/lib/bridge/loop-publication";
 import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleRevenue } from "@/lib/bridge/workflow";
@@ -18,6 +18,10 @@ export function CreatorProgressSummary({ title, actor }: { title: BridgeTitle; a
     queryKey: ["owner-title-progress", title.id, actor.userId],
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
   });
+  const rightsStatus = useQuery({
+    queryKey: ["owner-title-rights-status", title.id, actor.userId],
+    queryFn: () => getOwnerTitleRightsStatus({ data: { titleId: title.id } }),
+  });
   const publication = useQuery({
     queryKey: ["owner-title-publication", title.id, actor.userId],
     queryFn: () => getMyTitlePublicationStatus({ data: { bridgeTitleId: title.id } }),
@@ -28,15 +32,13 @@ export function CreatorProgressSummary({ title, actor }: { title: BridgeTitle; a
     queryFn: () => getTitleRevenue({ data: { titleId: title.id } }),
     enabled: canSeeRevenue,
   });
-  if (workflow.isPending || publication.isPending) {
+  if (workflow.isPending || publication.isPending || rightsStatus.isPending) {
     return <section className="rounded-2xl border border-line bg-surface p-4 text-sm text-muted">Loading title progress…</section>;
   }
-  if (workflow.isError || publication.isError) {
+  if (workflow.isError || publication.isError || rightsStatus.isError) {
     return <section className="rounded-2xl border border-line bg-surface p-4 text-sm" role="alert">Title progress is temporarily unavailable.</section>;
   }
-  const grants = workflow.data?.grants ?? [];
-  const validGrant = grants.find((grant) => grant.status === "VALID" && new Date(grant.window_end) > new Date());
-  const ownLicence = workflow.data?.licenses?.find((license) => license.rights_grant_id === validGrant?.id);
+  const ownerAcceptanceStatus = rightsStatus.data?.ownerAcceptanceStatus ?? "NOT_REQUESTED";
   const pub = publication.data?.publication;
   const receipts = revenue.data?.receipts ?? [];
   const grossPaise = receipts.reduce((sum, receipt) => sum + (receipt.amountPaise ?? 0), 0);
@@ -49,8 +51,8 @@ export function CreatorProgressSummary({ title, actor }: { title: BridgeTitle; a
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Metric label="QC review" value={workflow.data?.qc?.status ?? "Pending"} />
         <Metric label="Rights review" value="Bridge review" />
-        <Metric label="Owner acceptance" value={ownLicence?.status === "OWNER_ACCEPTED" ? "Accepted" : ownLicence?.status === "PENDING_OWNER_ACCEPTANCE" ? "Action needed" : "Not requested"} />
-        <Metric label="Bridge licence" value={validGrant ? "Active" : "Pending"} />
+        <Metric label="Owner acceptance" value={ownerAcceptanceStatus === "OWNER_ACCEPTED" ? "Accepted" : ownerAcceptanceStatus === "PENDING_OWNER_ACCEPTANCE" ? "Action needed" : ownerAcceptanceStatus === "NOT_REQUESTED" ? "Not requested" : ownerAcceptanceStatus.replaceAll("_", " ")} />
+        <Metric label="Bridge licence" value={rightsStatus.data?.hasActiveBridgeLicense ? "Active" : "Pending"} />
         <Metric label="Loop publication" value={pub?.authorizationStatus ?? "Not authorized"} />
         <Metric label="Release" value={pub?.authorizationStatus ?? "Pending"} />
       </div>
