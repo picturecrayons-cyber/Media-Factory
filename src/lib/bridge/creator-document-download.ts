@@ -56,23 +56,25 @@ export function isPdfResponseCompatible(
   if (!contentTypeHeader || !contentLengthHeader) return false;
   const contentType = contentTypeHeader.split(";")[0]?.trim().toLowerCase();
   if (contentType !== "application/pdf") return false;
-  if (!/^\\d+$/.test(contentLengthHeader.trim())) return false;
+  if (!/^\d+$/.test(contentLengthHeader.trim())) return false;
   const actualBytes = Number(contentLengthHeader);
   return Number.isSafeInteger(actualBytes) && actualBytes === expectedBytes;
 }
 
 export function safePdfFilename(fileName: string): string {
   const cleaned = fileName
-    .replace(/[\\/\\\\\\u0000-\\u001f\\u007f"]/g, "_")
-    .replace(/\\s+/g, " ")
+    .replaceAll("/", "_")
+    .replaceAll("\\", "_")
+    .replace(/[\u0000-\u001f\u007f"]/g, "_")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, 160);
   const base = cleaned || "Jananam-rights-evidence.pdf";
-  return /\\.pdf$/i.test(base) ? base : `${base}.pdf`;
+  return /\.pdf$/i.test(base) ? base : `${base}.pdf`;
 }
 
 export function pdfContentDisposition(fileName: string): string {
   const safe = safePdfFilename(fileName);
-  const ascii = safe.replace(/[^\\x20-\\x7e]/g, "_").replace(/[\\\\"]/g, "_");
+  const ascii = safe.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
   return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(safe)}`;
 }
