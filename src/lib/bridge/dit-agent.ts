@@ -170,6 +170,11 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
+        and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"} or exists (
+          select 1 from bridge_dit_ingest_sessions assigned
+          where assigned.title_id = bridge_titles.id and assigned.assigned_user_id = ${actor.userId}
+            and assigned.organization_id = ${actor.organizationId}
+        ))
       order by updated_at desc
       limit 200
     `;
