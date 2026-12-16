@@ -78,15 +78,30 @@ test("OCI integrity requires a real verified primary and recovery read-back for 
   assert.match(route, /verifyObject\(asset\.recovery_object_key, asset\.content_type, asset\.recovery_bucket\)/);
 });
 
-test("HLS media role requires a registered, signed-off, Primary and Recovery verified package resource", () => {
+test("HLS media role requires a READY versioned package and live Primary/Recovery object evidence", () => {
   assert.match(route, /input\.role === "HLS"/);
   assert.match(route, /bridge_hls_package_resources/);
-  assert.match(route, /s\.status = 'SIGNED_OFF'/);
-  assert.match(route, /o\.copy_type = 'PRIMARY'/);
-  assert.match(route, /ro\.copy_type = 'RECOVERY'/);
+  assert.match(route, /bridge_hls_packages/);
+  assert.match(route, /p\.status = 'READY'/);
+  assert.match(route, /resource\.recovery_bucket !== recoveryBucket/);
+  assert.match(route, /verifyObject\(resource\.primary_object_key/);
+  assert.match(route, /verifyObject\(resource\.recovery_object_key/);
   assert.match(route, /rewriteBridgeHlsPlaylist/);
+  assert.match(hlsMigration, /create table if not exists public\.bridge_hls_packages/i);
+  assert.match(hlsMigration, /create table if not exists public\.bridge_hls_package_resources/i);
   assert.match(hlsMigration, /enable row level security/);
   assert.match(hlsMigration, /revoke all on table public\.bridge_hls_package_resources from public, anon, authenticated/i);
-  assert.match(hlsMigration, /foreign key \(session_id, relative_path\)/i);
   assert.match(hlsMigration, /before insert or update on public\.bridge_hls_package_resources/i);
+  assert.doesNotMatch(hlsMigration, /bridge_dit_ingest_files/);
+});
+
+test("HLS DIT workflow creates drafts, verifies both OCI vaults and finalizes only after playlist graph validation", () => {
+  const agent = readFileSync(new URL("./dit-agent.ts", import.meta.url), "utf8");
+  assert.match(agent, /export const createHlsPackageDraft/);
+  assert.match(agent, /export const requestHlsPackageResourceUpload/);
+  assert.match(agent, /export const verifyHlsPackageResource/);
+  assert.match(agent, /export const finalizeHlsPackage/);
+  assert.match(agent, /verifyObjectSha256\(resource\.primary_object_key/);
+  assert.match(agent, /verifyObjectSha256\(recoveryKey/);
+  assert.match(agent, /rewriteBridgeHlsPlaylist/);
 });
