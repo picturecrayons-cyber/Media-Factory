@@ -1,0 +1,51 @@
+# Crayons Bridge Production Readiness Evidence Register — 2026-12-16
+
+## Decision rule
+Production is **HOLD / NOT CERTIFIED** until every applicable gate is evidenced on the exact release candidate. CI or Preview deployment success alone is not certification. Preserve existing Production title, ownership, rights, QC, Legal, licence, payment, entitlement, delivery and publication records. Bridge remains the publication authority; Loop is a delivery surface.
+
+Status meanings: PASS = current exact-scope evidence verified; FAIL = concrete check failed; BLOCKED = prerequisite prevents meaningful check; NOT VERIFIED = insufficient current evidence.
+
+## Current evidence matrix
+
+| Area | Status | Evidence / blocker |
+|---|---|---|
+| Creator title realtime refresh | NOT VERIFIED | Initial client invalidation hook added in PR #1260; authenticated event delivery not tested. |
+| Super Admin title realtime refresh | NOT VERIFIED | Initial query invalidation wiring added in PR #1260; role-scoped E2E not tested. |
+| Buyer catalogue realtime refresh | NOT VERIFIED | Initial query invalidation wiring added in PR #1260; approved-catalogue authorization E2E not tested. |
+| Preview application runtime | FAIL | PR #1260 Preview / and /creator returned HTTP 500. Vercel runtime error identifies missing branch-specific BRIDGE_DATABASE_TARGET=staging; fail-closed guard refuses Production fallback. |
+| Preview Testing DB binding | BLOCKED | No variables scoped to branch feat/production-live-integration-certification-20261216 were returned. No Testing DATABASE_URL is configured for this branch. |
+| Supabase Preview migration | BLOCKED | Supabase GitHub check reports this branch is not associated with a Supabase Preview branch; migration was not applied. |
+| PR #1242 Loop publication evidence gates | NOT VERIFIED | PR description reports exact-head CI, PostgreSQL, migration replay and Preview deployments PASS; authenticated Owner / independent Legal / separate Super Admin E2E and public route smoke remain NOT VERIFIED. |
+| PR #1248 protected HLS resource registry | NOT VERIFIED | PR description reports exact-head CI, PostgreSQL, migration replay and local replay PASS; actual Testing OCI Primary/Recovery upload, read-back, protected HLS playback and multi-role E2E remain NOT VERIFIED. |
+| PR #1215 combined Bridge→Loop Primary/Recovery | BLOCKED | PR remains Draft, unmergeable; combined exact-head CI/migration/PostgreSQL and authenticated Preview/public playback not verified. |
+| Buyer Marketplace / Deal Room | NOT VERIFIED | PR #1232 remains Draft and unmergeable; exact-head CI/migration after latest changes and authenticated Creator/Studio/Buyer/Admin E2E not verified. Enquiry/quotation must not create a licence or entitlement. |
+| Sales Centre / commercial workflow | BLOCKED | PR #1249 exact-head Scope A PostgreSQL PASS, but exact-head CI queued and Preview routes /, /login, /sales returned HTTP 500 due missing branch-specific Preview environment. Hostinger webhooks are paused; inbound delivery and SMTP are NOT VERIFIED. |
+| Studio membership / separated review duties | NOT VERIFIED | PR #1247 current-head CI and Scope A were queued in its latest evidence; authenticated real-user role and cross-organization E2E NOT VERIFIED. |
+| Public SaaS / organization RBAC | NOT VERIFIED | PR #1243 remains Draft; current-head CI and authenticated multi-user E2E not verified. |
+| Least-privilege table grants | NOT VERIFIED | PR #1231 reports a prior Production ACL correction was applied and post-write snapshot verified, but candidate migration filename differs from Production ledger version. Reconcile before any further migration. |
+| Canonical migration source | NOT VERIFIED | PR #1240 proposes reconciling 108 canonical Production migration entries; Testing migration history has additional Testing-only entries. Exact-head replay/review and source/ledger reconciliation required before release. |
+| TOTP / AAL2 | NOT VERIFIED | Founder authentication and assurance-level evidence not supplied in current verification. |
+| Independent security review | BLOCKED | No independent reviewer sign-off evidence inspected. |
+| Production leaked-password protection | FAIL | Supabase Security Advisor evidence recorded in PR #1247/#1249 says Leaked Password Protection is disabled. Supported Auth settings change and independent verification remain outstanding. |
+| Cross-role / cross-tenant isolation | NOT VERIFIED | Disposable database assertions exist on some PRs; full authenticated multi-user E2E remains outstanding. |
+| Private document access | NOT VERIFIED | Code and database policy candidates exist; independent Legal/Owner/Super Admin session tests remain outstanding. |
+| OCI Primary/Recovery | NOT VERIFIED | No fresh real Testing object upload/read-back/ETag/checksum evidence inspected in this pass. |
+| Razorpay | NOT VERIFIED | Test Mode end-to-end capture, webhook idempotency, refund and ledger reconciliation not evidenced here. |
+| Hostinger SMTP / OTP / inbound webhooks | BLOCKED | Existing four Hostinger webhooks reported paused in PR #1249; branch-scoped SMTP credentials and delivery tests not verified. |
+| Finance settlement | NOT VERIFIED | No end-to-end captured payment → licence entitlement → delivery acceptance → settlement reconciliation evidence inspected. |
+| Production data preservation | PASS (scope boundary only) | This work session made no Production DB/schema/secret/settings/title/rights/payment/publication changes. This is not a claim that all historic Production state has been independently re-audited. |
+| Production certification | BLOCKED | Multiple blocking and not-verified gates above remain open. |
+
+## Immediate dependency order
+
+1. Configure branch-scoped Preview values for the current PR using only the isolated Testing Supabase project: explicit database target, Testing Supabase URL/publishable key, and valid Testing-only PostgreSQL connection. Do not copy or use Production credentials.
+2. Associate the branch with the intended Supabase Preview/Testing branch, or run the migration only against an independently confirmed disposable Testing database. Capture exact migration replay evidence.
+3. Fix Preview runtime, then run authenticated Creator, Studio, Super Admin, Legal, QC, Buyer and Finance tests using separate identities, including negative cross-role and cross-tenant cases.
+4. Reconcile existing publication/HLS PRs and prove synthetic test title package upload, Primary/Recovery checksum/read-back, protected HLS delivery and deny cases. Do not use real titles or grant publication as test fixtures.
+5. Complete Buyer enquiry → quotation → Deal Room → executed licence → payment/entitlement → delivery acceptance → invoice/settlement with isolated test records.
+6. Complete Founder TOTP/AAL2, independent security review, RLS/grant review, private-document access checks and supported Production Auth password-security remediation with separate change control.
+7. Capture exact-head CI, migration replay, Preview runtime, E2E, OCI, payment, SMTP/webhook and rollback evidence. Obtain Founder release approval before Production promotion.
+
+## Production safety
+
+No Production migration, setting, secret, title record, ownership, rights grant, QC/Legal decision, licence, payment, entitlement, delivery, Loop publication or playback authorization was changed by this evidence-register update. Do not merge or deploy this candidate while any release-critical gate is FAIL, BLOCKED or NOT VERIFIED.
