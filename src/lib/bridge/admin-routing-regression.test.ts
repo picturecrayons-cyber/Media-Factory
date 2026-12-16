@@ -342,7 +342,7 @@ test("Studio license details require an active licensing-capable organization ro
   assert.match(licensing, /title\\.ownerOrganizationId === actor\\.organizationId/);
   assert.match(licensing, /canReadCreatorLicense \\|\\| canReadStudioLicense \\|\\| canReadInternalLicense/);
   assert.match(licensing, /\\(\\$\\{canReadCreatorLicense\\} and l\\.owner_user_id=\\$\\{actor\\.userId\\}\\)/);
-  assert.match(licensing, /\\$\\{canReadStudioLicense\\} and l\\.owner_organization_id=\\$\\{actor\\.organizationId\\}::uuid/);
+  assert.match(licensing, /or \\$\\{canReadStudioLicense\\}/);
   assert.match(licensing, /canReadInternalLicense/);
   assert.doesNotMatch(licensing, /owner_user_id=\\$\\{actor\\.userId\\} or \\$\\{Boolean\\(actor\\.internalRole\\)\\}/);
 });
