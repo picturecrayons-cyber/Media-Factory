@@ -78,10 +78,10 @@ describe("private Creator Document download guards", () => {
   });
 
   it("sanitizes download filenames against header injection", () => {
-    const header = pdfContentDisposition('legal"\\r\\nX-Evil: yes.pdf');
+    const header = pdfContentDisposition('legal"\r\nX-Evil: yes.pdf');
     assert.equal(header.startsWith('attachment; filename="'), true);
-    assert.equal(header.includes("\\r"), false);
-    assert.equal(header.includes("\\n"), false);
+    assert.equal(header.includes("\r"), false);
+    assert.equal(header.includes("\n"), false);
     assert.equal(header.includes("X-Evil:"), false);
   });
 });
