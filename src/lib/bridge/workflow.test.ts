@@ -86,7 +86,11 @@ async function fixture() {
     create table bridge_assets(
       id text,title_id text,kind text,s3_key text,byte_size bigint,
       created_by text default 'uploader',asset_version_id uuid,
-      storage_verified_at timestamptz,checksum_sha256 text,created_at timestamptz default now()
+      storage_verified_at timestamptz,checksum_sha256 text,created_at timestamptz default now(),
+      storage_provider text default 'OCI',storage_bucket text default 'test-bucket',
+      verified_object_key text,storage_business_state text default 'ACTIVE',
+      restore_state text default 'READY',legal_hold boolean default false,
+      commercial_hold boolean default false
     );
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
@@ -128,7 +132,7 @@ async function fixture() {
           ('poster-vertical','title-123','poster_vertical','sealed/poster',100,'uploader',now(),repeat('c',64));
       insert into bridge_asset_versions(id,title_id,asset_group,asset_type,version,s3_key,checksum_sha256,byte_size,processing_state,created_by)
         values('00000000-0000-4000-8000-000000000001','title-123','VIDEO','MASTER',1,'sealed/master',repeat('a',64),100,'PASSED','qc');
-      update bridge_assets set asset_version_id='00000000-0000-4000-8000-000000000001' where id='master';
+      update bridge_assets set asset_version_id='00000000-0000-4000-8000-000000000001',verified_object_key=s3_key;
       insert into bridge_profiles(user_id,internal_role,email_verified) values
         ('legal','legal_reviewer',true),('super-admin','super_admin',true),('assigner','super_admin',true);
       insert into bridge_title_legal_reviewer_assignments(title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
