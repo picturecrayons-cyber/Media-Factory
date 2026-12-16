@@ -112,12 +112,12 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
 
     const reconciliation = loopTvodReconciliationRows[0] ?? {};
     const boundOrders = Number(reconciliation.bound_order_count ?? 0);
-    const orderCapturePaise = BigInt(reconciliation.order_capture_paise ?? 0);
+    const orderCapturePaise = BigInt(String(reconciliation.order_capture_paise ?? 0));
     const ledgerCaptureCount = Number(reconciliation.ledger_capture_count ?? 0);
-    const ledgerCapturePaise = BigInt(reconciliation.ledger_capture_paise ?? 0);
+    const ledgerCapturePaise = BigInt(String(reconciliation.ledger_capture_paise ?? 0));
     const processedRefundEvents = Number(reconciliation.processed_refund_events ?? 0);
     const ledgerRefundCount = Number(reconciliation.ledger_refund_count ?? 0);
-    const ledgerRefundPaise = BigInt(reconciliation.ledger_refund_paise ?? 0);
+    const ledgerRefundPaise = BigInt(String(reconciliation.ledger_refund_paise ?? 0));
     const reconciliationReasons: string[] = [];
 
     if (boundOrders === 0) reconciliationReasons.push("No captured Loop TVOD orders are available to reconcile.");
