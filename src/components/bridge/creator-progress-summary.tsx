@@ -48,11 +48,11 @@ export function CreatorProgressSummary({ title, actor }: { title: BridgeTitle; a
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Metric label="QC review" value={workflow.data?.qc?.status ?? "Pending"} />
-        <Metric label="Rights review" value={workflow.data?.legal?.status ?? "Pending"} />
+        <Metric label="Rights review" value="Bridge review" />
         <Metric label="Owner acceptance" value={ownLicence?.status === "OWNER_ACCEPTED" ? "Accepted" : ownLicence?.status === "PENDING_OWNER_ACCEPTANCE" ? "Action needed" : "Not requested"} />
         <Metric label="Bridge licence" value={validGrant ? "Active" : "Pending"} />
         <Metric label="Loop publication" value={pub?.authorizationStatus ?? "Not authorized"} />
-        <Metric label="Release" value={pub?.authorizationStatus === "ACTIVE" ? "Live" : "Pending"} />
+        <Metric label="Release" value={pub?.authorizationStatus ?? "Pending"} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
         <div><p className="text-xs text-muted">From → To</p><p className="text-sm font-medium">Your account → Crayons Bridge → Crayons Loop</p></div>
