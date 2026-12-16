@@ -8,7 +8,7 @@ import {
 
 const eligible = {
   user_id: "studio-invitee-0001",
-  account_type: "independent_creator",
+  account_type: "studio",
   internal_role: null,
   email_verified: true,
   organization_id: null,
@@ -44,4 +44,8 @@ test("only a verified account without an organization or internal role is eligib
 
 test("email normalization is deterministic for case and surrounding whitespace", () => {
   assert.equal(normalizeStudioInviteEmail("  Person@Example.com  "), "person@example.com");
+});
+
+test("Independent Creator identity cannot be converted into a Studio membership", () => {
+  assert.throws(() => assertEligibleStudioInvitee({ ...eligible, account_type: "independent_creator" }, "studio-owner-0001"), /not eligible/);
 });
