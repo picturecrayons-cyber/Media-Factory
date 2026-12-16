@@ -53,9 +53,14 @@ export function NetworkSubmissionResubmissionDesk() {
               <p className="truncate text-sm font-semibold text-fg">{item.title_name}</p>
               <p className="mt-1 text-xs text-muted">{item.submission_reference || item.id} · Action required</p>
             </div>
-            <Button type="button" size="sm" variant={activeId === item.id ? "outline" : "default"} onClick={() => setActiveId(activeId === item.id ? null : item.id)}>
-              {activeId === item.id ? "Close revision" : "Revise submission"}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {item.submission_reference && item.payment_verified_at && item.submitted_at ? (
+                <DownloadReceiptButton submissionId={item.id} />
+              ) : null}
+              <Button type="button" size="sm" variant={activeId === item.id ? "outline" : "default"} onClick={() => setActiveId(activeId === item.id ? null : item.id)}>
+                {activeId === item.id ? "Close revision" : "Revise submission"}
+              </Button>
+            </div>
           </div>
         ))}
       </div>
@@ -191,5 +196,32 @@ function RevisionForm({ submissionId, onDone }: { submissionId: string; onDone: 
         <Button type="button" disabled={!saved || save.isPending || resubmit.isPending} onClick={() => resubmit.mutate()}>{resubmit.isPending ? "Resubmitting…" : "Resubmit for review"}</Button>
       </div>
     </form>
+  );
+}
+
+
+function DownloadReceiptButton({ submissionId }: { submissionId: string }) {
+  const download = useMutation({
+    mutationFn: () => downloadMyNetworkSubmissionReceipt({ data: { submissionId } }),
+    onSuccess: (result) => {
+      const binary = window.atob(result.pdfBase64);
+      const bytes = new Uint8Array(binary.length);
+      for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+      const url = URL.createObjectURL(new Blob([bytes], { type: result.contentType }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = result.fileName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast("Payment receipt downloaded");
+    },
+    onError: (error) => toast(error instanceof Error ? error.message : "Receipt download failed"),
+  });
+  return (
+    <Button type="button" size="sm" variant="outline" disabled={download.isPending} onClick={() => download.mutate()}>
+      {download.isPending ? "Preparing…" : "Download receipt"}
+    </Button>
   );
 }
