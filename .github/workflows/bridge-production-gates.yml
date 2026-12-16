@@ -1,0 +1,28 @@
+name: Bridge production gate tests
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/bridge/workflow.ts"
+      - "src/lib/bridge/workflow-policy.ts"
+      - "src/lib/bridge/workflow.test.ts"
+      - "src/lib/bridge/loop-publication.ts"
+      - "src/lib/bridge/title-licensing.ts"
+      - "src/components/bridge/workflow-desk.tsx"
+      - ".github/workflows/bridge-production-gates.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bridge-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run test:workflow
