@@ -5,6 +5,7 @@ import {
   getTitleRevenue,
   recordSettlementEvidence,
   reviewTitleWorkflow,
+  submitLoopLicense,
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
@@ -128,6 +129,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
+  const [licenseStart, setLicenseStart] = useState("");
+  const [licenseEnd, setLicenseEnd] = useState("");
+  const [licenseAgreementReference, setLicenseAgreementReference] = useState("");
+  const [licenseAgreementVersion, setLicenseAgreementVersion] = useState("");
+  const [licenseOwnershipReference, setLicenseOwnershipReference] = useState("");
+  const [rightsOwnerShare, setRightsOwnerShare] = useState(
+    title.id === "cb8c141dc72d727a53a4f35d8851e100" ? "80" : "",
+  );
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
@@ -352,6 +361,56 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 </section>
               ) : null}
 
+              {actor.internalRole === "super_admin" && hasPermission(actor, "title.license") ? (
+                <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-title-license-draft">
+                  <div>
+                    <h3 id="create-title-license-draft" className="font-semibold">Create title-specific TVOD rights draft</h3>
+                    <p className="mt-1 text-xs text-muted">Super Admin only. Enter terms from this title's executed agreement. This saves a DRAFT rights grant only; it does not create owner acceptance, Legal approval, a Title License, or Loop publication.</p>
+                  </div>
+                  <div className="rounded-lg bg-elevated p-3 text-sm">
+                    <p><strong>Title:</strong> {title.name}</p>
+                    <p><strong>Language:</strong> {title.language || "NOT VERIFIED — title language required"}</p>
+                    <p><strong>Territory:</strong> WORLDWIDE · current Loop TVOD scope</p>
+                    <p><strong>Exploitation:</strong> TVOD · <strong>Exclusivity:</strong> NON-EXCLUSIVE</p>
+                  </div>
+                  <form
+                    className="grid gap-3 sm:grid-cols-2"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      const ownerShare = Number(rightsOwnerShare);
+                      action.mutate(() => submitLoopLicense({ data: {
+                        titleId: title.id,
+                        territories: ["WORLDWIDE"],
+                        languages: [title.language],
+                        windowStart: new Date(licenseStart).toISOString(),
+                        windowEnd: new Date(licenseEnd).toISOString(),
+                        exclusivity: "NON_EXCLUSIVE",
+                        agreementReference: licenseAgreementReference.trim(),
+                        ownershipReference: licenseOwnershipReference.trim(),
+                        agreementVersion: licenseAgreementVersion.trim(),
+                        rightsOwnerSharePct: ownerShare,
+                        distributorSharePct: 100 - ownerShare,
+                      }}));
+                    }}
+                  >
+                    {input("Rights start date", licenseStart, setLicenseStart, "datetime-local")}
+                    {input("Rights end date", licenseEnd, setLicenseEnd, "datetime-local")}
+                    {input("Executed agreement reference", licenseAgreementReference, setLicenseAgreementReference)}
+                    {input("Agreement version", licenseAgreementVersion, setLicenseAgreementVersion)}
+                    {input("Ownership / chain-of-title reference", licenseOwnershipReference, setLicenseOwnershipReference)}
+                    {input("Rights-holder share (%)", rightsOwnerShare, setRightsOwnerShare, "number")}
+                    <p className="self-end text-sm text-muted">Crayons Loop share: {rightsOwnerShare !== "" && Number.isInteger(Number(rightsOwnerShare)) && Number(rightsOwnerShare) >= 1 && Number(rightsOwnerShare) <= 99 ? `${100 - Number(rightsOwnerShare)}%` : "Enter a valid split"} · both shares must total 100%.</p>
+                    <button
+                      type="submit"
+                      disabled={action.isPending || !title.language || !licenseStart || !licenseEnd || licenseAgreementReference.trim().length < 8 || !licenseAgreementVersion.trim() || licenseOwnershipReference.trim().length < 8 || !Number.isInteger(Number(rightsOwnerShare)) || Number(rightsOwnerShare) < 1 || Number(rightsOwnerShare) > 99}
+                      className="rounded-lg border border-line px-4 py-2 text-sm sm:col-span-2 disabled:opacity-50"
+                    >
+                      {action.isPending ? "Saving draft…" : "Save DRAFT rights grant"}
+                    </button>
+                  </form>
+                </section>
+              ) : null}
+
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
@@ -447,7 +506,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const validSplit =
+                              typeof ownerShare === "number" &&
+                              typeof distributorShare === "number" &&
+                              Number.isInteger(ownerShare) &&
+                              Number.isInteger(distributorShare) &&
+                              ownerShare > 0 &&
+                              distributorShare > 0 &&
+                              ownerShare + distributorShare === 100 &&
+                              terms?.exploitationModel === "TVOD" &&
+                              Boolean(terms?.agreementVersion);
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -459,9 +527,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              ["Executed-agreement commercial split · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Independent Legal Reviewer approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
                             return (
                               <>
@@ -484,7 +552,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
                                     ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                    : "PENDING — do not mark READY until every required item is verified and an independent Legal Reviewer approves."}
                                 </p>
                               </>
                             );
@@ -503,7 +571,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
+                            actor.internalRole === "legal_reviewer" && hasPermission(actor, "title.rights_review") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
                                   "Approve owner-accepted title licence",
@@ -517,7 +585,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "legal_reviewer" && hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
                               "Review existing rights grant",

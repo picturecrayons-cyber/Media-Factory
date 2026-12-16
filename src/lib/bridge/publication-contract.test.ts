@@ -221,7 +221,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("title-specific TVOD draft accepts the executed agreement revenue split", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -231,12 +231,17 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "executed-agreement-reference",
     ownershipReference: "verified-ownership-evidence",
+    agreementVersion: "signed-v1",
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, titleId: "f15e0a5385aaf8365f6ad730de747da0", rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 80, distributorSharePct: 19 }).success, false);
+  const { agreementVersion: _agreementVersion, ...withoutAgreementVersion } = valid;
+  assert.equal(loopLicenseInput.safeParse(withoutAgreementVersion).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
@@ -253,4 +258,12 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+
+test("legacy title-licensing server action cannot bypass Super Admin-only draft creation", () => {
+  const source = readFileSync(new URL("./title-licensing.ts", import.meta.url), "utf8");
+  assert.match(source, /actor\.internalRole !== "super_admin"/);
+  assert.match(source, /Only the verified Super Admin may create a title licence draft/);
+  assert.match(source, /title\.status !== "RIGHTS_REVIEW"/);
 });

@@ -65,6 +65,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.rights_review"), false);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.create"), false);
+    assert.equal(hasPermission(a, "title.license"), false);
     assert.equal(hasPermission(a, "title.update_own"), false);
     assert.equal(hasPermission(a, "title.advance_upload"), false);
     assert.equal(hasPermission(a, "asset.sign_upload"), false);
@@ -75,7 +76,7 @@ describe("PRD authorization matrix", () => {
   it("mixed account/staff roles never regain owner mutations through ownership alone", () => {
     const owned = { ownerUserId: "admin-a" };
     assert.equal(canOperateOnTitle(admin(), owned, "asset.sign_upload"), false);
-    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), true);
+    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), false);
     assert.equal(
       canOperateOnTitle(viewer(), { ownerUserId: "viewer-a" }, "title.advance_upload"),
       false,
@@ -126,7 +127,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canGrantInternalRole(admin(), "viewer"), true);
     assert.equal(canGrantInternalRole(admin(), "admin"), true);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
-    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
+    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), false);
     assert.equal(canGrantInternalRole(qc, "viewer"), false);
     assert.equal(canGrantInternalRole(actor("unverified", "independent_creator", "admin", false), "viewer"), false);
   });
@@ -167,7 +168,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessAdminWorkstations(actor("unverified-admin", "independent_creator", "admin", false)), false);
   });
 
-  it("reserves dashboard and super-admin grants for verified super admins", () => {
+  it("reserves dashboard access for verified super admins and forbids creating another super admin", () => {
     assert.equal(canAccessDashboard(superAdmin()), true);
     assert.equal(canAccessDashboard(admin()), false);
     assert.equal(canAccessDashboard(qc), false);
@@ -176,7 +177,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessDashboard(viewer()), false);
     assert.equal(canGrantInternalRole(admin(), "viewer"), true);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
-    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
+    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), false);
     assert.equal(
       canAccessDashboard(actor("super-u", "independent_creator", "super_admin", false)),
       false,
@@ -262,7 +263,9 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(privileged, "loop.certify_playback"), true);
   assert.equal(hasPermission(qc, "title.qc_review"), true);
   assert.equal(hasPermission(legal, "title.rights_review"), true);
-  assert.equal(hasPermission(admin(), "title.license"), true);
+  assert.equal(hasPermission(privileged, "title.legal_final_approve"), true);
+  assert.equal(hasPermission(legal, "title.legal_final_approve"), false);
+  assert.equal(hasPermission(admin(), "title.license"), false);
   assert.equal(hasPermission(admin(), "title.qc_review"), false);
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
@@ -300,8 +303,8 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
+  it("allows the designated Studio or Creator founder Super Admin, but blocks Buyer and Investor", () => {
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
