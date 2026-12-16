@@ -153,6 +153,20 @@ test("Studio invitations are organization-scoped, role-limited, email-bound and 
   assert.match(members, /status = 'active'/);
   assert.match(members, /createStudioMemberInvite/);
   assert.match(members, /acceptStudioMemberInvite/);
+  const accept = members.slice(
+    members.indexOf("export const acceptStudioMemberInvite"),
+    members.indexOf("export const listStudioOrganizationsForAdmin"),
+  );
+  assert.match(accept, /for update/);
+  assert.match(accept, /new Date\(invite\.expires_at\) <= new Date\(\)/);
+  assert.match(accept, /invite\.email\.trim\(\)\.toLowerCase\(\) !== actor\.email\.trim\(\)\.toLowerCase\(\)/);
+  const newUserAccept = read("./profiles.ts").slice(
+    read("./profiles.ts").indexOf("export const completeStudioInviteOnboarding"),
+    read("./profiles.ts").indexOf("export const requestEmailVerification"),
+  );
+  assert.match(newUserAccept, /for update/);
+  assert.match(newUserAccept, /invite\.email\.trim\(\)\.toLowerCase\(\) !== email/);
+  assert.match(newUserAccept, /invite\.accepted_at \|\| invite\.revoked_at/);
 });
 
 test("Studio invite records are private and constrained to non-owner roles", () => {
