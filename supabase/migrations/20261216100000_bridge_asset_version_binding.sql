@@ -16,8 +16,7 @@ begin
     alter table public.bridge_assets
       add constraint bridge_assets_asset_version_id_fkey
       foreign key (asset_version_id)
-      references public.bridge_asset_versions(id)
-      on delete set null;
+      references public.bridge_asset_versions(id);
   end if;
 end
 $$;
