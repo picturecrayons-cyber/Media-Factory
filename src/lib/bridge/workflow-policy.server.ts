@@ -9,6 +9,11 @@ export function publicationIsActive(status: string | undefined, start: string | 
     && new Date(end ?? "").getTime() > now;
 }
 
+export function formatCommercialSummary(terms: { rightsOwnerSharePct?: number; distributorSharePct?: number } | null | undefined) {
+  if (!terms || !Number.isFinite(Number(terms.rightsOwnerSharePct)) || !Number.isFinite(Number(terms.distributorSharePct))) return undefined;
+  return `${Number(terms.rightsOwnerSharePct)}% rights holder / ${Number(terms.distributorSharePct)}% distributor`;
+}
+
 export function producerSharePaise(amount: number, sharePct: number) {
   if (!Number.isSafeInteger(amount) || amount < 0 || !Number.isInteger(sharePct) || sharePct < 0 || sharePct > 100) {
     throw new Error("Invalid revenue calculation");
