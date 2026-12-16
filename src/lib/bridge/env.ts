@@ -36,11 +36,14 @@ export const bridgeEnv = {
   mailFrom: () => read("MAIL_FROM") || "abijithasokan@crayonspictures.com",
   appUrl: () => resolveBridgeConfiguredOrigin(read("APP_URL"), read("SITE_URL")),
   databaseUrl: () => read("DATABASE_URL") || read("POSTGRES_URL"),
+  malwareScannerUrl: () => read("MALWARE_SCANNER_URL"),
+  malwareScannerToken: () => read("MALWARE_SCANNER_TOKEN"),
 };
 
 export function integrationStatus() {
   return {
     postgres: Boolean(bridgeEnv.databaseUrl()),
+    malwareScanner: Boolean(bridgeEnv.malwareScannerUrl() && bridgeEnv.malwareScannerToken()),
     supabase: Boolean(bridgeEnv.supabaseUrl() && (bridgeEnv.supabaseAnon() || bridgeEnv.supabaseService())),
     razorpay: Boolean(bridgeEnv.razorpayKeyId() && bridgeEnv.razorpayKeySecret()),
     razorpayWebhook: Boolean(bridgeEnv.razorpayWebhookSecret()),
