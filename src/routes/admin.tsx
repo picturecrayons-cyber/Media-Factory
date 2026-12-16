@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { InvestorOpportunityAdminDesk } from "@/components/bridge/investor-opportunity-admin-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
@@ -63,6 +64,8 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
           </div>
         </section>
+
+        <InvestorOpportunityAdminDesk />
 
         <ReleasePreflight titles={titles} />
 
