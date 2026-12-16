@@ -187,6 +187,23 @@ test("new and existing publications emit the status accepted by the Loop catalog
 });
 
 
+test("Loop publication carries through a negotiated 65:35 TVOD split", async () => {
+  const commercialTerms = {
+    rightsOwnerSharePct: 65,
+    distributorSharePct: 35,
+    exploitationModel: "TVOD",
+    agreementVersion: "digital-nonexclusive-tvod-v2",
+  };
+  const h = harness([grant], true, false, undefined, true, commercialTerms);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+  const destinationPackage = h.writes.find((write) =>
+    write.query.includes("insert into bridge_destination_packages"),
+  );
+  assert.ok(destinationPackage);
+  assert.ok(destinationPackage.values.includes(35));
+});
+
 test("publication fails closed without an owner-consented Bridge licence", async () => {
   const h = harness([grant], true, false, undefined, false);
   await assert.rejects(
