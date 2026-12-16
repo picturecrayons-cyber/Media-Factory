@@ -91,6 +91,7 @@ const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
 const approvedPreviewOnlyMigrations = new Set([
   "20261214133000_bridge_business_enquiries_service_availability.sql",
   "20261216103018_bridge_network_submission_workflow_20261216.sql",
+  "20261216103803_bridge_network_submission_malware_scan_20261216.sql",
 ]);
 const unexpectedPreviewOnlyNames = previewOnlyNames.filter(
   (name) => !approvedPreviewOnlyMigrations.has(name),
