@@ -58,7 +58,6 @@ function Account() {
                   <ProfileRow label="Name" value={actor.displayName} />
                   <ProfileRow label="Email" value={actor.email} />
                   <ProfileRow label="Account type" value={actor.accountType.replaceAll("_"," ")} />
-                  <ProfileRow label="Business / production name" value={actor.businessDisplayName || "Not added yet"} />
                   <ProfileRow label="Organization membership" value={actor.organizationName || "No team organization linked"} />
                   <ProfileRow label="Email verification" value={actor.emailVerified ? "Verified" : "Verification required"} />
                 </div>
@@ -78,7 +77,7 @@ function Account() {
                     <InfoCard title="Invoices" description="Bridge service invoices and payment receipts." status="Invoice history is being connected" />
                     <InfoCard title="Creator statements" description="Verified amounts payable to you; not film licensing headline values." status="Shown when verified settlement records exist" />
                     <InfoCard title="Razorpay" description="Secure payment-provider integration for eligible Bridge services." status="Connection not verified" />
-                    <InfoCard title="Tax details" description="PAN, GSTIN and billing address for compliant invoices." status={actor.businessVerificationStatus || "Not submitted"} />
+                    <InfoCard title="Tax details" description="PAN, GSTIN and billing address for compliant invoices." status="See Business Profile verification status" />
                   </div>
                 </section>
               ) : null}
