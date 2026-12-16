@@ -76,7 +76,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
-    const memberships = await sql<{ organization_id: string }>`
+    const memberships = await sql<{ organization_id: string; membership_role: string }>`
       select bp.organization_id, m.membership_role
       from bridge_profiles bp
       join bridge_organization_memberships m
