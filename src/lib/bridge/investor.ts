@@ -154,3 +154,54 @@ export const createInvestorOpportunity = createServerFn({ method: "POST" })
       return { opportunityId: rows[0].id, status: "OPEN" as const };
     });
   });
+
+
+const adminApplicationStatusInput = z.object({
+  applicationId: z.string().uuid(),
+  status: z.enum(["UNDER_REVIEW", "APPROVED", "DECLINED", "WITHDRAWN"]),
+});
+
+export const listAdminInvestorApplications = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin authorization required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; opportunity_id: string; opportunity_title: string; investor_user_id: string;
+      investor_name: string; investor_email: string; interest_note: string; status: string; created_at: string | Date;
+    }>`select a.id, a.opportunity_id, o.title as opportunity_title, a.investor_user_id,
+        p.display_name as investor_name, p.email as investor_email, a.interest_note, a.status, a.created_at
+      from bridge_investor_applications a
+      join bridge_investor_opportunities o on o.id = a.opportunity_id
+      join bridge_profiles p on p.user_id = a.investor_user_id
+      order by a.created_at desc limit 500`;
+    return { applications: rows.map((row) => ({
+      id: row.id, opportunityId: row.opportunity_id, opportunityTitle: row.opportunity_title,
+      investorUserId: row.investor_user_id, investorName: row.investor_name, investorEmail: row.investor_email,
+      interestNote: row.interest_note, status: row.status,
+      createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    })) };
+  });
+
+export const updateInvestorApplicationStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(adminApplicationStatusInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin authorization required");
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; status: string }>`select id, status from bridge_investor_applications
+        where id = ${data.applicationId}::uuid for update`;
+      if (!rows[0]) throw new Error("Investor application not found");
+      await tx`update bridge_investor_applications set status = ${data.status}, updated_at = now()
+        where id = ${data.applicationId}::uuid`;
+      await tx`insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'investor.application_status_updated', 'bridge_investor_application',
+          ${data.applicationId}, ${JSON.stringify({ previousStatus: rows[0].status, status: data.status })})`;
+      return { applicationId: data.applicationId, status: data.status };
+    });
+  });
