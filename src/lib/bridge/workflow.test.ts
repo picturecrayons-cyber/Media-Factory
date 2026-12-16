@@ -115,6 +115,10 @@ async function fixture() {
         approval_gate text,scope_snapshot jsonb,note text,approved_by text,approved_at timestamptz default now(),
         created_at timestamptz default now()
       );
+      create table bridge_title_licenses(
+        id uuid primary key default gen_random_uuid(),rights_grant_id uuid,status text,
+        approved_at timestamptz,approved_by text,updated_at timestamptz
+      );
       insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
         values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
       insert into bridge_assets(id,title_id,kind,s3_key,byte_size,created_by,storage_verified_at,checksum_sha256)
@@ -335,7 +339,7 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("separate Super Admin can finalize a grant only after independent Legal Reviewer approval", async () => {
   const f = await fixture();
   try {
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
