@@ -5,7 +5,7 @@
 - Snapshot date: 2026-12-16.
 - Production migration ledger: **109** entries.
 - Active migration SQL files: **109**, each named using the exact Production version and migration name.
-- Total source SQL bytes: **270791**.
+- Total source SQL bytes: **265928**.
 - Every source file is the exact UTF-8 statement text stored in the Production migration ledger, with statements joined by LF. SHA-256 values below are calculated over those exact bytes. No SQL formatting, whitespace normalization, or semantic rewriting is performed.
 - The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The two timestamp aliases were replaced with canonical Production-version filenames:
   - `20261207123932_bridge_title_license_control_plane_jananam_80_20.sql`
