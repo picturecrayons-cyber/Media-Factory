@@ -75,10 +75,10 @@ export const confirmNetworkSubmissionPdfUpload = createServerFn({ method: "POST"
         (submission_id, owner_user_id, original_name, object_key, content_type, byte_size, sha256, verification_status)
       values
         (${data.submissionId}, ${actor.userId}, ${safeName(data.fileName)}, ${data.objectKey},
-         'application/pdf', ${bytes.byteLength}, ${sha256}, 'VERIFIED')
+         'application/pdf', ${bytes.byteLength}, ${sha256}, 'PENDING')
       returning id
     `;
-    return { documentId: rows[0]?.id, byteSize: bytes.byteLength, sha256, verificationStatus: "VERIFIED" as const };
+    return { documentId: rows[0]?.id, byteSize: bytes.byteLength, sha256, verificationStatus: "PENDING" as const };
   });
 
 export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" })
