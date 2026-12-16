@@ -115,6 +115,23 @@ export const getMyAccountBilling = createServerFn({ method: "GET" })
       );
     }
 
+    const notificationRows = await sql.query<{
+      id: string;
+      subject: string;
+      status: string;
+      sent_at: string | Date | null;
+      created_at: string | Date;
+    }>(
+      `select n.id,n.subject,n.status,n.sent_at,n.created_at
+       from public.bridge_notification_outbox n
+       join public.bridge_profiles p
+         on lower(trim(p.email))=lower(trim(n.recipient_email))
+       where p.user_id=$1
+       order by n.created_at desc
+       limit 50`,
+      [actor.userId],
+    );
+
     const integrations = integrationStatus();
     const sender = bridgeEnv.mailFrom().trim().toLowerCase();
     const senderDomainApproved =
@@ -155,7 +172,14 @@ export const getMyAccountBilling = createServerFn({ method: "GET" })
         status: row.status,
         paymentReference: row.provider_payment_id,
         verifiedAt: iso(row.verified_at),
-        createdAt: iso(row.created_at),
+        createdAt: iso(row.created_at) ?? "",
+      })),
+      notifications: notificationRows.map((row) => ({
+        id: row.id,
+        subject: row.subject,
+        status: row.status,
+        sentAt: iso(row.sent_at),
+        createdAt: iso(row.created_at) ?? "",
       })),
       integrations: {
         razorpayCredentialsConfigured: integrations.razorpay,
