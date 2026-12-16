@@ -7,6 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { assessRightsGrantApproval, type RightsEvidenceDocument, type RightsGrantSnapshot } from "./rights-evidence-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -71,6 +72,11 @@ export async function saveLoopLicense(
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
+  const existingGrants = await tx<{ id: string; status: string }>`select id,status from bridge_rights_grants
+    where title_id=${data.titleId} and status in ('DRAFT','VALID') for update`;
+  if (existingGrants.length) {
+    throw new Error("Existing DRAFT or VALID rights grants must be reconciled first; attach verified evidence to an existing DRAFT instead of creating another grant.");
+  }
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
@@ -267,8 +273,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string;
+    title_status: string; title_language: string; title_owner_user_id: string;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,
+      t.status as title_status,t.language as title_language,t.owner_user_id as title_owner_user_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -276,11 +284,33 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
-  if (lic.created_by === actor.userId)
-    throw new Error("The licence author cannot approve their own licence");
+  if (lic.created_by === actor.userId || lic.title_owner_user_id === actor.userId)
+    throw new Error("The title owner or licence author cannot independently approve this licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<RightsGrantSnapshot & { created_by: string }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence,created_by
+    from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  if (grant.created_by === actor.userId) throw new Error("The grant author cannot independently approve this rights grant");
+  const documents = await tx<RightsEvidenceDocument>`select dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
+      d.owner_user_id,d.created_by,latest.decision as legal_review_decision,
+      latest.reviewer_user_id as legal_reviewer_user_id
+    from bridge_title_document_links dl
+    join bridge_creator_documents d on d.id=dl.document_id
+    left join lateral (
+      select decision,reviewer_user_id from bridge_legal_evidence_reviews
+      where title_id=dl.title_id and document_id=dl.document_id and source_kind='creator_document'
+      order by reviewed_at desc limit 1
+    ) latest on true
+    where dl.title_id=${lic.title_id}`;
+  const siblingGrants = await tx<RightsGrantSnapshot>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence
+    from bridge_rights_grants where title_id=${lic.title_id} and id <> ${grant.id}`;
+  const assessment = assessRightsGrantApproval({
+    titleLanguage: lic.title_language,
+    grant,
+    documents,
+    siblingGrants,
+  });
+  if (!assessment.eligible) throw new Error("Rights approval blocked: " + assessment.blockers.join(" "));
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)

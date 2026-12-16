@@ -8,6 +8,7 @@ import * as rbac from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import * as policy from "./workflow-policy.ts";
 import * as assetRoles from "./asset-roles.ts";
+import * as rightsEvidence from "./rights-evidence-policy.ts";
 import type { Sql } from "../db";
 
 const studioOrg = "11111111-1111-4111-8111-111111111111";
@@ -89,12 +90,14 @@ function buildWorkflowHandler() {
           ownerAccountType: isStudioTitle ? "studio" : "independent_creator",
           ownerOrganizationId: isStudioTitle ? studioOrg : null,
           status: "LIVE_FOR_BUYERS",
+          language: "Malayalam",
         };
       },
     },
     "./workflow-policy": policy,
     "./env": { bridgeEnv: {} },
     "./asset-roles": assetRoles,
+    "./rights-evidence-policy": rightsEvidence,
   };
   const exports: Record<string, unknown> = {};
   const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");

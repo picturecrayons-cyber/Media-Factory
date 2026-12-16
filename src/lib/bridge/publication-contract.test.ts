@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as rightsEvidence from "./rights-evidence-policy.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
@@ -50,6 +51,20 @@ function harness(
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
   };
+  const verifiedEvidenceDocuments = [
+    {
+      document_id: "agreement-1", evidence_type: "DISTRIBUTION_AGREEMENT", document_type: "DISTRIBUTION_AGREEMENT",
+      status: "VERIFIED", verified_at: "2026-01-01T00:00:00.000Z", revoked_at: null,
+      legal_review_decision: "ACCEPTED_AS_EVIDENCE", legal_reviewer_user_id: "independent-legal",
+      owner_user_id: "owner-1", created_by: "uploader-1",
+    },
+    {
+      document_id: "ownership-1", evidence_type: "OWNERSHIP_CHAIN_OF_TITLE", document_type: "OWNERSHIP_CHAIN_OF_TITLE",
+      status: "VERIFIED", verified_at: "2026-01-01T00:00:00.000Z", revoked_at: null,
+      legal_review_decision: "ACCEPTED_AS_EVIDENCE", legal_reviewer_user_id: "independent-legal",
+      owner_user_id: "owner-1", created_by: "uploader-1",
+    },
+  ];
   const verifiedAssets = [
     {
       asset_version_id: "asset-master-version", kind: "master", verified_object_key: "sealed/master",
@@ -70,6 +85,7 @@ function harness(
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
+    if (query.includes("from bridge_title_document_links")) return verifiedEvidenceDocuments;
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
     if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
@@ -108,6 +124,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./rights-evidence-policy": rightsEvidence,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -133,10 +150,15 @@ const grant = {
   status: "VALID",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
-  media: ["OTT", "TVOD"],
-  window_start: null,
-  window_end: null,
+  media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
+  window_start: "2026-01-01T00:00:00.000Z",
+  window_end: "2099-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
+  evidence: [
+    { type: "EXECUTED_DISTRIBUTION_AGREEMENT", documentId: "agreement-1", agreementReference: "AGR-TEST-1" },
+    { type: "OWNERSHIP_CHAIN_OF_TITLE", documentId: "ownership-1", ownershipReference: "OWN-TEST-1" },
+    { commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" } },
+  ],
 };
 const data = {
   bridgeTitleId: "title-1",

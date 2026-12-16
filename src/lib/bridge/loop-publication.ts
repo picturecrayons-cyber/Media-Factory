@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { assessRightsGrantApproval, type RightsEvidenceDocument, type RightsGrantSnapshot } from "./rights-evidence-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -144,11 +145,10 @@ export async function verifyDistributionPreflight(
   if (!rightsRequest)
     reasons.push("Publication rights dimensions are required for distribution preflight.");
   if (rightsRequest) {
-    const grants = await sql<BridgeRightsGrant>`
-      select id, status, territories, languages, media, window_start, window_end, exclusivity
+    const grants = await sql<RightsGrantSnapshot>`
+      select id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
       from bridge_rights_grants
       where title_id = ${titleId}
-        and status = 'VALID'
       order by created_at desc
     `;
 
@@ -158,6 +158,25 @@ export async function verifyDistributionPreflight(
       reasons.push(
         "No active Bridge rights grant covers the requested Loop destination, territory, language, exploitation model, and window.",
       );
+    } else {
+      const documents = await sql<RightsEvidenceDocument>`select dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
+          d.owner_user_id,d.created_by,latest.decision as legal_review_decision,
+          latest.reviewer_user_id as legal_reviewer_user_id
+        from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        left join lateral (
+          select decision,reviewer_user_id from bridge_legal_evidence_reviews
+          where title_id=dl.title_id and document_id=dl.document_id and source_kind='creator_document'
+          order by reviewed_at desc limit 1
+        ) latest on true
+        where dl.title_id=${titleId}`;
+      const assessment = assessRightsGrantApproval({
+        titleLanguage: title.language,
+        grant: coveringGrant as RightsGrantSnapshot,
+        documents,
+        siblingGrants: grants.filter((grant) => grant.id !== coveringGrant.id),
+      });
+      if (!assessment.eligible) reasons.push(...assessment.blockers);
     }
   }
 
@@ -346,8 +365,19 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
 
     const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
       select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-      from bridge_rights_grants where status = 'VALID'
+      from bridge_rights_grants where status in ('VALID','DRAFT')
     `;
+
+    const evidenceDocuments = await sql<RightsEvidenceDocument & { title_id: string }>`select dl.title_id,dl.document_id,dl.evidence_type,d.document_type,d.status,d.verified_at,d.revoked_at,
+        d.owner_user_id,d.created_by,latest.decision as legal_review_decision,
+        latest.reviewer_user_id as legal_reviewer_user_id
+      from bridge_title_document_links dl
+      join bridge_creator_documents d on d.id=dl.document_id
+      left join lateral (
+        select decision,reviewer_user_id from bridge_legal_evidence_reviews
+        where title_id=dl.title_id and document_id=dl.document_id and source_kind='creator_document'
+        order by reviewed_at desc limit 1
+      ) latest on true`;
 
     return {
       titles: rows.map((r) => {
@@ -365,7 +395,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             )
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
-        const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
+        const rightsAssessment = coveringGrant
+          ? assessRightsGrantApproval({
+              titleLanguage: r.language,
+              grant: coveringGrant as RightsGrantSnapshot,
+              documents: evidenceDocuments.filter((document) => document.title_id === r.id),
+              siblingGrants: grants.filter((grant) => grant.title_id === r.id && grant.id !== coveringGrant.id) as RightsGrantSnapshot[],
+            })
+          : { eligible: false, blockers: ["No current title-language-matched rights grant is available."] };
+        const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id) && rightsAssessment.eligible);
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
         const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
@@ -411,7 +449,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (!publicationWindowOpen)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
-        if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
+        if (!legalApproved) blockers.push("Legal approval must reference the active rights grant and pass the independent evidence assessment");
+        if (!rightsAssessment.eligible) blockers.push(...rightsAssessment.blockers);
         if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");

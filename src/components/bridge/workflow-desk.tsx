@@ -16,6 +16,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -165,7 +166,21 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  const valid = grants.find((g) =>
+    g.status === "VALID" &&
+    new Date(g.window_end) > new Date() &&
+    findCoveringRightsGrant([g], {
+      destination: "CRAYONS_LOOP",
+      territories: ["WORLDWIDE"],
+      languages: [title.language],
+      exploitationModels: ["TVOD"],
+      windowStart: g.window_start,
+      windowEnd: g.window_end,
+    })?.id === g.id &&
+    workflow.data?.rightsAssessments?.some((assessment) => assessment.grantId === g.id && assessment.eligible) &&
+    workflow.data?.legal?.status === "APPROVED" &&
+    workflow.data?.legal?.evidence?.some((entry) => entry.grantId === g.id),
+  );
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -444,47 +459,38 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           </div>
                           {(() => {
                             const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
-                            const terms = evidence.commercialTerms;
-                            const ownerShare = terms?.rightsOwnerSharePct;
-                            const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
-                            const validWindow =
-                              Boolean(selectedGrant.window_start) &&
-                              Boolean(selectedGrant.window_end) &&
-                              Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
-                              Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
-                              new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
-                              new Date(selectedGrant.window_end) > new Date();
-                            const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
-                            ] as const;
+                            const assessment = workflow.data?.rightsAssessments?.find((item) => item.grantId === selectedGrant.id);
+                            const blockers = assessment?.blockers ?? ["The evidence-derived rights assessment is unavailable."];
+                            const approved = Boolean(
+                              assessment?.eligible &&
+                              selectedGrant.status === "VALID" &&
+                              workflow.data?.legal?.status === "APPROVED" &&
+                              workflow.data?.legal?.evidence?.some((entry) => entry.grantId === selectedGrant.id),
+                            );
+                            const ownerShare = evidence.commercialTerms?.rightsOwnerSharePct;
+                            const distributorShare = evidence.commercialTerms?.distributorSharePct;
                             return (
                               <>
-                                <ul className="grid gap-2 sm:grid-cols-2">
-                                  {checks.map(([label, passed]) => (
-                                    <li key={label} className="flex items-start gap-2 text-xs">
-                                      <span aria-label={passed ? "Passed" : "Pending"} className={passed ? "text-emerald-600" : "text-amber-600"}>
-                                        {passed ? "✓" : "○"}
-                                      </span>
-                                      <span>{label} · {passed ? "Recorded" : "Pending / not recorded"}</span>
-                                    </li>
-                                  ))}
-                                </ul>
+                                <p className="text-xs font-medium" role="status">
+                                  Rights evidence gate: {approved ? "VERIFIED" : "PENDING — NOT READY"}
+                                </p>
+                                {blockers.length ? (
+                                  <ul className="list-disc space-y-1 pl-5 text-xs text-amber-700">
+                                    {blockers.map((blocker: string) => <li key={blocker}>{blocker}</li>)}
+                                  </ul>
+                                ) : (
+                                  <p className="text-xs text-muted">Title-language scope, active term, documentary provenance, independent Legal evidence review and commercial consistency passed the evidence assessment.</p>
+                                )}
                                 <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
-                                  <p>Ownership ref: {evidence.ownershipReference || "Not recorded"}</p>
-                                  <p>Agreement ref: {evidence.agreementReference || "Not recorded"}</p>
+                                  <p>Ownership document: {evidence.ownershipReference || "Not attached"}</p>
+                                  <p>Agreement document: {evidence.agreementReference || "Not attached"}</p>
                                   <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
                                   <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
                                 <p className="text-xs font-medium" role="status">
-                                  {checks.every(([, passed]) => passed)
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                  {approved
+                                    ? "Evidence checks passed and a separate Legal approval is recorded."
+                                    : "PENDING — recorded references or a VALID label do not certify ownership, agreement scope or legal clearance."}
                                 </p>
                               </>
                             );
@@ -495,8 +501,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             (item) => item.rights_grant_id === selectedGrant.id,
                           );
                           const hasEvidence = Boolean(
-                            summarizeGrantEvidence(selectedGrant.evidence).agreementReference &&
-                            summarizeGrantEvidence(selectedGrant.evidence).ownershipReference
+                            workflow.data?.rightsAssessments?.find((item) => item.grantId === selectedGrant.id)?.eligible,
                           );
                           if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
                             return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
@@ -531,7 +536,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                     grantId: selectedGrant.id,
                                   },
                                 }),
-                              note.trim().length < 8,
+                              note.trim().length < 8 ||
+                                !workflow.data?.rightsAssessments?.find((item) => item.grantId === selectedGrant.id)?.eligible,
                             )}
                           </div>
                         ) : null}

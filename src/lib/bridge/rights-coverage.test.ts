@@ -7,7 +7,7 @@ const baseGrant: BridgeRightsGrant = {
   status: "VALID",
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
-  media: ["OTT"],
+  media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
   window_start: "2026-01-01T00:00:00.000Z",
   window_end: "2027-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
@@ -23,7 +23,7 @@ const request = {
   now: new Date("2026-09-30T00:00:00.000Z"),
 };
 
-test("accepts an active worldwide OTT grant that covers the requested window", () => {
+test("accepts an active worldwide grant explicitly covering Crayons Loop", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], request)?.id, "grant-1");
 });
 
@@ -47,13 +47,26 @@ test("accepts a publication ending exactly at the grant end", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: "2027-01-01T00:00:00.000Z" })?.id, "grant-1");
 });
 
-test("broad media tokens preserve explicit exploitation-model restrictions", () => {
-  for (const token of ["OTT", "STREAMING", "DIGITAL", "ALL", "*"]) {
-    const grant = { ...baseGrant, media: [token, "SVOD"] };
+test("generic OTT and DIGITAL terms do not substitute for an explicit Loop destination", () => {
+  for (const token of ["OTT", "STREAMING", "DIGITAL", "ALL", "*", "AHA"]) {
+    const grant = { ...baseGrant, media: [token, "TVOD"] };
     assert.equal(findCoveringRightsGrant([grant], request), null);
-    assert.equal(findCoveringRightsGrant([grant], { ...request, exploitationModels: ["SVOD"] })?.id, "grant-1");
-    assert.equal(findCoveringRightsGrant([grant], { ...request, exploitationModels: ["SVOD", "TVOD"] }), null);
   }
+  const explicitLoopWithWrongModel = { ...baseGrant, media: ["DIGITAL", "CRAYONS_LOOP", "SVOD"] };
+  assert.equal(findCoveringRightsGrant([explicitLoopWithWrongModel], request), null);
+  const explicitLoopWithRightModel = { ...baseGrant, media: ["DIGITAL", "CRAYONS_LOOP", "SVOD"] };
+  assert.equal(findCoveringRightsGrant([explicitLoopWithRightModel], { ...request, exploitationModels: ["SVOD"] })?.id, "grant-1");
+});
+
+test("normalizes the human-readable Crayons Loop destination without broadening other platforms", () => {
+  const grant = { ...baseGrant, media: ["Digital", "Crayons Loop", "TVOD"] };
+  assert.equal(findCoveringRightsGrant([grant], request)?.id, "grant-1");
+});
+
+test("DIGITAL alone or an Aha-specific destination does not authorize Crayons Loop", () => {
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["DIGITAL", "TVOD"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["DIGITAL", "AHA", "TVOD"] }], request), null);
+  assert.equal(findCoveringRightsGrant([{ ...baseGrant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"] }], request)?.id, "grant-1");
 });
 
 test("rejects expired or revoked grants", () => {

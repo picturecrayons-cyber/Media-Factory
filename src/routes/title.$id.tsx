@@ -3,6 +3,7 @@ import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -142,19 +143,41 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
     reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
+  const rightsReady = Boolean(
+    reviewQ.data &&
+    reviewQ.data.legal?.status === "APPROVED" &&
+    reviewQ.data.rightsAssessments?.some((assessment) =>
+      assessment.eligible &&
+      reviewQ.data!.grants.some((grant) => grant.id === assessment.grantId && grant.status === "VALID") &&
+      reviewQ.data!.legal?.evidence?.some((entry) => entry.grantId === assessment.grantId),
+    ),
+  );
+  const legalReady = rightsReady && [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",
     "IN_NEGOTIATION",
     "LICENSED",
     "DELIVERED",
   ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
   const packageReady = Boolean(qcReady && legalReady);
+  const loopGrant = reviewQ.data && pub
+    ? findCoveringRightsGrant(reviewQ.data.grants, {
+        destination: "CRAYONS_LOOP",
+        territories: ["WORLDWIDE"],
+        languages: [title.language],
+        exploitationModels: ["TVOD"],
+        windowStart: pub.windowStart,
+        windowEnd: pub.windowEnd,
+      })
+    : null;
+  const loopRightsReady = Boolean(
+    loopGrant &&
+    reviewQ.data?.rightsAssessments?.some((assessment) => assessment.grantId === loopGrant.id && assessment.eligible) &&
+    reviewQ.data?.legal?.status === "APPROVED" &&
+    reviewQ.data?.legal?.evidence?.some((entry) => entry.grantId === loopGrant.id),
+  );
   const distributionReady = Boolean(
-    pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
+    loopRightsReady && legalReady && pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
   );
 
   return (

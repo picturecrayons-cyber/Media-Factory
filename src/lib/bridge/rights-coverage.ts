@@ -24,19 +24,20 @@ function asUpperStringSet(value: unknown): Set<string> {
   return new Set(
     value
       .filter((entry): entry is string => typeof entry === "string")
-      .map((entry) => entry.trim().toUpperCase())
+      .map((entry) => entry.trim().toUpperCase().replace(/\s+/g, "_"))
       .filter(Boolean)
   );
 }
 
 function coversRequested(granted: Set<string>, requested: string[], wildcards: string[]) {
   if (wildcards.some((token) => granted.has(token))) return true;
-  return requested.every((value) => granted.has(value.trim().toUpperCase()));
+  return requested.every((value) => granted.has(value.trim().toUpperCase().replace(/\s+/g, "_")));
 }
 
 function mediaCovers(grantedMedia: Set<string>, destination: string, exploitationModels: string[]) {
-  const broadStreaming = ["OTT", "STREAMING", "DIGITAL", "ALL", "*"].some((token) => grantedMedia.has(token));
-  const destinationCovered = broadStreaming || grantedMedia.has(destination.toUpperCase());
+  // Loop requires an explicit destination grant. Generic OTT/DIGITAL or another platform's agreement
+  // must never be interpreted as permission for CRAYONS_LOOP.
+  const destinationCovered = grantedMedia.has(destination.trim().toUpperCase().replace(/\s+/g, "_"));
   if (!destinationCovered) return false;
 
   const modelTokensPresent = ["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"].some((token) => grantedMedia.has(token));
