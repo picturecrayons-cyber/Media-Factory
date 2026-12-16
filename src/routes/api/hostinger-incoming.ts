@@ -141,10 +141,10 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
           const result = await sql.transaction(async (tx) => {
             const inserted = await tx<{ id: string }>`
               insert into private.bridge_inbound_mail_events (
-                payload_sha256, event_name, mailbox, sender, subject,
+                payload_sha256, provider_message_id, event_name, mailbox, sender, subject,
                 thread_id, preview, message_received_at, processing_status
               ) values (
-                ${payloadHash}, ${message.eventName}, ${message.mailbox}, ${message.sender},
+                ${payloadHash}, ${message.providerMessageId}, ${message.eventName}, ${message.mailbox}, ${message.sender},
                 ${message.subject}, ${message.threadId}, ${message.preview},
                 ${message.messageReceivedAt}::timestamptz, 'PENDING'
               )
