@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { StudioInvitationAdminDesk } from "@/components/bridge/studio-invitation-admin-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
@@ -63,6 +64,8 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
           <Link to="/admin" className="text-sm text-accent hover:underline">← Admin overview</Link>
         </div>
       </section>
+
+      {actor.internalRole === "super_admin" ? <StudioInvitationAdminDesk /> : null}
 
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
         {TABS.map((tab) => (
