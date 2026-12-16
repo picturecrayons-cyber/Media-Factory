@@ -186,6 +186,12 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
+  it("keeps Global Super Admin as a singleton and never delegates that role", () => {
+    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), false);
+    assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
+    assert.equal(canGrantInternalRole(superAdmin(), "admin"), true);
+  });
+
   it("Super Admin receives only explicitly granted internal permissions", () => {
     const privileged = superAdmin();
     for (const permission of ["title.approve", "title.legal_final_approve", "title.merge_duplicate", "loop.publish", "loop.revoke", "loop.certify_playback"] as const) {
