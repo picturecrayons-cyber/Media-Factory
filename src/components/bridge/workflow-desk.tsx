@@ -9,7 +9,9 @@ import {
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
+  approveLoopPublication,
   authorizeLoopPublication,
+  runLoopPublicationPreflight,
   getLoopPublication,
   revokeLoopPublication,
   suspendLoopPublication,
@@ -105,6 +107,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
+  const publicationPreflight = useQuery({
+    queryKey: ["loop-publication-preflight", title.id],
+    queryFn: () => runLoopPublicationPreflight({ data: { bridgeTitleId: title.id } }),
+    enabled: stage === "Distribution" && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish"),
+    retry: false,
+  });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
   const revenue = useQuery({
     queryKey: ["title-revenue", title.id],
@@ -119,6 +127,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
+        qc.invalidateQueries({ queryKey: ["loop-publication-preflight", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
         qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
         qc.invalidateQueries({ queryKey: ["bridge-audit"] }),
@@ -562,7 +571,30 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
+              {publicationPreflight.isPending ? (
+                <p role="status" className="text-sm text-muted">Checking title-specific evidence gates…</p>
+              ) : publicationPreflight.isError ? (
+                <p role="alert" className="text-sm text-muted">
+                  Publication preflight unavailable. The action remains blocked: {publicationPreflight.error.message}
+                </p>
+              ) : publicationPreflight.data && !publicationPreflight.data.eligible ? (
+                <div className="rounded-lg border border-line p-3" role="status">
+                  <p className="text-sm font-semibold">BLOCKED · Evidence certification incomplete</p>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
+                    {publicationPreflight.data.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+              {valid && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish") &&
+                publicationPreflight.data?.eligible &&
+                !publicationPreflight.data.destinationAuthorization?.authorized
+                ? button("Super Admin: authorize Loop publication", () =>
+                    approveLoopPublication({ data: { bridgeTitleId: title.id } }),
+                  )
+                : null}
+              {valid && actor.internalRole === "super_admin" && hasPermission(actor, "loop.publish") &&
+                publicationPreflight.data?.eligible &&
+                publicationPreflight.data.destinationAuthorization?.authorized
                 ? button("Publish approved license to Loop", () =>
                     authorizeLoopPublication({
                       data: {
@@ -579,7 +611,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     }),
                   )
                 : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
+              {!valid ? <p>BLOCKED: approved, unexpired Loop license required.</p> : null}
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>
