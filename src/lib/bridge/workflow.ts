@@ -150,6 +150,53 @@ function safeIsoDate(value: string | Date | null | undefined) {
   return Number.isFinite(date.getTime()) ? date.toISOString() : "";
 }
 
+// Owner-safe status summary. Never returns rights evidence, terms, or reviewer details.
+export const getOwnerTitleRightsStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    const title = await loadTitle(data.titleId);
+    if (!title || !canOperateOnTitle(actor, title, "title.read_own"))
+      throw new Error("Not found");
+
+    const sql = await getSql();
+    const [status] = await sql<{
+      has_active_bridge_license: boolean;
+      owner_acceptance_status: string | null;
+    }>`
+      select
+        exists (
+          select 1
+          from bridge_rights_grants g
+          where g.title_id = ${data.titleId}
+            and g.status = 'VALID'
+            and g.window_start <= now()
+            and g.window_end > now()
+            and exists (
+              select 1
+              from bridge_legal_cases lc
+              where lc.title_id = g.title_id
+                and lc.status = 'APPROVED'
+                and lc.evidence->0->>'grantId' = g.id::text
+                and lc.reviewed_at <= now()
+            )
+        ) as has_active_bridge_license,
+        (
+          select l.status
+          from bridge_title_licenses l
+          where l.title_id = ${data.titleId}
+            and l.owner_user_id = ${title.ownerUserId}
+          order by l.created_at desc
+          limit 1
+        ) as owner_acceptance_status
+    `;
+    return {
+      hasActiveBridgeLicense: Boolean(status?.has_active_bridge_license),
+      ownerAcceptanceStatus: status?.owner_acceptance_status ?? "NOT_REQUESTED",
+    };
+  });
+
 export const getTitleWorkflow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
