@@ -14,8 +14,6 @@ const DEFAULT_DIGITAL_LICENSE = {
   agreementVersion: "digital-nonexclusive-tvod-v2",
 } as const;
 
-// The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
-// These are the three production masters on the Founder Centre, not a public catalogue bypass.
 // Reusable non-exclusive TVOD template; deal shares are supplied per title.
 
 
@@ -210,7 +208,7 @@ export const attachDraftEvidence = createServerFn({ method: "POST" })
 
 const acceptLicenseInput = z.object({
   licenseId: z.string().uuid(),
-  agreementVersion: z.literal(DEFAULT_DIGITAL_LICENSE.agreementVersion),
+  agreementVersion: z.string().trim().min(1).max(128),
 });
 
 export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof acceptLicenseInput>) {
