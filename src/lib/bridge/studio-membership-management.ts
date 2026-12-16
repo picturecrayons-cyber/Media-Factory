@@ -130,6 +130,7 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
       `;
       const target = targets[0];
       if (!target) throw new Error("Target is not a member of this Studio organization");
+      if (target.status === "removed") throw new Error("Removed memberships cannot be reactivated; use the approved invitation flow");
       if (target.account_type !== "studio" || target.internal_role !== null || !target.email_verified ||
           target.profile_organization_id !== actor.organizationId) {
         throw new Error("Only a verified Studio account in this organization can receive Studio permissions");
@@ -138,7 +139,6 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
       if (managerRole !== "owner" && target.membership_role === "admin") {
         throw new Error("Only the Studio owner can change Admin access");
       }
-      if (target.status === "removed") throw new Error("Removed memberships cannot be reactivated; use the approved invitation flow");
       if (target.status === data.status) throw new Error("The member already has this access status");
       await tx`
         update bridge_organization_memberships
