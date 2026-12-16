@@ -80,6 +80,7 @@ const assignLegalReviewerInput = z.object({
   titleId: z.string().min(8),
   reviewerUserId: z.string().min(8),
   reason: z.string().trim().min(8).max(1000),
+  independenceConfirmed: z.literal(true),
 });
 
 export async function assignTitleLegalReviewer(
@@ -120,7 +121,7 @@ export async function assignTitleLegalReviewer(
       title_id,reviewer_user_id,assigned_by,reason,reviewer_role,status
     ) values (${data.titleId},${data.reviewerUserId},${actor.userId},${data.reason},'LEGAL','ACTIVE')`;
   await audit(tx,actor.userId,data.titleId,"legal.reviewer_assigned",{
-    reviewerUserId:data.reviewerUserId,reason:data.reason,
+    reviewerUserId:data.reviewerUserId,reason:data.reason,independenceConfirmed:data.independenceConfirmed,
   });
   return { status: "ACTIVE" as const, reviewerUserId: data.reviewerUserId };
 }
