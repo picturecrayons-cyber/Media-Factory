@@ -217,7 +217,7 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
         from bridge_profiles where user_id = ${invite.invitee_user_id} for update`;
       const profile = profiles[0];
       if (!profile || !profile.email_verified || profile.email.trim().toLowerCase() !== invite.invitee_email.trim().toLowerCase() ||
-          profile.internal_role !== null || !["independent_creator", "studio"].includes(profile.account_type) ||
+          profile.internal_role !== null || profile.account_type !== "studio" ||
           profile.organization_id) {
         throw new Error("The invited account no longer meets Studio membership requirements");
       }
@@ -230,9 +230,9 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
       if (prior.length && prior[0].status !== "removed") {
         throw new Error("A previous active or suspended membership exists; administrator review is required");
       }
-      await tx`update bridge_profiles set account_type = 'studio',
+      await tx`update bridge_profiles set
         organization_id = ${invite.organization_id}::uuid, organization_name = ${org.legal_name}, updated_at = now()
-        where user_id = ${invite.invitee_user_id}`;
+        where user_id = ${invite.invitee_user_id} and account_type = 'studio'`;
       if (prior.length) {
         await tx`update bridge_organization_memberships
           set membership_role = ${invite.invited_role}, status = 'active',
