@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   isValidHostingerBearer,
@@ -56,6 +56,17 @@ function safePayloadShape(value: unknown): Record<string, unknown> {
     mailboxKeys: safeKeys(mailbox),
     messageType: valueType(message),
     messageKeys: safeKeys(message),
+  };
+}
+
+
+function senderToContact(sender: string): { email: string; contactName: string } {
+  const match = sender.match(/^\\s*(.*?)\\s*<([^<>]+)>\\s*$/);
+  const email = (match?.[2] ?? sender).trim().toLowerCase();
+  const displayName = (match?.[1] ?? "").replace(/^["']|["']$/g, "").trim();
+  return {
+    email,
+    contactName: (displayName || email.split("@")[0] || "Email contact").slice(0, 120),
   };
 }
 
@@ -127,25 +138,58 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
           // acknowledged above and do not need a Postgres connection.
           const { getSql } = await import("@/lib/db");
           const sql = await getSql();
-          const inserted = await sql<{ id: string }>`
-            insert into private.bridge_inbound_mail_events (
-              payload_sha256, event_name, mailbox, sender, subject,
-              thread_id, preview, message_received_at
-            ) values (
-              ${payloadHash}, ${message.eventName}, ${message.mailbox}, ${message.sender},
-              ${message.subject}, ${message.threadId}, ${message.preview},
-              ${message.messageReceivedAt}::timestamptz
-            )
-            on conflict (payload_sha256) do nothing
-            returning id
-          `;
+          const result = await sql.transaction(async (tx) => {
+            const inserted = await tx<{ id: string }>`
+              insert into private.bridge_inbound_mail_events (
+                payload_sha256, event_name, mailbox, sender, subject,
+                thread_id, preview, message_received_at, processing_status
+              ) values (
+                ${payloadHash}, ${message.eventName}, ${message.mailbox}, ${message.sender},
+                ${message.subject}, ${message.threadId}, ${message.preview},
+                ${message.messageReceivedAt}::timestamptz, 'PENDING'
+              )
+              on conflict (payload_sha256) do nothing
+              returning id
+            `;
 
-          return Response.json({
-            ok: true,
-            duplicate: inserted.length === 0,
+            if (!inserted[0]) return { ok: true, duplicate: true, enquiryId: null };
+
+            const contact = senderToContact(message.sender);
+            const enquiryId = randomUUID();
+            const leadMessage = [
+              `Subject: ${message.subject || "(no subject)"}`,
+              message.preview
+                ? `Preview: ${message.preview}`
+                : "No preview is available; open the original message in Hostinger.",
+              message.threadId ? `Hostinger thread: ${message.threadId}` : "",
+            ].filter(Boolean).join("\\n").slice(0, 3000);
+
+            await tx`
+              insert into public.bridge_business_enquiries (
+                id, category, enquiry_type, contact_name, email, company_name,
+                phone, country, message, source, status, submitter_user_id,
+                created_at, updated_at
+              ) values (
+                ${enquiryId}, 'OTHER', 'OTHER', ${contact.contactName}, ${contact.email},
+                null, null, 'Unknown', ${leadMessage}, 'hostinger_inbound_email',
+                'NEW', null, now(), now()
+              )
+            `;
+
+            await tx`
+              update private.bridge_inbound_mail_events
+              set enquiry_id = ${enquiryId},
+                  processing_status = 'PROCESSED',
+                  processed_at = now()
+              where id = ${inserted[0].id}
+            `;
+
+            return { ok: true, duplicate: false, enquiryId };
           });
+
+          return Response.json(result);
         } catch {
-          console.error("[hostinger-incoming] event persistence failed");
+          console.error("[hostinger-incoming] CRM event transaction failed");
           return Response.json({ error: "Incoming event could not be stored" }, { status: 503 });
         }
       },
