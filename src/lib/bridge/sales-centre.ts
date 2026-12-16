@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { hasPermission } from "./rbac";
+import { canAccessAdminWorkstations, hasPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 
 /**
@@ -15,8 +15,12 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    for (const permission of ["sales.pipeline.read", "sales.revenue.read"] as const) {
-      if (!hasPermission(actor, permission)) throw new Error("Sales Centre access required");
+    const isAdminOperator = canAccessAdminWorkstations(actor);
+    if (!isAdminOperator && (
+      !hasPermission(actor, "sales.pipeline.read") ||
+      !hasPermission(actor, "sales.revenue.read")
+    )) {
+      throw new Error("Sales Centre access required");
     }
 
     const sql = await getSql();
