@@ -26,12 +26,13 @@ type ManifestDraft = {
 };
 type Attestations = { folders: boolean; names: boolean; card: boolean };
 
+type HlsPackageContentType = "application/vnd.apple.mpegurl" | "application/x-mpegurl" | "audio/mpegurl" | "video/mp2t" | "video/mp4" | "application/octet-stream";
 type HlsPackageManifest = {
   resources: Array<{
     resourceId: string;
     resourceKind: "MANIFEST" | "SEGMENT";
     relativePath: string;
-    contentType: string;
+    contentType: HlsPackageContentType;
     byteSize: number;
     sha256: string;
     isEntrypoint?: boolean;
