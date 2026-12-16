@@ -43,7 +43,13 @@ export async function signUpWithEmail(input: {
   name: string;
   accountType?: "independent_creator" | "studio" | "buyer" | "investor";
 }) {
-  const callbackUrl = bridgeCallbackUrl(typeof window !== "undefined" ? window.location.origin : undefined);
+  // In the browser, only an explicitly approved Bridge Preview origin may
+  // override the canonical application URL. Localhost and other hosts fall
+  // back to the canonical Bridge site; never redirect signup confirmations
+  // to a developer's local machine.
+  const callbackUrl = bridgeCallbackUrl(
+    typeof window !== "undefined" ? window.location.origin : undefined,
+  );
 
   const { data, error } = await supabase.auth.signUp({
     email: input.email,
@@ -63,7 +69,13 @@ export async function signUpWithEmail(input: {
 }
 
 export async function resendConfirmationEmail(email: string) {
-  const callbackUrl = bridgeCallbackUrl(typeof window !== "undefined" ? window.location.origin : undefined);
+  // In the browser, only an explicitly approved Bridge Preview origin may
+  // override the canonical application URL. Localhost and other hosts fall
+  // back to the canonical Bridge site; never redirect signup confirmations
+  // to a developer's local machine.
+  const callbackUrl = bridgeCallbackUrl(
+    typeof window !== "undefined" ? window.location.origin : undefined,
+  );
 
   const { data, error } = await supabase.auth.resend({
     type: "signup",
