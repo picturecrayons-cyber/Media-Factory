@@ -174,7 +174,7 @@ try {
     await client.query("BEGIN");
     try {
       // Production contains this legacy trigger helper, but it is not part
-      // of the 69-row migration ledger (it predates the recorded history).
+      // of the 106-row migration ledger (it predates the recorded history).
       // Recreate that verified baseline object only in the disposable replay DB
       // before the historical migration alters its search_path.
       if (name === "20261006154551_harden_authz_server_only_surfaces_20261006.sql") {
@@ -299,7 +299,7 @@ try {
         console.log("[migration-replay] restored two verified empty pre-ledger server-only table baselines locally");
       }
 
-      // The Story/Concept module predates the 69-row migration ledger.
+      // The Story/Concept module predates the 106-row migration ledger.
       // Production has three rows in bridge_story_concept_submissions; recreate
       // only the schema/policies/grants locally and never copy those records.
       if (name === "20261113090257_bridge_story_concept_nonrow_privileges_20261113.sql") {
@@ -397,7 +397,7 @@ try {
         console.log("[migration-replay] restored Story/Concept pre-ledger schema and RLS baseline locally; no Production rows copied");
       }
 
-      // The Delivery Desk table predates the 69-row migration ledger.
+      // The Delivery Desk table predates the 106-row migration ledger.
       // Recreate its empty schema and existing internal-only RLS policy locally;
       // the Production table currently has zero rows, and no live data is copied.
       if (name === "20261114135437_bridge_delivery_job_ownership_20261114.sql") {
@@ -555,6 +555,151 @@ try {
     console.log(`[migration-replay] applied candidate ${name} to local replay DB only`);
   }
 
+  // Replay the known Preview-only business enquiry migration after the immutable
+  // Production ledger and candidate migrations. This is a disposable local test,
+  // not a Production-ledger entry and never a hosted database operation.
+  const previewOnlySql = await readFile(join(MIGRATIONS_DIR, PREVIEW_ONLY_MIGRATION), "utf8");
+  await client.query("BEGIN");
+  try {
+    await client.query(previewOnlySql);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw new Error(`Preview-only migration failed: ${PREVIEW_ONLY_MIGRATION}: ${error?.message || error}`);
+  }
+  console.log(`[migration-replay] applied Preview-only ${PREVIEW_ONLY_MIGRATION} to local replay DB only`);
+
+  const hlsRegistryGate = await client.query(`
+    select
+      to_regclass('public.bridge_hls_packages') is not null as packages_table_ready,
+      to_regclass('public.bridge_hls_package_resources') is not null as resources_table_ready,
+      coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.bridge_hls_packages')), false) as packages_rls_enabled,
+      coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.bridge_hls_package_resources')), false) as resources_rls_enabled,
+      not has_table_privilege('anon', 'public.bridge_hls_packages', 'SELECT')
+        and not has_table_privilege('anon', 'public.bridge_hls_packages', 'INSERT')
+        and not has_table_privilege('anon', 'public.bridge_hls_packages', 'UPDATE')
+        and not has_table_privilege('anon', 'public.bridge_hls_packages', 'DELETE')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_packages', 'SELECT')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_packages', 'INSERT')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_packages', 'UPDATE')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_packages', 'DELETE')
+        and not has_table_privilege('anon', 'public.bridge_hls_package_resources', 'SELECT')
+        and not has_table_privilege('anon', 'public.bridge_hls_package_resources', 'INSERT')
+        and not has_table_privilege('anon', 'public.bridge_hls_package_resources', 'UPDATE')
+        and not has_table_privilege('anon', 'public.bridge_hls_package_resources', 'DELETE')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_package_resources', 'SELECT')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_package_resources', 'INSERT')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_package_resources', 'UPDATE')
+        and not has_table_privilege('authenticated', 'public.bridge_hls_package_resources', 'DELETE') as browser_roles_blocked,
+      has_table_privilege('service_role', 'public.bridge_hls_packages', 'SELECT')
+        and has_table_privilege('service_role', 'public.bridge_hls_packages', 'INSERT')
+        and has_table_privilege('service_role', 'public.bridge_hls_packages', 'UPDATE')
+        and has_table_privilege('service_role', 'public.bridge_hls_packages', 'DELETE')
+        and has_table_privilege('service_role', 'public.bridge_hls_package_resources', 'SELECT')
+        and has_table_privilege('service_role', 'public.bridge_hls_package_resources', 'INSERT')
+        and has_table_privilege('service_role', 'public.bridge_hls_package_resources', 'UPDATE')
+        and has_table_privilege('service_role', 'public.bridge_hls_package_resources', 'DELETE') as service_role_crud,
+      (
+        select count(*) = 4
+        from pg_trigger t
+        join pg_class c on c.oid = t.tgrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and t.tgname in (
+            'bridge_validate_hls_package_resource',
+            'bridge_validate_hls_package_ready',
+            'bridge_guard_hls_package_immutability',
+            'bridge_guard_hls_resource_immutability'
+          )
+          and not t.tgisinternal and t.tgenabled = 'O'
+      ) as hls_triggers_enabled,
+      (
+        select count(*) = 4
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public'
+          and p.proname in (
+            'bridge_validate_hls_package_resource',
+            'bridge_validate_hls_package_ready',
+            'bridge_guard_hls_package_immutability',
+            'bridge_guard_hls_resource_immutability'
+          )
+          and not p.prosecdef
+          and has_function_privilege('service_role', p.oid, 'EXECUTE')
+          and not has_function_privilege('anon', p.oid, 'EXECUTE')
+          and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
+      ) as hls_functions_server_only
+  `);
+  const hlsGate = hlsRegistryGate.rows[0];
+  if (!hlsGate?.packages_table_ready || !hlsGate?.resources_table_ready ||
+      !hlsGate?.packages_rls_enabled || !hlsGate?.resources_rls_enabled ||
+      !hlsGate?.browser_roles_blocked || !hlsGate?.service_role_crud ||
+      !hlsGate?.hls_triggers_enabled || !hlsGate?.hls_functions_server_only) {
+    throw new Error("HLS package registry postcondition failed: " + JSON.stringify(hlsGate));
+  }
+  console.log("[migration-replay] verified HLS registry RLS, service-role-only table access, four validation/immutability triggers and invoker functions");
+
+  const previewEnquiryGateResult = await client.query(`
+    select
+      to_regclass('public.bridge_business_enquiries') is not null as enquiry_table_ready,
+      coalesce((select relrowsecurity from pg_class where oid = to_regclass('public.bridge_business_enquiries')), false) as enquiry_rls_enabled,
+      not has_table_privilege('anon', 'public.bridge_business_enquiries', 'SELECT')
+        and not has_table_privilege('anon', 'public.bridge_business_enquiries', 'INSERT')
+        and not has_table_privilege('anon', 'public.bridge_business_enquiries', 'UPDATE')
+        and not has_table_privilege('anon', 'public.bridge_business_enquiries', 'DELETE')
+        and not has_table_privilege('authenticated', 'public.bridge_business_enquiries', 'SELECT')
+        and not has_table_privilege('authenticated', 'public.bridge_business_enquiries', 'INSERT')
+        and not has_table_privilege('authenticated', 'public.bridge_business_enquiries', 'UPDATE')
+        and not has_table_privilege('authenticated', 'public.bridge_business_enquiries', 'DELETE') as enquiry_browser_roles_blocked,
+      has_table_privilege('service_role', 'public.bridge_business_enquiries', 'SELECT')
+        and has_table_privilege('service_role', 'public.bridge_business_enquiries', 'INSERT')
+        and has_table_privilege('service_role', 'public.bridge_business_enquiries', 'UPDATE')
+        and has_table_privilege('service_role', 'public.bridge_business_enquiries', 'DELETE') as enquiry_service_role_crud,
+      exists (
+        select 1 from pg_constraint
+        where conrelid = 'public.bridge_business_enquiries'::regclass
+          and conname = 'bridge_business_enquiries_category_check'
+          and pg_get_constraintdef(oid) like '%INVESTOR%'
+      ) as investor_category_supported,
+      exists (
+        select 1 from pg_constraint
+        where conrelid = 'public.bridge_business_enquiries'::regclass
+          and conname = 'bridge_business_enquiries_enquiry_type_check'
+          and pg_get_constraintdef(oid) like '%INVESTOR_ACCESS%'
+      ) as investor_access_type_supported,
+      exists (
+        select 1 from pg_policy
+        where polrelid = 'public.bridge_business_enquiries'::regclass
+          and polname = 'deny_anon_authenticated_bridge_business_enquiries'
+          and pg_get_expr(polqual, polrelid) = 'false'
+          and pg_get_expr(polwithcheck, polrelid) = 'false'
+      ) as explicit_deny_policy,
+      (
+        select count(*) = 4
+        from information_schema.columns
+        where table_schema = 'public' and table_name = 'bridge_service_catalog'
+          and column_name in ('fulfillment_status','fulfillment_note','availability_verified_at','availability_verified_by')
+      ) as service_availability_columns,
+      exists (
+        select 1 from pg_constraint
+        where conrelid = 'public.bridge_service_catalog'::regclass
+          and conname = 'bridge_service_catalog_fulfillment_status_check'
+          and pg_get_constraintdef(oid) like '%UNVERIFIED%'
+          and pg_get_constraintdef(oid) like '%AVAILABLE%'
+          and pg_get_constraintdef(oid) like '%LIMITED%'
+          and pg_get_constraintdef(oid) like '%PAUSED%'
+      ) as service_availability_status_check
+  `);
+  const previewEnquiryGate = previewEnquiryGateResult.rows[0];
+  if (!previewEnquiryGate?.enquiry_table_ready || !previewEnquiryGate?.enquiry_rls_enabled ||
+      !previewEnquiryGate?.enquiry_browser_roles_blocked || !previewEnquiryGate?.enquiry_service_role_crud ||
+      !previewEnquiryGate?.investor_category_supported || !previewEnquiryGate?.investor_access_type_supported ||
+      !previewEnquiryGate?.explicit_deny_policy || !previewEnquiryGate?.service_availability_columns ||
+      !previewEnquiryGate?.service_availability_status_check) {
+    throw new Error("Preview-only business enquiry migration postcondition failed: " + JSON.stringify(previewEnquiryGate));
+  }
+  console.log("[migration-replay] verified Investor Access enquiry schema, explicit browser-role denial and service availability fields");
+
   const legalApprovalGate = await client.query(`
     select
       exists (
@@ -621,7 +766,7 @@ try {
   console.log("[migration-replay] verified Legal Reviewer-only case/evidence decisions, distinct Super Admin final approval, and public catalogue enforcement");
 
   // Production's current Bridge Data API security baseline is not fully
-  // represented by the 69-row migration ledger. Recreate it locally after
+  // represented by the 106-row migration ledger. Recreate it locally after
   // replay from read-only Production catalog evidence only.
   await client.query(`
     do $bridge_rls_baseline$

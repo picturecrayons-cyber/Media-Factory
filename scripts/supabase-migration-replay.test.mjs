@@ -85,3 +85,34 @@ test("Loop licence approval requires independent Legal evidence acceptance befor
   assert.match(migrationSource, /ACCEPTED_AS_EVIDENCE/);
   assert.match(migrationSource, /OWNERSHIP_CHAIN_OF_TITLE/);
 });
+
+
+test("HLS registry candidate migration is replayed locally with server-only RLS and immutability checks", () => {
+  const migrationName = "20261216100000_bridge_loop_hls_package_resource_registry.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "HLS registry migration must be replayed in the isolated database");
+  assert.match(replaySource, /hlsRegistryGate/);
+  assert.match(replaySource, /hls_triggers_enabled/);
+  assert.match(replaySource, /hls_functions_server_only/);
+  assert.match(migrationSource, /bridge_guard_hls_package_immutability/);
+  assert.match(migrationSource, /bridge_guard_hls_resource_immutability/);
+  assert.match(migrationSource, /revoke all on table public\\.bridge_hls_package_resources from public, anon, authenticated/i);
+});
+
+test("Preview-only Investor Access enquiry migration is locally replayed and verified as server-only", () => {
+  const migrationName = "20261214133000_bridge_business_enquiries_service_availability.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "Preview-only migration must be tested in the isolated database");
+  assert.match(replaySource, /applied Preview-only/);
+  assert.match(replaySource, /previewEnquiryGate/);
+  assert.match(replaySource, /investor_category_supported/);
+  assert.match(replaySource, /investor_access_type_supported/);
+  assert.match(migrationSource, /'INVESTOR'/);
+  assert.match(migrationSource, /'INVESTOR_ACCESS'/);
+});
