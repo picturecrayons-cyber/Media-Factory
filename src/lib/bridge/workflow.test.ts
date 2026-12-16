@@ -181,7 +181,7 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow, assign: exports.assignTitleLegalReviewer };
   } catch (error) {
     await db.close();
     throw error;
@@ -458,6 +458,29 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
       )).length,
       0,
     );
+  } finally {
+    await f.db.close();
+  }
+});
+
+
+test("Super Admin can assign only a verified independent Legal Reviewer", async () => {
+  const f = await fixture();
+  try {
+    await f.sql.query("delete from bridge_title_legal_reviewer_assignments");
+    const result = await f.sql.transaction((tx) => f.assign(tx, superAdmin, {
+      titleId: "title-123",
+      reviewerUserId: "legal",
+      reason: "Independent legal reviewer appointed for this title",
+    }));
+    assert.deepEqual(result, { status: "ACTIVE", reviewerUserId: "legal" });
+    const assignment = (await f.sql.query<{ reviewer_user_id: string; assigned_by: string; reviewer_role: string; status: string }>(
+      "select reviewer_user_id,assigned_by,reviewer_role,status from bridge_title_legal_reviewer_assignments",
+    ))[0];
+    assert.equal(assignment.reviewer_user_id, "legal");
+    assert.equal(assignment.assigned_by, "super-admin");
+    assert.equal(assignment.reviewer_role, "LEGAL");
+    assert.equal(assignment.status, "ACTIVE");
   } finally {
     await f.db.close();
   }
