@@ -99,3 +99,25 @@ Using separate Testing identities with PostgreSQL role `authenticated` and JWT s
 - Migration replay, exact-head CI, and Preview redeployment are pending for the new commit. The correction is NOT VERIFIED until isolated replay and role-isolation regression checks pass.
 - Studio owner/profile classification mismatches remain investigation-only; no title records were edited.
 - Production remains HOLD / NOT CERTIFIED. No Production deployment or database mutation was performed.
+
+
+## Studio workspace isolation and Legal Reviewer regression check — 2026-12-16
+
+### Studio workspace implementation
+- Updated the server-side Studio finished-film query to require `owner_account_type = 'studio'`, the current owner or active organization membership, and `submission_type = 'finished_film'`.
+- When the environment has `record_classification`, the Studio title list excludes records explicitly classified `TEST`; the query checks schema metadata first because Production does not currently have this column.
+- Applied the same schema-aware TEST exclusion to the DIT finished-film selector. Production-compatible fallback queries do not reference the absent column.
+- Read-only Testing query confirmed 3 non-TEST Studio finished-film records and 6 TEST-classified finished-film records in the fixture dataset. No title rows were edited, deleted, reclassified, or transferred.
+- The Preview `/studio` route returned HTTP 200. This is route-shell verification only; an authenticated Studio browser session and actual UI data rendering remain NOT VERIFIED.
+
+### Legal Reviewer assignment isolation
+- Applied migration `20261216103000_scope_legal_reviewer_title_reads.sql` to Supabase Testing project `jbymleftneggcgutlcqu` only.
+- In a single rollback-only transaction, simulated the authenticated Legal Reviewer identity and inserted one temporary assignment for a single title. Result: assigned title allowed; unrelated unassigned title denied. The transaction was rolled back; no reviewer assignment remains.
+- The existing Testing assignment table had 0 active assignments before the test.
+- This validates the database function's positive and negative title-read cases, not the full browser/API cross-role E2E suite.
+
+### Latest code verification
+- Code head at the time of this entry: `20d75c4fd3e5e2959ce80e148e42fc1c7f3faf3b`.
+- Previous exact-head CI gate on `868a0d86108a6611d30a1ac860de592bd9344ccb`: main gate PASS, including build, TypeScript, ESLint, unit tests and secret scan; Scope A PostgreSQL PASS. Isolated Supabase migration replay and workflow PostgreSQL checks were still running at last observation.
+- Latest Preview deployment for `868a0d8` was READY and `/studio` returned HTTP 200. The newer `20d75c4` code commit requires its own CI and Preview verification.
+- Production migration-source reconciliation, authenticated browser E2E, Realtime websocket delivery/reconnect, and Production DB credential authentication remain BLOCKED / NOT VERIFIED. Production remains HOLD / NOT CERTIFIED.
