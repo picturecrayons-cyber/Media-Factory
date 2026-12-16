@@ -105,3 +105,86 @@ export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" }
     const signed = await signDownload({ key: doc.object_key, expiresIn: 120 });
     return { downloadUrl: signed.url, expiresInSeconds: 120 };
   });
+
+
+export const listNetworkSubmissionDocumentsForReview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ submissionId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      original_name: string;
+      byte_size: number;
+      sha256: string | null;
+      verification_status: "PENDING" | "VERIFIED" | "REJECTED";
+      reviewed_by: string | null;
+      reviewed_at: string | Date | null;
+      review_note: string | null;
+      created_at: string | Date;
+    }>`
+      select id, original_name, byte_size, sha256, verification_status,
+             reviewed_by, reviewed_at, review_note, created_at
+      from bridge_network_submission_documents
+      where submission_id = ${data.submissionId}
+      order by created_at asc
+    `;
+    return { documents: rows };
+  });
+
+export const reviewNetworkSubmissionPdf = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    documentId: z.string().uuid(),
+    decision: z.enum(["VERIFIED", "REJECTED"]),
+    note: z.string().max(2000).optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    if (data.decision === "REJECTED" && !data.note?.trim()) {
+      throw new Error("A reason is required when rejecting a document");
+    }
+    const sql = await getSql();
+    const reviewed = await sql.transaction(async (tx) => {
+      const existing = await tx<{
+        id: string;
+        submission_id: string;
+        verification_status: string;
+      }>`
+        select id, submission_id, verification_status
+        from bridge_network_submission_documents
+        where id = ${data.documentId}
+        for update
+      `;
+      const doc = existing[0];
+      if (!doc) throw new Error("Document not found");
+      if (doc.verification_status !== "PENDING") {
+        throw new Error("Only pending documents can be reviewed");
+      }
+      const rows = await tx<{ id: string; verification_status: string }>`
+        update bridge_network_submission_documents
+        set verification_status = ${data.decision},
+            reviewed_by = ${actor.userId},
+            reviewed_at = now(),
+            review_note = ${data.note?.trim() || null}
+        where id = ${data.documentId} and verification_status = 'PENDING'
+        returning id, verification_status
+      `;
+      if (!rows[0]) throw new Error("Document review could not be saved");
+      await tx`
+        insert into bridge_network_submission_events
+          (submission_id, actor_user_id, action, from_status, to_status, reason, metadata)
+        values
+          (${doc.submission_id}, ${actor.userId}, 'DOCUMENT_REVIEWED',
+           ${doc.verification_status}, ${data.decision}, ${data.note?.trim() || null},
+           jsonb_build_object('documentId', ${data.documentId}))
+      `;
+      return rows[0];
+    });
+    return { document: reviewed };
+  });
