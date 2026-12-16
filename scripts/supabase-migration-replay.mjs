@@ -82,10 +82,10 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-// This workflow replays the reconciled Production ledger, not new feature
-// migrations introduced by the Preview branch. Only manifest-listed files
-// belong to that historical ledger; newer Preview-only migrations are tested
-// by their own isolated Testing DB migration workflow.
+// Manifest-listed files form the reconciled historical Production ledger.
+// A small explicit allowlist of Preview-only feature migrations is replayed
+// afterward in this same disposable local Supabase database; these files are
+// never counted as historical Production migrations.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
 if (
