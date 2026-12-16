@@ -463,6 +463,95 @@ try {
     console.log(`[migration-replay] applied ${name}`);
   }
 
+  // The Legal Reviewer scope migration is a Testing-only migration. Its
+  // bridge_private helpers are created by the Testing workspace baseline,
+  // which is intentionally not part of the Production migration ledger.
+  // Recreate only the helper-function baseline in this disposable local DB;
+  // never create this schema or these helpers in a hosted Production project.
+  if (previewOnlyNames.includes("20261216103000_scope_legal_reviewer_title_reads.sql")) {
+    await client.query(`
+      create schema if not exists bridge_private;
+      revoke all on schema bridge_private from public, anon;
+      grant usage on schema bridge_private to authenticated, service_role;
+
+      create or replace function bridge_private.current_user_id()
+      returns text language sql stable security definer
+      set search_path = pg_catalog, public
+      as $function$
+        select coalesce(
+          (select l.bridge_user_id from public.bridge_loop_identity_links l
+            where l.auth_user_id = (select auth.uid()) limit 1),
+          (select p.user_id from public.bridge_profiles p
+            where p.user_id = (select auth.uid())::text limit 1)
+        );
+      $function$;
+
+      create or replace function bridge_private.current_internal_role()
+      returns text language sql stable security definer
+      set search_path = pg_catalog, public
+      as $function$
+        select p.internal_role from public.bridge_profiles p
+        where p.user_id = bridge_private.current_user_id()
+          and p.email_verified = true limit 1;
+      $function$;
+
+      create or replace function bridge_private.is_staff()
+      returns boolean language sql stable security definer
+      set search_path = pg_catalog, public
+      as $function$
+        select coalesce(bridge_private.current_internal_role() in
+          ('admin','qc_reviewer','legal_reviewer','finance','viewer'), false);
+      $function$;
+
+      create or replace function bridge_private.is_admin()
+      returns boolean language sql stable security definer
+      set search_path = pg_catalog, public
+      as $function$
+        select coalesce(bridge_private.current_internal_role() in
+          ('admin','super_admin'), false);
+      $function$;
+
+      create or replace function bridge_private.can_manage_title(p_title_id text)
+      returns boolean language sql stable security definer
+      set search_path = pg_catalog, public
+      as $function$
+        select exists (
+          select 1 from public.bridge_titles t
+          where t.id = p_title_id and (
+            bridge_private.is_admin()
+            or exists (
+              select 1 from public.bridge_profiles p
+              where p.user_id = bridge_private.current_user_id()
+                and p.email_verified = true
+                and (
+                  (t.owner_user_id = p.user_id
+                    and p.account_type in ('independent_creator','studio'))
+                  or (
+                    t.owner_account_type = 'studio'
+                    and t.owner_organization_id is not null
+                    and exists (
+                      select 1 from public.bridge_organization_memberships m
+                      where m.organization_id = t.owner_organization_id
+                        and m.user_id = p.user_id
+                        and m.status = 'active'
+                    )
+                  )
+                )
+            )
+          )
+        );
+      $function$;
+
+      revoke all on all functions in schema bridge_private from public, anon, authenticated;
+      grant execute on function bridge_private.current_user_id() to authenticated;
+      grant execute on function bridge_private.current_internal_role() to authenticated;
+      grant execute on function bridge_private.is_staff() to authenticated;
+      grant execute on function bridge_private.is_admin() to authenticated;
+      grant execute on function bridge_private.can_manage_title(text) to authenticated;
+    `);
+    console.log("[migration-replay] restored Testing-only bridge_private helper baseline in disposable local DB");
+  }
+
   // Apply explicitly allowlisted Preview-only migrations after the historical
   // Production ledger replay. This validates the new feature migration against
   // the complete recovered schema without changing any hosted database.
