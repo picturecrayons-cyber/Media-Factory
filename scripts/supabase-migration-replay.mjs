@@ -93,6 +93,7 @@ const approvedPreviewOnlyMigrations = new Set([
   "20261215090000_bridge_studio_membership_roles.sql",
   "20261215091000_bridge_studio_media_role_rls.sql",
   "20261215092000_bridge_studio_invitations.sql",
+  "20261215100000_bridge_single_super_admin.sql",
 ]);
 const unexpectedPreviewOnlyNames = previewOnlyNames.filter(
   (name) => !approvedPreviewOnlyMigrations.has(name),
