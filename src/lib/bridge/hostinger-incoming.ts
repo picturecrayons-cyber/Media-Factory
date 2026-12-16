@@ -142,7 +142,7 @@ export function toBridgeBusinessEnquiry(message: HostingerIncomingMailRecord) {
     enquiryType: "OTHER" as const,
     contactName,
     email,
-    companyName: null,
+    companyName: "",
     phone: null,
     country: "Unknown",
     message: leadMessage,
