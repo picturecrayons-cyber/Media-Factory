@@ -70,6 +70,7 @@ export default defineConfig(({ command, isPreview }) => ({
   },
   build: {
     outDir: "dist",
+    sourcemap: false,
     // Keep the production build warning threshold explicit; this does not split chunks.
     chunkSizeWarningLimit: 1000,
     rollupOptions: {
