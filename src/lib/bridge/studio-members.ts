@@ -356,10 +356,15 @@ export const acceptStudioMemberInvite = createServerFn({ method: "POST" })
             updated_at = now()
         where user_id = ${actor.userId} and account_type = 'studio'
       `;
-      await tx`
+      const consumedInvite = await tx<{ id: string }>`
         update bridge_studio_invites set accepted_at = now()
-        where id = ${invite.id}::uuid and accepted_at is null and revoked_at is null
+        where id = ${invite.id}::uuid
+          and accepted_at is null
+          and revoked_at is null
+          and expires_at > now()
+        returning id::text as id
       `;
+      if (!consumedInvite[0]) throw new Error("Studio invitation expired or was already used");
       return { organizationId: invite.organization_id, role: invite.membership_role, inviteId: invite.id };
     });
     await writeAudit({
