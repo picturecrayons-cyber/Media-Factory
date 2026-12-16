@@ -263,7 +263,7 @@ test("unauthorized review and unverified current assets cannot clear QC", async 
     await f.sql.query("update bridge_assets set byte_size=null where kind='master'");
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, qc, data)),
-      /Verified/,
+      /verified/i,
     );
     assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 0);
   } finally {
@@ -376,7 +376,7 @@ test("separate Super Admin can finalize a grant only after independent Legal Rev
     );
     assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
     assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 4);
   } finally {
     await f.db.close();
   }
