@@ -43,8 +43,9 @@ function harness(
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
     exclusivity: "NON_EXCLUSIVE",
-    rights_owner_share_percent: 80,
-    distributor_share_percent: 20,
+    rights_owner_share_percent: commercialTerms.rightsOwnerSharePct,
+    distributor_share_percent: commercialTerms.distributorSharePct,
+    agreement_version: "digital-nonexclusive-tvod-v2",
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
@@ -52,14 +53,18 @@ function harness(
   };
   const verifiedAssets = [
     {
-      asset_version_id: "asset-master-version", kind: "master", verified_object_key: "sealed/master",
-      storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
+      asset_id: "asset-master", asset_version_id: "asset-master-version", kind: "master",
+      asset_s3_key: "sealed/master", version_s3_key: "sealed/master",
+      version_checksum_sha256: "a".repeat(64), version_byte_size: 100, version_processing_state: "PASSED",
+      verified_object_key: "sealed/master", storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "a".repeat(64), byte_size: 100, storage_business_state: "ACTIVE",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
     {
-      asset_version_id: "asset-poster-version", kind: "poster", verified_object_key: "sealed/poster",
-      storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
+      asset_id: "asset-poster", asset_version_id: "asset-poster-version", kind: "poster",
+      asset_s3_key: "sealed/poster", version_s3_key: "sealed/poster",
+      version_checksum_sha256: "b".repeat(64), version_byte_size: 20, version_processing_state: "PASSED",
+      verified_object_key: "sealed/poster", storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "b".repeat(64), byte_size: 20, storage_business_state: "ACTIVE",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
@@ -68,7 +73,7 @@ function harness(
     const query = strings.join("?");
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
-    if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
+    if (query.includes("from bridge_qc_cases")) return [{ id: "qc-1", asset_version_id: "asset-master-version" }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
@@ -221,7 +226,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("TVOD licence accepts negotiated integer shares totaling 100%", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -236,7 +241,10 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 65, distributorSharePct: 35 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 49 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 65.5, distributorSharePct: 34.5 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
@@ -244,9 +252,9 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
     { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 49, exploitationModel: "TVOD", agreementVersion: "digital-nonexclusive-tvod-v2" },
+    { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "FREE", agreementVersion: "digital-nonexclusive-tvod-v2" },
+    { rightsOwnerSharePct: 65, distributorSharePct: 35, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
