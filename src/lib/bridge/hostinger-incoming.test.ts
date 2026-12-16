@@ -4,6 +4,7 @@ import {
   isValidHostingerBearer,
   parseHostingerIncomingPayload,
   readLimitedRequestBody,
+  toBridgeBusinessEnquiry,
 } from "./hostinger-incoming.ts";
 
 const mailbox = "abijithasokan@crayonspictures.com";
@@ -134,5 +135,37 @@ describe("bounded Hostinger webhook body reader", () => {
 
     assert.equal(await readLimitedRequestBody(request, 16), null);
     assert.equal(cancelled, true);
+  });
+});
+
+
+describe("Hostinger-to-Sales CRM mapping", () => {
+  it("creates a bounded lead from sender, subject and preview without storing a full message body", () => {
+    const mail = parseHostingerIncomingPayload({
+      event: "message.received",
+      mailbox,
+      message: {
+        from: "Producer Name <Producer@Example.com>",
+        subject: "Film licensing enquiry",
+        message_id: "mail_123",
+        snippet: "Please share the licensing information for our title.",
+        thread_id: "thread_123",
+      },
+    }, mailbox);
+    const lead = toBridgeBusinessEnquiry(mail);
+
+    assert.deepEqual(lead, {
+      category: "OTHER",
+      enquiryType: "OTHER",
+      contactName: "Producer Name",
+      email: "producer@example.com",
+      companyName: null,
+      phone: null,
+      country: "Unknown",
+      message: "Subject: Film licensing enquiry\\nPreview: Please share the licensing information for our title.\\nHostinger thread: thread_123",
+      source: "hostinger_inbound_email",
+      status: "NEW",
+    });
+    assert.equal(lead.message.includes("full email body"), false);
   });
 });
