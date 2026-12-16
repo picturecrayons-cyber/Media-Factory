@@ -4,6 +4,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { NewSubmissionPanel } from "@/components/bridge/new-submission-panel";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
+import { StudioInvitationDesk } from "@/components/bridge/studio-invitation-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { StudioOperationsDesk } from "@/components/bridge/studio-operations-desk";
 
@@ -59,6 +60,7 @@ function Studio() {
                 <p className="mt-1 text-sm text-muted">Manage existing Studio members with audited role changes, access suspension/reactivation and controlled ownership transfer. Invitations remain disabled.</p>
               </div>
               <StudioMemberDesk actor={actor} />
+              <StudioInvitationDesk actor={actor} />
             </section>
 
             <section id="studio-dit" className="space-y-3">
