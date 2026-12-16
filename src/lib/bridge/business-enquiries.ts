@@ -106,6 +106,7 @@ export const listBusinessEnquiries = createServerFn({ method: "GET" })
         select user_id, display_name, email, internal_role
         from bridge_profiles
         where internal_role is not null and email_verified = true
+          and (${actor.internalRole === "sales"} = false or internal_role = 'sales')
         order by display_name asc
       `,
     ]);
@@ -131,12 +132,15 @@ export const updateBusinessEnquiry = createServerFn({ method: "POST" })
       `;
       if (!current[0]) throw new Error("Enquiry not found");
       if (data.assignedTo) {
-        const assignee = await tx<{ user_id: string }>`
-          select user_id from bridge_profiles
+        const assignee = await tx<{ user_id: string; internal_role: string }>`
+          select user_id, internal_role from bridge_profiles
           where user_id = ${data.assignedTo}
             and internal_role is not null and email_verified = true limit 1
         `;
         if (!assignee[0]) throw new Error("Assignee must be a verified internal Bridge user");
+        if (actor.internalRole === "sales" && assignee[0].internal_role !== "sales") {
+          throw new Error("Sales users may assign leads only to verified Sales colleagues");
+        }
       }
       const updated = await tx`
         update bridge_business_enquiries
