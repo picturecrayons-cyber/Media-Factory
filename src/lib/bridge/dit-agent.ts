@@ -656,7 +656,7 @@ export const createHlsPackageDraft = createServerFn({ method: "POST" })
 
     await sql.transaction(async (tx) => {
       await tx`select id from bridge_titles where id = ${title.id} for update`;
-      const versions = await tx<{ next_version: number }`
+      const versions = await tx<{ next_version: number }>`
         select (coalesce(max(package_version), 0) + 1)::int as next_version
         from bridge_hls_packages where title_id = ${title.id}
       `;
