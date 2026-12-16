@@ -20,7 +20,7 @@ declare
   ledger_key text;
   prior_refunds bigint;
 begin
-  if p_kind not in ('capture', 'refund') or
+  if p_kind is null or p_kind not in ('capture', 'refund') or
      nullif(trim(p_event_id), '') is null or
      nullif(trim(p_payment_id), '') is null or
      p_amount_paise is null or p_amount_paise <= 0 or
