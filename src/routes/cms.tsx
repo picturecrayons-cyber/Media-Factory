@@ -1,5 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
+import { authorizeLoopPublication, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
@@ -27,7 +30,10 @@ function OperationalCms() {
   return <RequireBridge allow="super_admin">{(actor) => <CmsBody actor={actor} />}</RequireBridge>;
 }
 
+const CMS_TITLES_REALTIME_KEY = ["bridge-titles"] as const;
+
 function CmsBody({ actor }: { actor: any }) {
+  useBridgeRealtimeRefresh({ channelName: `cms-titles:${actor.userId}`, queryKey: CMS_TITLES_REALTIME_KEY });
   const search = Route.useSearch() as { tab?: Tab };
   const tab: Tab = tabs.some((item) => item.id === search.tab) ? (search.tab as Tab) : "ingest";
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
@@ -138,13 +144,86 @@ function LicensingDesk({ titles }: { titles: Array<any> }) {
 }
 
 function PublishingDesk({ publications }: { publications: Array<any> }) {
+  const queryClient = useQueryClient();
+  const [preflights, setPreflights] = useState<Record<string, any>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  async function preflight(titleId: string) {
+    setBusyId(titleId);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await runLoopPublicationPreflight({ data: { bridgeTitleId: titleId } });
+      setPreflights((current) => ({ ...current, [titleId]: result }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Publication preflight failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function publish(titleId: string) {
+    const result = preflights[titleId];
+    if (!result?.eligible || !result.request) return;
+    setBusyId(titleId);
+    setError(null);
+    setNotice(null);
+    try {
+      const request = result.request;
+      await authorizeLoopPublication({
+        data: {
+          bridgeTitleId: titleId,
+          destination: "CRAYONS_LOOP",
+          territories: request.territories,
+          languages: request.languages,
+          exploitationModels: request.exploitationModels,
+          windowStart: request.windowStart,
+          windowEnd: request.windowEnd,
+          accessTier: "TVOD",
+        },
+      });
+      setNotice("Bridge authorization committed. Refreshing the Loop publication read-back…");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-titles"] }),
+      ]);
+      setPreflights((current) => ({ ...current, [titleId]: undefined }));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Loop publication authorization failed");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p><h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3><p className="mt-1 text-sm text-muted">Readiness is evaluated from Bridge records; no gate is bypassed here.</p></div><a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open Loop ↗</a></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p><h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3><p className="mt-1 text-sm text-muted">Preflight reads Bridge's authoritative rights, QC, legal and delivery records. Publish is enabled only after every server-side gate passes.</p></div><a href="https://crayonsloop.in/browse" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open Loop catalogue ↗</a></div>
       <div className="mt-5 space-y-3">
-        {publications.map((item) => <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-semibold">{item.name}</h4><p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${item.publication?.published ? "border-emerald-500/30 text-emerald-500" : item.ready ? "border-line text-fg" : "border-amber-500/30 text-amber-500"}`}>{item.publication?.published ? "LIVE" : item.ready ? "READY" : "BLOCKED"}</span></div>{!item.ready && item.blockers?.length ? <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">{item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}</ul> : null}<div className="mt-3"><Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link></div></article>)}
+        {publications.map((item) => {
+          const result = preflights[item.id];
+          return <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0"><h4 className="font-semibold">{item.name}</h4><p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p></div>
+              <span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${item.publication?.published ? "border-emerald-500/30 text-emerald-500" : item.ready ? "border-line text-fg" : "border-amber-500/30 text-amber-500"}`}>{item.publication?.published ? "LIVE" : item.ready ? "READY · PREFLIGHT REQUIRED" : "BLOCKED"}</span>
+            </div>
+            {!item.ready && item.blockers?.length ? <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">{item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}</ul> : null}
+            {result ? <div className="mt-3 border-t border-line pt-3">
+              <p className={`text-xs font-semibold ${result.eligible ? "text-emerald-500" : "text-amber-500"}`}>{result.eligible ? "Server preflight PASS" : "Server preflight BLOCKED"}</p>
+              {!result.eligible && result.reasons?.length ? <ul className="mt-2 space-y-1 text-xs text-muted">{result.reasons.map((reason: string) => <li key={reason}>• {reason}</li>)}</ul> : null}
+            </div> : null}
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void preflight(item.id)}>{busyId === item.id ? "Checking…" : "Run live preflight"}</Button>
+              {result?.eligible && result.request && !item.publication?.published ? <Button type="button" size="sm" disabled={busyId !== null} onClick={() => void publish(item.id)}>{busyId === item.id ? "Publishing…" : "Authorize & publish to Loop"}</Button> : null}
+              <Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link>
+            </div>
+          </article>;
+        })}
         {!publications.length ? <p className="py-6 text-center text-sm text-muted">No publication candidates returned for the three active films.</p> : null}
       </div>
+      {error ? <p role="alert" className="mt-4 text-sm text-accent">{error}</p> : null}
+      {notice ? <p role="status" className="mt-4 text-sm text-muted">{notice}</p> : null}
     </section>
   );
 }
