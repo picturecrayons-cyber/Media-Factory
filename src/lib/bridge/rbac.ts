@@ -174,11 +174,12 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   legal_reviewer: [],
   finance: [],
   admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
-  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
+  // The Global Super Admin is a singleton; no operator may create another one.
+  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
 };
 
 export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean {
-  if (!actor.emailVerified || !actor.internalRole) return false;
+  if (!actor.emailVerified || !actor.internalRole || role === "super_admin") return false;
   return ROLE_GRANTS[actor.internalRole].includes(role);
 }
 
