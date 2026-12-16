@@ -11,6 +11,12 @@ export function isUploadableStatus(status: string) {
   return UPLOADABLE_STATUSES.has(status);
 }
 
+export function validateUploadByteSize(size: number | undefined) {
+  if (size !== undefined && (!Number.isSafeInteger(size) || size <= 0 || size > 200 * 1024 * 1024 * 1024)) {
+    throw new Error("Uploaded file size is outside the permitted range");
+  }
+}
+
 export function isSupportedOttUploadKind(kind: string) {
   return SUPPORTED_OTT_UPLOAD_KINDS.has(kind);
 }
