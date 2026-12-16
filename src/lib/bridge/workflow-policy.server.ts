@@ -37,3 +37,28 @@ export function producerSharePaise(amount: number, sharePct: number) {
   }
   return Number((BigInt(amount) * BigInt(sharePct)) / 100n);
 }
+
+export function summarizeGrantEvidence(records: any[] | null | undefined, documents: any[] = []) {
+  const entries = records ?? [];
+  const agreement = entries.find((entry) => entry.agreementReference?.trim());
+  const ownership = entries.find((entry) => entry.ownershipReference?.trim());
+  const declaration = entries.find((entry) => entry.declarationReference?.trim());
+  const agreementDocument = documents.find((document) =>
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
+    document.status === "VERIFIED" && !document.revoked_at
+  );
+  const ownershipDocument = documents.find((document) =>
+    document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE" &&
+    document.status === "VERIFIED" && !document.revoked_at
+  );
+  const commercialTerms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
+  return {
+    agreementReference: agreement?.agreementReference?.trim() ?? agreementDocument?.document_id ?? "",
+    ownershipReference: ownership?.ownershipReference?.trim() ?? ownershipDocument?.document_id ?? "",
+    declarationReference: declaration?.declarationReference?.trim() ?? "",
+    agreementDocument,
+    ownershipDocument,
+    commercialSummary: formatCommercialSummary(commercialTerms),
+    exploitationModel: commercialTerms?.exploitationModel,
+  };
+}
