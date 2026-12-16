@@ -157,27 +157,6 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       ) as exists
     `;
     const hasClassification = Boolean(classificationColumn[0]?.exists);
-    const titleQuery = `
-      select id, name, status, year
-      from bridge_titles
-      where owner_account_type = 'studio'
-        and (
-          owner_organization_id = ${actor.organizationId}
-          or (
-            owner_organization_id is null
-            and exists (
-              select 1 from bridge_profiles owner_profile
-              where owner_profile.user_id = bridge_titles.owner_user_id
-                and owner_profile.account_type = 'studio'
-                and owner_profile.organization_id = ${actor.organizationId}
-            )
-          )
-        )
-        and submission_type = 'finished_film'
-        and merged_into_title_id is null
-      order by updated_at desc
-      limit 200
-    `;
     const titles = hasClassification
       ? await sql<{ id: string; name: string; status: string; year: number | null }>`
           select id, name, status, year
