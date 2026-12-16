@@ -11,17 +11,12 @@ import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
 const loopLicenseRequestInput = z.object({
   titleId: z.string().min(8),
-  territories: z.array(z.string().trim().min(2).max(32)).length(1),
+  territories: z.array(z.string().trim().min(2).max(32)).min(1).max(50),
   languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
   windowStart: z.string().datetime(),
   windowEnd: z.string().datetime(),
-  exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
   agreementReference: z.string().trim().min(8).max(500),
   ownershipReference: z.string().trim().min(8).max(500),
-}).superRefine((v, ctx) => {
-  if (v.territories[0] !== "WORLDWIDE") ctx.addIssue({ code: "custom", message: "The distribution package requires WORLDWIDE territory" });
-  if (v.exclusivity !== "NON_EXCLUSIVE") ctx.addIssue({ code: "custom", message: "The digital licence is non-exclusive" });
-  if (new Date(v.windowEnd) <= new Date(v.windowStart)) ctx.addIssue({ code: "custom", message: "License end must follow start" });
 });
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
@@ -36,6 +31,9 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseRequestInput>,
 ) {
   data = loopLicenseRequestInput.parse(data);
+  const policy = await loadWorkflowPolicy();
+  policy.validateLoopLicenseRequest(data);
+  const exclusivity = policy.loopLicenseExclusivity();
   // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
   // Draft creation is a licensing operation, not a legal approval action.
   // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
@@ -60,7 +58,7 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
+      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${exclusivity},
       ${JSON.stringify([
         {
           agreementReference: data.agreementReference,
