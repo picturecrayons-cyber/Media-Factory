@@ -255,7 +255,45 @@ const businessProfileSchema = z.object({
   invoiceEmail: z.string().trim().email().max(254).optional().nullable(),
 });
 
-function safeBusinessProfile<T extends Record<string, unknown>>(row: T) {
+type BusinessProfileDbRow = {
+  business_type: "individual" | "sole_proprietorship" | "partnership" | "llp" | "private_limited" | "public_limited" | "other";
+  display_name: string;
+  legal_name: string | null;
+  pan: string | null;
+  gstin: string | null;
+  contact_phone: string | null;
+  website: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  country: string;
+  invoice_email: string | null;
+  verification_status: "UNVERIFIED" | "PENDING_REVIEW" | "VERIFIED" | "REJECTED";
+  updated_at: string | Date;
+};
+
+type BusinessProfileResponse = {
+  businessType: BusinessProfileDbRow["business_type"];
+  displayName: string;
+  legalName: string | null;
+  pan: string | null;
+  gstin: string | null;
+  contactPhone: string | null;
+  website: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string;
+  invoiceEmail: string | null;
+  verificationStatus: BusinessProfileDbRow["verification_status"];
+  updatedAt: string;
+};
+
+function safeBusinessProfile(row: BusinessProfileDbRow): BusinessProfileResponse {
   return {
     businessType: row.business_type,
     displayName: row.display_name,
@@ -272,7 +310,7 @@ function safeBusinessProfile<T extends Record<string, unknown>>(row: T) {
     country: row.country,
     invoiceEmail: row.invoice_email,
     verificationStatus: row.verification_status,
-    updatedAt: row.updated_at,
+    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
   };
 }
 
@@ -285,7 +323,7 @@ export const getMyBusinessProfile = createServerFn({ method: "GET" })
       throw new Error("Business profile is available to Creator and Studio accounts.");
     }
     const sql = await getSql();
-    const rows = await sql<Record<string, unknown>>`
+    const rows = await sql<BusinessProfileDbRow>`
       select business_type, display_name, legal_name, pan, gstin, contact_phone, website,
         address_line1, address_line2, city, state, postal_code, country, invoice_email,
         verification_status, updated_at
@@ -339,7 +377,7 @@ export const saveMyBusinessProfile = createServerFn({ method: "POST" })
     `;
     await writeAudit({ actorUserId: actor.userId, action: "business_profile.updated", entityType: "bridge_business_profile", entityId: actor.userId,
       metadata: { accountType: actor.accountType, businessType: data.businessType, hasGstin: Boolean(gstin), hasPan: Boolean(pan) } });
-    const rows = await sql<Record<string, unknown>>`
+    const rows = await sql<BusinessProfileDbRow>`
       select business_type, display_name, legal_name, pan, gstin, contact_phone, website,
         address_line1, address_line2, city, state, postal_code, country, invoice_email,
         verification_status, updated_at
