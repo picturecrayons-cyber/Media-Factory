@@ -494,9 +494,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         distributor_share_percent: number | string | null;
         approved_rights_model: string; approved_term_type: string;
         approved_third_party_distribution_policy: string; agreement_document_id: string;
+        agreement_version: string;
       }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
           rights_owner_share_percent,distributor_share_percent,approved_rights_model,
-          approved_term_type,approved_third_party_distribution_policy,agreement_document_id
+          approved_term_type,approved_third_party_distribution_policy,agreement_document_id,agreement_version
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
