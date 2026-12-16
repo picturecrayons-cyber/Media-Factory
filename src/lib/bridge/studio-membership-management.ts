@@ -19,7 +19,7 @@ async function requireStudioManager(userId: string) {
   return actor;
 }
 
-async function lockAndAuthorizeManager(tx: Awaited<ReturnType<typeof getSql>>, actor: Awaited<ReturnType<typeof requireStudioManager>>) {
+async function lockAndAuthorizeManager(tx: Awaited<ReturnType<typeof getSql>>, actor: Awaited<ReturnType<typeof requireStudioManager>>, requiredPermission = "studio.members.manage_operational") {
   const organizations = await tx<{ id: string }>`select id from bridge_organizations where id = ${actor.organizationId}::uuid and status = 'active' for update`;
   if (!organizations[0]) throw new Error("Active Studio organization required");
   const rows = await tx<{ membership_role: string }>`
@@ -30,6 +30,12 @@ async function lockAndAuthorizeManager(tx: Awaited<ReturnType<typeof getSql>>, a
   `;
   const role = rows[0]?.membership_role;
   if (role !== "owner" && role !== "admin") throw new Error("Active Studio owner/admin membership required");
+  if (role === "admin") {
+    const grants = await tx<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+      where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+        and permission_key = ${requiredPermission} and revoked_at is null limit 1`;
+    if (!grants[0]) throw new Error("Studio Admin has not been granted this permission by the Studio Owner");
+  }
   return role;
 }
 
@@ -217,6 +223,61 @@ export const transferStudioOwnership = createServerFn({ method: "POST" })
         entityType: "bridge_organization",
         entityId: actor.organizationId,
         metadata: { organizationId: actor.organizationId, previousOwnerUserId: actor.userId, newOwnerUserId: data.targetUserId, reason: data.reason, explicitConfirmation: true },
+      }, tx);
+      return { ok: true };
+    });
+  });
+
+
+const adminPermissionSchema = z.enum([
+  "studio.members.manage_operational",
+  "studio.invitations.manage_operational",
+  "studio.production.assign",
+  "studio.dit.assign",
+]);
+const adminPermissionInput = z.object({
+  targetUserId: targetSchema,
+  permission: adminPermissionSchema,
+  enabled: z.boolean(),
+  reason: reasonSchema,
+  confirmation: z.literal("CONFIRM ADMIN PERMISSION CHANGE"),
+});
+
+export const setStudioAdminPermission = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(adminPermissionInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireStudioManager(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const role = await lockAndAuthorizeManager(tx, actor);
+      if (role !== "owner") throw new Error("Only the Studio Owner can grant or revoke Studio Admin permissions");
+      const targets = await tx<{ membership_role: string; status: string; account_type: string; internal_role: string | null; email_verified: boolean }>`select m.membership_role, m.status, p.account_type, p.internal_role, p.email_verified
+        from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
+        where m.organization_id = ${actor.organizationId}::uuid and m.user_id = ${data.targetUserId}
+        for update of m, p`;
+      const target = targets[0];
+      if (!target || target.membership_role !== "admin" || target.status !== "active" ||
+          target.account_type !== "studio" || target.internal_role !== null || !target.email_verified) {
+        throw new Error("Permissions can be granted only to a verified, active Studio Admin in this organization");
+      }
+      if (data.enabled) {
+        await tx`insert into bridge_studio_admin_permissions
+          (organization_id, user_id, permission_key, granted_by, granted_at, revoked_at)
+          values (${actor.organizationId}::uuid, ${data.targetUserId}, ${data.permission}, ${actor.userId}, now(), null)
+          on conflict (organization_id, user_id, permission_key) do update
+          set granted_by = excluded.granted_by, granted_at = now(), revoked_at = null`;
+      } else {
+        await tx`update bridge_studio_admin_permissions set revoked_at = now()
+          where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+            and permission_key = ${data.permission} and revoked_at is null`;
+      }
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: data.enabled ? "studio.admin_permission.granted" : "studio.admin_permission.revoked",
+        entityType: "bridge_studio_admin_permission",
+        entityId: data.targetUserId,
+        metadata: { organizationId: actor.organizationId, permission: data.permission, reason: data.reason },
       }, tx);
       return { ok: true };
     });
