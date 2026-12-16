@@ -23,7 +23,7 @@ describe("Bridge canonical origin", () => {
     assert.equal(resolveBridgeConfiguredOrigin(undefined, PREVIEW), PREVIEW);
   });
   it("rejects retired, invalid and unapproved origins", () => {
-    for (const origin of ["https://bridge.streamvista.in","https://foo.streamvista.in","https://preview.example.com","javascript:alert(1)"]) {
+    for (const origin of ["https://bridge.streamvista.in","https://foo.streamvista.in","https://preview.example.com","javascript:alert(1)","http://localhost:3000"]) {
       assert.equal(resolveBridgeCanonicalOrigin(origin), BRIDGE_CANONICAL_ORIGIN);
     }
     assert.equal(isRetiredBridgeOrigin("https://bridge.streamvista.in"), true);
