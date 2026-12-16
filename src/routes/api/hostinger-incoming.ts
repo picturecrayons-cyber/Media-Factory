@@ -162,7 +162,7 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
                 ? `Preview: ${message.preview}`
                 : "No preview is available; open the original message in Hostinger.",
               message.threadId ? `Hostinger thread: ${message.threadId}` : "",
-            ].filter(Boolean).join("\\n").slice(0, 3000);
+            ].filter(Boolean).join("\n").slice(0, 3000);
 
             await tx`
               insert into public.bridge_business_enquiries (
