@@ -437,7 +437,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
           where l.title_id=${data.titleId}
             and (
               (${canReadCreatorLicense} and l.owner_user_id=${actor.userId})
-              or ${canReadStudioLicense} and l.owner_organization_id=${actor.organizationId}::uuid
+              or ${canReadStudioLicense}
               or ${canReadInternalLicense}
             )
           order by l.created_at desc limit 10`
