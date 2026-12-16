@@ -47,7 +47,15 @@ create index if not exists bridge_public_catalog_publications_live_idx
 alter table public.bridge_public_catalog_publications enable row level security;
 alter table public.bridge_public_catalog_publications force row level security;
 revoke all on table public.bridge_public_catalog_publications from public, anon, authenticated;
+grant select (title_id, platform, status, is_published, published_at)
+  on table public.bridge_public_catalog_publications to anon, authenticated;
 grant select, insert, update on table public.bridge_public_catalog_publications to service_role;
+
+drop policy if exists bridge_public_catalog_published_read on public.bridge_public_catalog_publications;
+create policy bridge_public_catalog_published_read
+  on public.bridge_public_catalog_publications
+  for select to anon, authenticated
+  using (platform = 'bridge' and status = 'PUBLISHED' and is_published = true);
 
 create table if not exists public.bridge_public_catalog_publication_events (
   id uuid primary key default gen_random_uuid(),
@@ -67,11 +75,37 @@ alter table public.bridge_public_catalog_publication_events force row level secu
 revoke all on table public.bridge_public_catalog_publication_events from public, anon, authenticated;
 grant select, insert on table public.bridge_public_catalog_publication_events to service_role;
 
--- The view is deliberately owner-executed: the owner can read the private registry
--- while anon/authenticated receive only this explicitly projected, filtered DTO.
+-- Public access is granted through column-limited base-table privileges and
+-- row-level policies. The view runs as the invoking role, so RLS remains active.
 -- No raw storage keys, document URLs, QC notes, pricing, deal terms or owner IDs are selected.
+revoke all on table public.bridge_titles from public, anon;
+grant select (
+  id, slug, name, name_ml, synopsis, language, year, runtime_minutes, content_type, genres,
+  status, record_classification, is_internal_test, archived_at, merged_into_title_id
+) on table public.bridge_titles to anon;
+
+drop policy if exists bridge_public_published_title_read on public.bridge_titles;
+create policy bridge_public_published_title_read
+  on public.bridge_titles
+  for select to anon, authenticated
+  using (
+    status in ('LIVE_FOR_BUYERS', 'IN_NEGOTIATION', 'LICENSED', 'DELIVERED')
+    and record_classification = 'PRODUCTION'
+    and is_internal_test = false
+    and archived_at is null
+    and merged_into_title_id is null
+    and exists (
+      select 1
+      from public.bridge_public_catalog_publications p
+      where p.title_id = bridge_titles.id
+        and p.platform = 'bridge'
+        and p.status = 'PUBLISHED'
+        and p.is_published = true
+    )
+  );
+
 create or replace view public.public_bridge_titles_view
-with (security_barrier = true, security_invoker = false)
+with (security_barrier = true, security_invoker = true)
 as
 select
   t.id,
@@ -97,7 +131,6 @@ where p.platform = 'bridge'
   and t.archived_at is null
   and t.merged_into_title_id is null;
 
-revoke all on table public.bridge_titles from public, anon;
 revoke all on table public.bridge_assets from public, anon;
 revoke all on table public.bridge_deals from public, anon;
 revoke all on table public.bridge_rights_grants from public, anon;
