@@ -88,8 +88,8 @@ export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" }
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const rows = await sql<{ object_key: string; owner_user_id: string; submission_id: string }>`
-      select d.object_key, d.owner_user_id, d.submission_id
+    const rows = await sql<{ object_key: string; owner_user_id: string; owner_organization_id: string | null; submission_id: string }>`
+      select d.object_key, d.owner_user_id, t.owner_organization_id, d.submission_id
       from bridge_network_submission_documents d
       join bridge_story_concept_submissions s on s.id = d.submission_id
       join bridge_titles t on t.id = s.title_id
@@ -99,7 +99,7 @@ export const getNetworkSubmissionPdfDownload = createServerFn({ method: "POST" }
     const doc = rows[0];
     if (!doc) throw new Error("Document not found");
     const isOwner = doc.owner_user_id === actor.userId;
-    const isStudioMember = actor.accountType === "studio" && !actor.internalRole && Boolean(actor.organizationId);
+    const isStudioMember = actor.accountType === "studio" && !actor.internalRole && Boolean(actor.organizationId) && actor.organizationId === doc.owner_organization_id;
     if (!isOwner && !isStudioMember && actor.internalRole !== "super_admin") throw new Error("Forbidden");
     const { signDownload } = await import("./oci-object-storage.server");
     const signed = await signDownload({ key: doc.object_key, expiresIn: 120 });
