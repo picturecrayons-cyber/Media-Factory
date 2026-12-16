@@ -267,7 +267,25 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
+    const qcCurrentAssetsMatch = Boolean(
+      qcFindings[0]?.status === "PASSED" &&
+      qcFindings[0]?.reviewer_findings?.[0]?.masterKey &&
+      qcFindings[0]?.reviewer_findings?.[0]?.masterKey === title.masterKey &&
+      qcFindings[0]?.reviewer_findings?.[0]?.posterKey &&
+      qcFindings[0]?.reviewer_findings?.[0]?.posterKey === title.posterKey
+    );
+    const legalReady = ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
+    const rightsReady = Boolean(
+      legal[0]?.status === "APPROVED" &&
+      grants.some((grant) => grant.status === "VALID" && new Date(grant.window_end).getTime() > Date.now())
+    );
     return {
+      readiness: {
+        qcReady: qcCurrentAssetsMatch,
+        legalReady,
+        rightsReady,
+        packageReady: qcCurrentAssetsMatch && legalReady,
+      },
       owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
         ...row,
@@ -287,7 +305,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         legal_reviewed_at: document.legal_reviewed_at ? safeIsoDate(document.legal_reviewed_at) : null,
       })),
       qc: canReadQc && qcFindings[0]
-        ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
+        ? {
+            status: qcFindings[0].status,
+            reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString(),
+            currentAssetsMatch: qcCurrentAssetsMatch,
+            reviewer_findings: qcFindings[0].reviewer_findings.map((finding) => ({ note: finding.note })),
+          }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
