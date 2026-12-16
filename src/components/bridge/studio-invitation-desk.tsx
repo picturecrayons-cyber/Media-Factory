@@ -22,7 +22,7 @@ export function StudioInvitationDesk({ actor }: { actor: BridgeActor }) {
     retry: false,
   });
   const currentMember = membersQuery.data?.members.find((member) => member.userId === actor.userId);
-  const canManage = currentMember?.membershipRole === "owner" || currentMember?.membershipRole === "admin";
+  const canManage = currentMember?.membershipRole === "owner" || (currentMember?.membershipRole === "admin" && Boolean(currentMember.adminPermissions.includes("studio.invitations.manage_operational")));
   const isOwner = currentMember?.membershipRole === "owner";
   const query = useQuery({
     queryKey: ["bridge-studio-invitations", actor.organizationId],
