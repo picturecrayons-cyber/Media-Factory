@@ -33,11 +33,11 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
     independent_creator: [
       { to: "/creator", label: "Creator Home" },
-      { to: "/creator/titles", label: "My Titles" },
-      { to: "/creator/add-title", label: "Add Title" },
-      { to: "/creator/assets", label: "Assets & Review" },
-      { to: "/creator/activity", label: "Activity" },
-      { to: "/creator/statements", label: "Statements" },
+      { to: "/creator#my-titles", label: "My Titles" },
+      { to: "/creator#add-title", label: "Add Title" },
+      { to: "/creator#assets-review", label: "Assets & Review" },
+      { to: "/creator#activity", label: "Activity" },
+      { to: "/creator#statements", label: "Statements" },
     ],
     studio: [
       { to: "/studio", label: "Studio Home" },
