@@ -60,6 +60,7 @@ function CmsBody({ actor }: { actor: any }) {
               <p className="mt-2 text-sm text-muted">Manage the three active film masters across ingest, rights and Loop delivery.</p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Link to="/cms" search={{ tab: "publishing" }}><Button variant="outline">Loop Preview</Button></Link>
               <Link to="/workspace"><Button variant="outline">Title workspaces ↗</Button></Link>
               <a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer"><Button>Open Crayons Loop ↗</Button></a>
             </div>
@@ -139,12 +140,109 @@ function LicensingDesk({ titles }: { titles: Array<any> }) {
 
 function PublishingDesk({ publications }: { publications: Array<any> }) {
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p><h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3><p className="mt-1 text-sm text-muted">Readiness is evaluated from Bridge records; no gate is bypassed here.</p></div><a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open Loop ↗</a></div>
-      <div className="mt-5 space-y-3">
-        {publications.map((item) => <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-semibold">{item.name}</h4><p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${item.publication?.published ? "border-emerald-500/30 text-emerald-500" : item.ready ? "border-line text-fg" : "border-amber-500/30 text-amber-500"}`}>{item.publication?.published ? "LIVE" : item.ready ? "READY" : "BLOCKED"}</span></div>{!item.ready && item.blockers?.length ? <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">{item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}</ul> : null}<div className="mt-3"><Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link></div></article>)}
-        {!publications.length ? <p className="py-6 text-center text-sm text-muted">No publication candidates returned for the three active films.</p> : null}
-      </div>
-    </section>
+    <div className="space-y-5">
+      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p>
+            <h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3>
+            <p className="mt-1 text-sm text-muted">Review Bridge readiness before a separate destination authorization. Previewing never publishes a title.</p>
+          </div>
+          <a href="https://crayonsloop.in/browse" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open public Loop ↗</a>
+        </div>
+        <div className="mt-5 space-y-3">
+          {publications.map((item) => {
+            const pub = item.publication;
+            const revoked = pub?.authorizationStatus === "REVOKED" || Boolean(pub?.revokedAt);
+            const live = Boolean(pub?.published && pub?.listed && !revoked);
+            const state = revoked
+              ? "REVOKED · NEW APPROVAL REQUIRED"
+              : live
+                ? "LIVE ON LOOP"
+                : item.ready
+                  ? "READY FOR AUTHORIZATION"
+                  : "NOT READY";
+            return (
+              <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="font-semibold">{item.name}</h4>
+                    <p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p>
+                  </div>
+                  <span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${live ? "border-emerald-500/30 text-emerald-500" : revoked ? "border-red-500/30 text-red-500" : "border-amber-500/30 text-amber-500"}`}>{state}</span>
+                </div>
+                {revoked ? (
+                  <p className="mt-3 rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-500">
+                    This authorization was revoked. A future publication window or ordinary reauthorization cannot restore it.
+                  </p>
+                ) : null}
+                {!item.ready && item.blockers?.length ? (
+                  <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">
+                    {item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}
+                  </ul>
+                ) : null}
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link>
+                  {live ? (
+                    <a href="https://crayonsloop.in/browse" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">View public catalogue ↗</a>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
+          {!publications.length ? <p className="py-6 text-center text-sm text-muted">No publication candidates returned for the three active films.</p> : null}
+        </div>
+      </section>
+
+      <section id="loop-private-preview" className="overflow-hidden rounded-2xl border border-line bg-[#101116] p-5 text-white sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-white/55">Crayons Loop · Private preview</p>
+            <h3 className="mt-1 font-display text-2xl font-semibold">Your catalogue, before release</h3>
+            <p className="mt-1 max-w-2xl text-sm text-white/65">A private layout preview of the three Bridge film records. These cards are not exposed to Loop viewers and do not create catalogue entries.</p>
+          </div>
+          <span className="rounded-full border border-white/20 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white/70">Preview only</span>
+        </div>
+        <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {publications.map((item) => {
+            const pub = item.publication;
+            const revoked = pub?.authorizationStatus === "REVOKED" || Boolean(pub?.revokedAt);
+            const live = Boolean(pub?.published && pub?.listed && !revoked);
+            return (
+              <article key={item.id} className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+                <div className="relative flex aspect-[4/5] items-end overflow-hidden bg-gradient-to-br from-white/15 via-white/[0.04] to-black p-4">
+                  <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10 blur-3xl" />
+                  <div className="relative">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/55">Crayons Loop · Film</p>
+                    <p className="mt-2 font-display text-2xl font-semibold leading-tight">{item.name}</p>
+                  </div>
+                  <span className="absolute right-3 top-3 rounded-full border border-white/20 bg-black/30 px-2.5 py-1 text-[9px] font-bold uppercase tracking-wider text-white/80">
+                    {live ? "Published" : revoked ? "Revoked" : "Private"}
+                  </span>
+                </div>
+                <div className="space-y-3 p-4">
+                  <div>
+                    <h4 className="font-semibold">{item.name}</h4>
+                    <p className="mt-1 text-xs text-white/55">{item.language} · {live ? "Available in public catalogue" : "Not available to viewers"}</p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-white/55">{revoked ? "Authorization revoked" : live ? "Loop listing active" : "Bridge review required"}</span>
+                    {live ? (
+                      <a href="https://crayonsloop.in/browse" target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-white underline underline-offset-4">View ↗</a>
+                    ) : (
+                      <span aria-disabled="true" className="cursor-not-allowed rounded-full border border-white/15 px-3 py-1.5 text-xs text-white/35">Watch unavailable</span>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+          <p className="max-w-xl text-xs leading-relaxed text-white/55">Artwork, playback and viewer actions remain hidden until their verified delivery assets and publication authorization are active.</p>
+          <Link to="/internal" className="inline-flex items-center rounded-full bg-white px-4 py-2 text-xs font-bold text-black hover:bg-white/90">Open Distribution Desk →</Link>
+        </div>
+      </section>
+    </div>
   );
 }
