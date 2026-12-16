@@ -165,7 +165,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  // A VALID lifecycle label is not sufficient for Loop publication. The current
+  // workflow DTO does not expose independently verified reviewer identities or
+  // a separate Global Super Admin final-approval record, so fail closed here.
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -314,7 +316,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       <div key={String(label)} className="rounded-lg bg-elevated p-3">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs text-muted">{label}</span>
-                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
+                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : "Recorded · reviewer identity not verified"}</span>
                         </div>
                         <p className="mt-1 break-words text-sm font-medium">{value}</p>
                         <p className="mt-1 text-xs text-muted">Source: {source}</p>
@@ -352,6 +354,19 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 </section>
               ) : null}
 
+              <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="target-commercial-model">
+                <div>
+                  <h3 id="target-commercial-model" className="font-semibold">Target Commercial Model · Pranayam 1947 (Telugu)</h3>
+                  <p className="mt-1 text-xs text-muted">Founder instruction received for the proposed commercial model. This instruction is not documentary proof of distribution rights, an executed agreement, or a grant-level approval.</p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg bg-elevated p-3"><p className="text-xs text-muted">Rights holder</p><p className="text-lg font-semibold">80%</p></div>
+                  <div className="rounded-lg bg-elevated p-3"><p className="text-xs text-muted">Loop / distributor</p><p className="text-lg font-semibold">20%</p></div>
+                  <div className="rounded-lg bg-elevated p-3"><p className="text-xs text-muted">Exploitation</p><p className="text-lg font-semibold">TVOD · paid rentals</p></div>
+                </div>
+                <p className="text-sm font-semibold text-amber-700">PENDING — NOT VERIFIED / NOT AUTHORISED FOR DISTRIBUTION</p>
+                <p className="text-xs text-muted">Target terms only. The selected 79:21 Malayalam grant and its historical evidence remain unchanged. Do not apply these target terms to that grant. Telugu-specific executed agreement, verified ownership chain, owner acceptance, independent Legal approval and separate verified Global Super Admin final approval are still required.</p>
+              </section>
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
@@ -455,13 +470,24 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
+                            const acceptedAgreement = Boolean(
+                              evidence.agreementDocument?.legal_review_decision === "ACCEPTED_AS_EVIDENCE",
+                            );
+                            const acceptedOwnership = Boolean(
+                              evidence.ownershipDocument?.legal_review_decision === "ACCEPTED_AS_EVIDENCE",
+                            );
+                            const titleLicenseForGrant = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
-                              ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Ownership-chain document verified and legally accepted", acceptedOwnership],
+                              ["Executed agreement verified and legally accepted", acceptedAgreement],
+                              ["NON-EXCLUSIVE term supported by accepted agreement", selectedGrant.exclusivity === "NON_EXCLUSIVE" && acceptedAgreement],
+                              ["Rights-holder 80% / Loop 20% · TVOD supported by accepted agreement", validSplit && acceptedAgreement],
+                              ["Territory, language and validity window supported by accepted agreement", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow && acceptedAgreement],
+                              ["Title owner acceptance recorded for this exact grant", Boolean(titleLicenseForGrant?.status === "OWNER_ACCEPTED" && titleLicenseForGrant.owner_accepted_at)],
+                              ["Independent Legal Reviewer approval verified", false],
+                              ["Verified Global Super Admin final approval verified", false],
                             ] as const;
                             return (
                               <>
@@ -483,7 +509,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
-                                    ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
+                                    ? "Recorded fields do not equal approval. Independent Legal review and verified Global Super Admin final approval remain separate mandatory gates."
                                     : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
                                 </p>
                               </>
@@ -562,24 +588,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
-                    authorizeLoopPublication({
-                      data: {
-                        bridgeTitleId: title.id,
-                        destination: "CRAYONS_LOOP",
-                        territories: valid.territories,
-                        languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
-                        windowStart: valid.window_start,
-                        windowEnd: valid.window_end,
-                        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                      },
-                    }),
-                  )
-                : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
+              <p role="status">
+                Blocked: publication remains unavailable until the workflow provides independently
+                verified rights evidence, an approved unexpired Loop license, independent Legal
+                clearance and separate Global Super Admin final approval.
+              </p>
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>

@@ -36,6 +36,7 @@ function RightsReadySubmission() {
   const [screenerMode, setScreenerMode] = useState<"NONE" | "PRIVATE_BRIDGE" | "SECURE_EXTERNAL">("PRIVATE_BRIDGE");
   const [screenerUrl, setScreenerUrl] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [requestId] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +53,7 @@ function RightsReadySubmission() {
     try {
       const result = await createRightsReadySubmission({
         data: {
+          requestId,
           name,
           synopsis,
           contentType: contentType === "Series" ? "SERIES" : contentType === "Short" ? "SHORT" : contentType === "Vertical drama" ? "OTHER" : "FEATURE",
@@ -75,7 +77,8 @@ function RightsReadySubmission() {
       });
       void navigate({ to: "/title/$id", params: { id: result.titleId } });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not submit title");
+      console.error("[bridge-submit] submission attempt failed", { requestId, error: err });
+      setError("Submission was not confirmed. Keep this page open and retry; Bridge will safely check this same request before creating another title.");
     } finally {
       setBusy(false);
     }

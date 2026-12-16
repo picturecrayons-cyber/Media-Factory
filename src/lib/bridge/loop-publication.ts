@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { assertPublicationCanReauthorize, effectiveDistributionStatus, requiresJananamTvodTerms } from "./workflow-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -199,14 +200,14 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
+  if (requiresJananamTvodTerms(titleId) && (
     !commercialTerms ||
     commercialTerms.rightsOwnerSharePct !== 80 ||
     commercialTerms.distributorSharePct !== 20 ||
     commercialTerms.exploitationModel !== "TVOD" ||
     commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  ))
+    reasons.push("Jananam 1947 Pranayam Thudarunnu requires its title-specific 80% rights-holder / 20% Crayons Loop TVOD terms.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -305,6 +306,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       authorization_status: string | null;
       window_start: string | Date | null;
       window_end: string | Date | null;
+      revoked_at: string | Date | null;
       territories: string[] | null;
       languages: string[] | null;
       exploitation_models: string[] | null;
@@ -321,7 +323,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     }>`
       select b.id, b.slug, b.name, b.status, b.language, b.master_key, b.poster_key,
              b.synopsis, b.year, b.runtime_minutes,
-             p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
+             p.loop_title_id, p.authorization_status, p.window_start, p.window_end, p.revoked_at,
              p.territories, p.languages, p.exploitation_models,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              exists(
@@ -367,10 +369,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
+        const commercialTermsValid = !requiresJananamTvodTerms(r.id) || (
+          commercialTerms?.rightsOwnerSharePct === 80 &&
           commercialTerms?.distributorSharePct === 20 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1"
+        );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -384,10 +388,11 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           new Date(r.window_start).getTime() <= Date.now() &&
           new Date(r.window_end).getTime() > Date.now(),
         );
-        const effectiveAuthorizationStatus =
-          publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
-            ? "EXPIRED"
-            : (r.authorization_status?.toUpperCase() || "PENDING");
+        const effectiveAuthorizationStatus = effectiveDistributionStatus(
+          r.authorization_status,
+          r.revoked_at,
+          r.window_end,
+        );
         const isReady =
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
@@ -412,7 +417,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (requiresJananamTvodTerms(r.id) && !commercialTermsValid)
+          blockers.push("Jananam 1947 Pranayam Thudarunnu requires its title-specific 80% rights holder / 20% Loop TVOD terms");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -451,9 +457,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 exploitationModels: r.exploitation_models || ["SVOD"],
                 windowStart: iso(r.window_start),
                 windowEnd: iso(r.window_end),
-                loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
-                listed: Boolean(r.listed) && !publicationWindowEnded,
-                published: Boolean(r.published) && !publicationWindowEnded,
+                revokedAt: iso(r.revoked_at),
+                loopStatus: r.revoked_at
+                  ? "revoked"
+                  : publicationWindowEnded && r.published
+                    ? "expired"
+                    : r.loop_status,
+                listed: Boolean(r.listed) && !publicationWindowEnded && !r.revoked_at,
+                published: Boolean(r.published) && !publicationWindowEnded && !r.revoked_at,
                 playbackPath: r.playback_path,
               }
             : null,
@@ -550,7 +561,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
         Number(preflight.commercialTerms?.distributorSharePct) !== 20
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Distribution Authorization Blocked: Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
@@ -597,6 +608,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
         throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
       }
+      const [priorAuthorization] = await sql<{
+        authorization_status: string | null;
+        revoked_at: string | Date | null;
+      }>`select authorization_status, revoked_at from bridge_loop_publications
+        where bridge_title_id=${title.id} limit 1 for update`;
+      assertPublicationCanReauthorize(priorAuthorization?.authorization_status, priorAuthorization?.revoked_at);
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 

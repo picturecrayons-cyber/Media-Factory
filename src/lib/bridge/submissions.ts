@@ -9,6 +9,7 @@ import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 
 const submissionSchema = z.object({
+  requestId: z.string().uuid(),
   name: z.string().trim().min(1).max(160),
   synopsis: z.string().trim().min(1).max(4000),
   contentType: z.enum(["FEATURE", "SERIES", "SHORT", "DOCUMENTARY", "OTHER"]),
@@ -62,77 +63,96 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     }
     assertPermission(actor, "title.create");
 
-    const id = randomBytes(16).toString("hex");
-    const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
     const sql = await getSql();
 
-    await sql`
-      insert into bridge_titles (
-        id, slug, name, original_title, owner_user_id, owner_account_type, owner_organization_id, status,
-        synopsis, long_synopsis, language, original_language, year, runtime_minutes,
-        content_type, country_of_origin, release_date
-      ) values (
-        ${id}, ${slug}, ${data.name}, ${data.name}, ${actor.userId}, ${actor.accountType},
-        ${actor.accountType === "studio" ? actor.organizationId ?? null : null}, 'DRAFT',
-        ${data.synopsis}, ${data.synopsis}, ${data.originalLanguage}, ${data.originalLanguage},
-        ${data.releaseYear}, ${data.runtimeMinutes}, ${data.contentType}, ${data.countryOfOrigin},
-        make_date(${data.releaseYear}, 1, 1)
-      )
-    `;
+    // The client retains one UUID for this submission attempt. The transaction
+    // lock serializes retries; the audit row is the durable idempotency record.
+    return await sql.transaction(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${`bridge-submit:${actor.userId}:${data.requestId}`}))`;
+      const prior = await tx<{ title_id: string }>`
+        select entity_id::text as title_id
+        from bridge_audit_logs
+        where actor_user_id = ${actor.userId}
+          and action = 'title.rights_ready_submission.create'
+          and metadata->>'requestId' = ${data.requestId}
+        limit 1
+      `;
+      if (prior[0]?.title_id) {
+        return { titleId: prior[0].title_id, status: "DRAFT" as const };
+      }
 
-    const rightsRows = await sql<{ id: string }>`
-      insert into bridge_rights_grants (
-        title_id, grant_type, territories, languages, media, window_start, window_end,
-        exclusivity, evidence, status, created_by
-      ) values (
-        ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
-        ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
-        ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
-        ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
-        'DRAFT', ${actor.userId}
-      )
-      returning id::text
-    `;
+      const id = randomBytes(16).toString("hex");
+      const slug = `${data.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "title"}-${id.slice(0, 6)}`;
 
-    await sql`
-      insert into bridge_legal_cases (title_id, status, evidence)
-      values (
-        ${id}, 'PENDING',
-        ${JSON.stringify([{
-          authorityType: data.authorityType,
-          evidenceType: data.authorizationEvidenceType,
-          authorizationConfirmed: data.authorizationConfirmed,
-          status: "PENDING_EVIDENCE_REVIEW"
-        }])}::jsonb
-      )
-    `;
+      await tx`
+        insert into bridge_titles (
+          id, slug, name, original_title, owner_user_id, owner_account_type, owner_organization_id, status,
+          synopsis, long_synopsis, language, original_language, year, runtime_minutes,
+          content_type, country_of_origin, release_date
+        ) values (
+          ${id}, ${slug}, ${data.name}, ${data.name}, ${actor.userId}, ${actor.accountType},
+          ${actor.accountType === "studio" ? actor.organizationId ?? null : null}, 'DRAFT',
+          ${data.synopsis}, ${data.synopsis}, ${data.originalLanguage}, ${data.originalLanguage},
+          ${data.releaseYear}, ${data.runtimeMinutes}, ${data.contentType}, ${data.countryOfOrigin},
+          make_date(${data.releaseYear}, 1, 1)
+        )
+      `;
 
-    await sql`
-      insert into bridge_title_submission_intake (
-        title_id, authority_type, authorization_evidence_type, authorization_confirmed,
-        buyer_channels, screener_mode, screener_url
-      ) values (
-        ${id}, ${data.authorityType}, ${data.authorizationEvidenceType}, ${data.authorizationConfirmed},
-        ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}
-      )
-    `;
+      const rightsRows = await tx<{ id: string }>`
+        insert into bridge_rights_grants (
+          title_id, grant_type, territories, languages, media, window_start, window_end,
+          exclusivity, evidence, status, created_by
+        ) values (
+          ${id}, 'DISTRIBUTION', ${JSON.stringify(data.territories)}::jsonb,
+          ${JSON.stringify(data.rightsLanguages)}::jsonb, ${JSON.stringify(data.exploitation)}::jsonb,
+          ${data.windowStart}, ${data.windowEnd}, ${data.exclusivity},
+          ${JSON.stringify([{ type: data.authorizationEvidenceType, status: "PENDING_REVIEW" }])}::jsonb,
+          'DRAFT', ${actor.userId}
+        )
+        returning id::text
+      `;
 
-    await sql`
-      insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
-      values (${id}, null, 'DRAFT', ${actor.userId}, 'rights-ready public submission')
-    `;
+      await tx`
+        insert into bridge_legal_cases (title_id, status, evidence)
+        values (
+          ${id}, 'PENDING',
+          ${JSON.stringify([{
+            authorityType: data.authorityType,
+            evidenceType: data.authorizationEvidenceType,
+            authorizationConfirmed: data.authorizationConfirmed,
+            status: "PENDING_EVIDENCE_REVIEW"
+          }])}::jsonb
+        )
+      `;
 
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "title.rights_ready_submission.create",
-      entityType: "bridge_title",
-      entityId: id,
-      metadata: {
-        rightsGrantId: rightsRows[0]?.id ?? null,
-        screenerMode: data.screenerMode,
-        buyerChannels: data.buyerChannels,
-      },
+      await tx`
+        insert into bridge_title_submission_intake (
+          title_id, authority_type, authorization_evidence_type, authorization_confirmed,
+          buyer_channels, screener_mode, screener_url
+        ) values (
+          ${id}, ${data.authorityType}, ${data.authorizationEvidenceType}, ${data.authorizationConfirmed},
+          ${JSON.stringify(data.buyerChannels)}::jsonb, ${data.screenerMode}, ${data.screenerUrl ?? null}
+        )
+      `;
+
+      await tx`
+        insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
+        values (${id}, null, 'DRAFT', ${actor.userId}, 'rights-ready public submission')
+      `;
+
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "title.rights_ready_submission.create",
+        entityType: "bridge_title",
+        entityId: id,
+        metadata: {
+          requestId: data.requestId,
+          rightsGrantId: rightsRows[0]?.id ?? null,
+          screenerMode: data.screenerMode,
+          buyerChannels: data.buyerChannels,
+        },
+      }, tx);
+
+      return { titleId: id, status: "DRAFT" as const };
     });
-
-    return { titleId: id, status: "DRAFT" as const };
   });
