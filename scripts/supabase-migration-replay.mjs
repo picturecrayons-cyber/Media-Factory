@@ -17,7 +17,7 @@ const { Pool } = pg;
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
-const EXPECTED_MIGRATIONS = 71;
+const EXPECTED_MIGRATIONS = 106;
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -51,14 +51,24 @@ if (
 }
 
 const CANDIDATE_MIGRATIONS = new Set([
-  "20261209123000_bridge_authoritative_rights_oci_provenance.sql",
   "20261213090000_bridge_independent_legal_super_admin_approval.sql",
+  "20261216100000_bridge_loop_hls_package_resource_registry.sql",
 ]);
+const PREVIEW_ONLY_MIGRATION =
+  "20261214133000_bridge_business_enquiries_service_availability.sql";
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
 const candidateNames = allNames.filter((name) => CANDIDATE_MIGRATIONS.has(name));
-const names = allNames.filter((name) => !CANDIDATE_MIGRATIONS.has(name));
+const previewOnlyNames = allNames.filter((name) => name === PREVIEW_ONLY_MIGRATION);
+const names = allNames.filter(
+  (name) => !CANDIDATE_MIGRATIONS.has(name) && name !== PREVIEW_ONLY_MIGRATION,
+);
+if (previewOnlyNames.length !== 1) {
+  throw new Error(
+    `Expected the single known Preview-only migration ${PREVIEW_ONLY_MIGRATION}; found ${previewOnlyNames.length}`,
+  );
+}
 if (candidateNames.length !== CANDIDATE_MIGRATIONS.size) {
   throw new Error(
     `Expected ${CANDIDATE_MIGRATIONS.size} candidate migrations; found ${candidateNames.length}`,
