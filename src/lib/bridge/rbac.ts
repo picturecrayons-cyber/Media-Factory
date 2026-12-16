@@ -35,9 +35,9 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "users.invite_internal",
     "audit.read",
   ],
-  // Super Admin receives every explicitly registered permission, including future gates.
-  // Email verification and server-side audit checks remain mandatory.
-  super_admin: PERMISSIONS,
+  // Super Admin performs platform administration and final publication authorization,
+  // but never substitutes for independent QC or Legal review.
+  super_admin: PERMISSIONS.filter((permission) => permission !== "title.qc_review" && permission !== "title.rights_review"),
 };
 
 const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
@@ -112,14 +112,14 @@ export function isValidInternalRoleAssignment(accountType: AccountType, internal
 
 /** Server-side data scopes for sensitive workflow payloads. */
 export function canReadLegalReviewData(actor: Actor): boolean {
-  // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
-  // and Super Admin receive the dedicated rights-review permission/action.
+  // Admin/Super Admin may inspect the internal workstation. Only Legal Reviewer
+  // receives the rights-review permission/action.
   return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
-  // Admin/Super Admin may inspect findings; only QC Reviewer and Super Admin
-  // receive the dedicated QC review permission/action.
+  // Admin/Super Admin may inspect findings. Only QC Reviewer
+  // receives the dedicated QC review permission/action.
   return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
 }
 
