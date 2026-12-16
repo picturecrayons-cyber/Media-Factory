@@ -1,11 +1,12 @@
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, type Sql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 const loadWorkflowPolicy = createServerOnlyFn(() => import("./workflow-policy.server"));
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
@@ -74,7 +75,7 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
   .validator(loopLicenseRequestInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
 const reviewInput = z.object({
@@ -150,7 +151,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
@@ -172,7 +173,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
@@ -385,7 +386,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
     const title = await loadTitle(data.titleId);
     if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
       throw new Error("Forbidden");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       payment_id: string;
       purchased_at: string | Date;
@@ -549,7 +550,7 @@ export const recordSettlementEvidence = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.record_settlement");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-    return (await getSql()).transaction(async (tx) => {
+    return (await getServerSql()).transaction(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtextextended(${`settlement:${data.reference}`},0))`;
       const prior =
         await tx`select id from bridge_audit_logs where action='finance.settlement_evidence'
