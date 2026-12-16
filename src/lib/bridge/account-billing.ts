@@ -95,7 +95,6 @@ export const getMyAccountBilling = createServerFn({ method: "GET" })
          join public.bridge_service_orders o on o.id=l.order_id
          left join public.bridge_titles t on t.id=o.title_id
          where l.beneficiary_user_id=$1
-           and l.beneficiary_type in ('CREATOR','STUDIO','creator','studio')
          order by l.created_at desc
          limit 200`,
         [actor.userId],
