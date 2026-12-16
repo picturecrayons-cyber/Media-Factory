@@ -47,7 +47,7 @@ create index if not exists bridge_hls_title_session_status_idx
 create or replace function public.bridge_validate_hls_package_resource()
 returns trigger
 language plpgsql
-security definer
+security invoker
 set search_path = public, pg_temp
 as $function$
 declare
