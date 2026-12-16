@@ -124,6 +124,43 @@ async function verifyStudioInviteSchema() {
     await assert(replacementState.rows[0]?.old_invite_revoked === true, "expired invitation was not retired");
     await assert(replacementState.rows[0]?.replacement_pending === true, "replacement invitation was not created");
     await client.query("release savepoint expired_invite_replacement");
+    // Revoked invitations cannot be consumed, even if the token is presented.
+    await client.query(
+      `update bridge_studio_invites set revoked_at = now()
+       where id = $1::uuid and accepted_at is null`,
+      [replacementInviteId],
+    );
+    const revokedAcceptance = await client.query(
+      `update bridge_studio_invites set accepted_at = now()
+       where id = $1::uuid and accepted_at is null and revoked_at is null and expires_at > now()
+       returning id`,
+      [replacementInviteId],
+    );
+    await assert(revokedAcceptance.rowCount === 0, "revoked Studio invitation remained consumable");
+
+    // The accepted_at guard makes a consumed invitation single-use.
+    const singleUseInviteId = randomUUID();
+    await client.query(
+      `insert into bridge_studio_invites
+        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+       values ($1::uuid, $2::uuid, 'single-use@example.test', 'project_member', $3, $4, $5)`,
+      [singleUseInviteId, organizationId, "e".repeat(64), userId, expiresAt],
+    );
+    const firstAcceptance = await client.query(
+      `update bridge_studio_invites set accepted_at = now()
+       where id = $1::uuid and accepted_at is null and revoked_at is null and expires_at > now()
+       returning id`,
+      [singleUseInviteId],
+    );
+    const replayAcceptance = await client.query(
+      `update bridge_studio_invites set accepted_at = now()
+       where id = $1::uuid and accepted_at is null and revoked_at is null and expires_at > now()
+       returning id`,
+      [singleUseInviteId],
+    );
+    await assert(firstAcceptance.rowCount === 1, "valid Studio invitation could not be accepted");
+    await assert(replayAcceptance.rowCount === 0, "accepted Studio invitation was reusable");
+
 
 
     let ownerInviteBlocked = false;
@@ -179,6 +216,8 @@ async function verifyStudioInviteSchema() {
       membership_roles: "passed",
       invite_single_pending_per_email: "passed",
       invite_expired_replacement: "passed",
+      invite_revocation_denies_acceptance: "passed",
+      invite_single_use_acceptance: "passed",
       invite_owner_escalation_block: "passed",
       invite_table_rls_and_acl: "passed",
       media_policy_helper_and_bindings: "passed",
