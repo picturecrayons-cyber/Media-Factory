@@ -21,10 +21,8 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
-  // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
-  assertPermission(actor, "title.license");
+  // Owners may submit their own TVOD draft; internal staff may prepare drafts
+  // only with explicit title.license. The independent Legal Reviewer decides later.
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -109,8 +107,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
+    if (grant.created_by === actor.userId)
+      throw new Error("License authors cannot approve their own agreement");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)

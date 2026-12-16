@@ -94,15 +94,18 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
-  it("Super Admin receives every registered permission while remaining email-verified", () => {
+  it("Super Admin receives platform permissions but never performs QC or Legal review decisions", () => {
     const privileged = superAdmin();
     for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
+      const reviewerOnly = permission === "title.qc_review" || permission === "title.rights_review";
+      assert.equal(hasPermission(privileged, permission), !reviewerOnly, `unexpected ${permission}`);
     }
     const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
     for (const permission of PERMISSIONS) {
       assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
     }
+    assert.equal(canReadLegalReviewData(privileged), true);
+    assert.equal(canReadQcReviewData(privileged), true);
   });
 
   it("super admin can create canonical Bridge titles and use explicit internal upload powers", () => {
@@ -111,6 +114,8 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "asset.sign_upload"), true);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.license"), true);
+    assert.equal(hasPermission(a, "title.qc_review"), false);
+    assert.equal(hasPermission(a, "title.rights_review"), false);
   });
 
   it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
@@ -287,10 +292,17 @@ describe("server-side reviewer data isolation", () => {
     }
     assert.equal(canReadLegalReviewData(superAdmin()), true);
     assert.equal(canReadQcReviewData(superAdmin()), true);
+    assert.equal(hasPermission(superAdmin(), "title.rights_review"), false);
+    assert.equal(hasPermission(superAdmin(), "title.qc_review"), false);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
     assert.equal(hasPermission(admin(), "title.rights_review"), false);
     assert.equal(hasPermission(admin(), "title.qc_review"), false);
+    assert.equal(hasPermission(admin(), "finance.read"), false);
+    assert.equal(hasPermission(admin(), "finance.record_settlement"), false);
+    assert.equal(hasPermission(admin(), "delivery.read_finance"), false);
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(finance, "finance.record_settlement"), true);
   });
 
   it("does not grant restricted evidence scopes from ownership or account type", () => {
