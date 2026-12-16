@@ -289,3 +289,101 @@ export const acceptStudioMemberInvite = createServerFn({ method: "POST" })
     const updatedActor = await loadActor(context.userId);
     return { accepted: true, profile: updatedActor };
   });
+
+
+const studioAdminInviteInput = z.object({
+  organizationId: z.string().uuid(),
+  email: z.string().email().max(254),
+  role: z.enum(["admin", "producer", "finance", "project_member", "read_only", "dit", "member"]),
+});
+
+/** Internal Super Admin-only organization picker for the private Studio onboarding desk. */
+export const listStudioOrganizationsForAdmin = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    const sql = await getSql();
+    return sql<{ id: string; legal_name: string; status: string }>`
+      select id::text as id, legal_name, status
+      from bridge_organizations
+      where status = 'active'
+      order by legal_name
+      limit 200
+    `;
+  });
+
+/** Super Admin can invite a Studio member into a selected active organization; acceptance remains mandatory. */
+export const createStudioOrganizationInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(studioAdminInviteInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+
+    const email = data.email.trim().toLowerCase();
+    const sql = await getSql();
+    const organizations = await sql<{ id: string; legal_name: string }>`
+      select id::text as id, legal_name
+      from bridge_organizations
+      where id = ${data.organizationId}::uuid and status = 'active'
+      limit 1
+    `;
+    const organization = organizations[0];
+    if (!organization) throw new Error("Active Studio organization not found");
+
+    const recipients = await sql<{
+      account_type: string;
+      organization_id: string | null;
+      active_membership_organization_id: string | null;
+    }>`
+      select p.account_type, p.organization_id::text as organization_id,
+        m.organization_id::text as active_membership_organization_id
+      from bridge_profiles p
+      left join bridge_organization_memberships m
+        on m.user_id = p.user_id and m.status = 'active'
+      where lower(trim(p.email)) = ${email}
+      limit 1
+    `;
+    const recipient = recipients[0];
+    if (recipient && recipient.account_type !== "studio") {
+      throw new Error("This email already belongs to a non-Studio Bridge account.");
+    }
+    if (
+      (recipient?.organization_id && recipient.organization_id !== organization.id) ||
+      (recipient?.active_membership_organization_id && recipient.active_membership_organization_id !== organization.id)
+    ) {
+      throw new Error("This email is already linked to another Studio organization.");
+    }
+    if (recipient?.active_membership_organization_id === organization.id) {
+      throw new Error("This person is already an active member of the selected Studio.");
+    }
+
+    const { token, hash } = studioInviteToken();
+    const inviteId = randomUUID();
+    await sql`
+      insert into bridge_studio_invites
+        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+      values (
+        ${inviteId}::uuid, ${organization.id}::uuid, ${email}, ${data.role},
+        ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
+      )
+    `;
+    const url = bridgeStudioInvitationUrl(token, bridgeEnv.appUrl());
+    try {
+      await sendStudioInviteMail(email, data.role, organization.legal_name, url);
+    } catch (error) {
+      await sql`update bridge_studio_invites set revoked_at = now() where id = ${inviteId}::uuid and accepted_at is null`;
+      throw error;
+    }
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "studio.member_invited_by_super_admin",
+      entityType: "bridge_studio_invite",
+      entityId: inviteId,
+      metadata: { organizationId: organization.id, email, role: data.role },
+    });
+    return { sent: true };
+  });
