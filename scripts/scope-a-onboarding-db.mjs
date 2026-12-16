@@ -180,6 +180,37 @@ async function verifyStudioInviteSchema() {
     await client.query("release savepoint owner_invite_escalation");
     await assert(ownerInviteBlocked, "Studio invitation constraint allowed self-assigned Owner role");
 
+    const existingSuperAdmins = await scalar(
+      "select count(*)::int as value from bridge_profiles where internal_role = 'super_admin'",
+    );
+    await assert(existingSuperAdmins <= 1, "database already contains multiple Global Super Admin profiles");
+    if (existingSuperAdmins === 0) {
+      await client.query(
+        `insert into bridge_profiles
+          (user_id, email, display_name, account_type, organization_name, internal_role, email_verified)
+         values ($1, $2, 'Scope A Global Super Admin', 'independent_creator', null, 'super_admin', true)`,
+        [randomUUID(), `global-admin-${randomUUID()}@example.test`],
+      );
+    }
+    await client.query("savepoint duplicate_global_super_admin");
+    let duplicateSuperAdminBlocked = false;
+    try {
+      await client.query(
+        `insert into bridge_profiles
+          (user_id, email, display_name, account_type, organization_name, internal_role, email_verified)
+         values ($1, $2, 'Duplicate Global Super Admin', 'independent_creator', null, 'super_admin', true)`,
+        [randomUUID(), `duplicate-admin-${randomUUID()}@example.test`],
+      );
+    } catch (error) {
+      duplicateSuperAdminBlocked = error?.code === "23505";
+      await client.query("rollback to savepoint duplicate_global_super_admin");
+    }
+    if (!duplicateSuperAdminBlocked) {
+      await client.query("rollback to savepoint duplicate_global_super_admin");
+    }
+    await client.query("release savepoint duplicate_global_super_admin");
+    await assert(duplicateSuperAdminBlocked, "database allowed a second Global Super Admin profile");
+
     const acl = await client.query(`
       select c.relrowsecurity as rls_enabled,
         has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
@@ -221,6 +252,7 @@ async function verifyStudioInviteSchema() {
       invite_single_use_acceptance: "passed",
       invite_owner_escalation_block: "passed",
       invite_table_rls_and_acl: "passed",
+      global_super_admin_singleton: "passed",
       media_policy_helper_and_bindings: "passed",
     }));
   } finally {
