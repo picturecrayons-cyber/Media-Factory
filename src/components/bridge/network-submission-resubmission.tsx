@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { downloadMyNetworkSubmissionReceipt } from "@/lib/bridge/network-submission-receipt";
 import {
   getMyNetworkSubmissionForRevision,
   listMyNetworkSubmissions,
@@ -57,7 +58,7 @@ export function NetworkSubmissionResubmissionDesk() {
               {item.submission_reference && item.payment_verified_at && item.submitted_at ? (
                 <DownloadReceiptButton submissionId={item.id} />
               ) : null}
-              <Button type="button" size="sm" variant={activeId === item.id ? "outline" : "default"} onClick={() => setActiveId(activeId === item.id ? null : item.id)}>
+              <Button type="button" size="sm" variant={activeId === item.id ? "outline" : undefined} onClick={() => setActiveId(activeId === item.id ? null : item.id)}>
                 {activeId === item.id ? "Close revision" : "Revise submission"}
               </Button>
             </div>
@@ -95,8 +96,8 @@ function RevisionForm({ submissionId, onDone }: { submissionId: string; onDone: 
       if (!submission) throw new Error("Submission details are not available");
       return saveMyNetworkSubmissionRevision({ data: {
         submissionId,
-        titleName: titleName ?? submission.title_name,
-        logline: logline ?? submission.logline ?? "",
+        titleName: titleName ?? submission!.title_name,
+        logline: logline ?? submission!.logline ?? "",
         synopsis: synopsis ?? submission.synopsis ?? "",
         language: language ?? submission.language,
         genre: genre ?? submission.genre ?? [],
