@@ -190,9 +190,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const licenses = (canReadLegal || (!actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator")))
       ? await sql<{
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
-          revenue_share_percent: number; term_years: number; effective_at: string | Date;
+          revenue_share_percent: number; rights_owner_share_percent: number | string | null;
+          distributor_share_percent: number | string | null; term_years: number; effective_at: string | Date;
           expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
-        }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
+        }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,rights_owner_share_percent,distributor_share_percent,term_years,
           effective_at,expires_at,owner_accepted_at,agreement_version
           from bridge_title_licenses
           where title_id=${data.titleId} and (
@@ -280,6 +281,42 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       status: string;
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+    const legalGrantApprovals = canReadLegal ? await sql<{ grant_id: string | null }>`
+      select evidence->0->>'grantId' as grant_id
+      from bridge_legal_cases
+      where title_id=${data.titleId} and status='APPROVED'
+    ` : [];
+    const approvedGrantIds = new Set(legalGrantApprovals.map((row) => row.grant_id).filter((id): id is string => Boolean(id)));
+    const workflowPolicy = await loadWorkflowPolicy();
+
+    const rightsReviewChecklistByGrant = Object.fromEntries(grants.map((grant) => {
+      const evidence = grant.evidence ?? [];
+      const commercialTerms = evidence.find((entry) => entry.commercialTerms)?.commercialTerms;
+      const license = licenses.find((item) => item.rights_grant_id === grant.id);
+      const commercialTermsValid = Boolean(
+        license && license.owner_accepted_at &&
+        ["APPROVED", "AUTHORIZED"].includes(license.status) &&
+        commercialTerms &&
+        Number(license.rights_owner_share_percent ?? license.revenue_share_percent) === Number(commercialTerms.rightsOwnerSharePct) &&
+        Number(license.distributor_share_percent) === Number(commercialTerms.distributorSharePct) &&
+        commercialTerms.exploitationModel === "TVOD" &&
+        commercialTerms.agreementVersion === license.agreement_version
+      );
+      const windowAndCoverageValid = Boolean(
+        grant.territories.length > 0 && grant.languages.length > 0 &&
+        grant.window_start && grant.window_end &&
+        new Date(grant.window_end).getTime() > new Date(grant.window_start).getTime() &&
+        new Date(grant.window_end).getTime() > Date.now()
+      );
+      return [grant.id, {
+        ownershipEvidenceRecorded: evidence.some((entry) => Boolean(entry.ownershipReference?.trim())),
+        agreementEvidenceRecorded: evidence.some((entry) => Boolean(entry.agreementReference?.trim())),
+        nonExclusive: grant.exclusivity === "NON_EXCLUSIVE",
+        commercialTermsValid,
+        windowAndCoverageValid,
+        legalApproved: approvedGrantIds.has(grant.id),
+      }];
+    }));
 
     const qcCurrentAssetsMatch = qcReadiness[0]?.ready === true;
     const legalReady = ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
@@ -293,16 +330,34 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       },
       owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
-        ...row,
+        id: row.id,
+        rights_grant_id: row.rights_grant_id,
+        status: row.status,
+        scope: row.scope,
+        exclusivity: row.exclusivity,
+        commercialSummary: workflowPolicy.formatCommercialSummary({
+          rightsOwnerSharePct: Number(row.rights_owner_share_percent ?? row.revenue_share_percent),
+          distributorSharePct: Number(row.distributor_share_percent),
+        }),
+        term_years: row.term_years,
         effective_at: safeIsoDate(row.effective_at),
         expires_at: safeIsoDate(row.expires_at),
         owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
       })),
-      grants: grants.map((g) => ({
-        ...g,
-        window_start: safeIsoDate(g.window_start),
-        window_end: safeIsoDate(g.window_end),
+      grants: grants.map((grant) => ({
+        ...grant,
+        window_start: safeIsoDate(grant.window_start),
+        window_end: safeIsoDate(grant.window_end),
+        evidence: (grant.evidence ?? []).map((entry) => {
+          const { commercialTerms, ...safeEntry } = entry;
+          return {
+            ...safeEntry,
+            commercialSummary: workflowPolicy.formatCommercialSummary(commercialTerms),
+            exploitationModel: commercialTerms?.exploitationModel,
+          };
+        }),
       })),
+      rightsReviewChecklistByGrant,
       documents: documents.map((document) => ({
         ...document,
         verified_at: document.verified_at ? safeIsoDate(document.verified_at) : null,
