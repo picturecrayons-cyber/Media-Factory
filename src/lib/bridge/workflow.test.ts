@@ -117,7 +117,7 @@ async function fixture() {
       return b;
     };
     const modules: Record<string, unknown> = {
-      "@tanstack/react-start": { createServerFn: builder },
+      "@tanstack/react-start": { createServerFn: builder, createServerOnlyFn: (fn: unknown) => fn },
       zod: { z },
       "@/lib/auth/middleware": { authMiddleware: {} },
       "@/lib/db": { getSql: async () => sql },
