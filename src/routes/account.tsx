@@ -182,7 +182,7 @@ function AccountBillingPanel({ actorUserId, customerAccount }: { actorUserId: st
   if (query.isError || !query.data) return <section className="border-t border-line pt-8 text-sm" role="alert">Billing records could not be loaded. No totals are shown until the authenticated source responds.</section>;
   const data = query.data;
   const rupees = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
-  const paidStatements = data.statements.filter((row) => row.status === "PAID");
+  const paidStatements = data.statements.filter((row) => row.status === "PAID" && Boolean(row.paidAt));
   const pendingStatements = data.statements.filter((row) => ["PENDING", "ON_HOLD", "APPROVED"].includes(row.status));
   const paidTotal = paidStatements.reduce((sum, row) => sum + row.amountPaise, 0);
   const pendingTotal = pendingStatements.reduce((sum, row) => sum + row.amountPaise, 0);
