@@ -41,6 +41,11 @@ async function createHarness() {
       status text not null, updated_at timestamptz not null default now(),
       primary key (organization_id, user_id)
     );
+    create table bridge_studio_admin_permissions(
+      organization_id uuid not null, user_id text not null, permission_key text not null,
+      granted_by text not null, granted_at timestamptz not null default now(), revoked_at timestamptz,
+      primary key (organization_id, user_id, permission_key)
+    );
     create table bridge_audit_logs(
       actor_user_id text not null, action text not null, entity_type text not null,
       entity_id text, metadata jsonb not null default '{}'::jsonb
@@ -90,6 +95,7 @@ async function createHarness() {
     return sql;
   }
   const sql = adapt(db);
+  await db.query("insert into bridge_studio_admin_permissions(organization_id,user_id,permission_key,granted_by) values ($1::uuid,$2,$3,$4)", [organizationId, ids.admin, "studio.members.manage_operational", ids.owner]);
 
   const handlers: Handler[] = [];
   const builder = () => {
