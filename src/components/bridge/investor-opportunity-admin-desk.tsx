@@ -24,7 +24,7 @@ export function InvestorOpportunityAdminDesk() {
   });
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
-      <div><h3 className="font-display text-xl font-semibold">Investor opportunities & applications</h3><p className="mt-1 text-sm text-muted">Super Admin publishes opportunity information and reviews applications. Investor submissions do not create ownership, rights or Loop authorization.</p></div>
+      <div><h3 className="font-display text-xl font-semibold">Investor opportunities & applications</h3><p className="mt-1 text-sm text-muted">Super Admin publishes opportunity information and reviews applications. Investor applications are administrative interest records only; approval does not create an investment agreement, equity, rights, title access or Loop authorization.</p></div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm sm:col-span-2"><span className="font-medium">Opportunity title</span><input className="h-10 w-full rounded-lg border border-line bg-bg px-3" value={title} onChange={(event) => setTitle(event.target.value)} /></label>
         <label className="space-y-1 text-sm sm:col-span-2"><span className="font-medium">Description / authorized information</span><textarea className="min-h-24 w-full rounded-lg border border-line bg-bg p-3" value={summary} onChange={(event) => setSummary(event.target.value)} /></label>
