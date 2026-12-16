@@ -92,7 +92,7 @@ function buildWorkflowHandler() {
         };
       },
     },
-    "./workflow-policy": policy,
+    "./workflow-policy.server": policy,
     "./env": { bridgeEnv: {} },
     "./asset-roles": assetRoles,
   };
