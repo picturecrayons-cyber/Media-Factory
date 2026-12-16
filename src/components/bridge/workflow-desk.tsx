@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
+import { attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -447,7 +447,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const validSplit = Number.isInteger(ownerShare) && Number.isInteger(distributorShare) && (ownerShare ?? 0) >= 1 && (distributorShare ?? 0) >= 1 && (ownerShare ?? 0) + (distributorShare ?? 0) === 100 && terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -459,7 +459,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              ["Negotiated revenue shares total 100% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
@@ -501,26 +501,17 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
                             return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
                           }
-                          return titleLicense?.status === "OWNER_ACCEPTED" &&
-                            hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
-                              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                                {button(
-                                  "Approve owner-accepted title licence",
-                                  () => approveBridgeDigitalLicense({
-                                    data: { licenseId: titleLicense.id, note },
-                                  }),
-                                  note.trim().length < 8,
-                                )}
-                              </div>
-                            ) : null;
+                          if (titleLicense?.status === "OWNER_ACCEPTED") {
+                            return <p className="text-xs text-muted">Owner acceptance recorded. Independent Legal Review and separate Super Admin approval are still required; this step does not validate the rights grant.</p>;
+                          }
+                          return null;
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "legal_reviewer" ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Review existing rights grant",
+                              "Record independent Legal Review",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
@@ -531,6 +522,26 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                     grantId: selectedGrant.id,
                                   },
                                 }),
+                              note.trim().length < 8,
+                            )}
+                          </div>
+                        ) : null}
+                        {selectedGrant.status === "DRAFT" &&
+                        title.status === "RIGHTS_REVIEW" &&
+                        actor.internalRole === "super_admin" &&
+                        workflow.data?.legal?.status === "IN_REVIEW" ? (
+                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                            {button(
+                              "Final Super Admin rights approval",
+                              () => reviewTitleWorkflow({
+                                data: {
+                                  titleId: title.id,
+                                  stage: "SUPER_ADMIN",
+                                  decision: "APPROVE",
+                                  note,
+                                  grantId: selectedGrant.id,
+                                },
+                              }),
                               note.trim().length < 8,
                             )}
                           </div>
