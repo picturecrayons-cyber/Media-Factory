@@ -22,8 +22,7 @@ export type BridgeActor = Actor & {
 type BridgeProfileRow = {
   user_id:string; email:string; display_name:string; account_type:string;
   organization_name:string|null; organization_id:string|null; internal_role:string|null;
-  email_verified:boolean; business_display_name:string|null; business_type:string|null;
-  business_verification_status:string|null;
+  email_verified:boolean;
 };
 
 function mapRow(r:BridgeProfileRow):BridgeActor {
@@ -46,15 +45,23 @@ async function loadActorByBridgeUserId(userId:string):Promise<BridgeActor|null> 
   const sql=await getSql();
   const rows=await sql<BridgeProfileRow>`
     select bp.user_id,bp.email,bp.display_name,bp.account_type,bp.organization_name,
-      null::text as organization_id,bp.internal_role,bp.email_verified,
-      b.display_name as business_display_name,b.business_type,
-      b.verification_status as business_verification_status
+      null::text as organization_id,bp.internal_role,bp.email_verified
     from bridge_profiles bp
-    left join bridge_business_profiles b on b.user_id=bp.user_id
     where bp.user_id=${userId} limit 1
   `;
   if (!rows[0]) return null;
   const actor=mapRow(rows[0]);
+  try {
+    const businessRows = await sql<{ display_name: string; business_type: string; verification_status: string }>`
+      select display_name,business_type,verification_status
+      from bridge_business_profiles where user_id=${userId} limit 1
+    `;
+    actor.businessDisplayName = businessRows[0]?.display_name ?? null;
+    actor.businessType = businessRows[0]?.business_type ?? null;
+    actor.businessVerificationStatus = businessRows[0]?.verification_status ?? null;
+  } catch (error) {
+    if (!isMissingOrganizationSchemaError(error) && !(error instanceof Error && /bridge_business_profiles|42P01|PGRST205/i.test(error.message))) throw error;
+  }
   if (actor.accountType!=="studio" || !actor.emailVerified) return actor;
   try {
     const memberships=await sql<{organization_id:string}>`
