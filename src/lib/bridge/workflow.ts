@@ -76,6 +76,63 @@ const reviewInput = z.object({
   grantId: z.string().uuid().optional(),
 });
 
+const assignLegalReviewerInput = z.object({
+  titleId: z.string().min(8),
+  reviewerUserId: z.string().min(8),
+  reason: z.string().trim().min(8).max(1000),
+});
+
+export async function assignTitleLegalReviewer(
+  tx: Sql,
+  actor: Actor,
+  input: z.infer<typeof assignLegalReviewerInput>,
+) {
+  const data = assignLegalReviewerInput.parse(input);
+  if (!actor.emailVerified || actor.internalRole !== "super_admin")
+    throw new Error("Verified Super Admin permission is required to assign a Legal Reviewer");
+  assertPermission(actor, "title.rights_review");
+  const [title] = await tx<{ status: string; owner_user_id: string; owner_organization_id: string | null }>`select status,owner_user_id,owner_organization_id
+    from bridge_titles where id=${data.titleId} for update`;
+  if (!title || title.status !== "RIGHTS_REVIEW") throw new Error("Title must be in RIGHTS_REVIEW");
+  if (actor.userId === title.owner_user_id) throw new Error("Title owner cannot assign its independent Legal Reviewer");
+  const [assignerConflict] = await tx<{ conflicted: boolean }>`select (
+      exists (select 1 from bridge_organization_memberships m
+        where m.user_id=${actor.userId} and m.organization_id=${title.owner_organization_id} and m.status='ACTIVE')
+      or exists (select 1 from bridge_assets a where a.title_id=${data.titleId} and a.created_by=${actor.userId})
+      or exists (select 1 from bridge_rights_grants g where g.title_id=${data.titleId} and g.created_by=${actor.userId})
+    ) as conflicted`;
+  if (assignerConflict?.conflicted) throw new Error("A title owner-organization member, uploader or grant author cannot assign the independent reviewer");
+  const [candidate] = await tx<{ user_id: string }>`select p.user_id from bridge_profiles p
+    where p.user_id=${data.reviewerUserId} and p.internal_role='legal_reviewer' and p.email_verified=true
+      and p.user_id<>${title.owner_user_id}
+      and not exists (select 1 from bridge_organization_memberships m
+        where m.user_id=p.user_id and m.organization_id=${title.owner_organization_id} and m.status='ACTIVE')
+      and not exists (select 1 from bridge_assets a
+        where a.title_id=${data.titleId} and a.created_by=p.user_id)
+      and not exists (select 1 from bridge_rights_grants g
+        where g.title_id=${data.titleId} and g.created_by=p.user_id)
+    limit 1`;
+  if (!candidate) throw new Error("Selected account is not an eligible independent verified Legal Reviewer");
+  const [existing] = await tx<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+    where title_id=${data.titleId} and status='ACTIVE' limit 1 for update`;
+  if (existing) throw new Error("An active Legal Reviewer is already assigned to this title");
+  await tx`insert into bridge_title_legal_reviewer_assignments(
+      title_id,reviewer_user_id,assigned_by,reason,reviewer_role,status
+    ) values (${data.titleId},${data.reviewerUserId},${actor.userId},${data.reason},'LEGAL','ACTIVE')`;
+  await audit(tx,actor.userId,data.titleId,"legal.reviewer_assigned",{
+    reviewerUserId:data.reviewerUserId,reason:data.reason,
+  });
+  return { status: "ACTIVE" as const, reviewerUserId: data.reviewerUserId };
+}
+
+export const assignBridgeLegalReviewer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(assignLegalReviewerInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx) => assignTitleLegalReviewer(tx, actor, data));
+  });
+
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   const requiredPermission = data.stage === "QC"
