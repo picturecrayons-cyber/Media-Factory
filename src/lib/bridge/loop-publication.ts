@@ -206,7 +206,7 @@ export async function verifyDistributionPreflight(
     commercialTerms.exploitationModel !== "TVOD" ||
     commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
   )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+    reasons.push("The approved non-exclusive TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -412,7 +412,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("The approved non-exclusive TVOD licence must specify 80% rights holder / 20% Loop and TVOD exploitation");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
