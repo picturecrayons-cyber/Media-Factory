@@ -271,12 +271,23 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId || lic.owner_user_id === actor.userId)
     throw new Error("The title owner or licence author cannot approve this licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string; created_by: string }>`select status,created_by from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{ status: string; created_by: string; evidence: Array<Record<string, unknown>> | null }>`select status,created_by,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   if (grant.created_by === actor.userId)
     throw new Error("The rights-grant author cannot independently approve this grant");
+  const evidence = await tx<{ evidence_type_count: number }>`select count(distinct item->>'type')::int as evidence_type_count
+    from jsonb_array_elements(coalesce(${JSON.stringify(grant.evidence ?? [])}::jsonb, '[]'::jsonb)) item
+    join bridge_creator_documents d on d.id = item->>'documentId'
+    join bridge_title_document_links dl on dl.document_id = d.id
+      and dl.title_id = ${lic.title_id} and dl.evidence_type = item->>'type'
+    where item->>'type' in ('OWNERSHIP_CHAIN_OF_TITLE','FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+      and d.document_type = item->>'type' and d.status = 'VERIFIED' and d.revoked_at is null
+      and (d.owner_user_id = ${lic.owner_user_id}
+        or (d.owner_organization_id is not null and d.owner_organization_id = ${lic.owner_organization_id}))`;
+  if (Number(evidence[0]?.evidence_type_count ?? 0) < 2)
+    throw new Error("Independent Legal approval requires current verified ownership-chain evidence and a title-linked signed agreement");
   const [reviewer] = await tx<{ organization_id: string | null }>`select organization_id from bridge_profiles where user_id=${actor.userId}`;
-  if (!reviewer || (lic.owner_organization_id && reviewer.organization_id === lic.owner_organization_id))
+  if (!reviewer?.organization_id || reviewer.organization_id === lic.owner_organization_id)
     throw new Error("The title owner's organization cannot independently approve its own rights grant");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
