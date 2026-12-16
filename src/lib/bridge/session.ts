@@ -36,8 +36,8 @@ function mapRow(r:BridgeProfileRow):BridgeActor {
     userId:r.user_id,email:r.email,displayName:r.display_name,
     accountType:r.account_type as AccountType,organizationName:r.organization_name,
     organizationId:r.organization_id,internalRole,internalRoleAssignmentInvalid,
-    emailVerified:!!r.email_verified,businessDisplayName:r.business_display_name,
-    businessType:r.business_type,businessVerificationStatus:r.business_verification_status,
+    emailVerified:!!r.email_verified,businessDisplayName:null,
+    businessType:null,businessVerificationStatus:null,
   };
 }
 
