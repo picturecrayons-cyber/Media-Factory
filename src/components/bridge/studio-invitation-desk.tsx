@@ -52,7 +52,7 @@ export function StudioInvitationDesk({ actor }: { actor: BridgeActor }) {
       <div>
         <h4 className="text-base font-semibold">Invite a Studio team member</h4>
         <p className="mt-1 text-sm text-muted">
-          Each person uses their own verified Bridge account and password. Enter the email already registered to that account.
+          Each person uses their own verified Studio account and password. Independent Creator accounts remain separate and cannot be converted by an invitation. Enter the email already registered to the Studio account.
           The person must sign in and accept before membership becomes active. Invitations expire after seven days.
         </p>
       </div>
