@@ -464,3 +464,15 @@ test("expired Studio invitations are retired atomically before a replacement is 
     assert.match(create, /insert into bridge_studio_invites/);
   }
 });
+
+
+test("new and existing Studio invitation acceptance re-check expiry at token consumption", () => {
+  const profiles = read("./profiles.ts");
+  const members = read("./studio-members.ts");
+  for (const source of [profiles, members]) {
+    assert.match(source, /expires_at > now\(\)/);
+    assert.match(source, /returning id::text as id/);
+    assert.match(source, /if \(!consumedInvite\[0\]\)/);
+    assert.match(source, /Studio invitation expired or was already used/);
+  }
+});
