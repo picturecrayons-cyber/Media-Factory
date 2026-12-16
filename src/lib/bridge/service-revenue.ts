@@ -1,21 +1,25 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes, createHash } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canOperateOnTitle } from "./rbac";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
-import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
-import { destinationSchema, detectRequiredWork, type DetectedAsset, type RequiredWork } from "./service-pricing";
-import { calculateServiceLine, calculateRefundSplit, calculateNetProfit } from "./commercial-math";
+
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
+const loadNodeCrypto = createServerOnlyFn(() => import("node:crypto"));
+const loadRazorpayCrypto = createServerOnlyFn(() => import("./razorpay-crypto"));
+const loadServicePricing = createServerOnlyFn(() => import("./service-pricing"));
+const loadCommercialMath = createServerOnlyFn(() => import("./commercial-math"));
+import type { DetectedAsset, RequiredWork } from "./service-pricing";
+
 
 const quoteInputSchema = z.object({
   titleId: z.string().min(8),
-  destinations: z.array(destinationSchema).min(1).max(20),
+  destinations: z.array(z.string().min(1).max(64)).min(1).max(20),
   subtitleLanguages: z.array(z.string().min(2).max(80)).max(10).default([]),
   requestedDubbingLanguages: z.array(z.string().min(2).max(80)).max(10).default([]),
 });
@@ -49,7 +53,7 @@ type RazorpayPayment = {
 };
 
 async function loadAssetEvidence(titleId: string) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   return sql.query<{
     kind: string;
     ready: boolean;
@@ -62,7 +66,7 @@ async function loadAssetEvidence(titleId: string) {
 }
 
 async function loadQcPassed(titleId: string) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql.query<{ passed: boolean }>(
     "select exists (select 1 from public.bridge_qc_cases where title_id=$1 and status='PASSED') as passed",
     [titleId],
@@ -71,7 +75,7 @@ async function loadQcPassed(titleId: string) {
 }
 
 async function getActiveRate(serviceCode: string) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql.query<ActiveRate>(
     "select id,base_price_paise,minimum_price_paise,version,cost_basis_paise,target_margin_percent,pricing_config from public.bridge_service_rates where service_code=$1 and active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc,version desc limit 1",
     [serviceCode],
@@ -83,7 +87,7 @@ async function getActiveRate(serviceCode: string) {
 }
 
 async function getCatalog(serviceCode: string) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql.query<CatalogRow>(
     "select name,classification,pricing_method,unit_label from public.bridge_service_catalog where code=$1 and active=true limit 1",
     [serviceCode],
@@ -93,7 +97,7 @@ async function getCatalog(serviceCode: string) {
 }
 
 async function getTaxRate() {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql.query<{ id: string; rate_percent: number }>(
     "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
     [],
@@ -250,9 +254,12 @@ export const createServiceQuote = createServerFn({ method: "POST" })
 
     const assets = await loadAssetEvidence(title.id);
     const qcPassed = await loadQcPassed(title.id);
-    const plan = detectRequiredWork({
+    const servicePricing = await loadServicePricing();
+    const commercialMath = await loadCommercialMath();
+    const destinations = data.destinations.map((destination) => servicePricing.destinationSchema.parse(destination));
+    const plan = servicePricing.detectRequiredWork({
       runtimeMinutes: title.runtimeMinutes,
-      destinations: data.destinations,
+      destinations,
       assets,
       subtitleLanguages: data.subtitleLanguages,
       requestedDubbingLanguages: data.requestedDubbingLanguages,
@@ -281,7 +288,7 @@ export const createServiceQuote = createServerFn({ method: "POST" })
       ]);
 
       const quantity = quantityFor(catalog.pricing_method, work.quantity);
-      const lineFinancials = calculateServiceLine({
+      const lineFinancials = commercialMath.calculateServiceLine({
         unitPricePaise: safeAmount(rate.base_price_paise),
         minimumPricePaise: safeAmount(rate.minimum_price_paise ?? 0),
         quantity,
@@ -316,7 +323,8 @@ export const createServiceQuote = createServerFn({ method: "POST" })
     const taxPaise = Math.round(subtotal * Number(tax.rate_percent) / 100);
     const total = subtotal + taxPaise;
 
-    const sql = await getSql();
+    const sql = await getServerSql();
+    const { randomBytes } = await loadNodeCrypto();
     const quoteNumber =
       "CRQ-" +
       new Date().toISOString().slice(0, 10).replaceAll("-", "") +
@@ -410,7 +418,7 @@ export const acceptServiceQuote = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "service.order_create");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const result = await sql.transaction(async (tx) => {
       const rows = await tx.query<{
         id: string;
@@ -491,7 +499,7 @@ export async function createServicePaymentOrder(opts: {
   actorUserId: string;
   idempotencyKey: string;
 }) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql.query<{
     id: string;
     user_id: string;
@@ -543,6 +551,7 @@ export async function createServicePaymentOrder(opts: {
     },
   );
 
+  const { randomBytes } = await loadNodeCrypto();
   const paymentId = randomBytes(16).toString("hex");
   const inserted = await sql.query<{ id: string }>(
     "insert into public.bridge_payments(id,user_id,title_id,purpose,provider_order_id,amount_paise,currency,status,idempotency_key) values($1,$2,$3,'service_order',$4,$5,$6,'created',$7) on conflict(user_id,purpose,idempotency_key) do nothing returning id",
@@ -583,7 +592,7 @@ export async function captureServicePayment(opts: {
     throw new Error("Payment is not captured or does not match order");
   }
 
-  const sql = await getSql();
+  const sql = await getServerSql();
   const result = await sql.transaction(async (tx) => {
     const paymentRows = await tx.query<{
       id: string;
@@ -780,7 +789,7 @@ export async function processServiceRefund(opts: {
   amountPaise: number;
   sourceEventId?: string | null;
 }) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const result = await sql.transaction(async (tx) => {
     const paymentRows = await tx.query<{
       id: string;
@@ -835,7 +844,8 @@ export async function processServiceRefund(opts: {
 
     const totalRefunded = Number(payment.refunded_amount_paise ?? 0) + requested;
     const ratio = Number(quote.total_paise) > 0 ? requested / Number(quote.total_paise) : 0;
-    const refundSplit = calculateRefundSplit({
+    const commercialMath = await loadCommercialMath();
+    const refundSplit = commercialMath.calculateRefundSplit({
       refundTotalPaise: requested,
       invoiceSubtotalPaise: Number(quote.subtotal_paise),
       invoiceTaxPaise: Number(quote.tax_paise),
@@ -910,7 +920,7 @@ export async function processServiceChargeback(opts: {
   status: "OPEN" | "WON";
   sourceEventId?: string | null;
 }) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const paymentRows = await sql.query<{ id: string; user_id: string; title_id: string | null; purpose: string; chargeback_amount_paise: number }>(
     "select id,user_id,title_id,purpose,chargeback_amount_paise from public.bridge_payments where provider_payment_id=$1 limit 1",
     [opts.paymentId],
@@ -1033,7 +1043,7 @@ export const recordServiceActualCost = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "finance.configure");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const orderRows = await sql.query<{ id: string; title_id: string }>(
       "select id,title_id from public.bridge_service_orders where id=$1 limit 1",
       [data.orderId],
@@ -1092,7 +1102,8 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "finance.read");
 
-    const sql = await getSql();
+    const commercialMath = await loadCommercialMath();
+    const sql = await getServerSql();
     const rows = await sql.query<{ entry_type: string; amount_paise: number }>(
       "select entry_type,coalesce(sum(amount_paise),0) as amount_paise from public.bridge_financial_ledger group by entry_type",
       [],
@@ -1125,7 +1136,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
       bridgeSharePaise: bridgeShare,
       chargebacksPaise: chargebacks,
       chargebackReversalsPaise: chargebackReversals,
-      netProfitBeforeBridgeSharePaise: calculateNetProfit({
+      netProfitBeforeBridgeSharePaise: commercialMath.calculateNetProfit({
         revenuePaise: revenue,
         refundsPaise: refunds,
         taxPaise: tax,
@@ -1134,7 +1145,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
         passThroughCostsPaise: passThroughCosts,
         settlementsPaise: (chargebacks - chargebackReversals) + Math.max(0, settlements - bridgeShare),
       }),
-      netProfitAfterBridgeSharePaise: calculateNetProfit({
+      netProfitAfterBridgeSharePaise: commercialMath.calculateNetProfit({
         revenuePaise: revenue,
         refundsPaise: refunds,
         taxPaise: tax,
@@ -1149,6 +1160,8 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
 export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
+  const { verifyRazorpaySignature } = await loadRazorpayCrypto();
+  const { createHash, randomBytes } = await loadNodeCrypto();
   const ok = verifyRazorpaySignature({ secret, body: rawBody, signature });
   if (!ok) throw new Error("Invalid webhook signature");
 
@@ -1176,7 +1189,7 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
     createHash("sha256").update(rawBody).digest("hex");
 
   const payloadHash = createHash("sha256").update(rawBody).digest("hex");
-  const sql = await getSql();
+  const sql = await getServerSql();
 
   await sql`
     insert into bridge_webhook_events (event_id,event_name,payload_hash,status)
