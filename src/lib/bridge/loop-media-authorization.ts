@@ -1,4 +1,4 @@
-export type LoopMediaRole = "MASTER" | "POSTER" | "TRAILER";
+export type LoopMediaRole = "MASTER" | "POSTER" | "TRAILER" | "HLS";
 
 type PublicationGate = {
   authorization_status: string;
@@ -14,7 +14,7 @@ export function isLoopMediaRoleAuthorized(
   role: LoopMediaRole,
   now = Date.now(),
 ): boolean {
-  if (!publication || !["MASTER", "POSTER", "TRAILER"].includes(role)) return false;
+  if (!publication || !["MASTER", "POSTER", "TRAILER", "HLS"].includes(role)) return false;
   if (!["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase())) return false;
   if (!["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase())) return false;
   if (publication.revoked_at || !publication.approved_at || !publication.window_start) return false;
