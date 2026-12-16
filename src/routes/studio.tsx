@@ -4,6 +4,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
+import { StudioInvitationDesk } from "@/components/bridge/studio-invitation-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
@@ -70,9 +71,10 @@ function Studio() {
                   <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
                   <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Owner-controlled membership</span>
                 </div>
-                <p className="mt-1 text-sm text-muted">Studio Owners manage membership and Admin access. Admins can manage only non-admin operational members. Every change requires confirmation and is audited.</p>
+                <p className="mt-1 text-sm text-muted">Studio Owners manage membership and Admin access. Admins can manage only non-admin operational members. Every change requires confirmation and is audited. Owners can invite verified existing Bridge accounts; Admins can invite non-admin operational roles only.</p>
               </div>
               <StudioMemberDesk actor={actor} />
+              <StudioInvitationDesk actor={actor} />
             </section>
 
             <section id="studio-dit" className="space-y-3">
