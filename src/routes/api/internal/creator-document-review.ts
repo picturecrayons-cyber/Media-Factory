@@ -63,6 +63,7 @@ export const Route = createFileRoute("/api/internal/creator-document-review")({
               and upper(l.evidence_type) = 'OWNERSHIP_CHAIN_OF_TITLE'
               and upper(d.document_type) = 'OWNERSHIP_CHAIN_OF_TITLE'
               and upper(d.status) = 'VERIFIED'
+              and d.revoked_at is null
             limit 1
           `;
           const document = rows[0];
