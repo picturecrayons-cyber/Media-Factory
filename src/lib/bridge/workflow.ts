@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, hasPermission, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
@@ -75,22 +75,14 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
 const reviewInput = z.object({
   titleId: z.string().min(8),
   stage: z.enum(["QC", "LEGAL"]),
-  decision: z.enum(["APPROVE", "REJECT", "FINDING"]),
+  decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
 });
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
-  if (data.stage === "QC") {
-    if (data.decision === "FINDING") throw new Error("QC decisions must be APPROVE or REJECT");
-    assertPermission(actor, "title.qc_review");
-  } else if (data.decision === "FINDING") {
-    assertPermission(actor, "title.rights_review");
-  } else {
-    assertPermission(actor, "title.legal_final_approve");
-  }
-
+  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
@@ -99,7 +91,6 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   if (!title) throw new Error("Not found");
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
-
   if (data.stage === "QC") {
     const assets = await tx<{
       id: string;
@@ -120,40 +111,19 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       status: string;
       window_end: string;
       created_by: string;
-      evidence: unknown;
-    }>`select status,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-
-    if (data.decision === "FINDING") {
-      if (grant.created_by === actor.userId)
-        throw new Error("Legal Reviewer cannot record findings on a draft they authored");
-      await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-        values (${data.titleId},'IN_REVIEW',
-          ${JSON.stringify([{ grantId: data.grantId, note: data.note, findingOnly: true, grantEvidence: grant.evidence }])}::jsonb,
-          ${actor.userId},now())`;
-      await audit(tx, actor.userId, data.titleId, "workflow.legal.finding_recorded", {
-        grantId: data.grantId,
-      });
-      return { status: "RIGHTS_REVIEW" };
-    }
-
-    const [finding] = await tx<{ id: string; evidence: unknown }>`select id,evidence from bridge_legal_cases
-      where title_id=${data.titleId} and status in ('IN_REVIEW','ACTION_REQUIRED')
-        and evidence @> ${JSON.stringify([{ grantId: data.grantId, grantEvidence: grant.evidence }])}::jsonb
-        and reviewed_by <> ${actor.userId}
-        and reviewed_by <> ${grant.created_by}
-      order by created_at desc limit 1 for update`;
-    if (!finding) throw new Error("Independent Legal Reviewer findings are required before Super Admin final approval");
+    if (actor.internalRole !== "legal_reviewer")
+      throw new Error("Only an independent Legal Reviewer may approve or reject a rights grant");
+    if (grant.created_by === actor.userId)
+      throw new Error("The rights-grant author cannot review their own draft");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
       throw new Error("License has expired");
-
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-        ${JSON.stringify([{ grantId: data.grantId, findingCaseId: finding.id, findingEvidence: finding.evidence, finalNote: data.note }])}::jsonb,
-        ${actor.userId},now())`;
+      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
+    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
   }
-
   const next =
     data.decision === "REJECT"
       ? "PREPARING"
@@ -211,18 +181,8 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     // Do not query restricted data for actors without the corresponding
     // permission; response-field redaction after retrieval is insufficient.
-    // Studio licensing visibility is limited to Owner/Admin/Finance membership,
-    // while Creator visibility remains limited to the verified title owner.
-    const canReadStudioLicensing =
-      actor.accountType === "studio" &&
-      !actor.internalRole &&
-      hasPermission(actor, "studio.licensing.read");
-    const canReadCreatorLicenses =
-      actor.accountType === "independent_creator" &&
-      !actor.internalRole &&
-      title.ownerUserId === actor.userId;
-    const canReadOwnerLicenses = canReadStudioLicensing || canReadCreatorLicenses;
-    const licenses = (canReadLegal || canReadOwnerLicenses)
+    // Title licence proposals are visible only to their owner or authorized rights reviewers.
+    const licenses = (canReadLegal || (!actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator")))
       ? await sql<{
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
           revenue_share_percent: number; term_years: number; effective_at: string | Date;
@@ -230,8 +190,9 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
           effective_at,expires_at,owner_accepted_at,agreement_version
           from bridge_title_licenses
-          where title_id=${data.titleId}
-            and (${canReadLegal} or ${canReadOwnerLicenses})
+          where title_id=${data.titleId} and (
+            owner_user_id=${actor.userId} or ${canReadLegal}
+          )
           order by created_at desc limit 10`
       : [];
 
@@ -299,8 +260,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
-      evidence: Array<{ grantId?: string }>;
-    }>`select status,reviewed_at,evidence from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+    }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
     return {
       owner: ownerProfile[0] ?? null,
@@ -337,7 +297,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
-    if (!title || !canOperateOnTitle(actor, title, "delivery.read_finance", "finance.read"))
+    if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
       throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
