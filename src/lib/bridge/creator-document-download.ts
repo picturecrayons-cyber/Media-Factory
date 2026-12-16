@@ -6,6 +6,7 @@ export type JananamDocumentRecord = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id: string | null;
+  created_by: string;
   file_name: string;
   content_type: string;
   byte_size: number | string | null;
@@ -18,7 +19,10 @@ export type JananamDocumentRecord = {
   studio_scope_active: boolean;
 };
 
-export function isJananamDocumentRecordEligible(row: JananamDocumentRecord): boolean {
+export function isJananamDocumentRecordEligible(
+  row: JananamDocumentRecord,
+  actorUserId: string,
+): boolean {
   const bytes = Number(row.byte_size);
   const contentType = row.content_type.split(";")[0]?.trim().toLowerCase();
   const ownerMatches =
@@ -36,6 +40,8 @@ export function isJananamDocumentRecordEligible(row: JananamDocumentRecord): boo
     row.id === JANANAM_DOCUMENT_ID &&
     row.status === "VERIFIED" &&
     row.revoked_at === null &&
+    row.owner_user_id !== actorUserId &&
+    row.created_by !== actorUserId &&
     ownerMatches &&
     accountScopeMatches &&
     contentType === "application/pdf" &&
