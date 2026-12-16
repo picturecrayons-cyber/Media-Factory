@@ -31,48 +31,15 @@ type LinkedTitleDocument = {
   legal_reviewed_at: string | null;
 };
 
-type GrantEvidenceRecord = {
-  agreementReference?: string;
-  ownershipReference?: string;
-  declarationReference?: string;
-  verificationStatus?: string;
-  type?: string;
-  scope?: string;
-  note?: string;
-  source?: string;
-  declarant?: string;
-  recorded_at?: string;
+type GrantEvidenceSummary = {
+  agreementReference: string;
+  ownershipReference: string;
+  declarationReference: string;
+  agreementDocument: LinkedTitleDocument | undefined;
+  ownershipDocument: LinkedTitleDocument | undefined;
   commercialSummary?: string;
   exploitationModel?: string;
 };
-
-function summarizeGrantEvidence(
-  records: GrantEvidenceRecord[] | undefined,
-  documents: LinkedTitleDocument[] = [],
-) {
-  const entries = records ?? [];
-  const agreement = entries.find((entry) => entry.agreementReference?.trim());
-  const ownership = entries.find((entry) => entry.ownershipReference?.trim());
-  const declaration = entries.find((entry) => entry.declarationReference?.trim());
-  const agreementDocument = documents.find((document) =>
-    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
-    document.status === "VERIFIED" && !document.revoked_at,
-  );
-  const ownershipDocument = documents.find((document) =>
-    document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE" &&
-    document.status === "VERIFIED" && !document.revoked_at,
-  );
-  return {
-    entries,
-    agreementReference: agreement?.agreementReference?.trim() ?? agreementDocument?.document_id ?? "",
-    ownershipReference: ownership?.ownershipReference?.trim() ?? ownershipDocument?.document_id ?? "",
-    declarationReference: declaration?.declarationReference?.trim() ?? "",
-    agreementDocument,
-    ownershipDocument,
-    commercialSummary: entries.find((entry) => entry.commercialSummary)?.commercialSummary,
-    exploitationModel: entries.find((entry) => entry.exploitationModel)?.exploitationModel,
-  };
-}
 
 function safeDateLabel(value: string | null | undefined) {
   if (!value) return "Not recorded";
@@ -293,13 +260,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
                       ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
                       ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
-                      ["Commercial terms", latestGrantEvidence.commercialSummary || "Pending", "Server-verified title licence terms", Boolean(latestGrantEvidence.commercialSummary)],
-                      ["Exploitation model", latestGrantEvidence.exploitationModel || "Pending", "Server-verified title licence terms", Boolean(latestGrantEvidence.exploitationModel)],
+                      ["Commercial terms", latestGrantEvidence?.commercialSummary || "Pending", "Server-verified title licence terms", Boolean(latestGrantEvidence?.commercialSummary)],
+                      ["Exploitation model", latestGrantEvidence?.exploitationModel || "Pending", "Server-verified title licence terms", Boolean(latestGrantEvidence?.exploitationModel)],
                       ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
                       ["End date", safeDateLabel(latestGrant?.window_end), "Saved rights-grant window", Boolean(latestGrant?.window_end && safeDateLabel(latestGrant.window_end) !== "Not recorded")],
-                      ["Agreement reference", latestGrantEvidence.agreementReference || "Pending", latestGrantEvidence.agreementDocument ? `Verified linked document · Legal ${latestGrantEvidence.agreementDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.agreementReference)],
-                      ["Ownership reference", latestGrantEvidence.ownershipReference || "Pending", latestGrantEvidence.ownershipDocument ? `Verified linked document · Legal ${latestGrantEvidence.ownershipDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.ownershipReference)],
-                      ["Owner declaration reference", latestGrantEvidence.declarationReference || "Not recorded", "Founder declaration only · not chain-of-title evidence", Boolean(latestGrantEvidence.declarationReference)],
+                      ["Agreement reference", latestGrantEvidence?.agreementReference || "Pending", latestGrantEvidence?.agreementDocument ? `Verified linked document · Legal ${latestGrantEvidence?.agreementDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence?.agreementReference)],
+                      ["Ownership reference", latestGrantEvidence?.ownershipReference || "Pending", latestGrantEvidence?.ownershipDocument ? `Verified linked document · Legal ${latestGrantEvidence?.ownershipDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence?.ownershipReference)],
+                      ["Owner declaration reference", latestGrantEvidence?.declarationReference || "Not recorded", "Founder declaration only · not chain-of-title evidence", Boolean(latestGrantEvidence?.declarationReference)],
                       ["QC reviewer status", workflow.data?.qc?.status || "Pending", "Latest QC reviewer record", Boolean(workflow.data?.qc?.status)],
                       ["Legal reviewer status", workflow.data?.legal?.status || "Pending", "Latest Legal reviewer record", Boolean(workflow.data?.legal?.status)],
                     ].map(([label, value, source, present]) => (
@@ -458,10 +425,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   ))}
                                 </ul>
                                 <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
-                                  <p>Ownership ref: {evidence.ownershipReference || "Not recorded"}</p>
-                                  <p>Agreement ref: {evidence.agreementReference || "Not recorded"}</p>
-                                  <p>Commercial terms: {evidence.commercialSummary || "Not recorded"}</p>
-                                  <p>Exploitation model: {evidence.exploitationModel || "Not recorded"}</p>
+                                  <p>Ownership ref: {evidence?.ownershipReference || "Not recorded"}</p>
+                                  <p>Agreement ref: {evidence?.agreementReference || "Not recorded"}</p>
+                                  <p>Commercial terms: {evidence?.commercialSummary || "Not recorded"}</p>
+                                  <p>Exploitation model: {evidence?.exploitationModel || "Not recorded"}</p>
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
