@@ -3,6 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   createDitIngestSession,
+  createHlsPackageDraft,
+  finalizeHlsPackage,
+  requestHlsPackageResourceUpload,
+  verifyHlsPackageResource,
   getDitWorkspace,
   recordDitCopyVerification,
   requestDitFileUpload,
@@ -21,6 +25,28 @@ type ManifestDraft = {
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
 type Attestations = { folders: boolean; names: boolean; card: boolean };
+
+type HlsPackageManifest = {
+  resources: Array<{
+    resourceId: string;
+    resourceKind: "MANIFEST" | "SEGMENT";
+    relativePath: string;
+    contentType: string;
+    byteSize: number;
+    sha256: string;
+    isEntrypoint?: boolean;
+  }>;
+};
+async function readHlsPackageManifest(file: File): Promise<HlsPackageManifest> {
+  const value = JSON.parse(await file.text()) as Partial<HlsPackageManifest>;
+  if (!Array.isArray(value.resources)) throw new Error("The selected JSON is not an HLS package resource manifest");
+  return { resources: value.resources as HlsPackageManifest["resources"] };
+}
+async function sha256File(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 
 async function readManifest(file: File): Promise<ManifestDraft> {
   const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
@@ -53,6 +79,10 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [attestations, setAttestations] = useState<Record<string, Attestations>>({});
   const [signoffNotes, setSignoffNotes] = useState<Record<string, string>>({});
   const [fileError, setFileError] = useState("");
+  const [hlsManifest, setHlsManifest] = useState<HlsPackageManifest | null>(null);
+  const [hlsPackageFiles, setHlsPackageFiles] = useState<File[]>([]);
+  const [hlsProgress, setHlsProgress] = useState<{ completed: number; total: number } | null>(null);
+
 
   const refresh = async () => queryClient.invalidateQueries({ queryKey });
   const createMutation = useMutation({
@@ -140,6 +170,58 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       await refresh();
     },
   });
+  const hlsPackageMutation = useMutation({
+    mutationFn: async () => {
+      if (!titleId || !hlsManifest || !hlsPackageFiles.length) throw new Error("Select a finished film, HLS resource manifest and package folder");
+      const filesByPath = new Map<string, File>();
+      for (const file of hlsPackageFiles) {
+        const rawPath = file.webkitRelativePath || file.name;
+        const parts = rawPath.replaceAll("\\", "/").split("/").filter(Boolean);
+        const relativePath = parts.length > 1 ? parts.slice(1).join("/") : rawPath;
+        if (filesByPath.has(relativePath)) throw new Error("Duplicate HLS package file path: " + relativePath);
+        filesByPath.set(relativePath, file);
+      }
+      if (filesByPath.size !== hlsManifest.resources.length) throw new Error("Selected HLS folder file count does not match its resource manifest");
+      for (const resource of hlsManifest.resources) {
+        const file = filesByPath.get(resource.relativePath);
+        if (!file || file.size !== resource.byteSize) throw new Error("HLS package file missing or size mismatch: " + resource.relativePath);
+        const digest = await sha256File(file);
+        if (digest.toLowerCase() !== resource.sha256.toLowerCase()) throw new Error("HLS package SHA-256 mismatch: " + resource.relativePath);
+      }
+
+      const draft = await createHlsPackageDraft({ data: { titleId, resources: hlsManifest.resources } });
+      setHlsProgress({ completed: 0, total: hlsManifest.resources.length });
+      let completed = 0;
+      for (const resource of hlsManifest.resources) {
+        const file = filesByPath.get(resource.relativePath)!;
+        const upload = await requestHlsPackageResourceUpload({ data: { packageId: draft.packageId, resourceId: resource.resourceId } });
+        if (!upload.alreadyUploaded) {
+          const response = await fetch(upload.upload.url, {
+            method: "PUT",
+            headers: { "content-type": resource.contentType },
+            body: file,
+            redirect: "error",
+          });
+          if (!response.ok) throw new Error("OCI Primary HLS upload failed for " + resource.relativePath + " (" + response.status + ")");
+          await verifyHlsPackageResource({ data: { packageId: draft.packageId, resourceId: resource.resourceId } });
+        }
+        completed += 1;
+        setHlsProgress({ completed, total: hlsManifest.resources.length });
+      }
+      return finalizeHlsPackage({ data: { packageId: draft.packageId } });
+    },
+    onSuccess: async () => {
+      setHlsManifest(null);
+      setHlsPackageFiles([]);
+      setHlsProgress(null);
+      await refresh();
+    },
+    onError: async () => {
+      setHlsProgress(null);
+      await refresh();
+    },
+  });
+
   const signoffMutation = useMutation({
     mutationFn: (args: { sessionId: string; signoffNote: string }) =>
       signOffDitIngestSession({ data: {
@@ -240,6 +322,39 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
           <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
         </div>
         {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+      </section>
+
+      <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+        <div>
+          <h3 className="font-display text-xl font-semibold">HLS package registration</h3>
+          <p className="mt-1 text-sm text-muted">Register transcoded HLS manifests and segments as a separate versioned package. This does not use raw camera-card source files or change the existing master asset pointer.</p>
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm">
+            <span className="font-medium">HLS package resource manifest (JSON)</span>
+            <input type="file" accept="application/json,.json" className="block w-full text-sm text-muted" onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (!file) return;
+              void readHlsPackageManifest(file).then(setHlsManifest).catch((error) => setFileError(error instanceof Error ? error.message : "Could not read HLS package manifest"));
+            }} />
+            {hlsManifest ? <span className="block text-xs text-muted">{hlsManifest.resources.length} HLS package resources declared.</span> : null}
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="font-medium">Transcoded HLS package folder</span>
+            <input type="file" multiple className="block w-full text-sm text-muted" onChange={(event) => setHlsPackageFiles(event.target.files ? Array.from(event.target.files) : [])}
+              {...({ webkitdirectory: "", directory: "" } as Record<string, string>)} />
+            <span className="block text-xs text-muted">{hlsPackageFiles.length} package files selected. Each file is SHA-256 checked in the browser before upload.</span>
+          </label>
+        </div>
+        {hlsPackageMutation.error ? <p role="alert" className="mt-3 text-sm text-red-600">{hlsPackageMutation.error.message}</p> : null}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <Button disabled={hlsPackageMutation.isPending || !titleId || !hlsManifest || !hlsPackageFiles.length}
+            onClick={() => hlsPackageMutation.mutate()}>
+            {hlsPackageMutation.isPending ? "Uploading and verifying HLS package…" : "Register and verify HLS package"}
+          </Button>
+          <span className="text-xs text-muted">All resources must pass Primary and Recovery read-back, then the master playlist must resolve only to registered package resources.</span>
+        </div>
+        {hlsProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {hlsProgress.completed} of {hlsProgress.total} HLS resources in Primary and Recovery Vaults.</p> : null}
       </section>
 
       <section className="space-y-3">
