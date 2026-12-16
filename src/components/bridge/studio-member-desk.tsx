@@ -43,7 +43,7 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
     onError: (cause) => setError(cause instanceof Error ? cause.message : "Access update failed"),
   });
   const adminPermissionMutation = useMutation({
-    mutationFn: (input: { targetUserId: string; permission: typeof adminPermissionOptions[number]; enabled: boolean; reason: string; confirmation: string }) =>
+    mutationFn: (input: { targetUserId: string; permission: typeof adminPermissionOptions[number]; enabled: boolean; reason: string; confirmation: "CONFIRM ADMIN PERMISSION CHANGE" }) =>
       setStudioAdminPermission({ data: input }),
     onSuccess: refresh,
     onError: (cause) => setError(cause instanceof Error ? cause.message : "Admin permission update failed"),
