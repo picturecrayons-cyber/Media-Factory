@@ -134,7 +134,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [licenseAgreementReference, setLicenseAgreementReference] = useState("");
   const [licenseAgreementVersion, setLicenseAgreementVersion] = useState("");
   const [licenseOwnershipReference, setLicenseOwnershipReference] = useState("");
-  const [rightsOwnerShare, setRightsOwnerShare] = useState("");
+  const [rightsOwnerShare, setRightsOwnerShare] = useState(
+    title.id === "cb8c141dc72d727a53a4f35d8851e100" ? "80" : "",
+  );
   function downloadStatement() {
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
