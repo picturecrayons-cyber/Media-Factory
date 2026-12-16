@@ -1,6 +1,9 @@
 name: Bridge production gate tests
 
 on:
+  push:
+    branches:
+      - "fix/production-legal-asset-gates-2026-12-16"
   pull_request:
     paths:
       - "src/lib/bridge/workflow.ts"
