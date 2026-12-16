@@ -29,6 +29,7 @@ function SalesBody({ actor }: { actor: BridgeActor }) {
   const orderCount = (data.ordersByStatus ?? []).reduce((sum: number, row: any) => sum + Number(row.count ?? 0), 0);
   const paymentEventCount = (data.paymentEventsByStatus ?? []).reduce((sum: number, row: any) => sum + Number(row.count ?? 0), 0);
   const dealCount = (data.dealsByStatus ?? []).reduce((sum: number, row: any) => sum + Number(row.count ?? 0), 0);
+  const serviceOrderCount = (data.serviceOrdersByStatus ?? []).reduce((sum: number, row: any) => sum + Number(row.count ?? 0), 0);
   const ledgerCount = (data.ledgerByType ?? []).reduce((sum: number, row: any) => sum + Number(row.count ?? 0), 0);
 
   return <div className="space-y-6">
@@ -39,11 +40,13 @@ function SalesBody({ actor }: { actor: BridgeActor }) {
       <a href="https://crayonsloop.in/browse" target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-full border border-line px-4 py-2 text-sm font-semibold text-accent">Open Crayons Loop catalogue ↗</a>
     </header>
 
-    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
       <Metric label="Business enquiries" value={enquiries.isError ? "Unavailable" : number(enquiryRows.length)} detail="Lead queue" />
       <Metric label="Loop TVOD orders" value={number(orderCount)} detail="Source order records" />
       <Metric label="Loop payment events" value={number(paymentEventCount)} detail="Webhook event records" />
       <Metric label="Bridge deals" value={number(dealCount)} detail="Commercial pipeline" />
+      <Metric label="Service orders" value={number(serviceOrderCount)} detail="Bridge services" />
+      <Metric label="Ledger entries" value={number(ledgerCount)} detail="Recorded source entries" />
     </section>
 
     <section className="grid gap-4 xl:grid-cols-2">
