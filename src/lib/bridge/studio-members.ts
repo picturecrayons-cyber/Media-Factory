@@ -81,6 +81,7 @@ export const listStudioMembers = createServerFn({ method: "GET" })
       where organization_id = ${actor.organizationId}::uuid
         and accepted_at is null
         and revoked_at is null
+        and expires_at > now()
       order by created_at desc
       limit 100`;
     return {
