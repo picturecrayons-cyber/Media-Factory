@@ -106,6 +106,43 @@ function DashboardBody() {
         )}
       </section>
 
+
+      <section aria-labelledby="release-approvals-title" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="release-approvals-title" className="font-display text-xl font-semibold">Release approvals</h2>
+            <p className="mt-1 text-sm text-muted">Title-specific actions. Each decision is handled by its authorized owner or reviewer; this dashboard does not grant approvals.</p>
+          </div>
+          <span className="text-xs text-muted">Bridge-controlled · fail-closed</span>
+        </div>
+        {titlesQ.isPending ? (
+          <p className="text-sm text-muted">Loading release actions…</p>
+        ) : titlesQ.isError ? (
+          <p role="alert" className="text-sm text-accent">Release actions unavailable. No title is assumed ready.</p>
+        ) : titles.length ? (
+          <div className="space-y-3">
+            {titles.map((title) => (
+              <article key={title.id} className="rounded-xl border border-line bg-surface p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{title.name}</p>
+                    <p className="mt-1 text-xs text-muted">{title.language || "Language not recorded"} · {title.status.replaceAll("_", " ")}</p>
+                  </div>
+                  <span className="rounded-full border border-line px-2.5 py-1 text-[11px] font-semibold">REVIEW WORKFLOW</span>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <a href={`/title/${title.id}#workflow-approvals`} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold hover:border-accent">QC / Rights / Legal review</a>
+                  <a href={`/title/${title.id}#owner-consent`} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold hover:border-accent">Owner consent & licence</a>
+                  <a href={`/admin#release-preflight`} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold hover:border-accent">Delivery & publication preflight</a>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">No production title records returned.</p>
+        )}
+      </section>
+
       <section aria-labelledby="business-title" className="space-y-3">
         <h2 id="business-title" className="font-display text-xl font-semibold">Business</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

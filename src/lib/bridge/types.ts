@@ -109,5 +109,9 @@ export const PERMISSIONS = [
   "loop.publish",
   "loop.revoke",
   "loop.certify_playback",
+  "studio.members.manage_operational",
+  "studio.invitations.manage_operational",
+  "studio.production.assign",
+  "studio.dit.assign",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];

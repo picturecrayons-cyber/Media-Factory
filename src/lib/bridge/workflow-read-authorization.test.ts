@@ -32,7 +32,7 @@ const legalCase = {
 };
 
 function actor(userId: string, accountType: Actor["accountType"], internalRole: Actor["internalRole"] = null, organizationId: string | null = null): Actor {
-  return { userId, accountType, internalRole, organizationId, emailVerified: true };
+  return { userId, accountType, internalRole, organizationId, emailVerified: true, ...(accountType === "studio" ? { studioMembershipRole: "owner" as const } : {}) };
 }
 
 function buildWorkflowHandler() {

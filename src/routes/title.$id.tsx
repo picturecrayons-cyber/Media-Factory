@@ -159,8 +159,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
-      <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
+      <div id="workflow-approvals" className="scroll-mt-6">
+        <WorkflowDesk title={title} actor={actor} />
+      </div>
+      <div id="owner-consent" className="scroll-mt-6">
+        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
+      </div>
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">

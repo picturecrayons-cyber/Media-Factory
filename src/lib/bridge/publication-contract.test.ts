@@ -20,7 +20,8 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1" },
+  approvedLicenseTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1" },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -29,6 +30,7 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
+    owner_user_id: "owner-1",
     master_key: "sealed/master",
     poster_key: "sealed/poster",
   };
@@ -42,9 +44,10 @@ function harness(
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
+    agreement_version: approvedLicenseTerms.agreementVersion,
     exclusivity: "NON_EXCLUSIVE",
-    rights_owner_share_percent: 80,
-    distributor_share_percent: 20,
+    rights_owner_share_percent: approvedLicenseTerms.rightsOwnerSharePct,
+    distributor_share_percent: approvedLicenseTerms.distributorSharePct,
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
@@ -69,7 +72,9 @@ function harness(
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
-    if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
+    // Match the combined QC/legal preflight query before generic legal-case lookups.
+    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
+    if (query.includes("from bridge_legal_cases")) return [{ id: "legal-1" }];
     if (query.includes("from bridge_assets")) return verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
     if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
@@ -79,7 +84,6 @@ function harness(
         { evidence: [{ commercialTerms }] },
       ];
     if (query.includes("from bridge_rights_grants")) return grants;
-    if (query.includes("as qc_ok")) return [{ qc_ok: true, legal_ok: true }];
     if (query.includes("from bridge_title_gate_certifications")) return [gates];
     if (query.includes("select id from bridge_titles")) return [title];
     if (query.includes("select id from loop_titles"))
@@ -104,7 +108,7 @@ function harness(
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
-    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
+    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true, internalRole: "super_admin" }) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
@@ -137,6 +141,15 @@ const grant = {
   window_start: null,
   window_end: null,
   exclusivity: "NON_EXCLUSIVE",
+  evidence: [{
+    commercialTerms: {
+      rightsOwnerSharePct: 80,
+      distributorSharePct: 20,
+      exploitationModel: "TVOD",
+      agreementVersion: "bridge-loop-nonexclusive-tvod-80-20-v1",
+    },
+  }],
+  created_by: "grant-author",
 };
 const data = {
   bridgeTitleId: "title-1",
@@ -221,7 +234,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("Bridge→Loop policy accepts non-exclusive 80:20 TVOD terms for any eligible finished film", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -234,23 +247,77 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
-  assert.equal(loopLicenseInput.safeParse(valid).success, true);
+  for (const titleId of [
+    "cb8c141dc72d727a53a4f35d8851e100",
+    "f15e0a5385aaf8365f6ad730de747da0",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
+    "future-finished-film-id",
+  ]) assert.equal(loopLicenseInput.safeParse({ ...valid, titleId }).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
 
-test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
-  const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+test("Loop publication rejects mismatched licence/grant terms and unsupported exploitation", async () => {
+  const canonicalAgreementVersion = "bridge-loop-nonexclusive-tvod-80-20-v1";
+  const mismatchSnapshots = [
+    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: canonicalAgreementVersion },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: canonicalAgreementVersion },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
-  for (const commercialTerms of invalidSnapshots) {
-    const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+
+  // A grant cannot override the commercial snapshot accepted in the Bridge licence.
+  for (const commercialTerms of mismatchSnapshots) {
+    const h = harness([{
+      ...grant,
+      evidence: [{ commercialTerms }],
+    }]);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Approved title licence and Bridge grant do not share the same verified title-specific TVOD commercial snapshot/,
+    );
     assert.equal(h.writes.length, 0);
   }
+
+  // When licence and grant agree, the preflight still rejects non-TVOD exploitation.
+  const unsupportedTerms = {
+    rightsOwnerSharePct: 80,
+    distributorSharePct: 20,
+    exploitationModel: "FREE",
+    agreementVersion: canonicalAgreementVersion,
+  };
+  const unsupported = harness(
+    [{ ...grant, evidence: [{ commercialTerms: unsupportedTerms }] }],
+    true,
+    false,
+    undefined,
+    true,
+    unsupportedTerms,
+  );
+  await assert.rejects(
+    unsupported.authorize({ context, data }),
+    /Distribution Authorization Blocked:.*complete title-specific TVOD commercial snapshot/,
+  );
+  assert.equal(unsupported.writes.length, 0);
+});
+
+test("publication rejects grants carrying unresolved legal or commercial reconciliation blockers", async () => {
+  const h = harness([{
+    ...grant,
+    evidence: [
+      ...grant.evidence,
+      {
+        type: "LEGAL_RECONCILIATION_BLOCKER",
+        rightsApproval: false,
+        status: "DRAFT_REMAINS_UNCHANGED",
+      },
+      {
+        type: "RIGHTS_GRANT_CONFLICT_RECONCILIATION",
+        resolutionState: "UNRESOLVED_PENDING_EXECUTED_AGREEMENT",
+      },
+    ],
+  }]);
+  await assert.rejects(h.authorize({ context, data }), /unresolved legal or commercial reconciliation blocker/);
+  assert.equal(h.writes.length, 0);
 });

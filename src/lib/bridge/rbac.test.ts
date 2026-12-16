@@ -11,7 +11,7 @@ const actor = (
   emailVerified = true,
 ): Actor => ({ userId, emailVerified, accountType, internalRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio");
+const studio = () => ({ ...actor("studio-a", "studio"), studioMembershipRole: "owner" as const });
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
@@ -94,11 +94,34 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
-  it("Super Admin receives every registered permission while remaining email-verified", () => {
+
+  it("Studio Admin receives only explicitly Owner-granted operational permissions", () => {
+    const noGrants: Actor = { ...actor("studio-admin", "studio"), studioMembershipRole: "admin", studioAdminPermissions: [] };
+    assert.equal(hasPermission(noGrants, "title.create"), false);
+    assert.equal(hasPermission(noGrants, "title.update_own"), false);
+    assert.equal(hasPermission(noGrants, "asset.sign_upload"), false);
+    assert.equal(hasPermission(noGrants, "studio.production.assign"), false);
+    const delegated: Actor = {
+      ...noGrants,
+      studioAdminPermissions: ["studio.production.assign", "studio.dit.assign"],
+    };
+    assert.equal(hasPermission(delegated, "studio.production.assign"), true);
+    assert.equal(hasPermission(delegated, "studio.dit.assign"), true);
+    assert.equal(hasPermission(delegated, "studio.members.manage_operational"), false);
+    assert.equal(hasPermission(delegated, "title.create"), false);
+    const producer: Actor = { ...actor("producer", "studio"), studioMembershipRole: "producer" };
+    assert.equal(hasPermission(producer, "title.create"), false);
+    assert.equal(hasPermission(producer, "title.update_own"), false);
+  });
+
+  it("Super Admin has platform permissions but cannot perform independent QC or Legal approval", () => {
     const privileged = superAdmin();
     for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
+      const independentlyReviewed = permission === "title.qc_review" || permission === "title.rights_review" || permission.startsWith("studio.");
+      assert.equal(hasPermission(privileged, permission), !independentlyReviewed, `unexpected ${permission}`);
     }
+    assert.equal(hasPermission(privileged, "loop.publish"), true);
+    assert.equal(hasPermission(privileged, "title.approve"), true);
     const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
     for (const permission of PERMISSIONS) {
       assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
@@ -200,6 +223,7 @@ describe("PRD authorization matrix", () => {
     const member: Actor = {
       ...actor("studio-member", "studio"),
       organizationId: "11111111-1111-4111-8111-111111111111",
+      studioMembershipRole: "owner",
     };
     const sameOrgTitle = {
       ownerUserId: "studio-owner",

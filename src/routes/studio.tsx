@@ -4,7 +4,9 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
+import { StudioInvitationDesk } from "@/components/bridge/studio-invitation-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { StudioProductionTasksDesk } from "@/components/bridge/studio-production-tasks-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -68,17 +70,22 @@ function Studio() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
+                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Owner-controlled membership</span>
                 </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
+                <p className="mt-1 text-sm text-muted">Studio Owners manage membership and Admin access. Admins can manage only non-admin operational members. Every change requires confirmation and is audited. Owners can invite verified existing Bridge accounts; Admins can invite non-admin operational roles only.</p>
               </div>
-              <StudioMemberDesk />
+              <StudioMemberDesk actor={actor} />
+              <StudioInvitationDesk actor={actor} />
+            </section>
+
+            <section id="studio-production-tasks" className="space-y-3">
+              <StudioProductionTasksDesk actor={actor} />
             </section>
 
             <section id="studio-dit" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
+                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Studio Owners and Admins assign ingest sessions to active DIT members. DIT members can access and sign off only their assigned sessions.</p>
               </div>
               <DitAgentDesk actor={actor} />
             </section>

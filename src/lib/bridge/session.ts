@@ -76,8 +76,8 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
-    const memberships = await sql<{ organization_id: string }>`
-      select bp.organization_id
+    const memberships = await sql<{ organization_id: string; membership_role: string }>`
+      select bp.organization_id, m.membership_role
       from bridge_profiles bp
       join bridge_organization_memberships m
         on m.organization_id = bp.organization_id
@@ -91,6 +91,12 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
       limit 1
     `;
     actor.organizationId = memberships[0]?.organization_id ?? null;
+    actor.studioMembershipRole = (memberships[0]?.membership_role as BridgeActor["studioMembershipRole"]) ?? null;
+    actor.studioAdminPermissions = actor.studioMembershipRole === "admin"
+      ? (await sql<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+          where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+            and revoked_at is null`).map((row) => row.permission_key)
+      : [];
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
     actor.organizationId = null;

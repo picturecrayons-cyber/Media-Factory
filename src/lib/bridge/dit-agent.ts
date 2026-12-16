@@ -26,6 +26,7 @@ const manifestInput = z.object({
 const copyType = z.enum(["PRIMARY", "RECOVERY"]);
 const createInput = z.object({
   titleId: z.string().min(8).max(160),
+  assignedUserId: z.string().min(1).max(160),
   cameraUnit: z.enum(["A", "B", "C"]),
   cameraLabel: z.string().trim().min(1).max(160),
   cardLabel: z.string().trim().min(1).max(120),
@@ -57,10 +58,12 @@ const signoffInput = z.object({
 });
 
 type DitRoleRow = { membership_role: string };
+type AssignableDitMember = { user_id: string; display_name: string; membership_role: string };
 type SessionRow = {
   id: string;
   title_id: string;
   organization_id: string;
+  assigned_user_id: string | null;
   camera_unit: string;
   camera_label: string;
   card_label: string;
@@ -90,10 +93,16 @@ async function requireDitOperator(userId: string) {
       and status = 'active'
     limit 1
   `;
-  if (!roles[0] || !["owner", "admin", "producer", "dit"].includes(roles[0].membership_role)) {
-    throw new Error("An active Studio owner, admin, producer or DIT membership is required");
+  if (!roles[0] || !["owner", "admin", "dit"].includes(roles[0].membership_role)) {
+    throw new Error("An active Studio owner, admin or DIT membership is required");
   }
-  return actor;
+  if (roles[0].membership_role === "admin") {
+    const grants = await sql<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+      where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+        and permission_key = ${"studio.dit.assign"} and revoked_at is null limit 1`;
+    if (!grants[0]) throw new Error("Studio Admin has not been granted DIT assignment permission by the Owner");
+  }
+  return { ...actor, studioMembershipRole: roles[0].membership_role };
 }
 
 async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, organizationId: string) {
@@ -122,13 +131,14 @@ async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, title
   return rows[0];
 }
 
-async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, organizationId: string) {
+async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, actor: Awaited<ReturnType<typeof requireDitOperator>>) {
   const rows = await sql<SessionRow>`
-    select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
+    select id, title_id, organization_id, assigned_user_id, camera_unit, camera_label, card_label, shoot_date,
       source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
       status, signoff_note, created_at, signed_off_at
     from bridge_dit_ingest_sessions
-    where id = ${sessionId}::uuid and organization_id = ${organizationId}
+    where id = ${sessionId}::uuid and organization_id = ${actor.organizationId}
+      and assigned_user_id = ${actor.userId}
     limit 1
   `;
   if (!rows[0]) throw new Error("DIT ingest session was not found");
@@ -166,16 +176,22 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
+        and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"} or exists (
+          select 1 from bridge_dit_ingest_sessions assigned
+          where assigned.title_id = bridge_titles.id and assigned.assigned_user_id = ${actor.userId}
+            and assigned.organization_id = ${actor.organizationId}
+        ))
       order by updated_at desc
       limit 200
     `;
     const sessions = await sql<SessionRow>`
-      select s.id, s.title_id, s.organization_id, s.camera_unit, s.camera_label, s.card_label,
+      select s.id, s.title_id, s.organization_id, s.assigned_user_id, s.camera_unit, s.camera_label, s.card_label,
         s.shoot_date::text as shoot_date, s.source_volume, s.source_root,
         s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
         s.signoff_note, s.created_at, s.signed_off_at
       from bridge_dit_ingest_sessions s
       where s.organization_id = ${actor.organizationId}
+        and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"} or s.assigned_user_id = ${actor.userId})
       order by s.created_at desc
       limit 50
     `;
@@ -195,6 +211,14 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       : [];
     return {
       organizationId: actor.organizationId,
+      studioMembershipRole: actor.studioMembershipRole,
+      assignableDitMembers: actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"
+        ? await sql<AssignableDitMember>`select m.user_id, p.display_name, m.membership_role
+            from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
+            where m.organization_id = ${actor.organizationId} and m.status = ${"active"}
+              and m.membership_role = ${"dit"} and p.account_type = ${"studio"}
+            order by p.display_name`
+        : [],
       titles,
       sessions: sessions.map((session) => ({
         ...session,
@@ -223,6 +247,14 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
+    if (actor.studioMembershipRole !== "owner" && actor.studioMembershipRole !== "admin") {
+      throw new Error("Only Studio Owner or Admin can create and assign DIT ingest tasks");
+    }
+    const assignees = await sql<{ user_id: string }>`select m.user_id
+      from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
+      where m.organization_id = ${actor.organizationId} and m.user_id = ${data.assignedUserId}
+        and m.membership_role = ${"dit"} and m.status = ${"active"} and p.account_type = ${"studio"} limit 1`;
+    if (!assignees[0]) throw new Error("DIT assignee must be an active DIT member of this Studio");
     const title = await requireStudioTitle(sql, data.titleId, actor.organizationId!);
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
@@ -232,11 +264,11 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_dit_ingest_sessions (
-          id, title_id, organization_id, created_by, camera_unit, camera_label, card_label,
+          id, title_id, organization_id, created_by, assigned_user_id, camera_unit, camera_label, card_label,
           shoot_date, source_volume, source_root, source_manifest_sha256, source_file_count,
           source_total_bytes, status
         ) values (
-          ${id}::uuid, ${title.id}, ${actor.organizationId}, ${actor.userId},
+          ${id}::uuid, ${title.id}, ${actor.organizationId}, ${actor.userId}, ${data.assignedUserId},
           ${data.cameraUnit}, ${data.cameraLabel}, ${data.cardLabel}, ${data.shootDate},
           ${data.sourceVolume}, ${data.sourceRoot}, ${digest}, ${totals.fileCount},
           ${totals.totalBytes}, 'SOURCE_VERIFIED'
@@ -249,10 +281,50 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
           as f(relative_path text, byte_size bigint, sha256 text)
       `;
       await audit(tx, actor.userId, "dit.source_manifest_registered", id, {
-        titleId: title.id, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
+        titleId: title.id, assignedUserId: data.assignedUserId, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
       });
     });
     return { sessionId: id, titleName: title.name, fileCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
+  });
+
+const assignDitSessionInput = z.object({
+  sessionId: z.string().uuid(),
+  assignedUserId: z.string().min(1).max(160),
+});
+
+export const assignDitIngestSession = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(assignDitSessionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    if (actor.studioMembershipRole !== "owner" && actor.studioMembershipRole !== "admin") {
+      throw new Error("Only Studio Owner or explicitly authorized Admin can assign DIT sessions");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const sessions = await tx<{ id: string; status: string; assigned_user_id: string }>`select id, status, assigned_user_id
+        from bridge_dit_ingest_sessions
+        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
+        for update`;
+      if (!sessions[0]) throw new Error("DIT ingest session was not found in this Studio");
+      if (sessions[0].status === "SIGNED_OFF") throw new Error("Signed-off DIT sessions cannot be reassigned");
+      const assignees = await tx<{ user_id: string }>`select m.user_id
+        from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
+        where m.organization_id = ${actor.organizationId} and m.user_id = ${data.assignedUserId}
+          and m.membership_role = 'dit' and m.status = 'active'
+          and p.account_type = 'studio' and p.email_verified = true
+          and p.organization_id = ${actor.organizationId}
+        limit 1`;
+      if (!assignees[0]) throw new Error("Assignee must be a verified, active DIT member of this Studio");
+      await tx`update bridge_dit_ingest_sessions set assigned_user_id = ${data.assignedUserId}, updated_at = now()
+        where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}`;
+      await audit(tx, actor.userId, "dit.ingest_reassigned", data.sessionId, {
+        previousAssigneeUserId: sessions[0].assigned_user_id,
+        assignedUserId: data.assignedUserId,
+      });
+      return { sessionId: data.sessionId, assignedUserId: data.assignedUserId };
+    });
   });
 
 /** Issue a short-lived OCI upload URL for one manifest file in the Primary Vault. */
@@ -263,7 +335,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
@@ -334,7 +406,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
@@ -442,7 +514,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
@@ -513,11 +585,12 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
     const sql = await getSql();
     await sql.transaction(async (tx) => {
       const rows = await tx<SessionRow>`
-        select id, title_id, organization_id, created_by, camera_unit, camera_label, card_label,
+        select id, title_id, organization_id, assigned_user_id, created_by, camera_unit, camera_label, card_label,
           shoot_date::text as shoot_date, source_volume, source_root, source_manifest_sha256,
           source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
         from bridge_dit_ingest_sessions
         where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
+          and assigned_user_id = ${actor.userId}
         for update
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");

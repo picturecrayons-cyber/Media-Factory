@@ -12,6 +12,7 @@ export type StudioMember = {
   membershipRole: string;
   status: string;
   createdAt: string;
+  adminPermissions: string[];
 };
 
 /** Read-only roster, restricted to verified Studio owners/admins in their own organization. */
@@ -37,6 +38,12 @@ export const listStudioMembers = createServerFn({ method: "GET" })
     if (managerRole !== "owner" && managerRole !== "admin") {
       throw new Error("Studio owner or admin membership required");
     }
+    if (managerRole === "admin") {
+      const grants = await sql<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+        where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+          and permission_key = ${"studio.members.manage_operational"} and revoked_at is null limit 1`;
+      if (!grants[0]) throw new Error("Studio Admin has not been granted member-management permission by the Owner");
+    }
     const rows = await sql<{
       user_id: string;
       display_name: string;
@@ -58,6 +65,9 @@ export const listStudioMembers = createServerFn({ method: "GET" })
         when 'owner' then 0 when 'admin' then 1 when 'producer' then 2
         when 'dit' then 3 else 4 end, p.display_name, p.email
     `;
+    const permissionRows = await sql<{ user_id: string; permission_key: string }>`select user_id, permission_key
+      from bridge_studio_admin_permissions where organization_id = ${actor.organizationId}::uuid
+        and revoked_at is null`;
     return {
       members: rows.map((row) => ({
         userId: row.user_id,
@@ -67,6 +77,7 @@ export const listStudioMembers = createServerFn({ method: "GET" })
         membershipRole: row.membership_role,
         status: row.status,
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+        adminPermissions: permissionRows.filter((permission) => permission.user_id === row.user_id).map((permission) => permission.permission_key),
       })),
     };
   });
