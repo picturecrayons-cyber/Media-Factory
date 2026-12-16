@@ -50,6 +50,11 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
+  // This legacy server action remains callable directly even though the current
+  // UI uses workflow.ts. Keep the same Super Admin-only draft boundary here.
+  if (actor.internalRole !== "super_admin") {
+    throw new Error("Only the verified Super Admin may create a title licence draft");
+  }
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
@@ -67,6 +72,8 @@ export async function saveLoopLicense(
       "title.license",
     )
   ) throw new Error("Forbidden");
+  if (title.status !== "RIGHTS_REVIEW")
+    throw new Error("A title licence draft can only be created while the title is in RIGHTS_REVIEW");
   if (title.submission_type !== "finished_film")
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
