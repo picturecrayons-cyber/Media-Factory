@@ -48,7 +48,6 @@ export type PublicationRow = {
   loop_status: string;
   listed: boolean;
   published: boolean;
-  playback_path: string | null;
   is_active: boolean;
 };
 
@@ -455,8 +454,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
                 listed: Boolean(r.listed) && !publicationWindowEnded,
                 published: Boolean(r.published) && !publicationWindowEnded,
-                playbackPath: r.playback_path,
-              }
+                      }
             : null,
         };
       }),
@@ -888,7 +886,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     const rows = await sql<PublicationRow>`
-      select p.*, l.status as loop_status, l.listed, l.published, l.playback_path,
+      select p.*, l.status as loop_status, l.listed, l.published,
         (lower(p.authorization_status) in ('authorized', 'live') and p.window_start <= now() and p.window_end > now()) as is_active
       from bridge_loop_publications p
       join loop_titles l on l.id = p.loop_title_id
