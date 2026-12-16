@@ -482,10 +482,15 @@ export const completeStudioInviteOnboarding = createServerFn({ method: "POST" })
           ${invite.membership_role}, 'active', ${invite.invited_by}
         )
       `;
-      await tx`
+      const consumedInvite = await tx<{ id: string }>`
         update bridge_studio_invites set accepted_at = now()
-        where id = ${invite.id}::uuid and accepted_at is null and revoked_at is null
+        where id = ${invite.id}::uuid
+          and accepted_at is null
+          and revoked_at is null
+          and expires_at > now()
+        returning id::text as id
       `;
+      if (!consumedInvite[0]) throw new Error("Studio invitation expired or was already used");
       await persistSupabaseIdentityLink(tx, context.userId, context.userId);
       return { inviteId: invite.id, organizationId: invite.organization_id, role: invite.membership_role };
     });
