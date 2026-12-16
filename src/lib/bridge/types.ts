@@ -7,6 +7,7 @@ export const INTERNAL_ROLES = [
   "qc_reviewer",
   "legal_reviewer",
   "finance",
+  "sales",
   "viewer",
 ] as const;
 export type InternalRole = (typeof INTERNAL_ROLES)[number];
@@ -106,6 +107,10 @@ export const PERMISSIONS = [
   "delivery.read_finance",
   "users.invite_internal",
   "audit.read",
+  "sales.leads.read",
+  "sales.leads.manage",
+  "sales.pipeline.read",
+  "sales.revenue.read",
   "loop.publish",
   "loop.revoke",
   "loop.certify_playback",
