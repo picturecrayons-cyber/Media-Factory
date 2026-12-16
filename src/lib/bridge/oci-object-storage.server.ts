@@ -262,7 +262,7 @@ export async function signDownload(opts: { key: string; expiresIn?: number; buck
   const signed = await createPar({
     key: opts.key,
     accessType: "ObjectRead",
-    expiresIn: opts.expiresIn ?? 300,
+    expiresIn: Math.min(3600, Math.max(900, Math.floor(opts.expiresIn ?? 900))),
     bucket: opts.bucket,
   });
   return { url: signed.url, key: opts.key, bucket: signed.bucket, method: "GET" as const };
