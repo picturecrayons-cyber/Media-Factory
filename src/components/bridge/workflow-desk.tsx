@@ -157,6 +157,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     URL.revokeObjectURL(url);
   }
   const grants = workflow.data?.grants ?? [];
+  const licenses = workflow.data?.licenses ?? [];
   const linkedDocuments = (workflow.data?.documents ?? []) as LinkedTitleDocument[];
   const latestGrant = grants[0];
   const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence, linkedDocuments);
@@ -358,19 +359,22 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   ? `Enter at least 8 characters (${note.trim().length}/8).`
                   : "Review note meets the minimum length."}
               </p>
+              <p className="text-xs text-muted" role="status" aria-live="polite">
+                {grants.length} rights grant{grants.length === 1 ? "" : "s"} · {licenses.length} license record{licenses.length === 1 ? "" : "s"}
+              </p>
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
                 return (
                   <section key={reference} className="space-y-3 rounded-xl border border-line p-3">
                     <div>
-                      <h3 className="font-medium">Agreement: {reference}</h3>
+                      <h3 className="font-medium">Agreement reference: {reference}</h3>
                       <p className="text-xs text-muted">
-                        {agreementGrants.length} license records · Select one record to review
+                        {agreementGrants.length} rights grant{agreementGrants.length === 1 ? "" : "s"} · Select one grant to review
                       </p>
                     </div>
                     <label className="grid gap-1 text-sm">
-                      Choose license record
+                      Choose rights grant
                       <select
                         value={selectedGrant?.id ?? ""}
                         onChange={(event) =>
