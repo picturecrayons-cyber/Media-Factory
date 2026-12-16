@@ -19,6 +19,12 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "The currently supported Loop TVOD package requires WORLDWIDE territory" });
     if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
       ctx.addIssue({ code: "custom", message: "Rights-holder and Loop shares must total 100%" });
+    // Preserve the documented Jananam commercial baseline; any future change
+    // requires an explicit amended agreement and a separate policy change.
+    if (v.titleId === "cb8c141dc72d727a53a4f35d8851e100" &&
+      (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)) {
+      ctx.addIssue({ code: "custom", message: "Jananam 1947 TVOD draft must preserve the documented 80:20 rights-holder/Loop split" });
+    }
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
   });
