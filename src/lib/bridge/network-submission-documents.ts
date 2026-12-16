@@ -221,7 +221,10 @@ export const reviewNetworkSubmissionPdf = createServerFn({ method: "POST" })
       if (doc.verification_status !== "PENDING") {
         throw new Error("Only pending documents can be reviewed");
       }
-      if (data.decision === "VERIFIED" && doc.malware_scan_status !== "CLEAN") {\n        throw new Error("Automated malware scan must report CLEAN before a PDF can be verified");\n      }\n      const rows = await tx<{ id: string; verification_status: string }>`
+      if (data.decision === "VERIFIED" && doc.malware_scan_status !== "CLEAN") {
+        throw new Error("Automated malware scan must report CLEAN before a PDF can be verified");
+      }
+      const rows = await tx<{ id: string; verification_status: string }>`
         update bridge_network_submission_documents
         set verification_status = ${data.decision},
             reviewed_by = ${actor.userId},
