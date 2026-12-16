@@ -21,9 +21,9 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
-  // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
+  // Draft creation is reserved for the verified Super Admin. It does not accept,
+  // legally approve, activate, or publish the grant.
+  if (actor.internalRole !== "super_admin") throw new Error("Only the verified Super Admin may create a title licence draft");
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
@@ -53,6 +53,8 @@ export async function saveLoopLicense(
           commercialTerms: {
             rightsOwnerSharePct: data.rightsOwnerSharePct,
             distributorSharePct: data.distributorSharePct,
+            exploitationModel: "TVOD",
+            agreementVersion: data.agreementVersion,
           },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
