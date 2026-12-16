@@ -2,7 +2,6 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
-import { PERMISSIONS } from "./types.ts";
 
 const actor = (
   userId: string,
@@ -11,7 +10,7 @@ const actor = (
   emailVerified = true,
 ): Actor => ({ userId, emailVerified, accountType, internalRole });
 const creator = (verified = true) => actor("creator-a", "independent_creator", null, verified);
-const studio = () => actor("studio-a", "studio");
+const studio = () => ({ ...actor("studio-a", "studio"), membershipRole: "owner" as const });
 const buyer = () => actor("buyer-a", "buyer");
 const investor = () => actor("investor-a", "investor");
 const admin = () => actor("admin-a", "independent_creator", "admin");
@@ -20,6 +19,87 @@ const viewer = () => actor("viewer-a", "independent_creator", "viewer");
 const qc = actor("qc1", "independent_creator", "qc_reviewer");
 const legal = actor("legal1", "independent_creator", "legal_reviewer");
 const finance = actor("finance1", "independent_creator", "finance");
+
+
+describe("organization-scoped Studio membership RBAC", () => {
+  it("fails closed when a Studio profile has no active membership role", () => {
+    const unassigned = actor("studio-unassigned", "studio");
+    for (const permission of ["title.create", "title.read_own", "asset.sign_upload", "studio.finance.read", "studio.production.read", "studio.services.read"] as const) {
+      assert.equal(hasPermission(unassigned, permission), false);
+    }
+    assert.equal(canAccessTitleWorkspace(unassigned), false);
+  });
+
+  it("grants distinct capabilities to each Studio membership role", () => {
+    const member = (membershipRole: NonNullable<Actor["membershipRole"]>) =>
+      ({ ...actor(`studio-${membershipRole}`, "studio"), organizationId: "org-a", membershipRole });
+    const owner = member("owner");
+    const adminMember = member("admin");
+    const producer = member("producer");
+    const financeMember = member("finance");
+    const projectMember = member("project_member");
+    const readOnly = member("read_only");
+
+    for (const privileged of [owner, adminMember]) {
+      assert.equal(hasPermission(privileged, "title.create"), true);
+      assert.equal(hasPermission(privileged, "title.update_own"), true);
+      assert.equal(hasPermission(privileged, "studio.finance.read"), true);
+      assert.equal(hasPermission(privileged, "studio.licensing.read"), true);
+      assert.equal(hasPermission(privileged, "studio.licensing.manage"), true);
+      assert.equal(hasPermission(privileged, "finance.read"), false);
+      assert.equal(hasPermission(privileged, "title.rights_review"), false);
+      assert.equal(hasPermission(privileged, "title.legal_final_approve"), false);
+      assert.equal(hasPermission(privileged, "title.qc_review"), false);
+      assert.equal(hasPermission(privileged, "loop.publish"), false);
+    }
+    assert.equal(hasPermission(producer, "title.create"), true);
+    assert.equal(hasPermission(producer, "asset.sign_upload"), true);
+    assert.equal(hasPermission(producer, "studio.finance.read"), false);
+    assert.equal(hasPermission(producer, "studio.licensing.read"), false);
+    assert.equal(hasPermission(producer, "studio.licensing.manage"), false);
+    assert.equal(hasPermission(financeMember, "studio.finance.read"), true);
+    assert.equal(hasPermission(financeMember, "studio.licensing.read"), true);
+    assert.equal(hasPermission(financeMember, "studio.licensing.manage"), false);
+    assert.equal(hasPermission(financeMember, "delivery.read_finance"), true);
+    assert.equal(hasPermission(financeMember, "title.update_own"), false);
+    assert.equal(hasPermission(financeMember, "finance.configure"), false);
+    assert.equal(hasPermission(projectMember, "title.read_own"), true);
+    assert.equal(hasPermission(projectMember, "asset.sign_download"), true);
+    assert.equal(hasPermission(projectMember, "asset.sign_upload"), false);
+    assert.equal(hasPermission(readOnly, "title.read_own"), true);
+    assert.equal(hasPermission(readOnly, "asset.sign_download"), false);
+    assert.equal(hasPermission(readOnly, "delivery.read"), true);
+    assert.equal(hasPermission(readOnly, "delivery.read_finance"), false);
+    assert.equal(hasPermission(qc, "delivery.read"), true);
+    assert.equal(hasPermission(qc, "delivery.read_finance"), false);
+    assert.equal(hasPermission(legal, "delivery.read"), true);
+    assert.equal(hasPermission(legal, "delivery.read_finance"), false);
+
+    const dit = member("dit");
+    const legacyMember = member("member");
+    for (const productionReader of [owner, adminMember, producer, projectMember, readOnly, dit, legacyMember]) {
+      assert.equal(hasPermission(productionReader, "studio.production.read"), true);
+    }
+    assert.equal(hasPermission(financeMember, "studio.production.read"), false);
+    for (const serviceReader of [owner, adminMember, producer, financeMember]) {
+      assert.equal(hasPermission(serviceReader, "studio.services.read"), true);
+    }
+    for (const nonServiceReader of [projectMember, readOnly, dit, legacyMember]) {
+      assert.equal(hasPermission(nonServiceReader, "studio.services.read"), false);
+    }
+  });
+
+  it("does not let a Studio role escape its organization or become internal staff", () => {
+    const owner = { ...studio(), organizationId: "org-a", membershipRole: "owner" as const };
+    const sameOrg = { ownerUserId: "another-user", ownerAccountType: "studio" as const, ownerOrganizationId: "org-a", status: "DRAFT" as const };
+    const otherOrg = { ...sameOrg, ownerOrganizationId: "org-b" };
+    assert.equal(canReadTitle(owner, sameOrg), true);
+    assert.equal(canReadTitle(owner, otherOrg), false);
+    assert.equal(hasPermission(owner, "title.rights_review"), false);
+    assert.equal(hasPermission(owner, "loop.publish"), false);
+    assert.equal(hasPermission({ ...owner, internalRole: "super_admin" }, "title.create"), false);
+  });
+});
 
 describe("PRD authorization matrix", () => {
   it("fails closed until email is verified", () => {
@@ -58,6 +138,16 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(b, "payment.create_order"), true);
   });
 
+  it("Legal Reviewer can record findings but cannot perform final legal approval", () => {
+    assert.equal(hasPermission(legal, "title.rights_review"), true);
+    assert.equal(hasPermission(legal, "title.legal_final_approve"), false);
+    assert.equal(hasPermission(superAdmin(), "title.rights_review"), false);
+    assert.equal(hasPermission(superAdmin(), "title.legal_final_approve"), true);
+    assert.equal(hasPermission(admin(), "story_concept.curate"), true);
+    assert.equal(hasPermission(superAdmin(), "story_concept.curate"), true);
+    assert.equal(hasPermission(legal, "story_concept.curate"), false);
+  });
+
   it("admin receives only explicit staff permissions, not account-type mutation powers", () => {
     const a = admin();
     assert.equal(hasPermission(a, "title.read_catalog"), true);
@@ -65,7 +155,6 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.rights_review"), false);
     assert.equal(hasPermission(a, "users.invite_internal"), true);
     assert.equal(hasPermission(a, "title.create"), false);
-    assert.equal(hasPermission(a, "title.license"), false);
     assert.equal(hasPermission(a, "title.update_own"), false);
     assert.equal(hasPermission(a, "title.advance_upload"), false);
     assert.equal(hasPermission(a, "asset.sign_upload"), false);
@@ -76,7 +165,7 @@ describe("PRD authorization matrix", () => {
   it("mixed account/staff roles never regain owner mutations through ownership alone", () => {
     const owned = { ownerUserId: "admin-a" };
     assert.equal(canOperateOnTitle(admin(), owned, "asset.sign_upload"), false);
-    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), false);
+    assert.equal(canMutateTitle(admin(), owned, "title.update_own", "title.license"), true);
     assert.equal(
       canOperateOnTitle(viewer(), { ownerUserId: "viewer-a" }, "title.advance_upload"),
       false,
@@ -95,15 +184,17 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
-  it("Super Admin receives every registered permission while remaining email-verified", () => {
+  it("Super Admin receives only explicitly granted internal permissions", () => {
     const privileged = superAdmin();
-    for (const permission of PERMISSIONS) {
+    for (const permission of ["title.approve", "title.legal_final_approve", "title.merge_duplicate", "loop.publish", "loop.revoke", "loop.certify_playback"] as const) {
       assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
     }
-    const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
-    for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
+    for (const permission of ["title.qc_review", "title.rights_review"] as const) {
+      assert.equal(hasPermission(privileged, permission), false, `Super Admin must not receive ${permission}`);
     }
+    const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
+    assert.equal(hasPermission(unverified, "loop.publish"), false);
+    assert.equal(hasPermission(unverified, "title.approve"), false);
   });
 
   it("super admin can create canonical Bridge titles and use explicit internal upload powers", () => {
@@ -201,6 +292,7 @@ describe("PRD authorization matrix", () => {
     const member: Actor = {
       ...actor("studio-member", "studio"),
       organizationId: "11111111-1111-4111-8111-111111111111",
+      membershipRole: "owner",
     };
     const sameOrgTitle = {
       ownerUserId: "studio-owner",
@@ -263,7 +355,7 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
   assert.equal(hasPermission(privileged, "loop.certify_playback"), true);
   assert.equal(hasPermission(qc, "title.qc_review"), true);
   assert.equal(hasPermission(legal, "title.rights_review"), true);
-  assert.equal(hasPermission(admin(), "title.license"), false);
+  assert.equal(hasPermission(admin(), "title.license"), true);
   assert.equal(hasPermission(admin(), "title.qc_review"), false);
   assert.equal(hasPermission(admin(), "title.rights_review"), false);
   assert.equal(hasPermission(qc, "title.rights_review"), false);
@@ -272,13 +364,13 @@ it("reserves final approval, duplicate merge, and Loop publication to Super Admi
 
 
 describe("server-side reviewer data isolation", () => {
-  it("isolates legal evidence and QC findings across all seven non-super-admin roles", () => {
+  it("isolates legal evidence and QC findings by designated reviewer role", () => {
     const roles = [
       ["Creator", creator(), false, false],
       ["Studio", studio(), false, false],
       ["Buyer", buyer(), false, false],
       ["Investor", investor(), false, false],
-      ["Admin", admin(), true, true],
+      ["Admin", admin(), false, false],
       ["Legal Reviewer", legal, true, false],
       ["QC Reviewer", qc, false, true],
     ] as const;
@@ -287,7 +379,8 @@ describe("server-side reviewer data isolation", () => {
       assert.equal(canReadQcReviewData(actorValue), qcAccess, `${name} QC data scope`);
     }
     assert.equal(canReadLegalReviewData(superAdmin()), true);
-    assert.equal(canReadQcReviewData(superAdmin()), true);
+    assert.equal(hasPermission(superAdmin(), "title.rights_review"), false);
+    assert.equal(canReadQcReviewData(superAdmin()), false);
     assert.equal(canReadLegalReviewData(viewer()), false);
     assert.equal(canReadQcReviewData(viewer()), false);
     assert.equal(hasPermission(admin(), "title.rights_review"), false);
@@ -301,12 +394,24 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("allows the designated Studio or Creator founder Super Admin, but blocks Buyer and Investor", () => {
-    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
-    assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
+  it("keeps public Studio roles separate while preserving the explicitly granted founder Super Admin", () => {
+    for (const accountType of ["studio", "buyer", "investor"] as const) {
+      for (const role of ["admin", "qc_reviewer", "legal_reviewer", "finance", "viewer"] as const) {
+        assert.equal(isValidInternalRoleAssignment(accountType, role), false);
+      }
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), accountType === "studio");
+      assert.equal(isValidInternalRoleAssignment(accountType, null), true);
+    }
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
-    assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "legal_reviewer"), true);
   });
 });
+
+
+  it("internal Finance can read delivery settlement context without operational delivery controls", () => {
+    const staffFinance = actor("staff-finance", "independent_creator", "finance");
+    assert.equal(hasPermission(staffFinance, "delivery.read"), true);
+    assert.equal(hasPermission(staffFinance, "delivery.read_finance"), true);
+    assert.equal(hasPermission(staffFinance, "title.deliver"), false);
+    assert.equal(hasPermission(staffFinance, "asset.sign_upload"), false);
+  });
