@@ -93,7 +93,8 @@ async function verifyStudioInviteSchema() {
     await assert(duplicatePendingInviteBlocked, "duplicate pending Studio invitation was not blocked");
     // An expired, unaccepted invitation must be retired before a replacement is inserted.
     await client.query(
-      `update bridge_studio_invites set expires_at = now() - interval '1 minute'
+      `update bridge_studio_invites
+       set created_at = now() - interval '2 days', expires_at = now() - interval '1 minute'
        where id = $1::uuid`,
       [inviteId],
     );
