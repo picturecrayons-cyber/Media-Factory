@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
@@ -158,6 +159,7 @@ function BuyerBody({ userId }: { userId: string }) {
   const [galleryPage, setGalleryPage] = useState(0);
   // Buyer-sensitive responses must never share a React Query cache entry across accounts.
   const titlesKey = ["bridge-buyer-titles", userId] as const;
+  useBridgeRealtimeRefresh({ channelName: `buyer-catalogue:${userId}`, queryKey: titlesKey });
   const entitlementsKey = ["bridge-buyer-entitlements", userId] as const;
   const titlesQ = useQuery({
     queryKey: titlesKey,
