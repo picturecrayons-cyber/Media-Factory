@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
@@ -94,10 +94,10 @@ function BusinessNetworkBody() {
 }
 
 const fieldClass="mt-1 h-10 w-full rounded-lg border border-line bg-elevated px-3 text-sm text-fg";
-function Field({label,children}:{label:string;children:React.ReactNode}) { return <label className="block text-xs font-medium text-muted">{label}{children}</label>; }
+function Field({label,children}:{label:string;children:ReactNode}) { return <label className="block text-xs font-medium text-muted">{label}{children}</label>; }
 function Metric({label,value}:{label:string;value:number}) { return <div className="rounded-xl border border-line p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>; }
 function SectionHeading({title,description}:{title:string;description:string}) { return <div><h3 className="font-display text-xl font-semibold">{title}</h3><p className="mt-1 text-sm text-muted">{description}</p></div>; }
-function Empty({children}:{children:React.ReactNode}) { return <div className="rounded-xl border border-dashed border-line p-5 text-sm text-muted">{children}</div>; }
+function Empty({children}:{children:ReactNode}) { return <div className="rounded-xl border border-dashed border-line p-5 text-sm text-muted">{children}</div>; }
 
 function ProspectRow({prospect:p,onSaved}:{prospect:any;onSaved:()=>Promise<unknown>}) {
   const [verificationStatus,setVerificationStatus]=useState(p.verification_status);
