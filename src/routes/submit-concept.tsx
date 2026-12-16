@@ -13,7 +13,11 @@ function SubmitConcept() {
         <BridgeShell actor={actor} title="Story / Concept submission">
           <main className="mx-auto max-w-3xl space-y-6">
             <header className="space-y-2">
-              {actor.accountType === "studio" ? (\n                <Link to="/studio" className="text-sm text-accent hover:underline">← Studio Home</Link>\n              ) : (\n                <Link to="/creator" className="text-sm text-accent hover:underline">← Creator Home</Link>\n              )}
+              {actor.accountType === "studio" ? (
+                <Link to="/studio" className="text-sm text-accent hover:underline">← Studio Home</Link>
+              ) : (
+                <Link to="/creator" className="text-sm text-accent hover:underline">← Creator Home</Link>
+              )}
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Separate submission workflow</p>
               <h1 className="font-display text-3xl font-semibold">Story / Concept</h1>
               <p className="text-sm text-muted">Submit a concept for internal curation as a Creator or Studio account. This workflow is separate from finished-film licensing and does not publish to Loop or buyers automatically.</p>
