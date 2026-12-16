@@ -1,12 +1,13 @@
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, type Sql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 const loadTitleLicensingPolicy = createServerOnlyFn(() => import("./title-licensing-policy.server"));
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getServerSql());
 
 const loopLicenseRequestInput = z.object({
   titleId: z.string().min(8),
@@ -111,7 +112,7 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
   .validator(loopLicenseRequestInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
 const attachDraftEvidenceInput = z.object({
@@ -203,7 +204,7 @@ export const attachDraftEvidence = createServerFn({ method: "POST" })
   .validator(attachDraftEvidenceInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => attachEvidenceToExistingDraft(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => attachEvidenceToExistingDraft(tx, actor, data));
   });
 
 const acceptLicenseInput = z.object({
@@ -247,7 +248,7 @@ export const acceptBridgeDigitalLicense = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     if (!actor.emailVerified || actor.internalRole) throw new Error("Only the verified title owner may accept this licence");
-    return (await getSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
   });
 
 const approveLicenseInput = z.object({
@@ -299,7 +300,7 @@ export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
   .validator(approveLicenseInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
   });
 
 export const getOwnTitleLicenses = createServerFn({ method: "GET" })
@@ -313,7 +314,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
       throw new Error("Not found");
     const policy = await loadTitleLicensingPolicy();
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string; status: string; scope: string; exclusivity: string;
       revenue_share_percent: number;
@@ -349,7 +350,7 @@ export const listOwnTitleNotifications = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string; category: string; title: string; message: string; target_path: string;
       source_type: string; source_id: string; read_at: string | Date | null; created_at: string | Date;
@@ -364,7 +365,7 @@ export const markOwnTitleNotificationRead = createServerFn({ method: "POST" })
   .validator(z.object({ notificationId: z.string().uuid() }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
+    const sql = await getServerSql();
     await sql`update bridge_notifications set read_at=now()
       where id=${data.notificationId}::uuid and recipient_user_id=${actor.userId}`;
     return { ok: true };
@@ -443,7 +444,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
@@ -465,7 +466,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const licenses = await sql<{
