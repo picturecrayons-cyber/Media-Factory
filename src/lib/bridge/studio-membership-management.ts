@@ -84,6 +84,11 @@ export const updateStudioMemberRole = createServerFn({ method: "POST" })
         where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
           and status = 'active' and membership_role <> 'owner'
       `;
+      if (data.role !== "admin") {
+        await tx`update bridge_studio_admin_permissions set revoked_at = now()
+          where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+            and revoked_at is null`;
+      }
       await writeAudit({
         actorUserId: actor.userId,
         action: "studio.membership.role_changed",
@@ -141,6 +146,11 @@ export const updateStudioMemberStatus = createServerFn({ method: "POST" })
         where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
           and membership_role <> 'owner'
       `;
+      if (data.status !== "active") {
+        await tx`update bridge_studio_admin_permissions set revoked_at = now()
+          where organization_id = ${actor.organizationId}::uuid and user_id = ${data.targetUserId}
+            and revoked_at is null`;
+      }
       if (data.status === "removed") {
         await tx`
           update bridge_profiles
@@ -217,6 +227,9 @@ export const transferStudioOwnership = createServerFn({ method: "POST" })
       if (formerOwner.length !== 1 || newOwner.length !== 1) {
         throw new Error("Ownership transfer did not update exactly one previous and one new owner");
       }
+      await tx`update bridge_studio_admin_permissions set revoked_at = now()
+        where organization_id = ${actor.organizationId}::uuid
+          and user_id in (${actor.userId}, ${data.targetUserId}) and revoked_at is null`;
       await writeAudit({
         actorUserId: actor.userId,
         action: "studio.ownership.transferred",
