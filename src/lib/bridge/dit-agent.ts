@@ -793,11 +793,11 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
     const sql = await getSql();
     const pkg = await requireHlsPackage(sql, data.packageId, actor.organizationId!);
     if (pkg.status !== "DRAFT") throw new Error("Only a draft HLS package can be finalized");
-    const resources = await sql<Array<{
+    const resources = await sql<{
       resource_id: string; resource_kind: "MANIFEST" | "SEGMENT"; relative_path: string;
       content_type: string; byte_size: number | string; sha256: string;
       primary_bucket: string; primary_object_key: string; status: string;
-    }>>`
+    }[]>`
       select resource_id, resource_kind, relative_path, content_type, byte_size, sha256,
         primary_bucket, primary_object_key, status
       from bridge_hls_package_resources
