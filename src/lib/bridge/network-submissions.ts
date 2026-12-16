@@ -136,7 +136,7 @@ export const updateNetworkSubmissionStatus = createServerFn({ method: "POST" })
           `,
           tx<{ total: number; uncleared: number }>`
             select count(*)::int as total,
-                   count(*) filter (where verification_status <> 'VERIFIED')::int as uncleared
+                   count(*) filter (where verification_status <> 'VERIFIED' or malware_scan_status <> 'CLEAN')::int as uncleared
             from bridge_network_submission_documents
             where submission_id = ${data.submissionId}
           `,
@@ -148,7 +148,7 @@ export const updateNetworkSubmissionStatus = createServerFn({ method: "POST" })
           throw new Error("Submission requires a server-verified captured Razorpay payment.");
         }
         if (!documents[0] || documents[0].total < 1 || documents[0].uncleared > 0) {
-          throw new Error("At least one PDF must complete security review before submission.");
+          throw new Error("At least one PDF is required, and every attached PDF must pass malware scanning and Super Admin review before submission.");
         }
       }
 
@@ -350,12 +350,12 @@ export const resubmitMyNetworkSubmission = createServerFn({ method: "POST" })
 
       const docs = await tx<{ total: number; uncleared: number }>`
         select count(*)::int as total,
-               count(*) filter (where verification_status <> 'VERIFIED')::int as uncleared
+               count(*) filter (where verification_status <> 'VERIFIED' or malware_scan_status <> 'CLEAN')::int as uncleared
         from bridge_network_submission_documents
         where submission_id = ${data.submissionId}
       `;
       if (!docs[0] || docs[0].total < 1 || docs[0].uncleared > 0) {
-        throw new Error("All attached PDFs must be verified by Super Admin before resubmission. Rejected or pending documents need review first.");
+        throw new Error("All attached PDFs must pass automated malware scanning and Super Admin review before resubmission. Unscanned, infected, rejected or pending documents block resubmission.");
       }
 
       const reference = current.submission_reference ||
