@@ -25,6 +25,7 @@ type TitleRow = {
   status: string;
   synopsis: string;
   language: string;
+  original_language?: string | null;
   master_language?: MasterLanguage | null;
   year: number | null;
   runtime_minutes: number | null;
@@ -56,6 +57,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     status: r.status as TitleStatus,
     synopsis: r.synopsis,
     language: r.language,
+    originalLanguage: r.original_language ?? r.language,
     masterLanguage: r.master_language ?? null,
     year: r.year,
     runtimeMinutes: r.runtime_minutes,
@@ -394,9 +396,35 @@ export const getTitle = createServerFn({ method: "GET" })
     } else if (!canReadTitle(actor, title)) {
       throw new Error("Not found");
     }
-    // Buyer listings are not an operational workspace. Do not return internal
-    // lifecycle notes, actor IDs, or storage object keys to a buyer session.
+    // Buyer listings are not an operational workspace. Do not expose relationship metadata to buyers.
+    const languageVersionRows = buyerView ? [] : await sql<{
+      relationship_id: number;
+      original_title_id: string;
+      version_title_id: string;
+      original_language: string;
+      version_language: string;
+      related_id: string;
+      related_name: string;
+      related_language: string;
+    }>`
+      select r.id as relationship_id, r.original_title_id, r.version_title_id,
+        r.original_language, r.version_language,
+        related.id as related_id, related.name as related_name, related.language as related_language
+      from bridge_title_relationships r
+      join bridge_titles related
+        on related.id = case when r.original_title_id = ${title.id} then r.version_title_id else r.original_title_id end
+      where r.original_title_id = ${title.id} or r.version_title_id = ${title.id}
+      order by r.id
+    `;
+    const languageVersions = languageVersionRows.filter(() => canReadTitle(actor, title)).map((row) => ({
+      relationshipId: row.relationship_id,
+      role: row.original_title_id === title.id ? "ORIGINAL" as const : "VERSION" as const,
+      relatedTitle: { id: row.related_id, name: row.related_name, language: row.related_language },
+      originalLanguage: row.original_language,
+      versionLanguage: row.version_language,
+    }));
     const events = buyerView ? [] : await sql<{
+
       from_status: string | null;
       to_status: string;
       actor_user_id: string;
@@ -410,6 +438,7 @@ export const getTitle = createServerFn({ method: "GET" })
       title: buyerView
         ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
         : title,
+      languageVersions,
       events: events.map((e) => ({
         from: e.from_status,
         to: e.to_status,
@@ -418,6 +447,101 @@ export const getTitle = createServerFn({ method: "GET" })
         createdAt: asIso(e.created_at),
       })),
     };
+  });
+
+export const createLanguageVersionRelationship = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    originalTitleId: z.string().min(8).max(128),
+    versionTitleId: z.string().min(8).max(128),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    if (data.originalTitleId === data.versionTitleId) throw new Error("A title cannot be its own language version");
+
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const titles = await tx<{
+        id: string; name: string; language: string; original_language: string | null;
+        owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
+      }>`
+        select id, name, language, original_language, owner_user_id, owner_account_type, owner_organization_id
+        from bridge_titles
+        where id in (${data.originalTitleId}, ${data.versionTitleId})
+        for update
+      `;
+      const original = titles.find((item) => item.id === data.originalTitleId);
+      const version = titles.find((item) => item.id === data.versionTitleId);
+      if (!original || !version) throw new Error("Both title records must exist");
+      if (
+        original.owner_user_id !== version.owner_user_id ||
+        original.owner_account_type !== version.owner_account_type ||
+        original.owner_organization_id !== version.owner_organization_id
+      ) throw new Error("Language versions must have identical verified ownership");
+      if ((original.original_language ?? original.language) !== original.language) throw new Error("Only an original-language title can anchor language versions");
+      if (original.language === version.language) throw new Error("A language version must have a different catalogue language");
+      if ((version.original_language ?? original.language) !== original.language) {
+        throw new Error("Version original-language metadata does not match the original title");
+      }
+      if (!canReadTitle(actor, {
+        ownerUserId: original.owner_user_id,
+        ownerAccountType: original.owner_account_type as AccountType,
+        ownerOrganizationId: original.owner_organization_id,
+        status: "DRAFT",
+      })) throw new Error("Not authorized for the original title");
+
+      const originalIsVersion = await tx<{ is_version: boolean }>`
+        select exists(
+          select 1 from bridge_title_relationships where version_title_id = ${data.originalTitleId}
+        ) as is_version
+      `;
+      if (originalIsVersion[0]?.is_version) {
+        throw new Error("A language version cannot anchor another version relationship");
+      }
+
+      const inserted = await tx<{ id: number }>`
+        insert into bridge_title_relationships
+          (original_title_id, version_title_id, relationship_type, original_language, version_language, created_by)
+        values
+          (${data.originalTitleId}, ${data.versionTitleId}, 'SAME_FILM_LANGUAGE_VERSION',
+           ${original.language}, ${version.language}, ${actor.userId})
+        on conflict do nothing
+        returning id
+      `;
+      const existing = await tx<{ id: number; original_title_id: string; version_title_id: string }>`
+        select id, original_title_id, version_title_id
+        from bridge_title_relationships
+        where original_title_id = ${data.originalTitleId} or version_title_id = ${data.versionTitleId}
+        order by id desc limit 1
+      `;
+      if (!existing[0] || existing[0].original_title_id !== data.originalTitleId || existing[0].version_title_id !== data.versionTitleId) {
+        throw new Error("This version is already linked to another original title");
+      }
+      if (inserted[0]) {
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "title.language_version_relationship_created",
+          entityType: "bridge_title",
+          entityId: data.originalTitleId,
+          metadata: {
+            relationshipId: existing[0].id,
+            relationship: "SAME_FILM_LANGUAGE_VERSION",
+            originalTitleId: data.originalTitleId,
+            versionTitleId: data.versionTitleId,
+            originalLanguage: original.language,
+            versionLanguage: version.language,
+            ownershipValidated: true,
+            rightsInherited: false,
+            publicationAuthorized: false,
+            titleRecordsMerged: false,
+            titleRecordsDeleted: false,
+          },
+        }, tx);
+      }
+      return { relationshipId: existing[0].id, created: Boolean(inserted[0]) };
+    });
   });
 
 export const updateTitle = createServerFn({ method: "POST" })

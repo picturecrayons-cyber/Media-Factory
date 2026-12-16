@@ -8,7 +8,7 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { getTitle, updateTitle } from "@/lib/bridge/titles";
+import { createLanguageVersionRelationship, getTitle, updateTitle } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -96,6 +96,7 @@ function TitlePage() {
 }
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
+  const qc = useQueryClient();
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
 
@@ -126,6 +127,14 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     enabled: !buyerView,
   });
   const title = titleQ.data?.title;
+  const [versionTitleId, setVersionTitleId] = useState("");
+  const languageVersionMutation = useMutation({
+    mutationFn: () => createLanguageVersionRelationship({ data: { originalTitleId: id, versionTitleId: versionTitleId.trim() } }),
+    onSuccess: () => {
+      setVersionTitleId("");
+      void qc.invalidateQueries({ queryKey: ["bridge-title", id] });
+    },
+  });
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
@@ -161,6 +170,32 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} />
       <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
+      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6" aria-labelledby="language-versions-heading">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Title identity</p>
+        <h2 id="language-versions-heading" className="mt-1 font-display text-xl font-semibold">Language versions</h2>
+        <p className="mt-1 text-sm text-muted">Linked records represent versions of the same film. Ownership and rights remain independently verified; this link does not authorize publication or playback.</p>
+        {(titleQ.data?.languageVersions ?? []).length ? (
+          <ul className="mt-4 space-y-2">
+            {(titleQ.data?.languageVersions ?? []).map((item) => (
+              <li key={item.relationshipId} className="rounded-lg border border-line p-3 text-sm">
+                <span className="font-semibold">{item.relatedTitle.name}</span>
+                <span className="text-muted"> · {item.relatedTitle.language} · {item.role === "ORIGINAL" ? "Language version" : "Original version"}</span>
+                <a className="ml-2 font-semibold text-accent underline" href={`/title/${item.relatedTitle.id}`}>Open record</a>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="mt-3 text-sm text-muted">No language-version relationship recorded.</p>}
+        {actor.internalRole === "super_admin" && title.language === (title.originalLanguage ?? title.language) ? (
+          <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); languageVersionMutation.mutate(); }}>
+            <label className="min-w-[240px] flex-1 text-sm">Version title ID
+              <input value={versionTitleId} onChange={(event) => setVersionTitleId(event.target.value)} required minLength={8} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-elevated px-3" placeholder="Existing Bridge title ID" />
+            </label>
+            <button type="submit" disabled={languageVersionMutation.isPending || !versionTitleId.trim()} className="h-10 rounded-full bg-fg px-4 text-sm font-semibold text-bg disabled:opacity-50">{languageVersionMutation.isPending ? "Linking…" : "Link language version"}</button>
+          </form>
+        ) : null}
+        {languageVersionMutation.isError ? <p role="alert" className="mt-3 text-sm text-red-600">{languageVersionMutation.error.message}</p> : null}
+        {languageVersionMutation.isSuccess ? <p role="status" className="mt-3 text-sm text-muted">Language-version relationship saved. Rights and publication status are unchanged.</p> : null}
+      </section>
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
