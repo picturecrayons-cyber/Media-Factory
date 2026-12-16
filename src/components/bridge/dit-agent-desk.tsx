@@ -281,7 +281,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   <p className="mt-1 text-xs text-muted">Assigned DIT: {session.assigned_user_id}</p>
                   {(workspace.data?.studioMembershipRole === "owner" || workspace.data?.studioMembershipRole === "admin") && !signedOff ? (
                     <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <select className="h-9 rounded-lg border border-line bg-bg px-2 text-xs" value={session.assigned_user_id} onChange={(event) => assignMutation.mutate({ sessionId: session.id, assignedUserId: event.target.value })}>
+                      <select className="h-9 rounded-lg border border-line bg-bg px-2 text-xs" value={session.assigned_user_id ?? ""} onChange={(event) => assignMutation.mutate({ sessionId: session.id, assignedUserId: event.target.value })}>
+                        <option value="">Select an active DIT member</option>
                         {assignableDitMembers.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}
                       </select>
                       <span className="text-xs text-muted">Changing this assignment is audited.</span>
