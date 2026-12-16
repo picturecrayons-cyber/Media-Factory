@@ -407,8 +407,8 @@ test("Super Admin final approval is blocked until an independent Legal finding e
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as { grantId: string };
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, superAdmin, {
