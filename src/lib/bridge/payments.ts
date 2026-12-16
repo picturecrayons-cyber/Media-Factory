@@ -445,6 +445,81 @@ export const listOwnEntitlements = createServerFn({ method: "GET" })
     };
   });
 
+async function processNetworkSubmissionCapturedPayment(orderId: string, paymentId: string) {
+  const sql = await getSql();
+  const existing = await sql<{
+    submission_id: string;
+    owner_user_id: string;
+  }>`
+    select submission_id, owner_user_id
+    from bridge_network_submission_payments
+    where provider_order_id = ${orderId}
+    limit 1
+  `;
+  if (!existing[0]) return null;
+
+  const captured = await razorpayFetch<RzPayment>(`/payments/${encodeURIComponent(paymentId)}`);
+  if (captured.status !== "captured" || captured.order_id !== orderId) {
+    throw new Error("Network submission payment is not captured against this order");
+  }
+
+  return sql.transaction(async (tx) => {
+    const rows = await tx<{
+      submission_id: string;
+      owner_user_id: string;
+      amount_minor: number;
+      currency: string;
+      payment_status: string;
+      provider_payment_id: string | null;
+    }>`
+      select submission_id, owner_user_id, amount_minor, currency,
+             payment_status, provider_payment_id
+      from bridge_network_submission_payments
+      where provider_order_id = ${orderId}
+      for update
+    `;
+    const payment = rows[0];
+    if (!payment) throw new Error("Network submission payment disappeared");
+    if (captured.amount !== Number(payment.amount_minor) || captured.currency !== payment.currency || payment.currency !== "INR") {
+      throw new Error("Network submission payment amount or currency mismatch");
+    }
+    if (payment.payment_status === "CAPTURED") {
+      if (payment.provider_payment_id !== paymentId) {
+        throw new Error("Network submission order is already linked to another captured payment");
+      }
+      return { submissionId: payment.submission_id, alreadyCaptured: true };
+    }
+    if (payment.payment_status === "REFUNDED") {
+      throw new Error("A refunded network submission payment cannot be captured again");
+    }
+
+    await tx`
+      update bridge_network_submission_payments
+      set provider_payment_id = ${paymentId},
+          payment_status = 'CAPTURED',
+          signature_verified_at = coalesce(signature_verified_at, now()),
+          captured_at = coalesce(captured_at, now()),
+          updated_at = now()
+      where submission_id = ${payment.submission_id}
+    `;
+    await tx`
+      update bridge_story_concept_submissions
+      set payment_verified_at = coalesce(payment_verified_at, now()),
+          updated_at = now()
+      where id = ${payment.submission_id}
+    `;
+    await tx`
+      insert into bridge_network_submission_events
+        (submission_id, actor_user_id, action, from_status, to_status, reason, metadata)
+      values
+        (${payment.submission_id}, ${payment.owner_user_id}, 'PAYMENT_CAPTURED_WEBHOOK',
+         ${payment.payment_status}, 'CAPTURED', null,
+         jsonb_build_object('provider', 'RAZORPAY', 'paymentId', ${paymentId}, 'orderId', ${orderId}))
+    `;
+    return { submissionId: payment.submission_id, alreadyCaptured: false };
+  });
+}
+
 export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
@@ -487,10 +562,13 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!claim[0]) throw new Error("Webhook event is already processing");
   try {
     if (eventName === "payment.captured" && payment?.id && payment.order_id) {
-      await grantFromCapturedPayment({
-        orderId: payment.order_id,
-        paymentId: payment.id,
-      });
+      const networkPayment = await processNetworkSubmissionCapturedPayment(payment.order_id, payment.id);
+      if (!networkPayment) {
+        await grantFromCapturedPayment({
+          orderId: payment.order_id,
+          paymentId: payment.id,
+        });
+      }
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
@@ -659,6 +737,15 @@ export const verifyNetworkSubmissionTestPayment = createServerFn({ method: "POST
         throw new Error("Captured payment amount or currency does not match the certified fee");
       }
       if (payment.payment_status === "CAPTURED") {
+        const linkedPayment = await tx<{ provider_payment_id: string | null }>`
+          select provider_payment_id
+          from bridge_network_submission_payments
+          where submission_id = ${data.submissionId}
+          limit 1
+        `;
+        if (linkedPayment[0]?.provider_payment_id !== data.paymentId) {
+          throw new Error("Submission is already linked to a different captured payment");
+        }
         return { alreadyVerified: true };
       }
       await tx`
