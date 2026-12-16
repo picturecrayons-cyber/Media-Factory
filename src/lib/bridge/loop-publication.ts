@@ -49,6 +49,7 @@ export type PublicationRow = {
   listed: boolean;
   published: boolean;
   playback_path: string | null;
+  is_active: boolean;
 };
 
 const publishInput = z.object({
@@ -887,7 +888,8 @@ export const getLoopPublication = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     const rows = await sql<PublicationRow>`
-      select p.*, l.status as loop_status, l.listed, l.published, l.playback_path
+      select p.*, l.status as loop_status, l.listed, l.published, l.playback_path,
+        (lower(p.authorization_status) in ('authorized', 'live') and p.window_start <= now() and p.window_end > now()) as is_active
       from bridge_loop_publications p
       join loop_titles l on l.id = p.loop_title_id
       where p.bridge_title_id = ${data.bridgeTitleId}
@@ -902,6 +904,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
         bridgeTitleId: r.bridge_title_id,
         loopTitleId: r.loop_title_id,
         authorizationStatus: r.authorization_status,
+        isActive: r.is_active,
         territories: r.territories,
         languages: r.languages,
         exploitationModels: r.exploitation_models,
