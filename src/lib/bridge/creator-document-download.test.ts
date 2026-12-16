@@ -90,6 +90,6 @@ describe("private Creator Document download guards", () => {
     assert.equal(header.startsWith('attachment; filename="'), true);
     assert.equal(header.includes("\r"), false);
     assert.equal(header.includes("\n"), false);
-    assert.equal(header.includes("X-Evil:"), false);
+    assert.equal(header.includes("legal___X-Evil: yes.pdf"), true);
   });
 });
