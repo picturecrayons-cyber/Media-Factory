@@ -76,6 +76,16 @@ function SalesBody({ actor }: { actor: BridgeActor }) {
     </section>
 
     <section className="rounded-2xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Recent Bridge deals</h3><span className="text-xs text-muted">Latest 20 · read-only</span></div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[600px] text-left text-sm">
+          <thead><tr className="border-b border-line text-xs text-muted"><th className="pb-2 pr-3">Title</th><th className="pb-2 pr-3">Buyer</th><th className="pb-2 pr-3">Status</th><th className="pb-2 pr-3">Fee</th><th className="pb-2">Created</th></tr></thead>
+          <tbody>{(data.recentDeals ?? []).length ? data.recentDeals.map((row: any) => <tr key={row.id} className="border-b border-line"><td className="py-3 pr-3">{row.title_name ?? "Unlinked title"}</td><td className="py-3 pr-3">{row.buyer_name ?? "Unresolved buyer"}</td><td className="py-3 pr-3">{row.status}</td><td className="py-3 pr-3">{row.currency} {row.license_fee ?? "—"}</td><td className="py-3">{row.created_at ? new Date(row.created_at).toLocaleString("en-IN") : "—"}</td></tr>) : <tr><td colSpan={5} className="py-5 text-center text-muted">No Bridge deals yet.</td></tr>}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section className="rounded-2xl border border-line bg-surface p-5">
       <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">Recent Loop orders</h3><span className="text-xs text-muted">Latest 20 · read-only</span></div>
       <div className="mt-4 overflow-x-auto">
         <table className="w-full min-w-[620px] text-left text-sm">
