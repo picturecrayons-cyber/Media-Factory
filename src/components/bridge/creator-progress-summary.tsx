@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
-import { getLoopPublication } from "@/lib/bridge/loop-publication";
+import { getMyTitlePublicationStatus } from "@/lib/bridge/loop-publication";
 import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleRevenue } from "@/lib/bridge/workflow";
 
@@ -20,7 +20,7 @@ export function CreatorProgressSummary({ title, actor }: { title: BridgeTitle; a
   });
   const publication = useQuery({
     queryKey: ["owner-title-publication", title.id, actor.userId],
-    queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
+    queryFn: () => getMyTitlePublicationStatus({ data: { bridgeTitleId: title.id } }),
   });
   const canSeeRevenue = canOperateOnTitle(actor, title, "title.read_own");
   const revenue = useQuery({
