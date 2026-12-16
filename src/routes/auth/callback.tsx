@@ -114,7 +114,6 @@ function AuthCallback() {
         }
 
         if (!alive) return;
-        setStatus("success");
 
         // 5. Handle password recovery redirect
         if (type === "recovery") {
@@ -135,8 +134,10 @@ function AuthCallback() {
         const safeNext = sanitizeNextPath(search.next || url.searchParams.get("next") || undefined);
 
         if (syncResult?.isComplete && syncResult.profile) {
+          setStatus("success");
           void navigate({ to: safeNext || syncResult.home || "/dashboard" });
         } else {
+          setStatus("success");
           void navigate({ to: "/onboarding" });
         }
       } catch (err: unknown) {
