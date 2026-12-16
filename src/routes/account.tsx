@@ -68,7 +68,7 @@ function Account() {
 
               {customerAccount ? <BusinessProfileForm actorUserId={actor.userId} /> : null}
 
-              {customerAccount || actor.accountType === "buyer" ? (
+              {customerAccount || actor.accountType === "buyer" || actor.accountType === "investor" ? (
                 <AccountBillingPanel actorUserId={actor.userId} customerAccount={customerAccount} />
               ) : null}
               {actor.accountType === "investor" && !actor.internalRole ? (
@@ -243,6 +243,18 @@ function AccountBillingPanel({ actorUserId, customerAccount }: { actorUserId: st
           </table>
         </div>
       </> : null}
+      <div className="space-y-2">
+        <h3 className="font-semibold">Email notification history</h3>
+        <div className="overflow-x-auto rounded-xl border border-line">
+          <table className="w-full min-w-[520px] text-left text-sm">
+            <thead className="border-b border-line text-xs text-muted"><tr><th className="p-3">Notification</th><th className="p-3">Delivery status</th><th className="p-3">Sent / recorded</th></tr></thead>
+            <tbody className="divide-y divide-line">
+              {data.notifications.map((row) => <tr key={row.id}><td className="p-3">{row.subject}</td><td className="p-3">{row.status}</td><td className="p-3">{row.sentAt ? new Date(row.sentAt).toLocaleDateString("en-IN") : new Date(row.createdAt).toLocaleDateString("en-IN")}</td></tr>)}
+              {!data.notifications.length ? <tr><td colSpan={3} className="p-5 text-center text-muted">No email notifications are recorded for this account.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <article className="rounded-xl border border-line p-4">
           <h3 className="font-semibold">Razorpay</h3>
