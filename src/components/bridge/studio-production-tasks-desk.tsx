@@ -24,7 +24,7 @@ export function StudioProductionTasksDesk({ actor }: { actor: { userId: string; 
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <div><h3 className="font-display text-xl font-semibold">Assigned production tasks</h3><p className="mt-1 text-sm text-muted">Owners and Admins assign tasks to active Producers in this Studio. Producers can view and update only their own assigned tasks.</p></div>
-      {tasksQ.data?.producers ? <div className="grid gap-3 sm:grid-cols-2">
+      {(tasksQ.data?.producers.length ?? 0) > 0 ? <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-1 text-sm"><span className="font-medium">Finished film</span><select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}><option value="">Select a film</option>{titles.map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}</select></label>
         <label className="space-y-1 text-sm"><span className="font-medium">Assign Producer</span><select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={assignedUserId} onChange={(event) => setAssignedUserId(event.target.value)}><option value="">Select an active Producer</option>{producers.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}</select></label>
         <label className="space-y-1 text-sm sm:col-span-2"><span className="font-medium">Task</span><input className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={taskTitle} onChange={(event) => setTaskTitle(event.target.value)} placeholder="Production task title" /></label>
