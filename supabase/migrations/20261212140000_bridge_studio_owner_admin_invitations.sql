@@ -46,4 +46,5 @@ create unique index if not exists bridge_studio_member_invites_one_pending_per_p
   on public.bridge_studio_member_invites (organization_id, invitee_user_id)
   where status = 'pending';
 alter table public.bridge_studio_member_invites enable row level security;
+alter table public.bridge_studio_member_invites force row level security;
 revoke all privileges on table public.bridge_studio_member_invites from public, anon, authenticated;
