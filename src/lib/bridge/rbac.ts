@@ -206,6 +206,28 @@ export function assertPermission(actor: Actor, permission: Permission): void {
   }
 }
 
+/** Returns the first authorization path considered for sanitized diagnostics. Keep in sync with canReadTitle. */
+export function titleReadAuthorizationBranch(
+  actor: Actor,
+  title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },
+): string {
+  if (!actor.emailVerified) return "email_unverified";
+  if (!actor.internalRole && title.ownerUserId === actor.userId) {
+    return hasPermission(actor, "title.read_own") ? "owner_user_id" : "owner_permission_missing";
+  }
+  if (!actor.internalRole && sharesStudioOrganization(actor, title)) {
+    return hasPermission(actor, "title.read_own") ? "studio_organization" : "studio_permission_missing";
+  }
+  if (actor.internalRole) {
+    return hasPermission(actor, "title.read_catalog") ? "internal_catalog" : "internal_catalog_permission_missing";
+  }
+  if (actor.accountType === "buyer") {
+    return ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status) &&
+      hasPermission(actor, "title.read_catalog") ? "buyer_published_catalog" : "buyer_catalog_denied";
+  }
+  return "no_matching_owner_or_role";
+}
+
 export function canReadTitle(
   actor: Actor,
   title: { ownerUserId: string; status: TitleStatus; ownerAccountType?: AccountType; ownerOrganizationId?: string | null },

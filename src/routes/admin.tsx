@@ -87,8 +87,8 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const releaseTitleIds = new Set([
     "f15e0a5385aaf8365f6ad730de747da0",
     "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
-  ]);
+    "858f0ec5a11bc9acd2e9c20266541a3a",
+    ]);
   const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
@@ -155,10 +155,10 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   }
 
   return (
-    <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+    <section id="release-preflight" className="scroll-mt-6 space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
-        <span className="text-[11px] text-muted">Read-only · No publication changes</span>
+        <span className="text-[11px] text-muted">Read-only preflight · separate Super Admin authorization</span>
       </div>
       {releaseTitles.map((title) => {
         const result = results[title.id];
