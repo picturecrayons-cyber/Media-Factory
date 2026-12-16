@@ -40,6 +40,20 @@ function SalesBody({ actor }: { actor: BridgeActor }) {
       <a href="https://crayonsloop.in/browse" target="_blank" rel="noreferrer" className="mt-4 inline-flex rounded-full border border-line px-4 py-2 text-sm font-semibold text-accent">Open Crayons Loop catalogue ↗</a>
     </header>
 
+    <section className="rounded-2xl border border-line bg-surface p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h3 className="font-semibold">Loop TVOD revenue reconciliation</h3><p className="mt-1 text-xs text-muted">Compares bound Loop orders with Bridge capture/refund ledger records.</p></div>
+        <span className={data.loopTvodReconciliation?.status === "PASS" ? "rounded-full border border-emerald-600 px-3 py-1 text-xs font-semibold text-emerald-700" : "rounded-full border border-amber-600 px-3 py-1 text-xs font-semibold text-amber-700"}>{data.loopTvodReconciliation?.status ?? "NOT VERIFIED"}</span>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Metric label="Bound TVOD orders" value={number(data.loopTvodReconciliation?.boundOrders)} detail="Captured or refunded" />
+        <Metric label="Loop captured amount" value={money(data.loopTvodReconciliation?.orderCapturePaise)} detail="Registered order source" />
+        <Metric label="Bridge capture ledger" value={money(data.loopTvodReconciliation?.ledgerCapturePaise)} detail={number(data.loopTvodReconciliation?.ledgerCaptureCount) + " entries"} />
+        <Metric label="Bridge refund ledger" value={money(data.loopTvodReconciliation?.ledgerRefundPaise)} detail={number(data.loopTvodReconciliation?.ledgerRefundCount) + " entries"} />
+      </div>
+      {(data.loopTvodReconciliation?.reasons ?? []).length > 0 ? <ul className="mt-4 list-disc space-y-1 pl-5 text-sm text-muted">{data.loopTvodReconciliation.reasons.map((reason: string) => <li key={reason}>{reason}</li>)}</ul> : <p className="mt-4 text-sm text-muted">Capture totals and processed refunds match the Bridge ledger, with no pending or stale orders.</p>}
+    </section>
+
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
       <Metric label="Business enquiries" value={enquiries.isError ? "Unavailable" : number(enquiryRows.length)} detail="Lead queue" />
       <Metric label="Loop TVOD orders" value={number(orderCount)} detail="Source order records" />
