@@ -94,11 +94,14 @@ describe("PRD authorization matrix", () => {
     assert.equal(canMutateTitle(viewer(), foreign, "title.update_own", "title.qc_review"), false);
   });
 
-  it("Super Admin receives every registered permission while remaining email-verified", () => {
+  it("Super Admin has platform permissions but cannot perform independent QC or Legal approval", () => {
     const privileged = superAdmin();
     for (const permission of PERMISSIONS) {
-      assert.equal(hasPermission(privileged, permission), true, `missing ${permission}`);
+      const independentlyReviewed = permission === "title.qc_review" || permission === "title.rights_review";
+      assert.equal(hasPermission(privileged, permission), !independentlyReviewed, `unexpected ${permission}`);
     }
+    assert.equal(hasPermission(privileged, "loop.publish"), true);
+    assert.equal(hasPermission(privileged, "title.approve"), true);
     const unverified = actor("unverified-super", "independent_creator", "super_admin", false);
     for (const permission of PERMISSIONS) {
       assert.equal(hasPermission(unverified, permission), false, `unverified received ${permission}`);
