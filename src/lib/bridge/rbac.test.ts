@@ -168,7 +168,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessAdminWorkstations(actor("unverified-admin", "independent_creator", "admin", false)), false);
   });
 
-  it("reserves dashboard and super-admin grants for verified super admins", () => {
+  it("reserves dashboard access for verified super admins and forbids creating another super admin", () => {
     assert.equal(canAccessDashboard(superAdmin()), true);
     assert.equal(canAccessDashboard(admin()), false);
     assert.equal(canAccessDashboard(qc), false);
@@ -177,7 +177,7 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessDashboard(viewer()), false);
     assert.equal(canGrantInternalRole(admin(), "viewer"), true);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
-    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
+    assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), false);
     assert.equal(
       canAccessDashboard(actor("super-u", "independent_creator", "super_admin", false)),
       false,
