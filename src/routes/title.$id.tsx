@@ -139,9 +139,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
+  // The workflow API returns this safe boolean to ordinary title owners while
+  // keeping reviewer findings, notes and review timestamps restricted.
   const qcReady =
-    reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
+    reviewQ.data?.qc?.currentAssetsApproved === true ||
+    (reviewQ.data?.qc?.status === "PASSED" &&
+      reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey &&
+      reviewQ.data.qc.reviewer_findings[0]?.posterKey === title.posterKey);
   const legalReady = [
     "LICENSING_READY",
     "LIVE_FOR_BUYERS",

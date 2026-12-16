@@ -47,6 +47,7 @@ function CmsBody({ actor }: { actor: any }) {
   const publications = (pubQ.data?.titles ?? []).filter((title) => ACTIVE_FILM_IDS.has(title.id));
   const readyCount = publications.filter((item) => item.ready).length;
   const liveCount = publications.filter((item) => item.publication?.published).length;
+  const mappingIntegrityIssues = pubQ.data?.mappingIntegrityIssues ?? [];
 
   return (
     <BridgeShell actor={actor} title="Bridge CMS">
@@ -84,7 +85,7 @@ function CmsBody({ actor }: { actor: any }) {
           <div className="min-w-0">
             {tab === "ingest" ? <IngestDesk actor={actor} titles={titles} /> : null}
             {tab === "licensing" ? <LicensingDesk titles={titles} /> : null}
-            {tab === "publishing" ? <PublishingDesk publications={publications} /> : null}
+            {tab === "publishing" ? <PublishingDesk publications={publications} mappingIntegrityIssues={mappingIntegrityIssues} /> : null}
           </div>
           <aside className="h-fit rounded-2xl border border-line bg-surface p-5">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Release rule</p>
@@ -137,10 +138,11 @@ function LicensingDesk({ titles }: { titles: Array<any> }) {
   );
 }
 
-function PublishingDesk({ publications }: { publications: Array<any> }) {
+function PublishingDesk({ publications, mappingIntegrityIssues }: { publications: Array<any>; mappingIntegrityIssues: Array<any> }) {
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">03 · Loop delivery</p><h3 className="mt-1 font-display text-2xl font-semibold">Publication gate</h3><p className="mt-1 text-sm text-muted">Readiness is evaluated from Bridge records; no gate is bypassed here.</p></div><a href="https://crayonsloop.in/" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-accent hover:underline">Open Loop ↗</a></div>
+      {mappingIntegrityIssues.length ? <section role="alert" className="mt-5 rounded-xl border border-amber-500/40 bg-amber-500/5 p-4"><h4 className="font-semibold text-amber-600">Mapping integrity issues · {mappingIntegrityIssues.length}</h4><p className="mt-1 text-xs text-muted">These Loop projections are not safe to publish until their Bridge links and title metadata are reconciled. No records are changed by this report.</p><div className="mt-3 space-y-3">{mappingIntegrityIssues.map((issue) => <article key={issue.loopTitleId} className="rounded-lg border border-line bg-surface p-3"><p className="text-sm font-semibold">{issue.loopTitle}</p><p className="mt-1 text-xs text-muted">Bridge source: {issue.bridgeTitle || "Missing"} · Publication: {issue.authorizationStatus || "Missing"}</p><ul className="mt-2 space-y-1 text-xs text-muted">{issue.reasons.map((reason: string) => <li key={reason}>• {reason}</li>)}</ul></article>)}</div></section> : null}
       <div className="mt-5 space-y-3">
         {publications.map((item) => <article key={item.id} className="rounded-xl border border-line bg-elevated/50 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><h4 className="font-semibold">{item.name}</h4><p className="mt-1 text-xs text-muted">{item.language} · {String(item.bridgeStatus).replaceAll("_", " ")}</p></div><span className={`rounded-full border px-3 py-1 text-[10px] font-bold ${item.publication?.published ? "border-emerald-500/30 text-emerald-500" : item.ready ? "border-line text-fg" : "border-amber-500/30 text-amber-500"}`}>{item.publication?.published ? "LIVE" : item.ready ? "READY" : "BLOCKED"}</span></div>{!item.ready && item.blockers?.length ? <ul className="mt-3 space-y-1 border-t border-line pt-3 text-xs text-muted">{item.blockers.map((blocker: string) => <li key={blocker}>• {blocker}</li>)}</ul> : null}<div className="mt-3"><Link to="/title/$id" params={{ id: item.id }} className="text-sm font-semibold text-accent hover:underline">Open Bridge title →</Link></div></article>)}
         {!publications.length ? <p className="py-6 text-center text-sm text-muted">No publication candidates returned for the three active films.</p> : null}

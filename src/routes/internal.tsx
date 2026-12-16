@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { isBlockedDistributionCandidate } from "@/lib/bridge/distribution-queue-policy";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -108,6 +109,7 @@ function InternalBody({
 
 const DISTRIBUTION_TABS = [
   "Ready for Distribution",
+  "Blocked",
   "Destinations",
   "Authorizations",
   "Deliveries",
@@ -226,6 +228,8 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
     switch (activeTab) {
       case "Ready for Distribution":
         return t.ready && (!t.publication || pubStatus === "pending" || pubStatus === "draft");
+      case "Blocked":
+        return isBlockedDistributionCandidate(t);
       case "Destinations":
         return true; // shows destination overview
       case "Authorizations":

@@ -48,8 +48,8 @@ function buildWorkflowHandler() {
     });
     queries.push(query);
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
-    if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
-    if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
+    if (/from bridge_qc_cases/i.test(query) && /reviewed_at,\s*reviewer_findings/i.test(query)) return [qcCase as T];
+    if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status, current_assets_approved: true } as T];
     if (/from bridge_legal_cases/i.test(query)) return [legalCase as T];
     return [];
   }) as unknown as Sql;
@@ -89,6 +89,8 @@ function buildWorkflowHandler() {
           ownerAccountType: isStudioTitle ? "studio" : "independent_creator",
           ownerOrganizationId: isStudioTitle ? studioOrg : null,
           status: "LIVE_FOR_BUYERS",
+          masterKey: "sealed/master",
+          posterKey: "sealed/poster",
         };
       },
     },
@@ -159,22 +161,23 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       data: { titleId: role.titleId },
     }) as {
       grants: Array<{ evidence: Array<{ agreementReference?: string }> }>;
-      qc: { status: string; reviewer_findings: Array<{ note: string }>; reviewed_at?: string } | null;
+      qc: { status: string; currentAssetsApproved: boolean; reviewer_findings: Array<{ note: string }>; reviewed_at?: string } | null;
       legal: { status: string } | null;
     };
     const statements = f.queries.slice(start);
     assert.equal(result.grants.length > 0, role.legal, `${role.name} legal grant visibility`);
     assert.equal(Boolean(result.legal), role.legal, `${role.name} legal case visibility`);
     assert.equal(Boolean(result.qc?.reviewer_findings.length), role.qc, `${role.name} QC findings visibility`);
+    assert.equal(result.qc?.currentAssetsApproved, true, `${role.name} receives safe current-asset QC readiness`);
     assert.equal(
       statements.some((query) => /select .*evidence from bridge_rights_grants/i.test(query)),
       role.legal,
       `${role.name} legal evidence query scope`,
     );
     assert.equal(
-      statements.some((query) => /reviewer_findings/i.test(query)),
+      statements.some((query) => /select status,reviewed_at,reviewer_findings from bridge_qc_cases/i.test(query)),
       role.qc,
-      `${role.name} QC findings query scope`,
+      `${role.name} restricted QC findings query scope`,
     );
     assert.equal(
       statements.some((query) => /from bridge_legal_cases/i.test(query)),
