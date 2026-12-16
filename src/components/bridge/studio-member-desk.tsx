@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { acceptStudioMemberInvite, createStudioMemberInvite, listStudioMembers } from "@/lib/bridge/studio-members";
+import { acceptStudioMemberInvite, createStudioMemberInvite, listStudioMembers, revokeStudioMemberInvite } from "@/lib/bridge/studio-members";
 import { getBridgeSession } from "@/lib/bridge/session";
 
 export function StudioMemberDesk() {
@@ -31,6 +31,14 @@ export function StudioMemberDesk() {
       await queryClient.invalidateQueries({ queryKey: ["bridge-studio-members"] });
     },
     onError: (error) => setInviteMessage(error instanceof Error ? error.message : "Invitation could not be sent."),
+  });
+  const revokeMutation = useMutation({
+    mutationFn: (inviteId: string) => revokeStudioMemberInvite({ data: { inviteId } }),
+    onSuccess: async () => {
+      setInviteMessage("Invitation revoked. Its token can no longer be accepted.");
+      await queryClient.invalidateQueries({ queryKey: ["bridge-studio-members"] });
+    },
+    onError: (error) => setInviteMessage(error instanceof Error ? error.message : "Invitation could not be revoked."),
   });
   function submitInvite(event: FormEvent) {
     event.preventDefault();
@@ -88,6 +96,33 @@ export function StudioMemberDesk() {
           {inviteMessage ? <p role="status" className="text-xs text-muted sm:col-span-3">{inviteMessage}</p> : null}
         </form>
       ) : null}
+      {canInvite ? (
+        <section className="space-y-2 rounded-xl border border-line bg-elevated p-4">
+          <h3 className="text-sm font-semibold">Pending invitations</h3>
+          {query.data.invites.length === 0 ? (
+            <p className="text-xs text-muted">No pending invitations.</p>
+          ) : (
+            <ul className="divide-y divide-line/70">
+              {query.data.invites.map((invite) => (
+                <li key={invite.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{invite.email}</p>
+                    <p className="text-xs text-muted">{invite.membershipRole} · Expires {new Date(invite.expiresAt).toLocaleString()}</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={revokeMutation.isPending}
+                    onClick={() => revokeMutation.mutate(invite.id)}
+                    className="h-9 rounded-lg border border-line px-3 text-xs font-semibold text-fg disabled:opacity-50"
+                  >
+                    {revokeMutation.isPending ? "Revoking…" : "Revoke"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
       <div className="overflow-x-auto">
         <table className="w-full min-w-[720px] text-left text-sm">
           <thead>
@@ -114,7 +149,7 @@ export function StudioMemberDesk() {
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-muted">Organization-scoped roster. Role changes, suspensions and removals remain disabled pending separate authorization and verification.</p>
+      <p className="text-xs text-muted">Organization-scoped roster. Invitation revocation is available to Owners/Admins; membership role changes, suspensions and removals remain disabled pending separate authorization and verification.</p>
     </div>
   );
 }
