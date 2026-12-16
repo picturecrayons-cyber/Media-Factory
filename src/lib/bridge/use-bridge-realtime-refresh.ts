@@ -17,6 +17,10 @@ type Options = {
 export function useBridgeRealtimeRefresh({ channelName, queryKey }: Options) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<BridgeRealtimeStatus>("connecting");
+  // Query-key arrays are commonly authored inline by dashboard components.
+  // Depend on their stable serialized value to avoid reconnecting the channel
+  // on every render while still updating when the target query changes.
+  const queryKeySignature = JSON.stringify(queryKey);
 
   useEffect(() => {
     let active = true;
@@ -41,7 +45,7 @@ export function useBridgeRealtimeRefresh({ channelName, queryKey }: Options) {
       active = false;
       void supabase.removeChannel(channel);
     };
-  }, [channelName, queryClient, queryKey]);
+  }, [channelName, queryClient, queryKeySignature]);
 
   return { status };
 }
