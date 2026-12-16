@@ -103,42 +103,81 @@ export const updateNetworkSubmissionStatus = createServerFn({ method: "POST" })
       throw new Error("A written reason is required for this decision");
     }
     const sql = await getSql();
-    const existing = await sql<{ id: string; title_id: string; network_submission_status: NetworkSubmissionStatus }>`
-      select id, title_id, network_submission_status
-      from bridge_story_concept_submissions
-      where id = ${data.submissionId}
-      for update
-    `;
-    const current = existing[0];
-    if (!current) throw new Error("Submission not found");
-    if (!TRANSITIONS[current.network_submission_status].includes(data.status)) {
-      throw new Error("Invalid network submission status transition");
-    }
-    const updated = await sql<{ id: string; network_submission_status: NetworkSubmissionStatus }>`
-      update bridge_story_concept_submissions
-      set network_submission_status = ${data.status},
-          admin_notes = coalesce(${data.reason ?? null}, admin_notes),
-          submitted_at = case
-            when ${data.status} in ('SUBMITTED','RESUBMITTED') then coalesce(submitted_at, now())
-            else submitted_at
-          end,
-          updated_at = now()
-      where id = ${data.submissionId}
-      returning id, network_submission_status
-    `;
-    await sql`
-      insert into bridge_network_submission_events
-        (submission_id, actor_user_id, action, from_status, to_status, reason)
-      values
-        (${data.submissionId}, ${actor.userId}, 'STATUS_CHANGED',
-         ${current.network_submission_status}, ${data.status}, ${data.reason ?? null})
-    `;
+    const updated = await sql.transaction(async (tx) => {
+      const existing = await tx<{ id: string; title_id: string; network_submission_status: NetworkSubmissionStatus }>`
+        select id, title_id, network_submission_status
+        from bridge_story_concept_submissions
+        where id = ${data.submissionId}
+        for update
+      `;
+      const current = existing[0];
+      if (!current) throw new Error("Submission not found");
+      if (!TRANSITIONS[current.network_submission_status].includes(data.status)) {
+        throw new Error("Invalid network submission status transition");
+      }
+
+      // Submission and resubmission stay blocked until the fee is certified,
+      // a captured payment is recorded, and every attached document has passed
+      // the separate security-review step. No client-side state can bypass this.
+      if (data.status === "SUBMITTED" || data.status === "RESUBMITTED") {
+        const [fee, payment, documents] = await Promise.all([
+          tx<{ enabled: boolean; certified: boolean }>`
+            select enabled, certified
+            from bridge_network_submission_fee_config
+            where code = 'STORY_CONCEPT_NETWORK_SUBMISSION'
+            limit 1
+          `,
+          tx<{ payment_status: string }>`
+            select payment_status
+            from bridge_network_submission_payments
+            where submission_id = ${data.submissionId}
+            limit 1
+          `,
+          tx<{ total: number; uncleared: number }>`
+            select count(*)::int as total,
+                   count(*) filter (where verification_status <> 'VERIFIED')::int as uncleared
+            from bridge_network_submission_documents
+            where submission_id = ${data.submissionId}
+          `,
+        ]);
+        if (!fee[0]?.enabled || !fee[0]?.certified) {
+          throw new Error("Submission is disabled until Super Admin certifies and enables the fee.");
+        }
+        if (payment[0]?.payment_status !== "CAPTURED") {
+          throw new Error("Submission requires a server-verified captured Razorpay payment.");
+        }
+        if (!documents[0] || documents[0].total < 1 || documents[0].uncleared > 0) {
+          throw new Error("At least one PDF must complete security review before submission.");
+        }
+      }
+
+      const rows = await tx<{ id: string; network_submission_status: NetworkSubmissionStatus }>`
+        update bridge_story_concept_submissions
+        set network_submission_status = ${data.status},
+            admin_notes = coalesce(${data.reason ?? null}, admin_notes),
+            submitted_at = case
+              when ${data.status} in ('SUBMITTED','RESUBMITTED') then coalesce(submitted_at, now())
+              else submitted_at
+            end,
+            updated_at = now()
+        where id = ${data.submissionId}
+        returning id, network_submission_status
+      `;
+      await tx`
+        insert into bridge_network_submission_events
+          (submission_id, actor_user_id, action, from_status, to_status, reason)
+        values
+          (${data.submissionId}, ${actor.userId}, 'STATUS_CHANGED',
+           ${current.network_submission_status}, ${data.status}, ${data.reason ?? null})
+      `;
+      return { submission: rows[0], from: current.network_submission_status };
+    });
     await writeAudit({
       actorUserId: actor.userId,
       action: "network_submission.status_changed",
       entityType: "bridge_story_concept_submission",
       entityId: data.submissionId,
-      metadata: { from: current.network_submission_status, to: data.status, reason: data.reason ?? null },
+      metadata: { from: updated.from, to: data.status, reason: data.reason ?? null },
     });
-    return { submission: updated[0] };
+    return { submission: updated.submission };
   });
