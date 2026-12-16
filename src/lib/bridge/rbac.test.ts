@@ -309,3 +309,35 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+
+describe("dedicated Sales role isolation", () => {
+  const sales = actor("sales-1", "independent_creator", "sales");
+  it("grants only the scoped Sales capabilities", () => {
+    for (const permission of ["sales.leads.read", "sales.leads.manage", "sales.pipeline.read", "sales.revenue.read", "title.read_catalog"] as const) {
+      assert.equal(hasPermission(sales, permission), true, `Sales missing ${permission}`);
+    }
+    for (const permission of [
+      "title.qc_review", "title.rights_review", "title.license", "title.approve",
+      "title.negotiate", "title.deliver", "finance.configure", "finance.record_settlement",
+      "users.invite_internal", "loop.publish", "loop.revoke", "loop.certify_playback",
+      "asset.sign_upload", "service.fulfill",
+    ] as const) {
+      assert.equal(hasPermission(sales, permission), false, `Sales unexpectedly received ${permission}`);
+    }
+  });
+
+  it("requires verified email and cannot access Admin or Super Admin workstations", () => {
+    assert.equal(hasPermission(actor("sales-unverified", "independent_creator", "sales", false), "sales.leads.read"), false);
+    assert.equal(canAccessAdminWorkstations(sales), false);
+    assert.equal(canAccessDashboard(sales), false);
+    assert.equal(canGrantInternalRole(sales, "sales"), false);
+    assert.equal(workspaceHome(sales), "/sales");
+  });
+
+  it("Admin may grant Sales but Sales cannot grant internal roles", () => {
+    assert.equal(canGrantInternalRole(admin(), "sales"), true);
+    assert.equal(canGrantInternalRole(sales, "viewer"), false);
+    assert.equal(canGrantInternalRole(sales, "super_admin"), false);
+  });
+});
