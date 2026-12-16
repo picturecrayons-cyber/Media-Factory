@@ -127,7 +127,8 @@ export function toBridgeBusinessEnquiry(message: HostingerIncomingMailRecord) {
   const match = message.sender.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
   const email = (match?.[2] ?? message.sender).trim().toLowerCase();
   const displayName = (match?.[1] ?? "").replace(/^["']|["']$/g, "").trim();
-  const contactName = (displayName || email.split("@")[0] || "Email contact").slice(0, 120);
+  const candidateName = displayName || email.split("@")[0] || "Email contact";
+  const contactName = (candidateName.length >= 2 ? candidateName : "Email contact").slice(0, 120);
   const leadMessage = [
     `Subject: ${message.subject || "(no subject)"}`,
     message.preview
