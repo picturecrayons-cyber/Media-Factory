@@ -92,7 +92,8 @@ if (
   previewOnlyNames.some(
     (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql" &&
     name !== "20261216100000_bridge_sales_role.sql" &&
-    name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql",
+    name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql" &&
+    name !== "20261216104500_bridge_hostinger_mail_to_sales_crm.sql",
   )
 ) {
   throw new Error(
@@ -100,7 +101,8 @@ if (
       previewOnlyNames.filter(
         (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql" &&
         name !== "20261216100000_bridge_sales_role.sql" &&
-        name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql",
+        name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql" &&
+        name !== "20261216104500_bridge_hostinger_mail_to_sales_crm.sql",
       ).join(", "),
   );
 }
