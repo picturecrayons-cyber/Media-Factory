@@ -69,3 +69,24 @@ create index if not exists bridge_production_tasks_assignee_idx
 alter table public.bridge_production_tasks enable row level security;
 alter table public.bridge_production_tasks force row level security;
 revoke all on public.bridge_production_tasks from anon, authenticated;
+
+create table if not exists public.bridge_studio_admin_permissions (
+  organization_id uuid not null references public.bridge_organizations(id) on delete restrict,
+  user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  permission_key text not null check (permission_key in (
+    'studio.members.manage_operational',
+    'studio.invitations.manage_operational',
+    'studio.production.assign',
+    'studio.dit.assign'
+  )),
+  granted_by text not null references public.bridge_profiles(user_id) on delete restrict,
+  granted_at timestamptz not null default now(),
+  revoked_at timestamptz,
+  primary key (organization_id, user_id, permission_key)
+);
+create index if not exists bridge_studio_admin_permissions_active_idx
+  on public.bridge_studio_admin_permissions (organization_id, user_id, permission_key)
+  where revoked_at is null;
+alter table public.bridge_studio_admin_permissions enable row level security;
+alter table public.bridge_studio_admin_permissions force row level security;
+revoke all on public.bridge_studio_admin_permissions from anon, authenticated;
