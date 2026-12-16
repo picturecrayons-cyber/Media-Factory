@@ -1,8 +1,7 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { ASSET_KINDS } from "./types";
 import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
@@ -10,14 +9,18 @@ import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
-import { downloadDecision } from "./delivery-policy";
-import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
-import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
 
-const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
+const loadNodeCrypto = createServerOnlyFn(() => import("node:crypto"));
+const loadTitles = createServerOnlyFn(() => import("./titles"));
+const loadAssetPolicy = createServerOnlyFn(() => import("./asset-upload-policy.server"));
+const loadOttIngestSpec = createServerOnlyFn(() => import("./ott-ingest-spec"));
+const loadUploadLifetime = createServerOnlyFn(() => import("./upload-url-lifetime"));
+const loadDeliveryPolicy = createServerOnlyFn(() => import("./delivery-policy"));
+const loadObjectStorage = createServerOnlyFn(() => import("./oci-object-storage.server"));
 
 async function hasLicenseEntitlement(userId: string, titleId: string): Promise<boolean> {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql<{ n: number }>`
     select count(*)::int as n from bridge_entitlements
     where user_id = ${userId} and title_id = ${titleId} and access_type = 'license'
@@ -40,19 +43,23 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
-    const title = await loadTitle(data.titleId);
+    const assetPolicy = await loadAssetPolicy();
+    const ingestSpec = await loadOttIngestSpec();
+    const uploadLifetime = await loadUploadLifetime();
+    const { randomBytes } = await loadNodeCrypto();
+    const title = await (await loadTitles()).loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
     if (!canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload")) throw new Error("Forbidden");
-    if (!UPLOADABLE.has(title.status)) throw new Error("Uploads are closed for this status");
-    if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
+    if (!assetPolicy.isUploadableStatus(title.status)) throw new Error("Uploads are closed for this status");
+    if (!assetPolicy.isSupportedOttUploadKind(data.kind))
       throw new Error("This asset kind is not supported by the OTT ingest uploader");
-    const ingestValidation = validateOttIngestFile({
+    const ingestValidation = ingestSpec.validateOttIngestFile({
       kind: data.kind as OttIngestKind,
       filename: data.filename,
       contentType: data.contentType,
     });
     if (!ingestValidation.ok) throw new Error(ingestValidation.message);
-    const { signUpload, titleAssetKey } = await import("./oci-object-storage.server");
+    const { signUpload, titleAssetKey } = await loadObjectStorage();
     const key = titleAssetKey({
       ownerUserId: title.ownerUserId,
       titleId: title.id,
@@ -62,10 +69,10 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     const signed = await signUpload({
       key,
       contentType: data.contentType,
-      expiresIn: uploadUrlLifetimeSeconds(data.byteSize),
+      expiresIn: uploadLifetime.uploadUrlLifetimeSeconds(data.byteSize),
     });
     const id = randomBytes(16).toString("hex");
-    const sql = await getSql();
+    const sql = await getServerSql();
     await sql`
       insert into bridge_assets (id, title_id, kind, s3_key, content_type, created_by)
       values (${id}, ${title.id}, ${data.kind}, ${key}, ${data.contentType}, ${actor.userId})
@@ -77,14 +84,14 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
       entityId: id,
       metadata: { titleId: title.id, kind: data.kind },
     });
-    return { assetId: id, ...signed };
+    return { assetId: id, url: signed.url, method: signed.method, headers: signed.headers, expiresAt: signed.expiresAt };
   });
 
 async function openUploadAsset(userId: string, assetId: string) {
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
   assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql<{
     id: string;
     title_id: string;
@@ -97,7 +104,7 @@ async function openUploadAsset(userId: string, assetId: string) {
   `;
   const asset = rows[0];
   if (!asset) throw new Error("Asset not found");
-  const title = await loadTitle(asset.title_id);
+  const title = await (await loadTitles()).loadTitle(asset.title_id);
   if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
     throw new Error("Upload confirmation is closed for this title");
   }
@@ -162,7 +169,8 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
-    const sql = await getSql();
+    const assetPolicy = await loadAssetPolicy();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string;
       title_id: string;
@@ -177,14 +185,14 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Asset not found");
-    const title = await loadTitle(asset.title_id);
+    const title = await (await loadTitles()).loadTitle(asset.title_id);
     if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
       throw new Error("Upload confirmation is closed for this title");
     }
     if (asset.byte_size != null)
       return { assetId: asset.id, byteSize: Number(asset.byte_size), verified: true };
 
-    const { verifyObject, sealVerifiedObject } = await import("./oci-object-storage.server");
+    const { verifyObject, sealVerifiedObject } = await loadObjectStorage();
     const object = await verifyObject(asset.s3_key, asset.content_type);
     if (data.expectedByteSize != null && object.byteSize !== data.expectedByteSize) {
       throw new Error("Uploaded object size does not match the file that was sent");
@@ -264,7 +272,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "asset.sign_download");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string;
       title_id: string;
@@ -276,10 +284,11 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
-    const title = await loadTitle(asset.title_id);
+    const title = await (await loadTitles()).loadTitle(asset.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
-    const decision = downloadDecision({
+    const deliveryPolicy = await loadDeliveryPolicy();
+    const decision = deliveryPolicy.downloadDecision({
       kind: asset.kind,
       actorIsOwner: title.ownerUserId === actor.userId,
       actorIsInternal: Boolean(actor.internalRole),
@@ -296,7 +305,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
       });
       throw new Error(decision.reason);
     }
-    const { signDownload } = await import("./oci-object-storage.server");
+    const { signDownload } = await loadObjectStorage();
     const expiresIn = 900;
     const signed = await signDownload({ key: asset.s3_key, expiresIn });
     await writeAudit({
@@ -317,9 +326,9 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    const title = await loadTitle(data.titleId);
+    const title = await (await loadTitles()).loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
     const rows = await sql<{
       id: string;
@@ -359,10 +368,10 @@ export const listProductionAssets = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.accountType === "buyer" && !actor.internalRole) throw new Error("Not found");
-    const title = await loadTitle(data.titleId);
+    const title = await (await loadTitles()).loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string;
       category: string;
