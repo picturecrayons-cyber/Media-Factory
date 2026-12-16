@@ -1,8 +1,7 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, type Sql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
 import { assertTransition, nextStatus } from "./lifecycle";
@@ -11,9 +10,12 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
-import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
-import { submitTitleForQc } from "./title-submission";
 
+
+
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
+const loadBuyerVisibility = createServerOnlyFn(() => import("./buyer-visibility"));
+const loadTitleSubmission = createServerOnlyFn(() => import("./title-submission"));
 type TitleRow = {
   id: string;
   slug: string;
@@ -245,7 +247,7 @@ function slugify(name: string, id: string): string {
 }
 
 export async function loadTitle(id: string): Promise<BridgeTitle | null> {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql<TitleRow>`
     select t.* from bridge_titles t
     where t.id = ${id}
@@ -264,7 +266,7 @@ export async function recordTransition(
   },
   transaction?: Sql,
 ) {
-  const sql = transaction ?? (await getSql());
+  const sql = transaction ?? (await getServerSql());
   await sql`
     update bridge_titles set status = ${opts.to}, updated_at = now() where id = ${opts.titleId}
   `;
@@ -316,7 +318,7 @@ export const createTitle = createServerFn({ method: "POST" })
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
     const id = randomBytes(16).toString("hex");
     const slug = slugify(data.name, id);
-    const sql = await getSql();
+    const sql = await getServerSql();
     const isPublicSubmission = data.publicSubmission === true;
 
     if (isPublicSubmission) {
@@ -437,7 +439,7 @@ export const listTitles = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
+    const sql = await getServerSql();
     let rows: TitleRow[] = [];
     if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
@@ -483,12 +485,12 @@ export const getTitle = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
-      await assertBuyerPublishable(title.id);
+      await (await loadBuyerVisibility()).assertBuyerPublishable(title.id);
     } else if (actor.accountType === "investor" && !actor.internalRole) {
       const assigned = await sql<{ id: string }>
         `select id from bridge_title_investors where title_id = ${title.id} and investor_user_id = ${actor.userId} limit 1`;
@@ -557,7 +559,7 @@ export const updateTitle = createServerFn({ method: "POST" })
     ) {
       throw new Error("Title is locked after prepare");
     }
-    const sql = await getSql();
+    const sql = await getServerSql();
     await sql`
       update bridge_titles set
         name = ${data.name ?? title.name},
@@ -583,7 +585,7 @@ export const updateTitle = createServerFn({ method: "POST" })
   });
 
 async function assertLicensingReady(titleId: string) {
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql<{
     metadata_ok: boolean;
     rights_ok: boolean;
@@ -718,7 +720,7 @@ export const advanceTitle = createServerFn({ method: "POST" })
     }
     const expected = nextStatus(title.status);
     if (expected !== data.to) throw new Error("Illegal title transition");
-    const sql = await getSql();
+    const sql = await getServerSql();
     if (data.to === "QC_REVIEW") {
       return submitTitleForQc(sql, title, actor.userId, data.note);
     }
@@ -757,7 +759,7 @@ export const listAuditLogs = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "audit.read");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: number;
       actor_user_id: string;
