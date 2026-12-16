@@ -347,6 +347,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         ...grant,
         window_start: safeIsoDate(grant.window_start),
         window_end: safeIsoDate(grant.window_end),
+        evidenceSummary: workflowPolicy.summarizeGrantEvidence(grant.evidence, documents),
         evidence: (grant.evidence ?? []).map((entry) => {
           const { commercialTerms, ...safeEntry } = entry;
           return {
