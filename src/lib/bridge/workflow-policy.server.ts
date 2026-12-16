@@ -53,6 +53,14 @@ export function summarizeGrantEvidence(records: any[] | null | undefined, docume
   );
   const commercialTerms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
   return {
+    entries: entries.map((entry) => {
+      const { commercialTerms: entryTerms, ...safeEntry } = entry;
+      return {
+        ...safeEntry,
+        commercialSummary: formatCommercialSummary(entryTerms),
+        exploitationModel: entryTerms?.exploitationModel,
+      };
+    }),
     agreementReference: agreement?.agreementReference?.trim() ?? agreementDocument?.document_id ?? "",
     ownershipReference: ownership?.ownershipReference?.trim() ?? ownershipDocument?.document_id ?? "",
     declarationReference: declaration?.declarationReference?.trim() ?? "",
