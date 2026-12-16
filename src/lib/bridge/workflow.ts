@@ -232,6 +232,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     await tx`update bridge_rights_grants set status='VALID' where id=${data.grantId}`;
   else
     await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId}`;
+  if (data.decision === "APPROVE")
+    await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now()
+      where rights_grant_id=${data.grantId} and status='OWNER_ACCEPTED'`;
   const next = data.decision === "APPROVE" ? "LICENSING_READY" : "PREPARING";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
