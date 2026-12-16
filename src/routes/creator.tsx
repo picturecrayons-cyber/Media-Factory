@@ -13,6 +13,7 @@ export const Route = createFileRoute("/creator")({ component: Creator });
 
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
+const BRIDGE_TITLES_REALTIME_KEY = ["bridge-titles"] as const;
 
 function Creator() {
   return (
@@ -29,7 +30,7 @@ function Creator() {
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null } }) {
   const realtime = useBridgeRealtimeRefresh({
     channelName: `creator-titles:${actor.userId}`,
-    queryKey: ["bridge-titles"],
+    queryKey: BRIDGE_TITLES_REALTIME_KEY,
   });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
