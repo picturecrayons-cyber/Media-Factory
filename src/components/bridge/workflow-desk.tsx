@@ -5,6 +5,7 @@ import {
   getTitleRevenue,
   recordSettlementEvidence,
   reviewTitleWorkflow,
+  assignBridgeLegalReviewer,
 } from "@/lib/bridge/workflow";
 import { attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
@@ -506,6 +507,39 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return null;
                         })()}
+                        {title.status === "RIGHTS_REVIEW" && actor.internalRole === "super_admin" ? (
+                          <div className="space-y-2 border-t border-line pt-3">
+                            {workflow.data?.activeLegalReviewerAssignment ? (
+                              <p className="text-xs text-muted">
+                                Independent Legal Reviewer assigned: {workflow.data.activeLegalReviewerAssignment.display_name} ({workflow.data.activeLegalReviewerAssignment.email}).
+                              </p>
+                            ) : workflow.data?.legalReviewerCandidates?.length ? (
+                              <>
+                                <p className="text-xs text-muted">Assign one verified, independent Legal Reviewer before legal review can begin.</p>
+                                {workflow.data.legalReviewerCandidates.map((candidate) => (
+                                  <div key={candidate.user_id} className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-xs">{candidate.display_name} · {candidate.email}</span>
+                                    {button(
+                                      "Assign Legal Reviewer",
+                                      () => assignBridgeLegalReviewer({
+                                        data: {
+                                          titleId: title.id,
+                                          reviewerUserId: candidate.user_id,
+                                          reason: note,
+                                        },
+                                      }),
+                                      note.trim().length < 8,
+                                    )}
+                                  </div>
+                                ))}
+                              </>
+                            ) : (
+                              <p className="text-xs text-muted">
+                                No eligible independent verified Legal Reviewer account is available. Do not reuse the title owner or an owner-organization member.
+                              </p>
+                            )}
+                          </div>
+                        ) : null}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         actor.internalRole === "legal_reviewer" ? (
