@@ -48,8 +48,8 @@ alter table public.bridge_investor_opportunities force row level security;
 alter table public.bridge_investor_applications enable row level security;
 alter table public.bridge_investor_applications force row level security;
 
-revoke all on public.bridge_investor_opportunities from anon, authenticated;
-revoke all on public.bridge_investor_applications from anon, authenticated;
+revoke all on public.bridge_investor_opportunities from public, anon, authenticated;
+revoke all on public.bridge_investor_applications from public, anon, authenticated;
 
 create table if not exists public.bridge_production_tasks (
   id uuid primary key default gen_random_uuid(),
@@ -68,7 +68,7 @@ create index if not exists bridge_production_tasks_assignee_idx
   on public.bridge_production_tasks (organization_id, assigned_user_id, status, created_at desc);
 alter table public.bridge_production_tasks enable row level security;
 alter table public.bridge_production_tasks force row level security;
-revoke all on public.bridge_production_tasks from anon, authenticated;
+revoke all on public.bridge_production_tasks from public, anon, authenticated;
 
 create table if not exists public.bridge_studio_admin_permissions (
   organization_id uuid not null references public.bridge_organizations(id) on delete restrict,
@@ -89,4 +89,4 @@ create index if not exists bridge_studio_admin_permissions_active_idx
   where revoked_at is null;
 alter table public.bridge_studio_admin_permissions enable row level security;
 alter table public.bridge_studio_admin_permissions force row level security;
-revoke all on public.bridge_studio_admin_permissions from anon, authenticated;
+revoke all on public.bridge_studio_admin_permissions from public, anon, authenticated;
