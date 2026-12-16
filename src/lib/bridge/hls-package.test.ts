@@ -54,3 +54,11 @@ test("rejects malformed manifests and duplicate registry paths", () => {
     { resourceId: "duplicate", relativePath: "hls/720p/segment001.ts", resourceKind: "SEGMENT" as const },
   ]));
 });
+
+test("rejects a manifest URI mapped to a media segment", () => {
+  assert.throws(() => rewriteBridgeHlsPlaylist(
+    "#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=1000\\n720p/segment001.ts\\n",
+    "hls/master.m3u8",
+    resources,
+  ), /resource kind does not match/);
+});
