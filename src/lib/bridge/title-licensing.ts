@@ -413,13 +413,35 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
-    const licenses = await sql<{
-      id: string; title_id: string; status: string; scope: string; exclusivity: string;
-      revenue_share_percent: number; term_years: number; effective_at: string | Date;
-      expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
-    }>`select id,title_id,status,scope,exclusivity,revenue_share_percent,term_years,effective_at,expires_at,owner_accepted_at,agreement_version
-      from bridge_title_licenses where title_id=${data.titleId} and (owner_user_id=${actor.userId} or ${Boolean(actor.internalRole)})
-      order by created_at desc limit 10`;
+    const canReadCreatorLicense = !actor.internalRole &&
+      actor.accountType === "independent_creator" &&
+      title.ownerUserId === actor.userId &&
+      hasPermission(actor, "title.read_own");
+    const canReadStudioLicense = !actor.internalRole &&
+      actor.accountType === "studio" &&
+      Boolean(actor.organizationId) &&
+      title.ownerOrganizationId === actor.organizationId &&
+      hasPermission(actor, "studio.licensing.read");
+    const canReadInternalLicense = Boolean(actor.internalRole && (
+      hasPermission(actor, "title.license") ||
+      hasPermission(actor, "finance.read") ||
+      canReadLegal
+    ));
+    const licenses = canReadCreatorLicense || canReadStudioLicense || canReadInternalLicense
+      ? await sql<{
+          id: string; title_id: string; status: string; scope: string; exclusivity: string;
+          revenue_share_percent: number; term_years: number; effective_at: string | Date;
+          expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+        }>`select l.id,l.title_id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version
+          from bridge_title_licenses l
+          where l.title_id=${data.titleId}
+            and (
+              (${canReadCreatorLicense} and l.owner_user_id=${actor.userId})
+              or ${canReadStudioLicense} and l.owner_organization_id=${actor.organizationId}::uuid
+              or ${canReadInternalLicense}
+            )
+          order by l.created_at desc limit 10`
+      : [];
     const grants = canReadLegal ? await sql<{
       id: string;
       status: string;
