@@ -167,9 +167,6 @@ function BusinessProfileForm({ actorUserId }: { actorUserId: string }) {
 function ProfileRow({label,value}:{label:string;value:string}) {
   return <div className="grid gap-1 py-4 sm:grid-cols-[190px_1fr]"><span className="text-sm text-muted">{label}</span><span className="text-sm font-medium">{value}</span></div>;
 }
-function InfoCard({title,description,status}:{title:string;description:string;status:string}) {
-  return <article className="space-y-2 rounded-xl border border-line p-4"><h3 className="font-semibold">{title}</h3><p className="text-sm text-muted">{description}</p><p className="text-xs font-medium">{status}</p></article>;
-}
 function ResendVerify() {
   const mut=useMutation({mutationFn:()=>requestEmailVerification(),onSuccess:()=>toast("Verification mail requested"),onError:err=>toast(err instanceof Error?err.message:"Mail is not configured")});
   return <Button type="button" variant="outline" disabled={mut.isPending} onClick={()=>mut.mutate()}>{mut.isPending?"Sending…":"Send verification mail"}</Button>;
