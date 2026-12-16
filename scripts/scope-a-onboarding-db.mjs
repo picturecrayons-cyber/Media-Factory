@@ -91,6 +91,40 @@ async function verifyStudioInviteSchema() {
     }
     await client.query("release savepoint duplicate_pending_invite");
     await assert(duplicatePendingInviteBlocked, "duplicate pending Studio invitation was not blocked");
+    // An expired, unaccepted invitation must be retired before a replacement is inserted.
+    await client.query(
+      `update bridge_studio_invites set expires_at = now() - interval '1 minute'
+       where id = $1::uuid`,
+      [inviteId],
+    );
+    await client.query("savepoint expired_invite_replacement");
+    await client.query(
+      `update bridge_studio_invites
+       set revoked_at = now()
+       where organization_id = $1::uuid
+         and lower(trim(email)) = lower(trim($2))
+         and accepted_at is null
+         and revoked_at is null
+         and expires_at <= now()`,
+      [organizationId, inviteEmail],
+    );
+    const replacementInviteId = randomUUID();
+    await client.query(
+      `insert into bridge_studio_invites
+        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+       values ($1::uuid, $2::uuid, $3, 'finance', $4, $5, $6)`,
+      [replacementInviteId, organizationId, inviteEmail, "d".repeat(64), userId, expiresAt],
+    );
+    const replacementState = await client.query(
+      `select
+        (select revoked_at is not null from bridge_studio_invites where id = $1::uuid) as old_invite_revoked,
+        (select accepted_at is null and revoked_at is null from bridge_studio_invites where id = $2::uuid) as replacement_pending`,
+      [inviteId, replacementInviteId],
+    );
+    await assert(replacementState.rows[0]?.old_invite_revoked === true, "expired invitation was not retired");
+    await assert(replacementState.rows[0]?.replacement_pending === true, "replacement invitation was not created");
+    await client.query("release savepoint expired_invite_replacement");
+
 
     let ownerInviteBlocked = false;
     await client.query("savepoint owner_invite_escalation");
@@ -144,6 +178,7 @@ async function verifyStudioInviteSchema() {
       stage: "studio_invitation_and_rls",
       membership_roles: "passed",
       invite_single_pending_per_email: "passed",
+      invite_expired_replacement: "passed",
       invite_owner_escalation_block: "passed",
       invite_table_rls_and_acl: "passed",
       media_policy_helper_and_bindings: "passed",
