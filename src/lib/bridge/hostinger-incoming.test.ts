@@ -162,7 +162,7 @@ describe("Hostinger-to-Sales CRM mapping", () => {
       companyName: null,
       phone: null,
       country: "Unknown",
-      message: "Subject: Film licensing enquiry\\nPreview: Please share the licensing information for our title.\\nHostinger thread: thread_123",
+      message: "Subject: Film licensing enquiry\nPreview: Please share the licensing information for our title.\nHostinger thread: thread_123",
       source: "hostinger_inbound_email",
       status: "NEW",
     });
