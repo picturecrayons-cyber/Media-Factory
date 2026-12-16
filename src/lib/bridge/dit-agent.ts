@@ -63,7 +63,7 @@ type SessionRow = {
   id: string;
   title_id: string;
   organization_id: string;
-  assigned_user_id: string;
+  assigned_user_id: string | null;
   camera_unit: string;
   camera_label: string;
   card_label: string;
