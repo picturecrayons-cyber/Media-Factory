@@ -468,6 +468,7 @@ test("Super Admin can assign only a verified independent Legal Reviewer", async 
   const f = await fixture();
   try {
     await f.sql.query("delete from bridge_title_legal_reviewer_assignments");
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     const result = await f.sql.transaction((tx) => f.assign(tx, superAdmin, {
       titleId: "title-123",
       reviewerUserId: "legal",
