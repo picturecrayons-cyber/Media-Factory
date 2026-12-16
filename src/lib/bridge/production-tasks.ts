@@ -57,7 +57,20 @@ export const listProductionTasks = createServerFn({ method: "GET" })
         and (${actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"}
           or t.assigned_user_id = ${actor.userId})
       order by t.created_at desc limit 200`;
-    return { tasks: rows.map((row) => ({
+    const assignmentOptions = actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin"
+      ? {
+          titles: await sql<{ id: string; name: string }>`select id, name from bridge_titles
+            where owner_account_type = ${"studio"} and owner_organization_id = ${actor.organizationId}
+              and submission_type = ${"finished_film"} and merged_into_title_id is null
+            order by updated_at desc limit 200`,
+          producers: await sql<{ user_id: string; display_name: string }>`select m.user_id, p.display_name
+            from bridge_organization_memberships m join bridge_profiles p on p.user_id = m.user_id
+            where m.organization_id = ${actor.organizationId} and m.membership_role = ${"producer"}
+              and m.status = ${"active"} and p.account_type = ${"studio"}
+            order by p.display_name`,
+        }
+      : { titles: [], producers: [] };
+    return { ...assignmentOptions, tasks: rows.map((row) => ({
       id: row.id, titleId: row.title_id, titleName: row.title_name,
       assignedUserId: row.assigned_user_id, taskTitle: row.task_title,
       description: row.description, status: row.status,
