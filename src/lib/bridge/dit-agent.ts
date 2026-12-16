@@ -96,6 +96,12 @@ async function requireDitOperator(userId: string) {
   if (!roles[0] || !["owner", "admin", "dit"].includes(roles[0].membership_role)) {
     throw new Error("An active Studio owner, admin or DIT membership is required");
   }
+  if (roles[0].membership_role === "admin") {
+    const grants = await sql<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+      where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+        and permission_key = ${"studio.dit.assign"} and revoked_at is null limit 1`;
+    if (!grants[0]) throw new Error("Studio Admin has not been granted DIT assignment permission by the Owner");
+  }
   return { ...actor, studioMembershipRole: roles[0].membership_role };
 }
 
