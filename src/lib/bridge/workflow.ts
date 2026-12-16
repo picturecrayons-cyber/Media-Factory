@@ -258,27 +258,32 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
-    // Ordinary title readers may see the QC state, never reviewer findings,
-    // reviewer identity or internal review timestamps.
+    // Readiness is calculated here so the browser receives booleans, never storage keys or gate formulas.
+    const qcReadiness = await sql<{ ready: boolean }>`
+      select exists (
+        select 1 from bridge_qc_cases q
+        where q.title_id=${data.titleId} and q.status='PASSED'
+          and q.reviewer_findings->0->>'masterKey'=${title.masterKey}
+          and q.reviewer_findings->0->>'posterKey'=${title.posterKey}
+      ) as ready
+    `;
     const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    const rightsReadiness = await sql<{ ready: boolean }>`
+      select exists (
+        select 1 from bridge_rights_grants g
+        join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
+        where g.title_id=${data.titleId} and g.status='VALID' and g.window_end > now() and l.status='APPROVED'
+      ) as ready
+    `;
 
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
-    const qcCurrentAssetsMatch = Boolean(
-      qcFindings[0]?.status === "PASSED" &&
-      qcFindings[0]?.reviewer_findings?.[0]?.masterKey &&
-      qcFindings[0]?.reviewer_findings?.[0]?.masterKey === title.masterKey &&
-      qcFindings[0]?.reviewer_findings?.[0]?.posterKey &&
-      qcFindings[0]?.reviewer_findings?.[0]?.posterKey === title.posterKey
-    );
+    const qcCurrentAssetsMatch = qcReadiness[0]?.ready === true;
     const legalReady = ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
-    const rightsReady = Boolean(
-      legal[0]?.status === "APPROVED" &&
-      grants.some((grant) => grant.status === "VALID" && new Date(grant.window_end).getTime() > Date.now())
-    );
+    const rightsReady = rightsReadiness[0]?.ready === true;
     return {
       readiness: {
         qcReady: qcCurrentAssetsMatch,
