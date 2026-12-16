@@ -204,10 +204,10 @@ export const acceptStudioMemberInvitation = createServerFn({ method: "POST" })
       }
       if (invite.invitee_user_id !== actor.userId) throw new Error("This invitation belongs to a different Bridge account");
       await assertInviteeIdentity(tx, invite.invitee_user_id, context.userId, invite.invitee_email);
-      const orgs = await tx<{ legal_name: string; status: string; organization_type: string }>`select legal_name,
-        status, organization_type from bridge_organizations where id = ${invite.organization_id}::uuid for update`;
+      const orgs = await tx<{ legal_name: string; status: string }>`select legal_name,
+        status from bridge_organizations where id = ${invite.organization_id}::uuid for update`;
       const org = orgs[0];
-      if (!org || org.status !== "active" || org.organization_type !== "studio") {
+      if (!org || org.status !== "active") {
         throw new Error("The invited Studio organization is no longer active");
       }
       const profiles = await tx<{
