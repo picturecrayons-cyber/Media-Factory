@@ -20,7 +20,7 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
     }
 
     const sql = await getSql();
-    const [ordersByStatus, paymentEventsByStatus, dealsByStatus, serviceOrdersByStatus, ledgerByType, recentLoopOrders] = await Promise.all([
+    const [ordersByStatus, paymentEventsByStatus, dealsByStatus, serviceOrdersByStatus, ledgerByType, recentLoopOrders, recentDeals] = await Promise.all([
       sql`
         select status, count(*)::int as count, coalesce(sum(amount_paise),0)::text as amount_paise
         from public.loop_tvod_orders group by status order by status
@@ -49,6 +49,7 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
         left join public.loop_titles t on t.id = o.title_id
         order by o.created_at desc limit 20
       `,
+      sql`\n        select d.id, d.status, d.license_fee::text as license_fee, d.currency,\n          d.created_at, t.name as title_name, p.display_name as buyer_name\n        from public.bridge_deals d\n        left join public.bridge_titles t on t.id = d.title_id\n        left join public.bridge_profiles p on p.user_id = d.buyer_id\n        order by d.created_at desc limit 20\n      `,
     ]);
 
     return JSON.parse(JSON.stringify({
@@ -60,6 +61,7 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
       serviceOrdersByStatus,
       ledgerByType,
       recentLoopOrders,
+      recentDeals,
       loopBrowseUrl: "https://crayonsloop.in/browse",
       generatedAt: new Date().toISOString(),
     }));
