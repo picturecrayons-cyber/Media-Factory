@@ -19,9 +19,10 @@ create table if not exists public.bridge_hls_packages (
   ),
   constraint bridge_hls_package_totals_check check (resource_count >= 0 and total_bytes >= 0),
   constraint bridge_hls_package_ready_check check (
-    (status = 'READY') = (ready_at is not null and ready_by is not null and manifest_sha256 is not null and resource_count > 0)
+    status <> 'READY' or (ready_at is not null and ready_by is not null and manifest_sha256 is not null and resource_count > 0)
   ),
-  constraint bridge_hls_package_title_version_key unique (title_id, package_version)
+  constraint bridge_hls_package_title_version_key unique (title_id, package_version),
+  constraint bridge_hls_package_id_title_key unique (id, title_id)
 );
 
 create unique index if not exists bridge_hls_one_ready_package_per_title
