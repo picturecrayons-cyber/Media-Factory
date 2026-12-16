@@ -436,6 +436,14 @@ export const completeStudioInviteOnboarding = createServerFn({ method: "POST" })
         limit 1
       `;
       if (!organizations[0]) throw new Error("Inviting Studio organization is not active");
+      const inviterProfiles = await tx<{ internal_role: string | null; email_verified: boolean }>`
+        select internal_role, email_verified
+        from bridge_profiles
+        where user_id = ${invite.invited_by}
+        limit 1
+        for update
+      `;
+      const inviterProfile = inviterProfiles[0];
       const inviterMembership = await tx<{ membership_role: string }>`
         select membership_role from bridge_organization_memberships
         where organization_id = ${invite.organization_id}::uuid
@@ -443,9 +451,14 @@ export const completeStudioInviteOnboarding = createServerFn({ method: "POST" })
           and status = 'active'
         limit 1
       `;
-      if (!inviterMembership[0] || !["owner", "admin"].includes(inviterMembership[0].membership_role) ||
-          (inviterMembership[0].membership_role === "admin" && invite.membership_role === "admin")) {
-        throw new Error("Studio invitation is no longer authorized by an active Owner or Admin");
+      const invitedBySuperAdmin = inviterProfile?.internal_role === "super_admin" && inviterProfile.email_verified;
+      const invitedByStudioManager = Boolean(
+        inviterMembership[0] &&
+        ["owner", "admin"].includes(inviterMembership[0].membership_role) &&
+        !(inviterMembership[0].membership_role === "admin" && invite.membership_role === "admin")
+      );
+      if (!invitedBySuperAdmin && !invitedByStudioManager) {
+        throw new Error("Studio invitation is no longer authorized by an active Studio Owner/Admin or verified Super Admin");
       }
       const emailOwner = await tx<{ user_id: string }>`
         select user_id from bridge_profiles where lower(email) = lower(${email}) limit 1
