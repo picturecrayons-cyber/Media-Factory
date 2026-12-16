@@ -169,3 +169,26 @@ describe("Hostinger-to-Sales CRM mapping", () => {
     assert.equal(lead.message.includes("full email body"), false);
   });
 });
+
+
+describe("nested Hostinger webhook envelopes", () => {
+  it("normalizes data.message and data.mailbox payloads", () => {
+    const result = parseHostingerIncomingPayload({
+      event: "message.received",
+      data: {
+        mailbox: { address: mailbox },
+        message: {
+          id: "hostinger_msg_nested",
+          from: "Buyer <buyer@example.com>",
+          subject: "Loop TVOD enquiry",
+          preview: "Please help with a rental checkout.",
+          received_at: "2026-12-16T04:00:00Z",
+        },
+      },
+    }, mailbox);
+    assert.equal(result.providerMessageId, "hostinger_msg_nested");
+    assert.equal(result.mailbox, mailbox);
+    assert.equal(result.sender, "Buyer <buyer@example.com>");
+    assert.equal(result.messageReceivedAt, "2026-12-16T04:00:00.000Z");
+  });
+});
