@@ -7,6 +7,14 @@ import { cn } from "@/lib/cn";
 type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
+  if (actor.internalRole === "sales") {
+    return [
+      { to: "/sales", label: "Sales Centre" },
+      { to: "/admin/enquiries", label: "Sales Leads" },
+      { to: "/account", label: "Account" },
+    ];
+  }
+
   if (actor.internalRole) {
     const items: NavItem[] = [
       { to: "/internal", label: "Operations" },
