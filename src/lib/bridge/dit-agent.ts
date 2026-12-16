@@ -80,7 +80,7 @@ const createHlsPackageInput = z.object({
   const ids = new Set<string>();
   const paths = new Set<string>();
   for (const [index, resource] of data.resources.entries()) {
-    if (resource.relativePath.startsWith("/") || resource.relativePath.includes("\\\\") ||
+    if (resource.relativePath.startsWith("/") || resource.relativePath.includes("\\") ||
         resource.relativePath.includes("?") || resource.relativePath.includes("#") ||
         resource.relativePath.split("/").some((part) => !part || part === "." || part === "..")) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: "HLS resource paths must be package-relative and cannot traverse folders", path: ["resources", index, "relativePath"] });
@@ -627,7 +627,7 @@ async function requireHlsPackage(sql: Awaited<ReturnType<typeof getSql>>, packag
   const rows = await sql<{ id: string; title_id: string; package_version: number; status: string }`
     select p.id, p.title_id, p.package_version, p.status
     from bridge_hls_packages p
-    where p.id = \${packageId}::uuid
+    where p.id = ${packageId}::uuid
     limit 1
   `;
   if (!rows[0]) throw new Error("HLS package was not found");
@@ -655,24 +655,24 @@ export const createHlsPackageDraft = createServerFn({ method: "POST" })
     let packageVersion = 1;
 
     await sql.transaction(async (tx) => {
-      await tx`select id from bridge_titles where id = \${title.id} for update`;
+      await tx`select id from bridge_titles where id = ${title.id} for update`;
       const versions = await tx<{ next_version: number }`
         select (coalesce(max(package_version), 0) + 1)::int as next_version
-        from bridge_hls_packages where title_id = \${title.id}
+        from bridge_hls_packages where title_id = ${title.id}
       `;
       packageVersion = Number(versions[0]?.next_version ?? 1);
       await tx`
         insert into bridge_hls_packages (id, title_id, package_version, status, created_by)
-        values (\${packageId}::uuid, \${title.id}, \${packageVersion}, 'DRAFT', \${actor.userId})
+        values (${packageId}::uuid, ${title.id}, ${packageVersion}, 'DRAFT', ${actor.userId})
       `;
       await tx`
         insert into bridge_hls_package_resources (
           package_id, title_id, resource_id, resource_kind, relative_path, content_type,
           byte_size, sha256, status, is_entrypoint, created_by
         )
-        select \${packageId}::uuid, \${title.id}, r.resource_id, r.resource_kind, r.relative_path,
-          r.content_type, r.byte_size, lower(r.sha256), 'UPLOAD_PENDING', r.is_entrypoint, \${actor.userId}
-        from jsonb_to_recordset(\${JSON.stringify(data.resources)}::jsonb) as r(
+        select ${packageId}::uuid, ${title.id}, r.resource_id, r.resource_kind, r.relative_path,
+          r.content_type, r.byte_size, lower(r.sha256), 'UPLOAD_PENDING', r.is_entrypoint, ${actor.userId}
+        from jsonb_to_recordset(${JSON.stringify(data.resources)}::jsonb) as r(
           resource_id text, resource_kind text, relative_path text, content_type text,
           byte_size bigint, sha256 text, is_entrypoint boolean
         )
@@ -700,7 +700,7 @@ export const requestHlsPackageResourceUpload = createServerFn({ method: "POST" }
     }`
       select relative_path, content_type, status
       from bridge_hls_package_resources
-      where package_id = \${data.packageId}::uuid and resource_id = \${data.resourceId}
+      where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
       limit 1
     `;
     const resource = rows[0];
@@ -716,10 +716,10 @@ export const requestHlsPackageResourceUpload = createServerFn({ method: "POST" }
     const signed = await signUpload({ key: objectKey, contentType: resource.content_type, expiresIn: 3600, bucket: primaryBucket });
     await sql`
       update bridge_hls_package_resources
-      set status = 'UPLOAD_PENDING', primary_bucket = \${primaryBucket}, primary_object_key = \${objectKey},
+      set status = 'UPLOAD_PENDING', primary_bucket = ${primaryBucket}, primary_object_key = ${objectKey},
           primary_etag = null, primary_verified_at = null, recovery_bucket = null,
           recovery_object_key = null, recovery_etag = null, recovery_verified_at = null, updated_at = now()
-      where package_id = \${data.packageId}::uuid and resource_id = \${data.resourceId}
+      where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
     `;
     return { alreadyUploaded: false as const, resourceId: data.resourceId, upload: signed };
   });
@@ -740,7 +740,7 @@ export const verifyHlsPackageResource = createServerFn({ method: "POST" })
     }`
       select relative_path, content_type, byte_size, sha256, primary_bucket, primary_object_key, status
       from bridge_hls_package_resources
-      where package_id = \${data.packageId}::uuid and resource_id = \${data.resourceId}
+      where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
       limit 1
     `;
     const resource = rows[0];
@@ -770,10 +770,10 @@ export const verifyHlsPackageResource = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_hls_package_resources
-        set status = 'VERIFIED', primary_etag = \${primaryMeta.etag}, primary_verified_at = now(),
-            recovery_bucket = \${recoveryBucket}, recovery_object_key = \${recoveryKey},
-            recovery_etag = \${recoveryMeta.etag}, recovery_verified_at = now(), updated_at = now()
-        where package_id = \${data.packageId}::uuid and resource_id = \${data.resourceId}
+        set status = 'VERIFIED', primary_etag = ${primaryMeta.etag}, primary_verified_at = now(),
+            recovery_bucket = ${recoveryBucket}, recovery_object_key = ${recoveryKey},
+            recovery_etag = ${recoveryMeta.etag}, recovery_verified_at = now(), updated_at = now()
+        where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
       `;
       await audit(tx, actor.userId, "hls.package_resource_verified", data.packageId, {
         resourceId: data.resourceId, relativePath: resource.relative_path,
@@ -801,7 +801,7 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
       select resource_id, resource_kind, relative_path, content_type, byte_size, sha256,
         primary_bucket, primary_object_key, status
       from bridge_hls_package_resources
-      where package_id = \${data.packageId}::uuid
+      where package_id = ${data.packageId}::uuid
       order by relative_path
     `;
     if (resources.length < 2 || resources.some((resource) => resource.status !== "VERIFIED")) {
@@ -824,9 +824,9 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_hls_packages
-        set status = 'READY', manifest_sha256 = \${digest}, resource_count = \${totals.fileCount},
-            total_bytes = \${totals.totalBytes}, ready_by = \${actor.userId}, ready_at = now()
-        where id = \${data.packageId}::uuid and status = 'DRAFT'
+        set status = 'READY', manifest_sha256 = ${digest}, resource_count = ${totals.fileCount},
+            total_bytes = ${totals.totalBytes}, ready_by = ${actor.userId}, ready_at = now()
+        where id = ${data.packageId}::uuid and status = 'DRAFT'
       `;
       await audit(tx, actor.userId, "hls.package_ready", data.packageId, {
         titleId: pkg.title_id, packageVersion: pkg.package_version,
