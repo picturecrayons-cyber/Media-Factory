@@ -221,7 +221,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("title-specific TVOD draft accepts the executed agreement revenue split", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -231,12 +231,15 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "executed-agreement-reference",
     ownershipReference: "verified-ownership-evidence",
+    agreementVersion: "signed-v1",
     rightsOwnerSharePct: 80,
     distributorSharePct: 20,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 80, distributorSharePct: 19 }).success, false);
+  assert.equal(loopLicenseInput.safeParse(({ agreementVersion: undefined, ...valid })).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
