@@ -133,7 +133,10 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       select 1 from bridge_assets
       where title_id=${data.titleId} and s3_key=${title.poster_key}
         and byte_size>0 and storage_verified_at is not null
-        and checksum_sha256 ~ '^[a-f0-9]{64}
+        and checksum_sha256 is not null and length(checksum_sha256)=64
+    ) as verified`;
+    if (data.decision === "APPROVE" && (!validVersion || !verifiedArtwork?.verified ||
+      !hasVerifiedMasterAndArtwork(artwork, title.master_key, title.poster_key))) {
       throw new Error("A storage-verified current master with matching SHA-256 Asset Version and verified artwork is required");
     }
     await tx`insert into bridge_qc_cases(title_id,asset_version_id,status,reviewer_findings,reviewed_by,reviewed_at)
