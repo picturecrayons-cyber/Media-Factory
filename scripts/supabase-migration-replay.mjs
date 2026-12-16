@@ -88,16 +88,14 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const allowedPreviewMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  "20261216100000_bridge_titles_realtime_publication.sql",
+]);
+if (previewOnlyNames.some((name) => !allowedPreviewMigrations.has(name))) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      previewOnlyNames.filter((name) => !allowedPreviewMigrations.has(name)).join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
@@ -462,6 +460,35 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Apply explicitly allowlisted Preview-only migrations after the historical
+  // Production ledger replay. This validates the new feature migration against
+  // the complete recovered schema without changing any hosted database.
+  for (const name of previewOnlyNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      if (name === "20261216100000_bridge_titles_realtime_publication.sql") {
+        const publication = await client.query(
+          "select exists (select 1 from pg_publication where pubname = 'supabase_realtime') as exists",
+        );
+        if (publication.rows[0].exists) {
+          const included = await client.query(
+            "select exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'bridge_titles') as included",
+          );
+          if (!included.rows[0].included) {
+            throw new Error("bridge_titles was not added to supabase_realtime");
+          }
+        }
+      }
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Preview migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied and verified Preview migration ${name}`);
   }
 
   // These objects are created by the recovered Production migration ledger.
