@@ -50,3 +50,22 @@ alter table public.bridge_investor_applications force row level security;
 
 revoke all on public.bridge_investor_opportunities from anon, authenticated;
 revoke all on public.bridge_investor_applications from anon, authenticated;
+
+create table if not exists public.bridge_production_tasks (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.bridge_organizations(id) on delete restrict,
+  title_id text not null references public.bridge_titles(id) on delete restrict,
+  assigned_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  task_title text not null check (length(trim(task_title)) between 3 and 180),
+  description text not null check (length(trim(description)) between 10 and 3000),
+  status text not null default 'TODO' check (status in ('TODO','IN_PROGRESS','BLOCKED','DONE')),
+  due_at timestamptz,
+  created_by text not null references public.bridge_profiles(user_id) on delete restrict,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists bridge_production_tasks_assignee_idx
+  on public.bridge_production_tasks (organization_id, assigned_user_id, status, created_at desc);
+alter table public.bridge_production_tasks enable row level security;
+alter table public.bridge_production_tasks force row level security;
+revoke all on public.bridge_production_tasks from anon, authenticated;
