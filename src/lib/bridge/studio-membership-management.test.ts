@@ -34,7 +34,7 @@ async function createHarness() {
     create table bridge_organizations(id uuid primary key, status text not null);
     create table bridge_profiles(
       user_id text primary key, account_type text not null, internal_role text,
-      email_verified boolean not null, organization_id uuid, organization_name text
+      email_verified boolean not null, organization_id uuid, organization_name text, updated_at timestamptz not null default now()
     );
     create table bridge_organization_memberships(
       organization_id uuid not null, user_id text not null, membership_role text not null,
