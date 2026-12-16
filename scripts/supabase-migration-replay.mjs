@@ -91,14 +91,16 @@ const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
 if (
   previewOnlyNames.some(
     (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql" &&
-    name !== "20261216100000_bridge_sales_role.sql",
+    name !== "20261216100000_bridge_sales_role.sql" &&
+    name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql",
   )
 ) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
       previewOnlyNames.filter(
         (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql" &&
-        name !== "20261216100000_bridge_sales_role.sql",
+        name !== "20261216100000_bridge_sales_role.sql" &&
+        name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql",
       ).join(", "),
   );
 }
