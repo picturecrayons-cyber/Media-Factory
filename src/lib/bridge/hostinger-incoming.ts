@@ -119,6 +119,33 @@ export function parseHostingerIncomingPayload(
 }
 
 
+export function toBridgeBusinessEnquiry(message: HostingerIncomingMailRecord) {
+  const match = message.sender.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+  const email = (match?.[2] ?? message.sender).trim().toLowerCase();
+  const displayName = (match?.[1] ?? "").replace(/^["']|["']$/g, "").trim();
+  const contactName = (displayName || email.split("@")[0] || "Email contact").slice(0, 120);
+  const leadMessage = [
+    `Subject: ${message.subject || "(no subject)"}`,
+    message.preview
+      ? `Preview: ${message.preview}`
+      : "No preview is available; open the original message in Hostinger.",
+    message.threadId ? `Hostinger thread: ${message.threadId}` : "",
+  ].filter(Boolean).join("\n").slice(0, 3000);
+
+  return {
+    category: "OTHER" as const,
+    enquiryType: "OTHER" as const,
+    contactName,
+    email,
+    companyName: null,
+    phone: null,
+    country: "Unknown",
+    message: leadMessage,
+    source: "hostinger_inbound_email",
+    status: "NEW" as const,
+  };
+}
+
 /**
  * Read a request body without buffering beyond maxBytes. Returns null when
  * the stream exceeds the cap and cancels the upstream reader immediately.
