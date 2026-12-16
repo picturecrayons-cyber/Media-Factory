@@ -263,7 +263,7 @@ export const Route = createFileRoute("/api/loop/media")({
                      r.recovery_bucket, r.recovery_object_key, r.recovery_etag, r.recovery_verified_at
               from bridge_hls_package_resources r
               join bridge_hls_packages p on p.id = r.package_id and p.title_id = r.title_id
-              where r.title_id = \${input.bridgeTitleId} and r.resource_id = \${input.resourceId}
+              where r.title_id = ${input.bridgeTitleId} and r.resource_id = ${input.resourceId}
                 and r.status = 'VERIFIED' and p.status = 'READY'
               order by p.package_version desc limit 1
             `;
@@ -297,7 +297,7 @@ export const Route = createFileRoute("/api/loop/media")({
               const packageRows = await sql<{ resource_id: string; relative_path: string; resource_kind: "MANIFEST" | "SEGMENT" }[]>`
                 select r.resource_id, r.relative_path, r.resource_kind
                 from bridge_hls_package_resources r
-                where r.package_id = \${resource.package_id} and r.status = 'VERIFIED'
+                where r.package_id = ${resource.package_id} and r.status = 'VERIFIED'
               `;
               const rewritten = rewriteBridgeHlsPlaylist(playlist, resource.relative_path,
                 packageRows.filter((row) => row.resource_id !== "master").map((row) => ({
