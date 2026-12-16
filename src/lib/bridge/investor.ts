@@ -135,6 +135,30 @@ export const submitInvestorApplication = createServerFn({ method: "POST" })
     });
   });
 
+export const withdrawInvestorApplication = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ applicationId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireInvestor(context.userId);
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; status: string }>`select id, status
+        from bridge_investor_applications
+        where id = ${data.applicationId}::uuid and investor_user_id = ${actor.userId}
+        for update`;
+      if (!rows[0]) throw new Error("Investor application not found");
+      if (!["SUBMITTED", "UNDER_REVIEW"].includes(rows[0].status)) {
+        throw new Error("This application can no longer be withdrawn");
+      }
+      await tx`update bridge_investor_applications set status = 'WITHDRAWN', updated_at = now()
+        where id = ${data.applicationId}::uuid and investor_user_id = ${actor.userId}`;
+      await tx`insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'investor.application_withdrawn', 'bridge_investor_application',
+          ${data.applicationId}, ${JSON.stringify({ previousStatus: rows[0].status })})`;
+      return { applicationId: data.applicationId, status: "WITHDRAWN" as const };
+    });
+  });
+
 export const createInvestorOpportunity = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(investorOpportunityInput)
