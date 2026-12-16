@@ -11,7 +11,7 @@ test("Bridge media route applies the same authorization gate before selecting an
   const gate = route.indexOf("isLoopMediaRoleAuthorized(publication ?? null, input.role, now)");
   const firstAssetQuery = route.indexOf("let assetRows: AssetRow");
   assert.ok(gate >= 0 && firstAssetQuery > gate);
-  for (const role of ["MASTER", "POSTER", "TRAILER", "HLS"]) assert.match(route, new RegExp(`input\.role === "${role}"`));
+  for (const role of ["MASTER", "POSTER", "TRAILER", "HLS"]) assert.ok(route.includes(`input.role === "${role}"`));
 });
 
 test("legal evidence acceptance is Legal Reviewer-only and final license approval is Super Admin-only", () => {
