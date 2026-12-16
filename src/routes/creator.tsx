@@ -10,6 +10,7 @@ import { listTitles } from "@/lib/bridge/titles";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
+const DRAFT = new Set(["DRAFT"]);
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
 
@@ -36,6 +37,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
     retry: 1,
   });
   const titles = titlesQ.data?.titles ?? [];
+  const drafts = titles.filter((title) => DRAFT.has(title.status)).length;
   const inProgress = titles.filter((title) => IN_PROGRESS.has(title.status)).length;
   const licensingReady = titles.filter((title) => title.status === "LICENSING_READY").length;
   const live = titles.filter((title) => LIVE.has(title.status)).length;
@@ -99,8 +101,9 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           </div>
         ) : null}
         {!titlesQ.isPending && !titlesQ.isError ? (
-          <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
             <Metric label="My titles" value={titles.length} />
+            <Metric label="Draft" value={drafts} />
             <Metric label="In progress" value={inProgress} />
             <Metric label="Licensing ready" value={licensingReady} />
             <Metric label="Live / licensed" value={live} />
