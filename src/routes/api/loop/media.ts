@@ -257,7 +257,7 @@ export const Route = createFileRoute("/api/loop/media")({
               primary_bucket: string; primary_object_key: string; primary_etag: string; primary_verified_at: string | Date;
               recovery_bucket: string; recovery_object_key: string; recovery_etag: string; recovery_verified_at: string | Date;
             };
-            const resources = await sql<HlsResourceRow[]>`
+            const resources = await sql<HlsResourceRow>`
               select r.package_id, r.resource_id, r.resource_kind, r.relative_path, r.content_type, r.byte_size, r.sha256,
                      r.primary_bucket, r.primary_object_key, r.primary_etag, r.primary_verified_at,
                      r.recovery_bucket, r.recovery_object_key, r.recovery_etag, r.recovery_verified_at
@@ -294,7 +294,7 @@ export const Route = createFileRoute("/api/loop/media")({
             if (!expectedType || upstreamType !== expectedType) { await upstream.body.cancel(); return new Response(null, { status: 502 }); }
             if (resource.resource_kind === "MANIFEST") {
               const playlist = await upstream.text();
-              const packageRows = await sql<Array<{ resource_id: string; relative_path: string; resource_kind: "MANIFEST" | "SEGMENT" }>>`
+              const packageRows = await sql<{ resource_id: string; relative_path: string; resource_kind: "MANIFEST" | "SEGMENT" }[]>`
                 select r.resource_id, r.relative_path, r.resource_kind
                 from bridge_hls_package_resources r
                 where r.package_id = \${resource.package_id} and r.status = 'VERIFIED'
