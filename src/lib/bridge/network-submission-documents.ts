@@ -180,6 +180,7 @@ export const listNetworkSubmissionDocumentsForReview = createServerFn({ method: 
       created_at: string | Date;
     }>`
       select id, original_name, byte_size, sha256, verification_status,
+             malware_scan_status, malware_scan_provider, malware_scanned_at,
              reviewed_by, reviewed_at, review_note, created_at
       from bridge_network_submission_documents
       where submission_id = ${data.submissionId}
@@ -208,6 +209,7 @@ export const reviewNetworkSubmissionPdf = createServerFn({ method: "POST" })
         id: string;
         submission_id: string;
         verification_status: string;
+        malware_scan_status: string;
       }>`
         select id, submission_id, verification_status, malware_scan_status
         from bridge_network_submission_documents
