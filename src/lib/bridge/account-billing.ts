@@ -145,7 +145,7 @@ export const getMyAccountBilling = createServerFn({ method: "GET" })
         amountPaise: Number(row.amount_paise),
         status: row.status,
         paidAt: iso(row.paid_at),
-        createdAt: iso(row.created_at),
+        createdAt: iso(row.created_at) ?? "",
       })),
       buyerPayments: buyerPayments.map((row) => ({
         id: row.id,
