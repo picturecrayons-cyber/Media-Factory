@@ -130,9 +130,9 @@ async function fixture() {
         values('00000000-0000-4000-8000-000000000001','title-123','VIDEO','MASTER',1,'sealed/master',repeat('a',64),100,'PASSED','qc');
       update bridge_assets set asset_version_id='00000000-0000-4000-8000-000000000001' where id='master';
       insert into bridge_profiles(user_id,internal_role,email_verified) values
-        ('legal','legal_reviewer',true),('super-admin','super_admin',true);
+        ('legal','legal_reviewer',true),('super-admin','super_admin',true),('assigner','super_admin',true);
       insert into bridge_title_legal_reviewer_assignments(title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
-        values('title-123','legal','admin','Independent legal reviewer assignment','ACTIVE','LEGAL');
+        values('title-123','legal','assigner','Independent legal reviewer assignment','ACTIVE','LEGAL');
     `);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
