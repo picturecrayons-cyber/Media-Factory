@@ -412,3 +412,21 @@ test("Delivery job and trace reads preserve Creator/Studio account and organizat
   assert.match(traces, /const destinationRows = canReadDestinations && rows\.length/);
   assert.match(traces, /m\.status = 'active'/);
 });
+
+
+test("Studio invitation revocation is restricted to active organization Owners/Admins", () => {
+  const members = read("./studio-members.ts");
+  const desk = read("../../components/bridge/studio-member-desk.tsx");
+  const revoke = members.slice(
+    members.indexOf("export const revokeStudioMemberInvite"),
+    members.indexOf("export const acceptStudioMemberInvite"),
+  );
+  assert.match(revoke, /actor\.internalRole \|\| actor\.accountType !== "studio" \|\| !actor\.organizationId/);
+  assert.match(revoke, /actor\.membershipRole !== "owner" && actor\.membershipRole !== "admin"/);
+  assert.match(revoke, /organization_id = \$\{actor\.organizationId\}::uuid/);
+  assert.match(revoke, /accepted_at is null[\s\S]*revoked_at is null/);
+  assert.match(revoke, /studio\.member_invitation_revoked/);
+  assert.match(desk, /revokeStudioMemberInvite/);
+  assert.match(desk, /Pending invitations/);
+  assert.match(desk, /revokeMutation\.mutate\(invite\.id\)/);
+});
