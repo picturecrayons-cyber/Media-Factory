@@ -269,7 +269,8 @@ export const Route = createFileRoute("/api/loop/media")({
             `;
             const resource = resources[0];
             const primaryBucket = bridgeEnv.ociBucket();
-            if (!resource || !primaryBucket || resource.primary_bucket !== primaryBucket ||
+            const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+            if (!resource || !primaryBucket || !recoveryBucket || resource.primary_bucket !== primaryBucket || resource.recovery_bucket !== recoveryBucket ||
                 !resource.primary_object_key || !resource.primary_etag || !resource.primary_verified_at ||
                 !resource.recovery_bucket || resource.recovery_bucket === resource.primary_bucket ||
                 !resource.recovery_object_key || !resource.recovery_etag || !resource.recovery_verified_at ||
