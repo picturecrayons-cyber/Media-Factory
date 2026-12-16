@@ -36,7 +36,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
       kind: z.enum(ASSET_KINDS),
       filename: z.string().min(1).max(120),
       contentType: z.string().min(3).max(120),
-      byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024).optional(),
+      byteSize: z.number().int().positive().optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -51,6 +51,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     if (!title) throw new Error("Not found");
     if (!canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload")) throw new Error("Forbidden");
     if (!assetPolicy.isUploadableStatus(title.status)) throw new Error("Uploads are closed for this status");
+    assetPolicy.validateUploadByteSize(data.byteSize);
     if (!assetPolicy.isSupportedOttUploadKind(data.kind))
       throw new Error("This asset kind is not supported by the OTT ingest uploader");
     const ingestValidation = ingestSpec.validateOttIngestFile({
