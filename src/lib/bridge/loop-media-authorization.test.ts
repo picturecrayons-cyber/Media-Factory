@@ -10,7 +10,7 @@ test("Bridge media route applies the same authorization gate before selecting an
   const gate = route.indexOf("isLoopMediaRoleAuthorized(publication ?? null, input.role, now)");
   const firstAssetQuery = route.indexOf("let assetRows: AssetRow");
   assert.ok(gate >= 0 && firstAssetQuery > gate);
-  for (const role of ["MASTER", "POSTER", "TRAILER"]) assert.match(route, new RegExp(`input\\.role === "${role}"`));
+  for (const role of ["MASTER", "POSTER", "TRAILER", "HLS"]) assert.match(route, new RegExp(`input\\.role === "${role}"`));
 });
 
 test("legal evidence acceptance is Legal Reviewer-only and final license approval is Super Admin-only", () => {
@@ -36,7 +36,7 @@ test("media route requires DIT primary read-back joined to the immutable ingest 
 });
 
 test("negative media authorization matrix covers absent and revoked Bridge authorization for every role", () => {
-  const roles: LoopMediaRole[] = ["POSTER", "TRAILER", "MASTER"];
+  const roles: LoopMediaRole[] = ["POSTER", "TRAILER", "MASTER", "HLS"];
   const active = {
     authorization_status: "AUTHORIZED",
     title_status: "LICENSED",
@@ -51,7 +51,7 @@ test("negative media authorization matrix covers absent and revoked Bridge autho
   }
 });
 
-test("OCI integrity requires a real verified primary read-back whose ETag still matches the live object", () => {
+test("OCI integrity requires a real verified primary and recovery read-back for HLS and other media", () => {
   const evidence = {
     storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-12-12T00:00:00.000Z",
     checksum_sha256: "a".repeat(64), byte_size: 100, storage_object_status: "VERIFIED",
