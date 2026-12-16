@@ -20,7 +20,7 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "Crayons Bridge — title record, rights, and licensing OS. StreamVista OPC Pvt Ltd.",
+          "Crayons Bridge — film rights, licensing, media preparation and secure delivery for film owners, studios and content buyers.",
       },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Crayons Bridge" },
@@ -28,7 +28,7 @@ export const Route = createRootRoute({
       {
         property: "og:description",
         content:
-          "Upload, prepare, license, deliver, and earn with Crayons Bridge — the media supply chain, rights, and licensing OS from StreamVista OPC Pvt Ltd.",
+          "Prepare film content, organise rights, manage licensing discussions and securely deliver approved media with Crayons Bridge from StreamVista OPC Pvt Ltd.",
       },
       { property: "og:url", content: "https://crayonspictures.in/" },
       { property: "og:image", content: "https://crayonspictures.in/og.jpg" },
@@ -37,7 +37,7 @@ export const Route = createRootRoute({
       {
         name: "twitter:description",
         content:
-          "Upload, prepare, license, deliver, and earn with Crayons Bridge.",
+          "Film rights, licensing, media services and authorised delivery with Crayons Bridge.",
       },
       { name: "twitter:image", content: "https://crayonspictures.in/og.jpg" },
     ],

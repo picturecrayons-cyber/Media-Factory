@@ -59,6 +59,8 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" />
             <Command href="/internal" title="Users & Access" detail="Internal users · Roles · Permissions" />
             <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
+            <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
+            <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
           </div>
         </section>
 

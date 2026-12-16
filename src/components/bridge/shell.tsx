@@ -17,6 +17,8 @@ function navigationFor(actor: BridgeActor): NavItem[] {
       items.push(
         { to: "/admin", label: "Admin" },
         { to: "/admin-cms", label: "Website CMS" },
+        { to: "/admin/enquiries", label: "Enquiries" },
+        { to: "/admin/services", label: "Services" },
       );
     }
 
