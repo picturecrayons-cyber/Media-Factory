@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { hasPermission } from "@/lib/bridge/rbac";
@@ -30,6 +31,7 @@ function Deliveries() {
     <RequireBridge>
       {(actor) => (
         <BridgeShell actor={actor} title="Deliveries">
+          <DeliveryRealtime userId={actor.userId} />
           <VendorJobs actor={actor} />
           <DeliveryList />
         </BridgeShell>
@@ -200,6 +202,11 @@ function DeliveryJobActions({
       {error ? <p role="alert" className="w-full text-xs text-red-600">{error}</p> : null}
     </div>
   );
+}
+
+function DeliveryRealtime({ userId }: { userId: string }) {
+  useBridgeRealtimeRefresh({ channelName: `delivery-titles:${userId}`, queryKey: ["bridge-titles"] });
+  return null;
 }
 
 function DeliveryList() {
