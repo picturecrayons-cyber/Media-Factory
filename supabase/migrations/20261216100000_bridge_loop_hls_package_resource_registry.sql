@@ -177,3 +177,63 @@ comment on table public.bridge_hls_packages is
   'Versioned HLS delivery packages; separate from camera-card DIT source ingest and existing title master pointers.';
 comment on table public.bridge_hls_package_resources is
   'Opaque HLS manifest/segment resource IDs with per-object Primary and Recovery OCI read-back evidence. Server-only.';
+
+
+-- READY package versions and their object mappings are immutable. New deliveries
+-- receive a new package version; an in-flight token must never resolve to mutated
+-- object keys or a different manifest under the same resource ID.
+create or replace function public.bridge_guard_hls_package_immutability()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $function$
+begin
+  if tg_op = 'DELETE' then
+    if old.status <> 'DRAFT' then
+      raise exception 'READY or REVOKED HLS packages are immutable';
+    end if;
+    return old;
+  end if;
+  if old.status in ('READY', 'REVOKED') then
+    raise exception 'READY or REVOKED HLS packages are immutable; create a new package version';
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function public.bridge_guard_hls_resource_immutability()
+returns trigger
+language plpgsql
+security invoker
+set search_path = public, pg_temp
+as $function$
+declare
+  current_status text;
+  target_package_id uuid;
+begin
+  target_package_id := case when tg_op = 'DELETE' then old.package_id else new.package_id end;
+  select status into current_status
+  from public.bridge_hls_packages where id = target_package_id;
+  if current_status is distinct from 'DRAFT' then
+    raise exception 'HLS resources can only be changed while their package is DRAFT';
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists bridge_guard_hls_package_immutability on public.bridge_hls_packages;
+create trigger bridge_guard_hls_package_immutability
+before update or delete on public.bridge_hls_packages
+for each row execute function public.bridge_guard_hls_package_immutability();
+
+drop trigger if exists bridge_guard_hls_resource_immutability on public.bridge_hls_package_resources;
+create trigger bridge_guard_hls_resource_immutability
+before insert or update or delete on public.bridge_hls_package_resources
+for each row execute function public.bridge_guard_hls_resource_immutability();
+
+revoke all on function public.bridge_guard_hls_package_immutability() from public, anon, authenticated;
+grant execute on function public.bridge_guard_hls_package_immutability() to service_role;
+revoke all on function public.bridge_guard_hls_resource_immutability() from public, anon, authenticated;
+grant execute on function public.bridge_guard_hls_resource_immutability() to service_role;
