@@ -154,8 +154,12 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * internal staff roles.
  */
 export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  // Internal staff identities must never masquerade as public SaaS accounts.
-  return internalRole === null || accountType === "independent_creator";
+  // The designated founder may retain the Studio account type while holding
+  // an explicitly assigned internal Super Admin grant. Public Studio members
+  // never inherit internal roles from their account type or membership.
+  if (internalRole === null) return true;
+  return internalRole === "super_admin" &&
+    (accountType === "studio" || accountType === "independent_creator");
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
