@@ -466,11 +466,16 @@ export const listTitles = createServerFn({ method: "GET" })
         ? await listStudioOwned(sql, actor.userId, actor.organizationId)
         : await listOwned(sql, actor.userId, null);
     }
-    // Test fixtures remain available to internal operators but are never
-    // exposed in Creator, Studio, Buyer or Investor workspaces.
+    // Test fixtures remain available to internal operators only. Older QA
+    // records may predate record_classification, so also exclude clearly marked
+    // fixture titles by whole-word markers. This is a server-side workspace
+    // boundary; it does not alter the underlying title or its rights state.
+    const testFixtureName = /(^|[^a-z])(test|testing|qa)([^a-z]|$)/i;
     const visibleRows = actor.internalRole
       ? rows
-      : rows.filter((row) => row.record_classification !== "TEST");
+      : rows.filter((row) =>
+          row.record_classification !== "TEST" && !testFixtureName.test(row.name ?? ""),
+        );
     return { titles: visibleRows.flatMap((row) => {
       try {
         return [mapTitle(row)];
