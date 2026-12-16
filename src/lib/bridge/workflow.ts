@@ -238,10 +238,11 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     throw new Error("A separate independent Legal Reviewer approval is required before Super Admin approval");
   if (data.decision === "APPROVE" && (!grant.window_end || new Date(grant.window_end) <= new Date()))
     throw new Error("License has expired or has no valid end date");
-  await tx`insert into bridge_founder_rights_approvals(title_id,grant_id,approval_gate,scope_snapshot,note,approved_by,approved_at)
-    values (${data.titleId},${data.grantId},'LEGAL_SCOPE',
-      ${JSON.stringify({ territories: grant.territories, languages: grant.languages, media: grant.media, evidence: grant.evidence })}::jsonb,
-      ${data.note},${actor.userId},now())`;
+  if (data.decision === "APPROVE")
+    await tx`insert into bridge_founder_rights_approvals(title_id,grant_id,approval_gate,scope_snapshot,note,approved_by,approved_at)
+      values (${data.titleId},${data.grantId},'LEGAL_SCOPE',
+        ${JSON.stringify({ territories: grant.territories, languages: grant.languages, media: grant.media, evidence: grant.evidence })}::jsonb,
+        ${data.note},${actor.userId},now())`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
     values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, legalReviewerUserId: legalReview?.reviewer_user_id ?? null,
