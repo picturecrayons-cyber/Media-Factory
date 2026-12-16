@@ -91,13 +91,21 @@ async function verifyStudioInviteSchema() {
     }
     await client.query("release savepoint duplicate_pending_invite");
     await assert(duplicatePendingInviteBlocked, "duplicate pending Studio invitation was not blocked");
-    // An expired, unaccepted invitation must be retired before a replacement is inserted.
+    // Expired tokens must fail the same conditional consume guard used by both
+    // new-user and existing-user application acceptance paths.
     await client.query(
       `update bridge_studio_invites
        set created_at = now() - interval '2 days', expires_at = now() - interval '1 minute'
        where id = $1::uuid`,
       [inviteId],
     );
+    const expiredAcceptance = await client.query(
+      `update bridge_studio_invites set accepted_at = now()
+       where id = $1::uuid and accepted_at is null and revoked_at is null and expires_at > now()
+       returning id`,
+      [inviteId],
+    );
+    await assert(expiredAcceptance.rowCount === 0, "expired Studio invitation remained consumable");
     await client.query("savepoint expired_invite_replacement");
     await client.query(
       `update bridge_studio_invites
