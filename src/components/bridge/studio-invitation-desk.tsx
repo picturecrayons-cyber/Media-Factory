@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { listStudioMembers } from "@/lib/bridge/studio-members";
 import {
   createStudioMemberInvitation,
   listStudioMemberInvitations,
@@ -14,8 +15,15 @@ export function StudioInvitationDesk({ actor }: { actor: BridgeActor }) {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<(typeof inviteRoles)[number]>("member");
   const [error, setError] = useState("");
-  const canManage = actor.studioMembershipRole === "owner" || actor.studioMembershipRole === "admin";
-  const isOwner = actor.studioMembershipRole === "owner";
+  const membersQuery = useQuery({
+    queryKey: ["bridge-studio-members", actor.organizationId],
+    queryFn: () => listStudioMembers(),
+    enabled: Boolean(actor.organizationId),
+    retry: false,
+  });
+  const currentMember = membersQuery.data?.members.find((member) => member.userId === actor.userId);
+  const canManage = currentMember?.membershipRole === "owner" || currentMember?.membershipRole === "admin";
+  const isOwner = currentMember?.membershipRole === "owner";
   const query = useQuery({
     queryKey: ["bridge-studio-invitations", actor.organizationId],
     queryFn: () => listStudioMemberInvitations(),
@@ -38,7 +46,7 @@ export function StudioInvitationDesk({ actor }: { actor: BridgeActor }) {
     onError: (cause) => setError(cause instanceof Error ? cause.message : "Invitation could not be revoked"),
   });
 
-  if (!canManage) return null;
+  if (membersQuery.isPending || !canManage) return null;
   return (
     <section className="space-y-4 rounded-xl border border-line p-4">
       <div>
