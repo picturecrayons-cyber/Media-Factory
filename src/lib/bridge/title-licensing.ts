@@ -7,7 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 const loadTitleLicensingPolicy = createServerOnlyFn(() => import("./title-licensing-policy.server"));
-const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getServerSql());
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
 
 const loopLicenseRequestInput = z.object({
   titleId: z.string().min(8),
