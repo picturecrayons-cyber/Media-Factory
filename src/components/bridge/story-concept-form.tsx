@@ -184,6 +184,7 @@ export function StoryConceptForm() {
   const inputClass = "mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3";
   const areaClass = "mt-1 w-full rounded-lg border border-line-strong bg-elevated px-3 py-2";
   return (
+    <>
     <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
       <label className="text-sm sm:col-span-2">Working title
         <input required disabled={Boolean(submissionId)} value={titleName} onChange={(e) => setTitleName(e.target.value)} className={inputClass} maxLength={160} placeholder="Project title" />
@@ -240,5 +241,7 @@ export function StoryConceptForm() {
       ) : null}
       {submissionId ? <p className="sm:col-span-2 text-xs text-muted">Draft saved. Reference ID: {submissionId}. You may attach more PDFs in another batch. Do not close this page until uploads finish.</p> : null}
     </form>
+    <NetworkSubmissionResubmissionDesk />
+    </>
   );
 }
