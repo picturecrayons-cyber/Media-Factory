@@ -14,7 +14,6 @@ import {
   suspendLoopPublication,
   revokeLoopPublication,
   extendDistributionWindow,
-  type ExploitationModel,
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
@@ -130,42 +129,14 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
 
   // Authorization Form State
   const [selectedTitleId, setSelectedTitleId] = useState<string>("");
-  const [territories, setTerritories] = useState("WORLDWIDE");
-  const [languages, setLanguages] = useState("Malayalam");
-  const [model] = useState<ExploitationModel>("TVOD");
-  const [windowStart, setWindowStart] = useState("");
-  const [windowEnd, setWindowEnd] = useState("");
-  const [rightsOwnerShare, setRightsOwnerShare] = useState<string>("80");
-  const [distributorShare, setDistributorShare] = useState<string>("20");
   const [extendTitleId, setExtendTitleId] = useState<string | null>(null);
   const [newExtendEnd, setNewExtendEnd] = useState<string>("");
 
   const publishMut = useMutation({
     mutationFn: (bridgeTitleId: string) =>
-      authorizeLoopPublication({
-        data: {
-          bridgeTitleId,
-          destination: "CRAYONS_LOOP",
-          territories: territories
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          languages: languages
-            .split(",")
-            .map((v) => v.trim())
-            .filter(Boolean),
-          exploitationModels: [model],
-          accessTier: "TVOD",
-          windowStart: windowStart ? new Date(windowStart).toISOString() : null,
-          windowEnd: windowEnd ? new Date(windowEnd).toISOString() : null,
-          commercialTerms: {
-            rightsOwnerSharePct: Number(rightsOwnerShare) || 0,
-            distributorSharePct: Number(distributorShare) || 0,
-          },
-        },
-      }),
+      authorizeLoopPublication({ data: { bridgeTitleId } }),
     onSuccess: () => {
-      toast.success("Title authorized and published to Crayons Loop");
+      toast.success("Bridge authorization completed");
       setSelectedTitleId("");
       void qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] });
       void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
@@ -364,71 +335,10 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
             </button>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 text-xs">
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Territories (comma-separated)</span>
-              <input
-                value={territories}
-                onChange={(e) => setTerritories(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-                placeholder="IN, AE, US"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Languages</span>
-              <input
-                value={languages}
-                onChange={(e) => setLanguages(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-                placeholder="Malayalam, Tamil"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Window Start</span>
-              <input
-                type="datetime-local"
-                value={windowStart}
-                onChange={(e) => setWindowStart(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Window End</span>
-              <input
-                type="datetime-local"
-                value={windowEnd}
-                onChange={(e) => setWindowEnd(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Rights-Owner Share (%)</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={rightsOwnerShare}
-                onChange={(e) => setRightsOwnerShare(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="font-semibold text-muted">Distributor Share (%)</span>
-              <input
-                type="number"
-                min="0"
-                max="100"
-                value={distributorShare}
-                onChange={(e) => setDistributorShare(e.target.value)}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-fg focus:outline-none"
-              />
-            </label>
-          </div>
+          <p className="text-sm text-muted">
+            Territory, language, term, exploitation and commercial terms are loaded from the owner-accepted,
+            independently approved Bridge licence. This form cannot override those records.
+          </p>
 
           <div className="flex items-center gap-3 pt-2">
             <Button
