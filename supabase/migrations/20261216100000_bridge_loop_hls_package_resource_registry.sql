@@ -25,9 +25,6 @@ create table if not exists public.bridge_hls_packages (
   constraint bridge_hls_package_id_title_key unique (id, title_id)
 );
 
-create unique index if not exists bridge_hls_one_ready_package_per_title
-  on public.bridge_hls_packages(title_id) where status = 'READY';
-
 create table if not exists public.bridge_hls_package_resources (
   id uuid primary key default gen_random_uuid(),
   package_id uuid not null references public.bridge_hls_packages(id) on delete cascade,
