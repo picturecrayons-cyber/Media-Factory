@@ -31,7 +31,7 @@ describe("master download denial", () => {
     assert.equal(downloadDecision({ kind: "master", actorIsOwner: false, actorIsInternal: true, accountType: "buyer", hasLicenseEntitlement: false }).allow, true);
   });
 
-  it("lets the owner download a master and a buyer download only a screener", () => {
+  it("lets the owner download a master and denies buyers access to an unwatermarked screener", () => {
     assert.equal(downloadDecision({
       kind: "master",
       actorIsOwner: true,
@@ -45,13 +45,13 @@ describe("master download denial", () => {
       actorIsInternal: false,
       accountType: "buyer",
       hasLicenseEntitlement: true,
-    }).allow, true);
-    assert.equal(downloadDecision({
+    }).allow, false);
+    assert.match(downloadDecision({
       kind: "screener",
       actorIsOwner: false,
       actorIsInternal: false,
       accountType: "buyer",
-      hasLicenseEntitlement: false,
-    }).allow, false);
+      hasLicenseEntitlement: true,
+    }).reason, /watermarked copy/);
   });
 });
