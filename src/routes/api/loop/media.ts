@@ -294,7 +294,7 @@ export const Route = createFileRoute("/api/loop/media")({
             if (!expectedType || upstreamType !== expectedType) { await upstream.body.cancel(); return new Response(null, { status: 502 }); }
             if (resource.resource_kind === "MANIFEST") {
               const playlist = await upstream.text();
-              const packageRows = await sql<{ resource_id: string; relative_path: string; resource_kind: "MANIFEST" | "SEGMENT" }[]>`
+              const packageRows = await sql<{ resource_id: string; relative_path: string; resource_kind: "MANIFEST" | "SEGMENT" }>`
                 select r.resource_id, r.relative_path, r.resource_kind
                 from bridge_hls_package_resources r
                 where r.package_id = ${resource.package_id} and r.status = 'VERIFIED'
