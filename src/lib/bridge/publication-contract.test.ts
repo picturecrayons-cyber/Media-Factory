@@ -237,7 +237,8 @@ test("title-specific TVOD draft accepts the executed agreement revenue split", (
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, titleId: "f15e0a5385aaf8365f6ad730de747da0", rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 80, distributorSharePct: 19 }).success, false);
   const { agreementVersion: _agreementVersion, ...withoutAgreementVersion } = valid;
   assert.equal(loopLicenseInput.safeParse(withoutAgreementVersion).success, false);
