@@ -259,3 +259,11 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     assert.equal(h.writes.length, 0);
   }
 });
+
+
+test("legacy title-licensing server action cannot bypass Super Admin-only draft creation", () => {
+  const source = readFileSync(new URL("./title-licensing.ts", import.meta.url), "utf8");
+  assert.match(source, /actor\.internalRole !== "super_admin"/);
+  assert.match(source, /Only the verified Super Admin may create a title licence draft/);
+  assert.match(source, /title\.status !== "RIGHTS_REVIEW"/);
+});
