@@ -3,11 +3,11 @@
 - Authoritative source: Supabase Production `supabase_migrations.schema_migrations`.
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
 - Snapshot date: 2026-12-14.
-- Production migration ledger: **106** entries.
-- Active migration SQL files: **106**, each named using the exact Production version and migration name.
-- Total source SQL bytes: **257805**.
+- Production migration ledger: **108** entries.
+- Active migration SQL files: **108**, each named using the exact Production version and migration name.
+- Total source SQL bytes: **262668**.
 - Every source file is the exact UTF-8 statement text stored in the Production migration ledger, with statements joined by LF. SHA-256 values below are calculated over those exact bytes. No SQL formatting, whitespace normalization, or semantic rewriting is performed.
-- The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The two timestamp aliases were replaced with canonical Production-version filenames:
+- The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The three timestamp aliases were replaced with canonical Production-version filenames:
   - `20261207123932_bridge_title_license_control_plane_jananam_80_20.sql`
   - `20261208210531_bridge_authoritative_rights_oci_provenance_20261209.sql`
 - The previous `20261118123335_bridge_master_language.sql` source had one extra trailing byte relative to Production; it has been corrected to the exact 458-byte Production statement.
@@ -126,11 +126,14 @@
 | 20261210042718 | 20261210000000_bridge_remove_duplicate_evidence_deny_policies | 372 | `49eb9f95c52ded4845f27d13363a6f8d1a49ba14c9859c1410f30905aab48652` |
 | 20261210233257 | bridge_immutable_asset_lineage_20261211 | 3593 | `c3426143d50b3d2da997ac8861de50fd2ea5ad765e2bb4ac01659dbbd24c8870` |
 
+| 20261214084802 | bridge_table_privilege_least_privilege_20261214 | 1179 | `8cb7005a903b607b573518002470962e6ba125d02d4f0f6ed58b2ca3ff0edc75` |
+| 20261214190235 | bridge_business_enquiries_service_availability_20261214 | 3684 | `c3746d3ec476f2c6a371e1584966bb424d553d9b7fd05fde51cbad485b0b7212` |
+
 ## Previously committed files
 
 All 17 files previously under `supabase/migrations/` are preserved byte-for-byte under `supabase/migrations_archive_unreconciled_20261116/`.
 
-Ten existing SQL files matched a Production ledger statement but used a different timestamped filename:
+Eleven existing SQL files matched a Production ledger statement but used a different timestamped filename:
 
 | Former file | Restored Production migration |
 |---|---|
@@ -144,6 +147,7 @@ Ten existing SQL files matched a Production ledger statement but used a differen
 | `20261114170000_bridge_delivery_job_ownership.sql` | `20261114135437_bridge_delivery_job_ownership_20261114.sql` |
 | `20261114180000_bridge_multilingual_rights_and_packages.sql` | `20261114135439_bridge_multilingual_rights_packages_20261114.sql` |
 | `20261114190000_bridge_notification_outbox.sql` | `20261114135443_bridge_notification_outbox_20261114.sql` |
+| `20261214133000_bridge_business_enquiries_service_availability.sql` | `20261214190235_bridge_business_enquiries_service_availability_20261214.sql` |
 
 Seven files did not match a Production ledger statement and remain archived for separate review:
 
