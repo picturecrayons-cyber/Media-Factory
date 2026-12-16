@@ -5,8 +5,8 @@ import { BrandMark } from "@/components/bridge/shell";
 import { submitBusinessEnquiry } from "@/lib/bridge/business-enquiries";
 
 export const Route = createFileRoute("/contact")({
-  validateSearch: (search: Record<string, unknown>) => ({
-    intent: search.intent === "investor" ? "investor" as const : undefined,
+  validateSearch: (search: Record<string, unknown>): { intent?: "investor" } => ({
+    intent: search.intent === "investor" ? "investor" : undefined,
   }),
   head: () => ({ meta: [
     { title: "Contact Crayons Bridge | Business Enquiries" },
