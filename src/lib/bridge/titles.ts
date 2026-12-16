@@ -147,9 +147,6 @@ async function listStudioOwned(sql: Sql, userId: string, organizationId: string 
     ) as exists
   `;
   const hasClassification = Boolean(classificationColumn[0]?.exists);
-  const classificationFilter = hasClassification
-    ? sql`and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'`
-    : sql``;
   if (mergeColumnAvailable && hasClassification) {
     return sql<TitleRow>`
       select t.* from bridge_titles t
