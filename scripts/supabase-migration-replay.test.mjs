@@ -113,6 +113,7 @@ test("Hostinger inbound CRM migration links metadata without storing full email 
     fileURLToPath(new URL("../supabase/migrations/20261216104500_bridge_hostinger_mail_to_sales_crm.sql", import.meta.url)),
     "utf8",
   );
+  assert.match(migration, /provider_message_id text/i);
   assert.match(migration, /enquiry_id text/i);
   assert.match(migration, /references public\.bridge_business_enquiries\(id\)/i);
   assert.match(migration, /processing_status/i);
