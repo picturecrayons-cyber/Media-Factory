@@ -90,7 +90,7 @@ const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
 const allowedPreviewMigrations = new Set([
   "20261214133000_bridge_business_enquiries_service_availability.sql",
-  "20261216100000_bridge_titles_realtime_publication.sql",
+  "20261216093629_bridge_titles_realtime_publication.sql",
 ]);
 if (previewOnlyNames.some((name) => !allowedPreviewMigrations.has(name))) {
   throw new Error(
