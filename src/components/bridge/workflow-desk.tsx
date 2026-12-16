@@ -94,6 +94,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [statementRef, setStatementRef] = useState("");
   const [settlementAmount, setSettlementAmount] = useState("");
   const [note, setNote] = useState("");
+  const [legalIndependenceConfirmed, setLegalIndependenceConfirmed] = useState(false);
   const [error, setError] = useState("");
   const qc = useQueryClient();
   const workflow = useQuery({
@@ -515,20 +516,29 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               </p>
                             ) : workflow.data?.legalReviewerCandidates?.length ? (
                               <>
-                                <p className="text-xs text-muted">Assign one verified, independent Legal Reviewer before legal review can begin.</p>
+                                <p className="text-xs text-muted">Potential profiles only. Confirm there is no ownership, financial, employment, family or organizational conflict before assigning.</p>
+                                <label className="flex items-start gap-2 text-xs text-muted">
+                                  <input
+                                    type="checkbox"
+                                    checked={legalIndependenceConfirmed}
+                                    onChange={(event) => setLegalIndependenceConfirmed(event.target.checked)}
+                                  />
+                                  I confirm the selected reviewer is independent of the title owner and grant author.
+                                </label>
                                 {workflow.data.legalReviewerCandidates.map((candidate) => (
                                   <div key={candidate.user_id} className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="text-xs">{candidate.display_name} · {candidate.email}</span>
                                     {button(
-                                      "Assign Legal Reviewer",
+                                      "Assign after conflict check",
                                       () => assignBridgeLegalReviewer({
                                         data: {
                                           titleId: title.id,
                                           reviewerUserId: candidate.user_id,
                                           reason: note,
+                                          independenceConfirmed: true,
                                         },
                                       }),
-                                      note.trim().length < 8,
+                                      note.trim().length < 8 || !legalIndependenceConfirmed,
                                     )}
                                   </div>
                                 ))}
