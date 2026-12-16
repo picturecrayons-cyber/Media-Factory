@@ -72,6 +72,26 @@ export async function sendBridgeMail(opts: { to: string; subject: string; text: 
   return sendTransactionalEmail(opts);
 }
 
+export async function sendEmailConfirmationNotice(opts: {
+  to: string;
+  name?: string;
+  confirmationUrl: string;
+}) {
+  const subject = "Confirm your email address — Crayons Bridge";
+  const safeName = (opts.name || "there").replace(/[<>]/g, "");
+  const body = `<p>Hello ${safeName},</p><p>Thank you for creating a Crayons Bridge account. Please confirm that this email address belongs to you to continue setting up your workspace.</p><p>This secure link can be used once. If you did not request this account, you can ignore this message.</p>`;
+  return sendTransactionalEmail({
+    to: opts.to,
+    subject,
+    text: `Hello ${safeName}, confirm your email address for Crayons Bridge using this secure link: ${opts.confirmationUrl}\n\nIf you did not request this account, ignore this email.`,
+    html: formatBrandedEmailHtml(subject, body, {
+      label: "Confirm email address",
+      url: opts.confirmationUrl,
+    }),
+    category: "auth_confirmation",
+  });
+}
+
 export async function sendWelcomeEmail(opts: { to: string; name: string }) {
   const subject = "Welcome to Crayons Bridge";
   const body = `<p>Welcome, ${opts.name || "Creator"}.</p><p>Your Crayons Bridge workspace is ready. Upload masters, complete QC, manage rights and licensing, and authorize distribution from one workspace.</p>`;
