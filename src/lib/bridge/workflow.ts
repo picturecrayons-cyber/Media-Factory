@@ -179,9 +179,23 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       from bridge_profiles p
       join bridge_title_legal_reviewer_assignments a
         on a.reviewer_user_id=p.user_id and a.title_id=${data.titleId}
+      join bridge_profiles assigner
+        on assigner.user_id=a.assigned_by
+        and assigner.internal_role='super_admin' and assigner.email_verified=true
       where p.user_id=${actor.userId} and p.internal_role='legal_reviewer'
         and p.email_verified=true and a.status='ACTIVE' and a.reviewer_role='LEGAL'
         and a.assigned_by<>${actor.userId}
+        and a.assigned_by<>${title.owner_user_id}
+        and a.assigned_by<>${grant.created_by}
+        and not exists (
+          select 1 from bridge_organization_memberships m
+          where m.user_id=assigner.user_id and m.organization_id=${title.owner_organization_id}
+            and m.status='ACTIVE'
+        )
+        and not exists (
+          select 1 from bridge_assets u
+          where u.title_id=${data.titleId} and u.created_by=assigner.user_id
+        )
         and not exists (
           select 1 from bridge_organization_memberships m
           where m.user_id=p.user_id and m.organization_id=${title.owner_organization_id}
