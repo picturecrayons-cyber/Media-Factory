@@ -36,7 +36,7 @@ async function scanUploadedPdf(bytes: Uint8Array, sha256: string): Promise<{
         "content-type": "application/pdf",
         "x-content-sha256": sha256,
       },
-      body: new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)], { type: "application/pdf" }),
+      body: Buffer.from(bytes) as unknown as BodyInit,
       redirect: "error",
       signal: AbortSignal.timeout(45_000),
     });
