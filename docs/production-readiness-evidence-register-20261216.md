@@ -49,3 +49,41 @@ Status meanings: PASS = current exact-scope evidence verified; FAIL = concrete c
 ## Production safety
 
 No Production migration, setting, secret, title record, ownership, rights grant, QC/Legal decision, licence, payment, entitlement, delivery, Loop publication or playback authorization was changed by this evidence-register update. Do not merge or deploy this candidate while any release-critical gate is FAIL, BLOCKED or NOT VERIFIED.
+
+## Testing migration, Realtime and role-isolation verification — 2026-12-16 09:42 UTC
+
+### Testing database migration and publication
+- Testing project `jbymleftneggcgutlcqu` is ACTIVE_HEALTHY (PostgreSQL 17.11).
+- Applied the additive, idempotent title Realtime publication migration to Testing only. The database recorded it as version `20261216093629`, name `bridge_titles_realtime_publication`.
+- Confirmed `public.bridge_titles` is now a member of `supabase_realtime`.
+- Confirmed RLS remains enabled on `public.bridge_titles` and its two existing policies remain present. No RLS policy or grant was broadened.
+- Renamed the Preview migration source to the exact applied version `20261216093629_bridge_titles_realtime_publication.sql` and updated the isolated replay allowlist; removed the superseded `20261216100000` filename to prevent migration-history drift.
+- Exact-head commit: `49815d7e6496be60f321c6c9ec050cf05d78e648`.
+- GitHub CI run #10400: gate PASS, workflow-postgres PASS, isolated Supabase migration replay PASS. Scope A PostgreSQL run #6292: PASS.
+- Vercel Preview deployment `dpl_47dUsfefnqYYJSfSng6eQwyYkkvu`: READY. Preview `/`, `/cms?tab=publishing`, and `/creator` return HTTP 200. No Preview runtime error/fatal logs were returned for this deployment.
+
+### Supabase linked migration-branch status — still BLOCKED
+- Supabase branch metadata continues to report the sole `main` branch as `MIGRATIONS_FAILED`, with its metadata timestamps unchanged since 2026-10-31.
+- The Testing database itself is healthy, accepts SQL, records the latest migrations, and the Realtime migration above applied successfully. No current PostgreSQL migration error was found in the latest log review.
+- The Supabase project dashboard reports no separate development branches. The failing entry is the default/main project branch, not an isolated disposable branch.
+- Do not call reset/rebase on this default branch as a workaround: reset can discard untracked schema/data, and rebase is not appropriate for the primary project. The connector exposes no current failure detail or safe repair operation for this stale branch status. Treat the Supabase branch metadata status as BLOCKED pending an authoritative Supabase GitHub-integration diagnosis; do not claim it is resolved.
+
+### Database-level authenticated-role simulation (not browser E2E)
+Using separate Testing identities with PostgreSQL role `authenticated` and JWT subject claims inside rolled-back read-only transactions:
+- Buyer: 0 Bridge titles visible.
+- Independent Creator: 3 creator titles visible; no Studio titles visible.
+- Platform Admin: 17 titles visible.
+- Legal Reviewer: 17 titles visible. The current `bridge_private.is_staff()` helper includes `legal_reviewer`; the title-scoped legal reviewer assignment table currently has 0 active assignments. This exposes broad title-metadata visibility for Legal Reviewer and requires a separately reviewed, fail-closed authorization correction before role-isolation can be certified.
+- Studio identity A: 11 Studio titles visible.
+- Studio identity B: 2 titles visible, including records whose `owner_account_type` values are `platform_admin` and `independent_creator`. These are owner/profile classification inconsistencies to investigate; no data was changed.
+- These are database RLS-context simulations, not real signed-in browser sessions. They do not certify cross-role UI/API behavior, private-document isolation, or authenticated Realtime event delivery.
+
+### Publishing Desk
+- The Preview `/cms?tab=publishing` route returns HTTP 200 and serves the application shell.
+- No authenticated Super Admin browser session was available on the Preview origin during this pass. The Publishing Desk preflight action, server authorization response, and publication read-back remain NOT VERIFIED. No publish action was invoked.
+- The logged-in browser session inspected during this pass belongs to a Creator on the Production domain; it was not used to test or mutate Testing/Production.
+
+### Safety and release posture
+- Only the Testing database received the additive Realtime publication migration.
+- No Production schema, setting, secret, title, rights, QC/Legal decision, payment, settlement, entitlement, delivery or publication state changed.
+- Production remains HOLD / NOT CERTIFIED. PR remains Draft and unmerged.
