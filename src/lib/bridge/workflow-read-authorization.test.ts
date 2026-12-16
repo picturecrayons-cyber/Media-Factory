@@ -6,7 +6,7 @@ import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rbac from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
-import * as policy from "./workflow-policy.ts";
+import * as policy from "./workflow-policy.server.ts";
 import * as assetRoles from "./asset-roles.ts";
 import type { Sql } from "../db";
 
@@ -68,7 +68,7 @@ function buildWorkflowHandler() {
     return chain;
   };
   const modules: Record<string, unknown> = {
-    "@tanstack/react-start": { createServerFn: builder },
+    "@tanstack/react-start": { createServerFn: builder, createServerOnlyFn: (fn: unknown) => fn },
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
