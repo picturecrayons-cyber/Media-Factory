@@ -470,7 +470,7 @@ try {
     await client.query("BEGIN");
     try {
       await client.query(sql);
-      if (name === "20261216100000_bridge_titles_realtime_publication.sql") {
+      if (name === "20261216093629_bridge_titles_realtime_publication.sql") {
         const publication = await client.query(
           "select exists (select 1 from pg_publication where pubname = 'supabase_realtime') as exists",
         );
