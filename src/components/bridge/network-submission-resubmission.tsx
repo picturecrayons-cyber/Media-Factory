@@ -93,23 +93,24 @@ function RevisionForm({ submissionId, onDone }: { submissionId: string; onDone: 
 
   const save = useMutation({
     mutationFn: () => {
-      if (!submission) throw new Error("Submission details are not available");
+      const current = detail.data?.submission as Revision | undefined;
+      if (!current) throw new Error("Submission details are not available");
       return saveMyNetworkSubmissionRevision({ data: {
         submissionId,
         titleName: titleName ?? submission!.title_name,
         logline: logline ?? submission!.logline ?? "",
-        synopsis: synopsis ?? submission.synopsis ?? "",
-        language: language ?? submission.language,
-        genre: genre ?? submission.genre ?? [],
-        targetPlatforms: targetPlatforms ?? submission.target_platforms ?? [],
-        estimatedBudgetRange: estimatedBudgetRange ?? submission.estimated_budget_range ?? undefined,
-        treatmentUrl: treatmentUrl ?? submission.treatment_url ?? "",
-        screenplayUrl: screenplayUrl ?? submission.screenplay_url ?? "",
+        synopsis: synopsis ?? current.synopsis ?? "",
+        language: language ?? current.language,
+        genre: genre ?? current.genre ?? [],
+        targetPlatforms: targetPlatforms ?? current.target_platforms ?? [],
+        estimatedBudgetRange: estimatedBudgetRange ?? current.estimated_budget_range ?? undefined,
+        treatmentUrl: treatmentUrl ?? current.treatment_url ?? "",
+        screenplayUrl: screenplayUrl ?? current.screenplay_url ?? "",
       }});
     },
     onSuccess: () => {
       setSaved(true);
-      toast("Revision saved. You can now request resubmission.");
+      toast("Revision saved. You can now request recurrent.");
       void qc.invalidateQueries({ queryKey: ["my-network-submission-revision", submissionId] });
     },
     onError: (error) => toast(error instanceof Error ? error.message : "Could not save revision"),
