@@ -394,11 +394,12 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("keeps every internal staff role out of public SaaS account types", () => {
+  it("keeps public Studio roles separate while preserving the explicitly granted founder Super Admin", () => {
     for (const accountType of ["studio", "buyer", "investor"] as const) {
-      for (const role of ["admin", "super_admin", "qc_reviewer", "legal_reviewer", "finance", "viewer"] as const) {
+      for (const role of ["admin", "qc_reviewer", "legal_reviewer", "finance", "viewer"] as const) {
         assert.equal(isValidInternalRoleAssignment(accountType, role), false);
       }
+      assert.equal(isValidInternalRoleAssignment(accountType, "super_admin"), accountType === "studio");
       assert.equal(isValidInternalRoleAssignment(accountType, null), true);
     }
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
