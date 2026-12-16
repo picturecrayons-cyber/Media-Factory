@@ -6,6 +6,7 @@ import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { StudioInvitationDesk } from "@/components/bridge/studio-invitation-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { StudioProductionTasksDesk } from "@/components/bridge/studio-production-tasks-desk";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -77,10 +78,14 @@ function Studio() {
               <StudioInvitationDesk actor={actor} />
             </section>
 
+            <section id="studio-production-tasks" className="space-y-3">
+              <StudioProductionTasksDesk actor={actor} />
+            </section>
+
             <section id="studio-dit" className="space-y-3">
               <div>
                 <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
+                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Studio Owners and Admins assign ingest sessions to active DIT members. DIT members can access and sign off only their assigned sessions.</p>
               </div>
               <DitAgentDesk actor={actor} />
             </section>
