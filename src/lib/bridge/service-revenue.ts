@@ -52,7 +52,7 @@ type RazorpayPayment = {
   method?: string | null;
 };
 
-async function loadAssetEvidence(titleId: string) {
+const loadAssetEvidence = createServerOnlyFn(async function loadAssetEvidence(titleId: string) {
   const sql = await getServerSql();
   return sql.query<{
     kind: string;
@@ -63,18 +63,18 @@ async function loadAssetEvidence(titleId: string) {
     "select kind, true as ready, 'legacy_asset'::text as source, null::text as language from public.bridge_assets where title_id=$1 union all select case when asset_group='VIDEO' then 'master' when asset_group='AUDIO' then 'audio' when asset_group='SUBTITLE' then 'subtitle' when asset_group='ARTWORK' then 'poster' else lower(asset_group) end as kind, (processing_state='PASSED') as ready, 'asset_version'::text as source, language from public.bridge_asset_versions where title_id=$1",
     [titleId],
   );
-}
+});
 
-async function loadQcPassed(titleId: string) {
+const loadQcPassed = createServerOnlyFn(async function loadQcPassed(titleId: string) {
   const sql = await getServerSql();
   const rows = await sql.query<{ passed: boolean }>(
     "select exists (select 1 from public.bridge_qc_cases where title_id=$1 and status='PASSED') as passed",
     [titleId],
   );
   return rows[0]?.passed === true;
-}
+});
 
-async function getActiveRate(serviceCode: string) {
+const getActiveRate = createServerOnlyFn(async function getActiveRate(serviceCode: string) {
   const sql = await getServerSql();
   const rows = await sql.query<ActiveRate>(
     "select id,base_price_paise,minimum_price_paise,version,cost_basis_paise,target_margin_percent,pricing_config from public.bridge_service_rates where service_code=$1 and active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc,version desc limit 1",
@@ -84,9 +84,9 @@ async function getActiveRate(serviceCode: string) {
     throw new Error("RATE_CONFIGURATION_REQUIRED:" + serviceCode);
   }
   return rows[0];
-}
+});
 
-async function getCatalog(serviceCode: string) {
+const getCatalog = createServerOnlyFn(async function getCatalog(serviceCode: string) {
   const sql = await getServerSql();
   const rows = await sql.query<CatalogRow>(
     "select name,classification,pricing_method,unit_label from public.bridge_service_catalog where code=$1 and active=true limit 1",
@@ -94,9 +94,9 @@ async function getCatalog(serviceCode: string) {
   );
   if (!rows[0]) throw new Error("SERVICE_NOT_ACTIVE:" + serviceCode);
   return rows[0];
-}
+});
 
-async function getTaxRate() {
+const getTaxRate = createServerOnlyFn(async function getTaxRate() {
   const sql = await getServerSql();
   const rows = await sql.query<{ id: string; rate_percent: number }>(
     "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
@@ -104,9 +104,9 @@ async function getTaxRate() {
   );
   if (!rows[0]) throw new Error("TAX_CONFIGURATION_REQUIRED");
   return rows[0];
-}
+});
 
-function quantityFor(method: string, requestedQuantity: number) {
+const quantityFor = createServerOnlyFn(function quantityFor(method: string, requestedQuantity: number) {
   return [
     "PER_FINISHED_MINUTE",
     "PER_DESTINATION",
@@ -120,19 +120,19 @@ function quantityFor(method: string, requestedQuantity: number) {
   ].includes(method)
     ? requestedQuantity
     : 1;
-}
+});
 
-function safeAmount(value: unknown) {
+const safeAmount = createServerOnlyFn(function safeAmount(value: unknown) {
   const amount = Number(value);
   if (!Number.isFinite(amount) || amount < 0) throw new Error("Invalid money amount");
   return Math.round(amount);
-}
+});
 
-function ledgerKey(parts: string[]) {
+const ledgerKey = createServerOnlyFn(function ledgerKey(parts: string[]) {
   return parts.join(":").slice(0, 240);
-}
+});
 
-async function insertLedger(
+const insertLedger = createServerOnlyFn(async function insertLedger(
   sql: Awaited<ReturnType<typeof getSql>>,
   row: {
     titleId: string | null;
@@ -164,9 +164,9 @@ async function insertLedger(
       row.sourceEventId ?? null,
     ],
   );
-}
+});
 
-async function applySettlementRules(
+const applySettlementRules = createServerOnlyFn(async function applySettlementRules(
   sql: Awaited<ReturnType<typeof getSql>>,
   orderId: string,
   titleId: string,
@@ -237,7 +237,7 @@ async function applySettlementRules(
       },
     });
   }
-}
+});
 
 export const createServiceQuote = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -467,7 +467,7 @@ export const acceptServiceQuote = createServerFn({ method: "POST" })
     return result;
   });
 
-async function razorpayFetch<T>(path: string, init: RequestInit = {}) {
+const razorpayFetch = createServerOnlyFn(async function razorpayFetch<T>(path: string, init: RequestInit = {}) {
   const keyId = bridgeEnv.razorpayKeyId();
   const keySecret = bridgeEnv.razorpayKeySecret();
   if (!keyId || !keySecret) throw new Error("Razorpay is not configured");
@@ -483,18 +483,18 @@ async function razorpayFetch<T>(path: string, init: RequestInit = {}) {
   });
   if (!res.ok) throw new Error("Razorpay request failed");
   return (await res.json()) as T;
-}
+});
 
-async function findCapturedPayment(orderId: string) {
+const findCapturedPayment = createServerOnlyFn(async function findCapturedPayment(orderId: string) {
   const response = await razorpayFetch<{ items?: RazorpayPayment[] }>(
     "/orders/" + encodeURIComponent(orderId) + "/payments",
   );
   const payment = (response.items ?? []).find((item) => item.status === "captured");
   if (!payment) throw new Error("No captured payment found for order");
   return payment;
-}
+});
 
-export async function createServicePaymentOrder(opts: {
+export const createServicePaymentOrder = createServerOnlyFn(async function createServicePaymentOrder(opts: {
   orderId: string;
   actorUserId: string;
   idempotencyKey: string;
@@ -552,6 +552,7 @@ export async function createServicePaymentOrder(opts: {
   );
 
   const { randomBytes } = await loadNodeCrypto();
+  const { randomBytes } = await loadNodeCrypto();
   const paymentId = randomBytes(16).toString("hex");
   const inserted = await sql.query<{ id: string }>(
     "insert into public.bridge_payments(id,user_id,title_id,purpose,provider_order_id,amount_paise,currency,status,idempotency_key) values($1,$2,$3,'service_order',$4,$5,$6,'created',$7) on conflict(user_id,purpose,idempotency_key) do nothing returning id",
@@ -579,9 +580,9 @@ export async function createServicePaymentOrder(opts: {
     keyId,
     paymentRecordId: paymentId,
   };
-}
+});
 
-export async function captureServicePayment(opts: {
+export const captureServicePayment = createServerOnlyFn(async function captureServicePayment(opts: {
   orderId: string;
   paymentId: string;
   actorUserId?: string | null;
@@ -781,9 +782,9 @@ export async function captureServicePayment(opts: {
   }
 
   return { ...result, paid: true };
-}
+});
 
-export async function processServiceRefund(opts: {
+export const processServiceRefund = createServerOnlyFn(async function processServiceRefund(opts: {
   refundId: string;
   paymentId: string;
   amountPaise: number;
@@ -911,9 +912,9 @@ export async function processServiceRefund(opts: {
   });
 
   return result;
-}
+});
 
-export async function processServiceChargeback(opts: {
+export const processServiceChargeback = createServerOnlyFn(async function processServiceChargeback(opts: {
   chargebackId: string;
   paymentId: string;
   amountPaise: number;
@@ -985,7 +986,7 @@ export async function processServiceChargeback(opts: {
   });
 
   return { orderId: order.id, paymentId: payment.id, amountPaise: amount, status: opts.status };
-}
+});
 
 export const createServicePaymentOrderFn = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -1157,7 +1158,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     };
   });
 
-export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
+export const ingestRazorpayWebhook = createServerOnlyFn(async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
   const { verifyRazorpaySignature } = await loadRazorpayCrypto();
@@ -1280,4 +1281,4 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
     `;
     throw error;
   }
-}
+});
