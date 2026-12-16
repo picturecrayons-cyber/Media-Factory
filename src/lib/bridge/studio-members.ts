@@ -9,6 +9,13 @@ import { bridgeEnv } from "./env";
 import { bridgeStudioInvitationUrl } from "./origin";
 import { assertNotDevUser } from "./guards";
 
+export type StudioInvite = {
+  id: string;
+  email: string;
+  membershipRole: string;
+  expiresAt: string;
+};
+
 export type StudioMember = {
   userId: string;
   displayName: string;
@@ -22,7 +29,7 @@ export type StudioMember = {
 /** Read-only roster, restricted to verified Studio owners/admins in their own organization. */
 export const listStudioMembers = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<{ members: StudioMember[] }> => {
+  .handler(async ({ context }): Promise<{ members: StudioMember[]; invites: StudioInvite[] }> => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole || actor.accountType !== "studio") {
@@ -64,6 +71,18 @@ export const listStudioMembers = createServerFn({ method: "GET" })
         when 'owner' then 0 when 'admin' then 1 when 'producer' then 2
         when 'dit' then 3 else 4 end, p.display_name, p.email
     `;
+    const inviteRows = await sql<{
+      id: string;
+      email: string;
+      membership_role: string;
+      expires_at: string | Date;
+    }>`select id::text as id, email, membership_role, expires_at
+      from bridge_studio_invites
+      where organization_id = ${actor.organizationId}::uuid
+        and accepted_at is null
+        and revoked_at is null
+      order by created_at desc
+      limit 100`;
     return {
       members: rows.map((row) => ({
         userId: row.user_id,
@@ -73,6 +92,12 @@ export const listStudioMembers = createServerFn({ method: "GET" })
         membershipRole: row.membership_role,
         status: row.status,
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      })),
+      invites: inviteRows.map((row) => ({
+        id: row.id,
+        email: row.email,
+        membershipRole: row.membership_role,
+        expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : String(row.expires_at),
       })),
     };
   });
@@ -180,6 +205,36 @@ export const createStudioMemberInvite = createServerFn({ method: "POST" })
       metadata: { organizationId: actor.organizationId, email, role: data.role },
     });
     return { sent: true };
+  });
+
+/** Revoke an unaccepted invitation within the active Studio organization. */
+export const revokeStudioMemberInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ inviteId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "studio" || !actor.organizationId ||
+      (actor.membershipRole !== "owner" && actor.membershipRole !== "admin")) {
+      throw new Error("Active Studio Owner/Admin membership required");
+    }
+    const sql = await getSql();
+    const revoked = await sql<{ id: string }>`update bridge_studio_invites
+      set revoked_at = now()
+      where id = ${data.inviteId}::uuid
+        and organization_id = ${actor.organizationId}::uuid
+        and accepted_at is null
+        and revoked_at is null
+      returning id::text as id`;
+    if (!revoked[0]) throw new Error("Pending Studio invitation not found or already used");
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "studio.member_invitation_revoked",
+      entityType: "bridge_studio_invite",
+      entityId: revoked[0].id,
+      metadata: { organizationId: actor.organizationId },
+    });
+    return { revoked: true };
   });
 
 /** Accept a single-use Studio invitation using the signed-in, email-verified Studio identity. */
