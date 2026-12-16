@@ -5,6 +5,7 @@ import { hasVerifiedOciReadback, isLoopMediaRoleAuthorized, type LoopMediaRole }
 
 const route = readFileSync(new URL("../../routes/api/loop/media.ts", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../../supabase/migrations/20261213090000_bridge_independent_legal_super_admin_approval.sql", import.meta.url), "utf8");
+const hlsMigration = readFileSync(new URL("../../../supabase/migrations/20261216100000_bridge_loop_hls_package_resource_registry.sql", import.meta.url), "utf8");
 
 test("Bridge media route applies the same authorization gate before selecting any media role", () => {
   const gate = route.indexOf("isLoopMediaRoleAuthorized(publication ?? null, input.role, now)");
@@ -75,4 +76,17 @@ test("OCI integrity requires a real verified primary and recovery read-back for 
   assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_manifest_verified: false }, "title-1"), false);
   assert.match(route, /verifyObject\(objectKey, asset\.content_type, bucket\)/);
   assert.match(route, /verifyObject\(asset\.recovery_object_key, asset\.content_type, asset\.recovery_bucket\)/);
+});
+
+test("HLS media role requires a registered, signed-off, Primary and Recovery verified package resource", () => {
+  assert.match(route, /input\\.role === "HLS"/);
+  assert.match(route, /bridge_hls_package_resources/);
+  assert.match(route, /s\\.status = 'SIGNED_OFF'/);
+  assert.match(route, /o\\.copy_type = 'PRIMARY'/);
+  assert.match(route, /ro\\.copy_type = 'RECOVERY'/);
+  assert.match(route, /rewriteBridgeHlsPlaylist/);
+  assert.match(hlsMigration, /enable row level security/);
+  assert.match(hlsMigration, /revoke all on table public\\.bridge_hls_package_resources from public, anon, authenticated/i);
+  assert.match(hlsMigration, /foreign key \\(session_id, relative_path\\)/i);
+  assert.match(hlsMigration, /before insert or update on public\\.bridge_hls_package_resources/i);
 });
