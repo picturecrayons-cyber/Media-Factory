@@ -22,6 +22,7 @@ type TitleRow = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id?: string | null;
+  record_classification?: string | null;
   status: string;
   synopsis: string;
   language: string;
@@ -465,7 +466,12 @@ export const listTitles = createServerFn({ method: "GET" })
         ? await listStudioOwned(sql, actor.userId, actor.organizationId)
         : await listOwned(sql, actor.userId, null);
     }
-    return { titles: rows.flatMap((row) => {
+    // Test fixtures remain available to internal operators but are never
+    // exposed in Creator, Studio, Buyer or Investor workspaces.
+    const visibleRows = actor.internalRole
+      ? rows
+      : rows.filter((row) => row.record_classification !== "TEST");
+    return { titles: visibleRows.flatMap((row) => {
       try {
         return [mapTitle(row)];
       } catch (error) {
