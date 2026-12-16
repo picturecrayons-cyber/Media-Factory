@@ -319,7 +319,7 @@ describe("dedicated Sales role isolation", () => {
     }
     for (const permission of [
       "title.qc_review", "title.rights_review", "title.license", "title.approve",
-      "title.negotiate", "title.deliver", "finance.configure", "finance.record_settlement",
+      "title.negotiate", "title.deliver", "finance.read", "finance.configure", "finance.record_settlement",
       "users.invite_internal", "loop.publish", "loop.revoke", "loop.certify_playback",
       "asset.sign_upload", "service.fulfill",
     ] as const) {
