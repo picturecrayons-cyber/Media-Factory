@@ -20,7 +20,7 @@ export function assertCanInviteStudioRole(managerRole: string, invitedRole: Stud
 
 export function assertEligibleStudioInvitee(profile: StudioInviteeProfile | undefined, managerUserId: string): asserts profile is StudioInviteeProfile {
   if (!profile || profile.user_id === managerUserId || !profile.email_verified ||
-      profile.internal_role !== null || !["independent_creator", "studio"].includes(profile.account_type) ||
+      profile.internal_role !== null || profile.account_type !== "studio" ||
       profile.organization_id !== null) {
     throw new Error("This account is not eligible for Studio membership");
   }
