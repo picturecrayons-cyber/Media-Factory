@@ -1,15 +1,19 @@
-import { useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { createStoryConceptSubmission } from "@/lib/bridge/story-concept-api";
+import {
+  createNetworkSubmissionPdfUpload,
+  confirmNetworkSubmissionPdfUpload,
+} from "@/lib/bridge/network-submission-documents";
 
 const GENRES = ["Drama", "Thriller", "Comedy", "Romance", "Action", "Documentary", "Horror", "Family", "Crime", "Sci-Fi", "Period", "Other"];
 const PLATFORMS = ["OTT", "Theatrical", "Broadcast", "Festival", "International", "Investor pitch"];
+const MAX_PDF_BYTES = 50 * 1024 * 1024;
+const MAX_PDF_FILES = 10;
 
 export function StoryConceptForm() {
-  const navigate = useNavigate();
   const [titleName, setTitleName] = useState("");
   const [logline, setLogline] = useState("");
   const [synopsis, setSynopsis] = useState("");
@@ -19,6 +23,10 @@ export function StoryConceptForm() {
   const [estimatedBudgetRange, setEstimatedBudgetRange] = useState("");
   const [treatmentUrl, setTreatmentUrl] = useState("");
   const [screenplayUrl, setScreenplayUrl] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [submissionId, setSubmissionId] = useState<string | null>(null);
+  const [uploadedNames, setUploadedNames] = useState<string[]>([]);
+  const [uploading, setUploading] = useState(false);
 
   const mut = useMutation({
     mutationFn: () => createStoryConceptSubmission({ data: {
@@ -27,21 +35,81 @@ export function StoryConceptForm() {
       treatmentUrl: treatmentUrl || undefined,
       screenplayUrl: screenplayUrl || undefined,
     }}),
-    onSuccess: () => {
-      toast("Network submission draft saved. It has not been submitted for review or charged.");
-      void navigate({ to: "/creator" });
+    onSuccess: async (result) => {
+      const id = result.concept.id;
+      setSubmissionId(id);
+      toast("Private draft saved. You can now attach supporting PDFs.");
+      if (selectedFiles.length) await uploadFiles(id, selectedFiles);
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not save concept draft"),
   });
+
+  async function uploadFiles(id: string, files: File[]) {
+    setUploading(true);
+    const completed: string[] = [];
+    const failed: string[] = [];
+    try {
+      for (const file of files) {
+        try {
+          const ticket = await createNetworkSubmissionPdfUpload({ data: {
+            submissionId: id,
+            fileName: file.name,
+            byteSize: file.size,
+            contentType: "application/pdf",
+          }});
+          const response = await fetch(ticket.uploadUrl, {
+            method: ticket.method,
+            headers: { "content-type": "application/pdf" },
+            body: file,
+            redirect: "error",
+          });
+          if (!response.ok) throw new Error(`OCI upload failed (${response.status})`);
+          const verified = await confirmNetworkSubmissionPdfUpload({ data: {
+            submissionId: id,
+            objectKey: ticket.objectKey,
+            fileName: file.name,
+            byteSize: file.size,
+          }});
+          if (verified.verificationStatus !== "PENDING") {
+            throw new Error("Document security review state was not pending as expected");
+          }
+          completed.push(file.name);
+        } catch (error) {
+          failed.push(file.name);
+          console.error("Network submission PDF upload failed", error);
+        }
+      }
+      setUploadedNames((current) => [...current, ...completed]);
+      setSelectedFiles([]);
+      if (failed.length) {
+        toast(`${completed.length} PDF(s) uploaded. ${failed.length} failed; the draft is saved and can be retried.`);
+      } else if (completed.length) {
+        toast(`${completed.length} PDF(s) uploaded to private OCI storage. Security review is pending.`);
+      }
+    } finally {
+      setUploading(false);
+    }
+  }
 
   function toggle(value: string, list: string[], setList: (v: string[]) => void) {
     setList(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
   }
   function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submissionId) {
+      if (selectedFiles.length) void uploadFiles(submissionId, selectedFiles);
+      return;
+    }
     if (logline.trim().length < 10) return void toast("Logline must be at least 10 characters");
     if (synopsis.trim().length < 40) return void toast("Synopsis must be at least 40 characters");
     mut.mutate();
+  }
+  function onFilesChange(files: FileList | null) {
+    const chosen = Array.from(files ?? []);
+    if (chosen.length > MAX_PDF_FILES) return void toast(`Maximum ${MAX_PDF_FILES} PDFs per upload batch`);
+    const invalid = chosen.find((file) => !file.name.toLowerCase().endsWith(".pdf") || file.size <= 0 || file.size > MAX_PDF_BYTES);
+    if (invalid) return void toast(`Check ${invalid.name}: PDF files only, maximum 50 MB each.`);
+    setSelectedFiles(chosen);
   }
 
   const inputClass = "mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3";
@@ -49,38 +117,50 @@ export function StoryConceptForm() {
   return (
     <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
       <label className="text-sm sm:col-span-2">Working title
-        <input required value={titleName} onChange={(e) => setTitleName(e.target.value)} className={inputClass} maxLength={160} placeholder="Project title" />
+        <input required disabled={Boolean(submissionId)} value={titleName} onChange={(e) => setTitleName(e.target.value)} className={inputClass} maxLength={160} placeholder="Project title" />
       </label>
       <label className="text-sm sm:col-span-2">Logline
-        <textarea required rows={2} maxLength={500} value={logline} onChange={(e) => setLogline(e.target.value)} className={areaClass} placeholder="One or two sentences that describe the concept" />
+        <textarea required disabled={Boolean(submissionId)} rows={2} maxLength={500} value={logline} onChange={(e) => setLogline(e.target.value)} className={areaClass} placeholder="One or two sentences that describe the concept" />
       </label>
       <label className="text-sm sm:col-span-2">Synopsis
-        <textarea required rows={5} maxLength={8000} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} className={areaClass} placeholder="Story synopsis" />
+        <textarea required disabled={Boolean(submissionId)} rows={5} maxLength={8000} value={synopsis} onChange={(e) => setSynopsis(e.target.value)} className={areaClass} placeholder="Story synopsis" />
       </label>
       <label className="text-sm">Language
-        <select value={language} onChange={(e) => setLanguage(e.target.value)} className={inputClass}>
+        <select disabled={Boolean(submissionId)} value={language} onChange={(e) => setLanguage(e.target.value)} className={inputClass}>
           {["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"].map((x) => <option key={x}>{x}</option>)}
         </select>
       </label>
       <label className="text-sm">Estimated budget range
-        <input value={estimatedBudgetRange} onChange={(e) => setEstimatedBudgetRange(e.target.value)} className={inputClass} placeholder="e.g. under 1 Cr / 1–3 Cr / 3–10 Cr" />
+        <input disabled={Boolean(submissionId)} value={estimatedBudgetRange} onChange={(e) => setEstimatedBudgetRange(e.target.value)} className={inputClass} placeholder="e.g. under 1 Cr / 1–3 Cr / 3–10 Cr" />
       </label>
       <div className="sm:col-span-2"><p className="text-sm font-medium">Genre</p><div className="mt-2 flex flex-wrap gap-2">
-        {GENRES.map((g) => <label key={g} className="rounded-full border border-line px-3 py-1.5 text-sm"><input className="mr-2" type="checkbox" checked={genre.includes(g)} onChange={() => toggle(g, genre, setGenre)} />{g}</label>)}
+        {GENRES.map((g) => <label key={g} className="rounded-full border border-line px-3 py-1.5 text-sm"><input disabled={Boolean(submissionId)} className="mr-2" type="checkbox" checked={genre.includes(g)} onChange={() => toggle(g, genre, setGenre)} />{g}</label>)}
       </div></div>
       <div className="sm:col-span-2"><p className="text-sm font-medium">Target platforms / outcome</p><div className="mt-2 flex flex-wrap gap-2">
-        {PLATFORMS.map((p) => <label key={p} className="rounded-full border border-line px-3 py-1.5 text-sm"><input className="mr-2" type="checkbox" checked={targetPlatforms.includes(p)} onChange={() => toggle(p, targetPlatforms, setTargetPlatforms)} />{p}</label>)}
+        {PLATFORMS.map((p) => <label key={p} className="rounded-full border border-line px-3 py-1.5 text-sm"><input disabled={Boolean(submissionId)} className="mr-2" type="checkbox" checked={targetPlatforms.includes(p)} onChange={() => toggle(p, targetPlatforms, setTargetPlatforms)} />{p}</label>)}
       </div></div>
       <label className="text-sm sm:col-span-2">Treatment URL (optional)
-        <input type="url" value={treatmentUrl} onChange={(e) => setTreatmentUrl(e.target.value)} className={inputClass} placeholder="https://…" />
+        <input disabled={Boolean(submissionId)} type="url" value={treatmentUrl} onChange={(e) => setTreatmentUrl(e.target.value)} className={inputClass} placeholder="https://…" />
       </label>
       <label className="text-sm sm:col-span-2">Screenplay URL (optional)
-        <input type="url" value={screenplayUrl} onChange={(e) => setScreenplayUrl(e.target.value)} className={inputClass} placeholder="https://…" />
+        <input disabled={Boolean(submissionId)} type="url" value={screenplayUrl} onChange={(e) => setScreenplayUrl(e.target.value)} className={inputClass} placeholder="https://…" />
       </label>
-      <div className="rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted sm:col-span-2">
-        This saves a private draft only. PDF upload, submission payment and final submission remain locked until their server-side verification is enabled. The submission fee is not certified, so no charge can be created. Draft creation does not grant rights, production approval or Loop publication.
+      <div className="sm:col-span-2 rounded-xl border border-line bg-elevated p-4">
+        <label className="block text-sm font-medium">Supporting documents (PDF only)</label>
+        <p className="mt-1 text-xs text-muted">Select up to 10 PDF files per batch. Maximum 50 MB per file. Files are uploaded to private Oracle OCI storage; checksum and PDF header are verified. Security scanning/review is still pending.</p>
+        <input className="mt-3 block w-full text-sm" type="file" accept="application/pdf,.pdf" multiple onChange={(e) => onFilesChange(e.target.files)} disabled={uploading || mut.isPending} />
+        {selectedFiles.length ? <ul className="mt-2 list-disc pl-5 text-xs">{selectedFiles.map((f) => <li key={f.name + f.size}>{f.name} · ${(f.size / 1024 / 1024).toFixed(1)} MB</li>)}</ul> : null}
+        {uploadedNames.length ? <p className="mt-2 text-xs text-muted">Uploaded; awaiting security review: {uploadedNames.join(", ")}</p> : null}
       </div>
-      <div className="sm:col-span-2"><Button type="submit" disabled={mut.isPending} className="w-full rounded-full sm:w-auto sm:px-8">{mut.isPending ? "Saving…" : "Save draft"}</Button></div>
+      <div className="rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted sm:col-span-2">
+        This workflow saves a private draft only. Submission payment and final submission remain disabled until the fee is certified and Razorpay server-side verification is implemented. Uploading documents does not submit the project or grant rights, production approval or Loop publication.
+      </div>
+      <div className="sm:col-span-2">
+        <Button type="submit" disabled={mut.isPending || uploading || (!submissionId && !titleName.trim())} className="w-full rounded-full sm:w-auto sm:px-8">
+          {mut.isPending ? "Saving draft…" : uploading ? "Uploading PDFs…" : submissionId ? "Upload selected PDFs" : "Save private draft"}
+        </Button>
+      </div>
+      {submissionId ? <p className="sm:col-span-2 text-xs text-muted">Draft saved. Reference ID: {submissionId}. You may attach more PDFs in another batch. Do not close this page until uploads finish.</p> : null}
     </form>
   );
 }
