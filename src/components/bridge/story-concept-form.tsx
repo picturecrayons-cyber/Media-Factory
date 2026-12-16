@@ -99,7 +99,7 @@ export function StoryConceptForm() {
           if (verified.verificationStatus !== "PENDING") {
             throw new Error("Document security review state was not pending as expected");
           }
-          completed.push(file.name);
+          completed.push(`${file.name} · malware scan: ${verified.malwareScanStatus}`);
         } catch (error) {
           failed.push(file.name);
           console.error("Network submission PDF upload failed", error);
@@ -110,7 +110,7 @@ export function StoryConceptForm() {
       if (failed.length) {
         toast(`${completed.length} PDF(s) uploaded. ${failed.length} failed; the draft is saved and can be retried.`);
       } else if (completed.length) {
-        toast(`${completed.length} PDF(s) uploaded to private OCI storage. Security review is pending.`);
+        toast(`${completed.length} PDF(s) uploaded to private OCI storage. Automated scan results are recorded; manual review follows only for CLEAN files.`);
       }
     } finally {
       setUploading(false);
@@ -217,7 +217,7 @@ export function StoryConceptForm() {
       </label>
       <div className="sm:col-span-2 rounded-xl border border-line bg-elevated p-4">
         <label className="block text-sm font-medium">Supporting documents (PDF only)</label>
-        <p className="mt-1 text-xs text-muted">Select up to 10 PDF files per batch. Maximum 50 MB per file. Files are uploaded to private Oracle OCI storage; checksum and PDF header are verified. Security scanning/review is still pending.</p>
+        <p className="mt-1 text-xs text-muted">Select up to 10 PDF files per batch. Maximum 50 MB per file. Files are uploaded to private Oracle OCI storage; PDF header and SHA-256 are verified. Automated scanning requires the configured private scanner and must report CLEAN before Super Admin review or submission.</p>
         <input className="mt-3 block w-full text-sm" type="file" accept="application/pdf,.pdf" multiple onChange={(e) => onFilesChange(e.target.files)} disabled={uploading || mut.isPending} />
         {selectedFiles.length ? <ul className="mt-2 list-disc pl-5 text-xs">{selectedFiles.map((f) => <li key={f.name + f.size}>{f.name} · ${(f.size / 1024 / 1024).toFixed(1)} MB</li>)}</ul> : null}
         {uploadedNames.length ? <p className="mt-2 text-xs text-muted">Uploaded; awaiting security review: {uploadedNames.join(", ")}</p> : null}
