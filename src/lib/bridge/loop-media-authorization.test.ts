@@ -90,6 +90,9 @@ test("HLS media role requires a READY versioned package and live Primary/Recover
   assert.match(hlsMigration, /create table if not exists public\.bridge_hls_packages/i);
   assert.match(hlsMigration, /create table if not exists public\.bridge_hls_package_resources/i);
   assert.match(hlsMigration, /enable row level security/);
+  assert.match(hlsMigration, /before update or delete on public\\.bridge_hls_packages/i);
+  assert.match(hlsMigration, /before insert or update or delete on public\\.bridge_hls_package_resources/i);
+  assert.match(route, /where r\\.title_id = \\$\\{input\\.bridgeTitleId\\} and r\\.resource_id = \\$\\{input\\.resourceId\\}/);
   assert.match(hlsMigration, /revoke all on table public\.bridge_hls_package_resources from public, anon, authenticated/i);
   assert.match(hlsMigration, /before insert or update on public\.bridge_hls_package_resources/i);
   assert.doesNotMatch(hlsMigration, /bridge_dit_ingest_files/);
