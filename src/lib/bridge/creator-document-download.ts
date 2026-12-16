@@ -68,10 +68,13 @@ export function isPdfResponseCompatible(
 }
 
 export function safePdfFilename(fileName: string): string {
-  const cleaned = fileName
-    .replaceAll("/", "_")
-    .replaceAll("\\", "_")
-    .replace(/[\u0000-\u001f\u007f"]/g, "_")
+  const cleaned = Array.from(fileName, (character) => {
+    const code = character.charCodeAt(0);
+    return character === "/" || character === "\\" || character === '"' || code <= 0x1f || code === 0x7f
+      ? "_"
+      : character;
+  })
+    .join("")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 160);
