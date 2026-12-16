@@ -6,6 +6,8 @@ import { requireVerifiedActor } from "@/lib/bridge/session";
 import { assertNotDevUser } from "@/lib/bridge/guards";
 import { writeAudit } from "@/lib/bridge/audit";
 
+function iso(value: string | Date | null | undefined) { return value ? new Date(value).toISOString() : ""; }
+
 function requireSuperAdmin(actor: { internalRole: string | null }) {
   if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
 }
@@ -71,12 +73,12 @@ export const listAdminBusinessNetwork = createServerFn({ method: "GET" })
       `,
     ]);
     return {
-      prospects: prospects.map((row) => ({ ...row, updated_at: new Date(row.updated_at).toISOString() })),
-      requests: requests.map((row) => ({ ...row, created_at: new Date(row.created_at).toISOString() })),
+      prospects: prospects.map((row) => ({ ...row, updated_at: iso(row.updated_at) })),
+      requests: requests.map((row) => ({ ...row, created_at: iso(row.created_at) })),
       deals: deals.map((row) => ({
         ...row, license_fee: Number(row.license_fee ?? 0),
         created_at: new Date(row.created_at).toISOString(),
-        updated_at: new Date(row.updated_at).toISOString(),
+        updated_at: iso(row.updated_at),
       })),
       enquiries: enquiries.map((row) => ({ ...row, created_at: new Date(row.created_at).toISOString() })),
     };
