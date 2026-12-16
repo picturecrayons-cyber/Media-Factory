@@ -99,7 +99,7 @@ test("HLS registry candidate migration is replayed locally with server-only RLS 
   assert.match(replaySource, /hls_functions_server_only/);
   assert.match(migrationSource, /bridge_guard_hls_package_immutability/);
   assert.match(migrationSource, /bridge_guard_hls_resource_immutability/);
-  assert.match(migrationSource, /revoke all on table public\\.bridge_hls_package_resources from public, anon, authenticated/i);
+  assert.ok(migrationSource.includes("revoke all on table public.bridge_hls_package_resources from public, anon, authenticated;"));
 });
 
 test("Preview-only Investor Access enquiry migration is locally replayed and verified as server-only", () => {
