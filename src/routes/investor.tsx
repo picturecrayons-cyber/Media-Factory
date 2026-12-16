@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { listInvestorInvestments, listInvestorOpportunities, listInvestorApplications, submitInvestorApplication } from "@/lib/bridge/investor";
+import { listInvestorInvestments, listInvestorOpportunities, listInvestorApplications, submitInvestorApplication, withdrawInvestorApplication } from "@/lib/bridge/investor";
 
 export const Route = createFileRoute("/investor")({ component: Investor });
 
@@ -30,6 +30,10 @@ function InvestorBody({ userId }: { userId: string }) {
       setInterestNote("");
       await queryClient.invalidateQueries({ queryKey: ["bridge-investor-applications", userId] });
     },
+  });
+  const withdrawMutation = useMutation({
+    mutationFn: (applicationId: string) => withdrawInvestorApplication({ data: { applicationId } }),
+    onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["bridge-investor-applications", userId] }),
   });
   const investmentsQ = useQuery({
     queryKey: ["bridge-investor-investments", userId],
@@ -74,9 +78,11 @@ function InvestorBody({ userId }: { userId: string }) {
           {(applicationsQ.data?.applications ?? []).map((application) => <article key={application.id} className="rounded-lg border border-line p-3">
             <div className="flex flex-wrap justify-between gap-2"><strong>{application.opportunityTitle}</strong><span className="text-xs text-muted">{application.status.replaceAll("_", " ")}</span></div>
             <p className="mt-2 whitespace-pre-wrap text-sm text-muted">{application.interestNote}</p>
+            {["SUBMITTED", "UNDER_REVIEW"].includes(application.status) ? <button className="mt-2 rounded-full border border-line px-3 py-1.5 text-xs font-semibold disabled:opacity-50" disabled={withdrawMutation.isPending} onClick={() => withdrawMutation.mutate(application.id)}>Withdraw application</button> : null}
           </article>)}
           {!applicationsQ.isPending && !(applicationsQ.data?.applications.length) ? <p className="text-sm text-muted">No applications submitted yet.</p> : null}
         </div>
+        {withdrawMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{withdrawMutation.error.message}</p> : null}
       </section>
       <section className="rounded-3xl border border-line bg-surface p-6">
         <div className="flex items-end justify-between gap-3">
@@ -86,7 +92,7 @@ function InvestorBody({ userId }: { userId: string }) {
           <table className="w-full min-w-[700px] text-left text-sm">
             <thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Title</th><th className="px-3 py-3">Reference</th><th className="px-3 py-3">Capital</th><th className="px-3 py-3">Participation</th><th className="px-3 py-3">Recorded</th></tr></thead>
             <tbody className="divide-y divide-line">
-              {rows.map((row) => <tr key={row.id}><td className="px-3 py-3"><Link to="/title/$id" params={{ id: row.titleId }} className="font-medium hover:text-accent">{row.titleName}</Link></td><td className="px-3 py-3">{row.investmentReference ?? "—"}</td><td className="px-3 py-3">₹{Math.round(Number(row.investedAmountPaise ?? 0) / 100).toLocaleString("en-IN")}</td><td className="px-3 py-3">{Number(row.participationPercent ?? 0).toFixed(2)}%</td><td className="px-3 py-3">{new Date(row.createdAt).toLocaleDateString("en-IN")}</td></tr>)}
+              {rows.map((row) => <tr key={row.id}><td className="px-3 py-3">{row.titleName}</td><td className="px-3 py-3">{row.investmentReference ?? "—"}</td><td className="px-3 py-3">₹{Math.round(Number(row.investedAmountPaise ?? 0) / 100).toLocaleString("en-IN")}</td><td className="px-3 py-3">{Number(row.participationPercent ?? 0).toFixed(2)}%</td><td className="px-3 py-3">{new Date(row.createdAt).toLocaleDateString("en-IN")}</td></tr>)}
               {!rows.length ? <tr><td colSpan={5} className="px-3 py-8 text-center text-muted">No investment records are assigned to this account yet.</td></tr> : null}
             </tbody>
           </table>
