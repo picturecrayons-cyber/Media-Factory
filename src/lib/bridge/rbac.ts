@@ -37,7 +37,7 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   ],
   // Super Admin performs platform administration and final publication authorization,
   // but never substitutes for independent QC or Legal review.
-  super_admin: PERMISSIONS.filter((permission) => permission !== "title.qc_review" && permission !== "title.rights_review"),
+  super_admin: PERMISSIONS.filter((permission) => !["title.qc_review", "title.rights_review", "studio.members.manage_operational", "studio.invitations.manage_operational", "studio.production.assign", "studio.dit.assign"].includes(permission)),
 };
 
 const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
@@ -55,6 +55,10 @@ const ACCOUNT_PERMISSIONS: Record<AccountType, readonly Permission[]> = {
     "delivery.read_finance",
   ],
   studio: [
+    "studio.members.manage_operational",
+    "studio.invitations.manage_operational",
+    "studio.production.assign",
+    "studio.dit.assign",
     "title.create",
     "title.read_own",
     "title.update_own",
@@ -85,6 +89,8 @@ export type Actor = {
   internalRole: InternalRole | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
+  studioMembershipRole?: "owner" | "admin" | "member" | "producer" | "dit" | null;
+  studioAdminPermissions?: string[];
 };
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
@@ -129,6 +135,15 @@ export function permissionsFor(actor: Actor): Set<Permission> {
   // a viewer profile whose account_type happens to be independent_creator).
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   if (staff) return new Set<Permission>(staff);
+  if (actor.accountType === "studio") {
+    if (actor.studioMembershipRole === "owner") return new Set<Permission>(ACCOUNT_PERMISSIONS.studio);
+    if (actor.studioMembershipRole === "admin") {
+      return new Set<Permission>((actor.studioAdminPermissions ?? []) as Permission[]);
+    }
+    // Operational Studio roles receive no broad account-level title permissions.
+    // Their task APIs apply their assigned-user scope independently.
+    return new Set<Permission>();
+  }
   return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
 }
 
@@ -184,7 +199,7 @@ export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean 
 }
 
 export function hasAccountPermission(actor: Actor, permission: Permission): boolean {
-  return actor.emailVerified && !actor.internalRole && ACCOUNT_PERMISSIONS[actor.accountType].includes(permission);
+  return actor.emailVerified && !actor.internalRole && permissionsFor(actor).has(permission);
 }
 
 export function hasStaffPermission(actor: Actor, permission: Permission): boolean {
