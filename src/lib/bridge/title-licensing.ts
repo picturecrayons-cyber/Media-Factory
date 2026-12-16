@@ -3,10 +3,10 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
-import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, hasPermission, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { reviewWorkflow as runWorkflowReview } from "./workflow";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -43,7 +43,7 @@ async function notifyTitleOwner(
   ) on conflict (event_key) do nothing`;
 }
 
-// Business drafts are immutable. Approval/rejection is a separate reviewer action.
+// Business drafts are immutable. Legal records findings; Super Admin final approval/rejection is separate.
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
@@ -264,9 +264,7 @@ const approveLicenseInput = z.object({
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
-  assertPermission(actor, "title.rights_review");
-  if (actor.internalRole !== "legal_reviewer")
-    throw new Error("Only an independent Legal Reviewer may approve an owner-accepted title licence");
+  assertPermission(actor, "title.legal_final_approve");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
@@ -277,16 +275,21 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
-  if (lic.created_by === actor.userId)
-    throw new Error("The licence author cannot approve their own licence");
+    throw new Error("The title must remain in RIGHTS_REVIEW until independent Legal findings and Super Admin final approval");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{ status: string; evidence: unknown }>`select status,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const [finding] = await tx<{ id: string; reviewed_by: string }>`select id,reviewed_by from bridge_legal_cases
+    where title_id=${lic.title_id} and status in ('IN_REVIEW','ACTION_REQUIRED')
+      and evidence @> ${JSON.stringify([{ grantId: lic.rights_grant_id, grantEvidence: grant.evidence }])}::jsonb
+      and reviewed_by <> ${actor.userId}
+      and reviewed_by <> ${lic.created_by}
+    order by created_at desc limit 1 for update`;
+  if (!finding) throw new Error("Independent Legal Reviewer findings are required before Super Admin final approval");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
+    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,findingCaseId:finding.id,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
     values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
@@ -318,8 +321,15 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
       throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
-      throw new Error("Not found");
+    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    const canReadCreatorLicense =
+      actor.accountType === "independent_creator" && title.ownerUserId === actor.userId;
+    const canReadStudioLicense =
+      actor.accountType === "studio" &&
+      hasPermission(actor, "studio.licensing.read") &&
+      Boolean(actor.organizationId) &&
+      title.ownerOrganizationId === actor.organizationId;
+    if (!canReadCreatorLicense && !canReadStudioLicense) throw new Error("Not found");
     const sql = await getSql();
     const rows = await sql<{
       id: string; status: string; scope: string; exclusivity: string;
@@ -331,7 +341,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
       g.territories,g.languages
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
-      where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
+      where l.title_id=${data.titleId} and ((${canReadCreatorLicense} and l.owner_user_id=${actor.userId}) or ${canReadStudioLicense})
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
       ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
@@ -367,77 +377,18 @@ export const markOwnTitleNotificationRead = createServerFn({ method: "POST" })
 const reviewInput = z.object({
   titleId: z.string().min(8),
   stage: z.enum(["QC", "LEGAL"]),
-  decision: z.enum(["APPROVE", "REJECT"]),
+  decision: z.enum(["APPROVE", "REJECT", "FINDING"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
 });
 
-export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
-  data = reviewInput.parse(data);
-  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
-  const [title] = await tx<{
-    status: string;
-    master_key: string | null;
-    poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
-  if (!title) throw new Error("Not found");
-  const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
-  if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
-  if (data.stage === "QC") {
-    const assets = await tx<{
-      id: string;
-      kind: string;
-      s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
-    if (
-      data.decision === "APPROVE" &&
-      !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
-    )
-      throw new Error("Verified current master and artwork are required");
-    await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
-      ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
-  }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
-  await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
-  await audit(
-    tx,
-    actor.userId,
-    data.titleId,
-    `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
-  );
-  return { status: next };
-}
 
 export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getSql()).transaction((tx) => runWorkflowReview(tx, actor, data));
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
