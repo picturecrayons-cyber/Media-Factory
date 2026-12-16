@@ -5,6 +5,7 @@ import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse, verifyObject } from "@/lib/bridge/oci-object-storage.server";
 import { hasVerifiedOciReadback, isLoopMediaRoleAuthorized, type LoopMediaRole } from "@/lib/bridge/loop-media-authorization";
 import { bridgeEnv } from "@/lib/bridge/env";
+import { rewriteBridgeHlsPlaylist } from "@/lib/bridge/hls-package";
 
 type MediaRole = LoopMediaRole;
 
@@ -14,6 +15,7 @@ type MediaRequest = {
   role: MediaRole;
   userId: string | null;
   territory: string;
+  resourceId?: string;
 };
 
 function covers(values: unknown, expected: string, wildcards: string[] = []) {
@@ -23,7 +25,7 @@ function covers(values: unknown, expected: string, wildcards: string[] = []) {
 }
 
 function safeRole(value: unknown): value is MediaRole {
-  return value === "MASTER" || value === "POSTER" || value === "TRAILER";
+  return value === "MASTER" || value === "POSTER" || value === "TRAILER" || value === "HLS";
 }
 
 export const Route = createFileRoute("/api/loop/media")({
@@ -50,7 +52,9 @@ export const Route = createFileRoute("/api/loop/media")({
           !input || typeof input.loopTitleId !== "string" || input.loopTitleId.length > 128 ||
           typeof input.bridgeTitleId !== "string" || input.bridgeTitleId.length > 128 ||
           !safeRole(input.role) || !/^[A-Z]{2}$/.test(input.territory) ||
-          (input.role === "MASTER" && (typeof input.userId !== "string" || !input.userId))
+          ((input.role === "MASTER" || input.role === "HLS") && (typeof input.userId !== "string" || !input.userId)) ||
+          (input.role === "HLS" && (typeof input.resourceId !== "string" || !/^(master|[A-Za-z0-9_-]{1,128})$/.test(input.resourceId))) ||
+          (input.role !== "HLS" && input.resourceId !== undefined)
         ) {
           return Response.json({ error: "Invalid media request" }, { status: 400 });
         }
@@ -226,7 +230,7 @@ export const Route = createFileRoute("/api/loop/media")({
             gates[0]?.delivery_status !== "READY"
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
 
-          if (input.role === "MASTER") {
+          if (input.role === "MASTER" || input.role === "HLS") {
             const identities = await sql<{ bridge_user_id: string }>`
               select bridge_user_id from bridge_loop_identity_links
               where auth_user_id = ${input.userId}::uuid and verified_at is not null
@@ -246,6 +250,112 @@ export const Route = createFileRoute("/api/loop/media")({
             if (!entitlements[0]) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
           }
 
+          if (input.role === "HLS") {
+            type HlsResourceRow = {
+              session_id: string; resource_id: string; resource_kind: "MANIFEST" | "SEGMENT";
+              relative_path: string; content_type: string; verified_object_key: string; storage_bucket: string;
+              storage_verified_at: string | Date; checksum_sha256: string; byte_size: number | string;
+              storage_object_status: string; storage_copy_type: string; storage_object_verified_at: string | Date;
+              storage_object_etag: string; storage_object_sha256: string; storage_object_byte_size: number | string;
+              manifest_sha256: string; manifest_byte_size: number | string; manifest_title_id: string;
+              primary_manifest_verified: boolean; recovery_bucket: string; recovery_object_key: string;
+              recovery_object_status: string; recovery_copy_type: string; recovery_object_verified_at: string | Date;
+              recovery_object_etag: string; recovery_object_sha256: string; recovery_object_byte_size: number | string;
+              recovery_manifest_verified: boolean;
+            };
+            const resources = await sql<HlsResourceRow[]>`
+              select r.session_id, r.resource_id, r.resource_kind, r.relative_path, r.content_type,
+                     o.object_key as verified_object_key, o.bucket_name as storage_bucket,
+                     o.verified_at as storage_verified_at, f.sha256 as checksum_sha256, f.byte_size,
+                     o.status as storage_object_status, o.copy_type as storage_copy_type,
+                     o.verified_at as storage_object_verified_at, o.etag as storage_object_etag,
+                     o.sha256 as storage_object_sha256, o.byte_size as storage_object_byte_size,
+                     f.sha256 as manifest_sha256, f.byte_size as manifest_byte_size, s.title_id as manifest_title_id,
+                     exists (select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'PRIMARY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as primary_manifest_verified,
+                     ro.bucket_name as recovery_bucket, ro.object_key as recovery_object_key,
+                     ro.status as recovery_object_status, ro.copy_type as recovery_copy_type,
+                     ro.verified_at as recovery_object_verified_at, ro.etag as recovery_object_etag,
+                     ro.sha256 as recovery_object_sha256, ro.byte_size as recovery_object_byte_size,
+                     exists (select 1 from bridge_dit_copy_verifications cv
+                       join bridge_dit_ingest_sessions cs on cs.id = cv.session_id
+                       where cv.session_id = o.session_id and cv.copy_type = 'RECOVERY' and cv.verified is true
+                         and cv.manifest_sha256 = cs.source_manifest_sha256
+                         and cv.file_count = cs.source_file_count and cv.total_bytes = cs.source_total_bytes
+                     ) as recovery_manifest_verified
+              from bridge_hls_package_resources r
+              join bridge_dit_ingest_sessions s on s.id = r.session_id and s.title_id = r.title_id
+              join bridge_dit_ingest_files f on f.session_id = r.session_id and f.relative_path = r.relative_path
+              join bridge_dit_storage_objects o on o.session_id = r.session_id and o.relative_path = r.relative_path and o.copy_type = 'PRIMARY'
+              join bridge_dit_storage_objects ro on ro.session_id = r.session_id and ro.relative_path = r.relative_path and ro.copy_type = 'RECOVERY'
+              where r.title_id = ${input.bridgeTitleId} and r.resource_id = ${input.resourceId}
+                and r.status = 'READY' and s.status = 'SIGNED_OFF'
+                and o.status = 'VERIFIED' and o.verified_at is not null and o.etag is not null
+                and lower(o.sha256) = lower(f.sha256) and o.byte_size = f.byte_size
+                and ro.status = 'VERIFIED' and ro.verified_at is not null and ro.etag is not null
+                and lower(ro.sha256) = lower(f.sha256) and ro.byte_size = f.byte_size
+              order by s.signed_off_at desc limit 1
+            `;
+            const resource = resources[0];
+            const bucket = bridgeEnv.ociBucket();
+            const evidence = resource ? {
+              storage_provider: "OCI", storage_bucket: resource.storage_bucket, storage_verified_at: resource.storage_verified_at,
+              checksum_sha256: resource.checksum_sha256, byte_size: resource.byte_size,
+              storage_object_status: resource.storage_object_status, storage_copy_type: resource.storage_copy_type,
+              storage_object_verified_at: resource.storage_object_verified_at, storage_object_etag: resource.storage_object_etag,
+              storage_object_sha256: resource.storage_object_sha256, storage_object_byte_size: resource.storage_object_byte_size,
+              manifest_sha256: resource.manifest_sha256, manifest_byte_size: resource.manifest_byte_size,
+              manifest_title_id: resource.manifest_title_id, primary_manifest_verified: resource.primary_manifest_verified,
+              recovery_bucket: resource.recovery_bucket, recovery_object_key: resource.recovery_object_key,
+              recovery_object_status: resource.recovery_object_status, recovery_copy_type: resource.recovery_copy_type,
+              recovery_object_verified_at: resource.recovery_object_verified_at, recovery_object_etag: resource.recovery_object_etag,
+              recovery_object_sha256: resource.recovery_object_sha256, recovery_object_byte_size: resource.recovery_object_byte_size,
+              recovery_manifest_verified: resource.recovery_manifest_verified,
+            } : null;
+            if (!resource || !bucket || resource.storage_bucket !== bucket || !resource.verified_object_key ||
+                !resource.recovery_object_key || !evidence || !hasVerifiedOciReadback(evidence, input.bridgeTitleId)) {
+              return Response.json({ error: "Verified HLS package resource is unavailable" }, { status: 404 });
+            }
+            if (resource.resource_kind === "MANIFEST" && range !== null) {
+              return Response.json({ error: "Byte ranges are not accepted for HLS playlists" }, { status: 416 });
+            }
+            const livePrimary = await verifyObject(resource.verified_object_key, resource.content_type, resource.storage_bucket);
+            const liveRecovery = await verifyObject(resource.recovery_object_key, resource.content_type, resource.recovery_bucket);
+            if (livePrimary.byteSize !== Number(resource.byte_size) || livePrimary.etag !== resource.storage_object_etag || !livePrimary.etag ||
+                liveRecovery.byteSize !== Number(resource.byte_size) || liveRecovery.etag !== resource.recovery_object_etag || !liveRecovery.etag) {
+              return Response.json({ error: "HLS Primary or Recovery object no longer matches verified read-back evidence" }, { status: 404 });
+            }
+            const upstream = await fetchObjectResponse(resource.verified_object_key, resource.storage_bucket,
+              resource.resource_kind === "SEGMENT" ? range || undefined : undefined);
+            if (!upstream.ok || !upstream.body) { await upstream.body?.cancel(); return new Response(null, { status: upstream.status === 416 ? 416 : 502 }); }
+            const upstreamType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+            const expectedType = resource.content_type.split(";")[0].trim().toLowerCase();
+            if (!expectedType || upstreamType !== expectedType) { await upstream.body.cancel(); return new Response(null, { status: 502 }); }
+            if (resource.resource_kind === "MANIFEST") {
+              const playlist = await upstream.text();
+              const packageRows = await sql<Array<{ resource_id: string; relative_path: string; resource_kind: "MANIFEST" | "SEGMENT" }>>`
+                select resource_id, relative_path, resource_kind from bridge_hls_package_resources
+                where title_id = ${input.bridgeTitleId} and session_id = ${resource.session_id} and status = 'READY'
+              `;
+              const rewritten = rewriteBridgeHlsPlaylist(playlist, resource.relative_path,
+                packageRows.filter((row) => row.resource_id !== "master").map((row) => ({
+                  resourceId: row.resource_id, relativePath: row.relative_path, resourceKind: row.resource_kind,
+                })));
+              return new Response(rewritten.playlist, { status: 200, headers: {
+                "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "private, no-store",
+                "Vary": "Authorization", "Cross-Origin-Resource-Policy": "same-site", "X-Content-Type-Options": "nosniff",
+              }});
+            }
+            const headers = new Headers({ "Content-Type": upstreamType, "Cache-Control": "private, no-store",
+              "Vary": "Authorization", "Accept-Ranges": "bytes", "Cross-Origin-Resource-Policy": "same-site",
+              "X-Content-Type-Options": "nosniff" });
+            for (const name of ["content-length", "content-range"]) { const value = upstream.headers.get(name); if (value) headers.set(name, value); }
+            return new Response(upstream.body, { status: upstream.status, headers });
+          }
           type AssetRow = {
             s3_key: string;
             verified_object_key: string | null;
