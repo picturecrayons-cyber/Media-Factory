@@ -39,6 +39,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const queryKey = ["bridge-dit-workspace", actor.userId, actor.organizationId];
   const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace() });
   const [titleId, setTitleId] = useState("");
+  const [selectedDitUserId, setSelectedDitUserId] = useState("");
   const [cameraUnit, setCameraUnit] = useState<"A" | "B" | "C">("A");
   const [cameraLabel, setCameraLabel] = useState("Main Camera");
   const [cardLabel, setCardLabel] = useState("");
@@ -79,6 +80,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
 
       const sessionId = activeSessionId ?? (await createDitIngestSession({ data: {
         titleId, cameraUnit, cameraLabel, cardLabel, shootDate, sourceVolume, sourceRoot,
+        assignedUserId: selectedDitUserId || workspace.data?.assignableDitMembers?.[0]?.user_id || "",
         manifest: sourceManifest,
       } })).sessionId;
       if (!activeSessionId) setActiveSessionId(sessionId);
@@ -168,6 +170,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     setSourceMediaFiles(files ? Array.from(files) : []);
   };
   const sessions = workspace.data?.sessions ?? [];
+  const assignableDitMembers = workspace.data?.assignableDitMembers ?? [];
+  const assignedDitUserId = selectedDitUserId || assignableDitMembers[0]?.user_id || "";
 
   return (
     <div className="space-y-5">
@@ -185,6 +189,13 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
             <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={titleId} onChange={(event) => setTitleId(event.target.value)}>
               <option value="">Select a finished film</option>
               {(workspace.data?.titles ?? []).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            <span className="font-medium">Assign to DIT operator</span>
+            <select className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={assignedDitUserId} onChange={(event) => setSelectedDitUserId(event.target.value)}>
+              <option value="">Select an active DIT member</option>
+              {assignableDitMembers.map((member) => <option key={member.user_id} value={member.user_id}>{member.display_name}</option>)}
             </select>
           </label>
           <label className="space-y-1 text-sm">
@@ -234,7 +245,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {fileError ? <p role="alert" className="mt-3 text-sm text-red-600">{fileError}</p> : null}
         {createMutation.error ? <p role="alert" className="mt-3 text-sm text-red-600">{createMutation.error.message}</p> : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
+          <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length || !assignedDitUserId} onClick={() => createMutation.mutate()}>
             {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
           </Button>
           <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
