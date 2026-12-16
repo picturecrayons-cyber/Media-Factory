@@ -151,6 +151,7 @@ async function listStudioOwned(sql: Sql, userId: string, organizationId: string 
     return sql<TitleRow>`
       select t.* from bridge_titles t
       where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
         and t.merged_into_title_id is null
         and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
         and (
@@ -173,6 +174,7 @@ async function listStudioOwned(sql: Sql, userId: string, organizationId: string 
     return sql<TitleRow>`
       select t.* from bridge_titles t
       where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
         and t.merged_into_title_id is null
         and (
           t.owner_user_id = ${userId}
@@ -194,6 +196,7 @@ async function listStudioOwned(sql: Sql, userId: string, organizationId: string 
     return sql<TitleRow>`
       select t.* from bridge_titles t
       where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
         and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
         and (
           t.owner_user_id = ${userId}
@@ -214,6 +217,7 @@ async function listStudioOwned(sql: Sql, userId: string, organizationId: string 
   return sql<TitleRow>`
     select t.* from bridge_titles t
     where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
       and (
         t.owner_user_id = ${userId}
         or (
