@@ -135,7 +135,7 @@ async function createHarness() {
       return modules[name];
     } },
   );
-  assert.equal(handlers.length, 3);
+  assert.equal(handlers.length, 4);
   return {
     db, handlers,
     call: (index: number, actorId: string, data: Record<string, unknown>) =>
@@ -154,6 +154,26 @@ const accessChange = (targetUserId: string, status: string, confirmation = "CONF
 const transfer = (targetUserId: string) => ({
   targetUserId, reason: "Approved isolated ownership transfer test",
   confirmation: `TRANSFER OWNERSHIP TO ${targetUserId}`,
+});
+
+
+test("only the Studio Owner can grant or revoke scoped Admin permissions", async () => {
+  const h = await createHarness();
+  const input = {
+    targetUserId: ids.admin,
+    permission: "studio.production.assign",
+    enabled: true,
+    reason: "Delegate production task assignment",
+    confirmation: "CONFIRM ADMIN PERMISSION CHANGE",
+  };
+  await assert.rejects(h.call(3, ids.admin, input), /Only the Studio Owner/);
+  await h.call(3, ids.owner, input);
+  const granted = await h.query("select permission_key from bridge_studio_admin_permissions where user_id=$1 and revoked_at is null", [ids.admin]);
+  assert.ok(granted.some((row) => row.permission_key === "studio.production.assign"));
+  await h.call(3, ids.owner, { ...input, enabled: false });
+  const active = await h.query("select permission_key from bridge_studio_admin_permissions where user_id=$1 and permission_key=$2 and revoked_at is null", [ids.admin, "studio.production.assign"]);
+  assert.equal(active.length, 0);
+  await h.db.close();
 });
 
 test("verified owner can change a same-organization member role and writes an audit record", async () => {
