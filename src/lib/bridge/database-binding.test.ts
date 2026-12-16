@@ -78,3 +78,10 @@ test("Production and local environments retain their explicitly configured bindi
   assert.equal(resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", DATABASE_URL: directUrl }), directUrl);
   assert.equal(resolveBridgeDatabaseUrl({ DATABASE_URL: directUrl }), directUrl);
 });
+
+
+test("project reference parser extracts the exact 20-character Supabase ref", async () => {
+  const { projectRefFromSupabaseUrl } = await import("./database-binding.ts");
+  assert.equal(projectRefFromSupabaseUrl(stagingApi), projectRef);
+  assert.equal(projectRefFromSupabaseUrl("https://example.com"), null);
+});

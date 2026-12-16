@@ -375,6 +375,79 @@ test("license author cannot approve their own agreement", async () => {
 });
 
 
+test("missing rights-grant dates are reported as incomplete, never as expired", async () => {
+  const f = await fixture();
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+      grantId: string;
+    };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.query(
+      "update bridge_rights_grants set window_start=null,window_end=null where id=$1",
+      [saved.grantId],
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Check missing grant validity dates",
+          grantId: saved.grantId,
+        }),
+      ),
+      /validity window is incomplete/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "DRAFT",
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
+      "RIGHTS_REVIEW",
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("a genuinely elapsed rights-grant end date is still rejected as expired", async () => {
+  const f = await fixture();
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+      grantId: string;
+    };
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await f.sql.query(
+      "update bridge_rights_grants set window_start='1999-01-01T00:00:00.000Z',window_end='2000-01-01T00:00:00.000Z' where id=$1",
+      [saved.grantId],
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Check genuinely elapsed grant window",
+          grantId: saved.grantId,
+        }),
+      ),
+      /validity window has expired/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
+      "DRAFT",
+    );
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+
 test("Submit for QC advances PREPARING with the referenced vertical poster and writes lifecycle plus audit only", async () => {
   const f = await fixture();
   try {
