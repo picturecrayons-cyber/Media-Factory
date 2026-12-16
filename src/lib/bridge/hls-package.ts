@@ -11,28 +11,20 @@ const MAX_PLAYLIST_BYTES = 1024 * 1024;
 
 function resolvePackagePath(manifestPath: string, reference: string): string {
   const value = reference.trim();
-  if (
-    !value ||
-    value.startsWith("/") ||
-    value.startsWith("//") ||
-    value.includes("\\") ||
-    value.includes("?") ||
-    value.includes("#") ||
-    /^[a-z][a-z0-9+.-]*:/i.test(value)
-  ) {
+  if (!value || value.startsWith("/") || value.startsWith("//") ||
+      value.includes("\\") || value.includes("?") || value.includes("#") ||
+      /^[a-z][a-z0-9+.-]*:/i.test(value)) {
     throw new Error("HLS playlist contains a non-package resource URI");
   }
   const resolved = posix.normalize(posix.join(posix.dirname(manifestPath), value));
-  if (!resolved || resolved === "." || resolved === ".." || resolved.startsWith("../") || resolved.startsWith("/")) {
+  if (!resolved || resolved === "." || resolved === ".." ||
+      resolved.startsWith("../") || resolved.startsWith("/")) {
     throw new Error("HLS playlist resource escapes its package root");
   }
   return resolved;
 }
 
-/**
- * Rewrites only package-local, registered HLS resources to opaque Bridge IDs.
- * External URLs, traversal, unregistered files and key/DRM URIs fail closed.
- */
+/** Rewrites only package-local registered resources to opaque Bridge IDs. */
 export function rewriteBridgeHlsPlaylist(
   playlist: string,
   manifestPath: string,
@@ -62,14 +54,18 @@ export function rewriteBridgeHlsPlaylist(
   }
 
   let rewrittenCount = 0;
-  const rewriteReference = (raw: string) => {
+  const rewriteReference = (raw: string, expectedKind: "MANIFEST" | "SEGMENT") => {
     const path = resolvePackagePath(normalizedManifest, raw);
     const resource = byPath.get(path);
     if (!resource) throw new Error("HLS playlist references an unregistered package resource");
+    if (resource.resourceKind !== expectedKind) {
+      throw new Error("HLS playlist resource kind does not match its reference context");
+    }
     rewrittenCount += 1;
     return "__BRIDGE_HLS_RESOURCE__/" + resource.resourceId;
   };
 
+  let nextLineKind: "MANIFEST" | "SEGMENT" = "SEGMENT";
   const output = playlist.replace(/^\uFEFF/, "").split(/\r?\n/).map((line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#")) {
@@ -77,9 +73,19 @@ export function rewriteBridgeHlsPlaylist(
       if (/^#EXT-X-(SESSION-)?KEY:/i.test(trimmed)) {
         throw new Error("Encrypted HLS key URIs are not supported by this delivery contract");
       }
-      return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => 'URI="' + rewriteReference(uri) + '"');
+      if (/^#EXT-X-STREAM-INF:/i.test(trimmed)) nextLineKind = "MANIFEST";
+      if (!/URI="/i.test(line)) return line;
+      const tag = trimmed.slice(1, trimmed.indexOf(":") >= 0 ? trimmed.indexOf(":") : undefined).toUpperCase();
+      const expectedKind = tag === "EXT-X-MEDIA" || tag === "EXT-X-I-FRAME-STREAM-INF" ||
+        tag === "EXT-X-RENDITION-REPORT" ? "MANIFEST" :
+        tag === "EXT-X-MAP" || tag === "EXT-X-PART" || tag === "EXT-X-PRELOAD-HINT" ? "SEGMENT" : null;
+      if (!expectedKind) throw new Error("HLS playlist contains an unsupported URI attribute");
+      return line.replace(/URI="([^"]+)"/g, (_match, uri: string) =>
+        'URI="' + rewriteReference(uri, expectedKind) + '"');
     }
-    return rewriteReference(trimmed);
+    const rewritten = rewriteReference(trimmed, nextLineKind);
+    nextLineKind = "SEGMENT";
+    return rewritten;
   }).join("\n");
 
   if (rewrittenCount === 0 || !output.startsWith("#EXTM3U") || output.includes("://")) {
