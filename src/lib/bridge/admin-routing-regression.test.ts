@@ -336,15 +336,15 @@ test("Studio story-concept reads cannot bypass active organization membership th
 
 test("Studio license details require an active licensing-capable organization role", () => {
   const licensing = read("./title-licensing.ts");
-  assert.match(licensing, /const canReadCreatorLicense = !actor\\.internalRole/);
-  assert.match(licensing, /const canReadStudioLicense = !actor\\.internalRole/);
-  assert.match(licensing, /hasPermission\\(actor, "studio\\.licensing\\.read"\\)/);
-  assert.match(licensing, /title\\.ownerOrganizationId === actor\\.organizationId/);
-  assert.match(licensing, /canReadCreatorLicense \\|\\| canReadStudioLicense \\|\\| canReadInternalLicense/);
-  assert.match(licensing, /\\(\\$\\{canReadCreatorLicense\\} and l\\.owner_user_id=\\$\\{actor\\.userId\\}\\)/);
-  assert.match(licensing, /or \\$\\{canReadStudioLicense\\}/);
+  assert.match(licensing, /const canReadCreatorLicense = !actor\.internalRole/);
+  assert.match(licensing, /const canReadStudioLicense = !actor\.internalRole/);
+  assert.match(licensing, /hasPermission\(actor, "studio\.licensing\.read"\)/);
+  assert.match(licensing, /title\.ownerOrganizationId === actor\.organizationId/);
+  assert.match(licensing, /canReadCreatorLicense \|\| canReadStudioLicense \|\| canReadInternalLicense/);
+  assert.match(licensing, /\(\$\{canReadCreatorLicense\} and l\.owner_user_id=\$\{actor\.userId\}\)/);
+  assert.match(licensing, /or \$\{canReadStudioLicense\}/);
   assert.match(licensing, /canReadInternalLicense/);
-  assert.doesNotMatch(licensing, /owner_user_id=\\$\\{actor\\.userId\\} or \\$\\{Boolean\\(actor\\.internalRole\\)\\}/);
+  assert.doesNotMatch(licensing, /owner_user_id=\$\{actor\.userId\} or \$\{Boolean\(actor\.internalRole\)\}/);
 });
 
 
