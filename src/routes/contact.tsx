@@ -23,7 +23,7 @@ const ENQUIRY_TYPES = [
 ] as const;
 const ACCOUNT_TYPES = [
   ["PRODUCER", "Film owner / Producer"], ["STUDIO", "Production studio"],
-  ["BUYER", "OTT / Content buyer"], ["DISTRIBUTOR", "Distributor"], ["OTHER", "Other"],
+  ["BUYER", "OTT / Content buyer"], ["DISTRIBUTOR", "Distributor"], ["INVESTOR", "Investor"], ["OTHER", "Other"],
 ] as const;
 type ContactForm = {
   category: "PRODUCER" | "STUDIO" | "BUYER" | "DISTRIBUTOR" | "INVESTOR" | "OTHER";
@@ -57,6 +57,15 @@ function Contact() {
   function update<K extends keyof ContactForm>(key: K, value: ContactForm[K]) {
     setForm((current) => ({ ...current, [key]: value }));
   }
+  function updateCategory(category: ContactForm["category"]) {
+    setForm((current) => ({
+      ...current,
+      category,
+      enquiryType: category === "INVESTOR"
+        ? "INVESTOR_ACCESS"
+        : current.enquiryType === "INVESTOR_ACCESS" ? "OTHER" : current.enquiryType,
+    }));
+  }
 
   return (
     <main className="min-h-screen bg-white p-5 text-fg sm:p-8">
@@ -73,13 +82,13 @@ function Contact() {
         <form onSubmit={(event) => void onSubmit(event)} className="mt-8 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium">I am a
-              <select required value={form.category} onChange={(e) => update("category", e.target.value as ContactForm["category"])} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3">
+              <select required value={form.category} onChange={(e) => updateCategory(e.target.value as ContactForm["category"])} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3">
                 {ACCOUNT_TYPES.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label className="block text-sm font-medium">Enquiry type
               <select required value={form.enquiryType} onChange={(e) => update("enquiryType", e.target.value as ContactForm["enquiryType"])} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3">
-                {ENQUIRY_TYPES.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+                {ENQUIRY_TYPES.filter(([value]) => form.category === "INVESTOR" ? value === "INVESTOR_ACCESS" || value === "OTHER" : value !== "INVESTOR_ACCESS").map(([value,label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label className="block text-sm font-medium">Name
@@ -104,7 +113,7 @@ function Contact() {
           <label aria-hidden="true" className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden">Leave this field empty
             <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => update("website", e.target.value)} />
           </label>
-          {success ? <p role="status" className="rounded-xl border border-line bg-white p-4 text-sm">Your enquiry has been saved. The Bridge team can review it in the Admin Enquiries desk.</p> : null}
+          {success ? <p role="status" className="rounded-xl border border-line bg-white p-4 text-sm">{form.category === "INVESTOR" ? "Your Investor Access request has been saved for authorised review. This is not an investment commitment or approval." : "Your enquiry has been saved. The Bridge team can review it in the Admin Enquiries desk."}</p> : null}
           {error ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-accent">{error}</p> : null}
           <div className="flex flex-wrap items-center gap-4"><Button type="submit" disabled={busy}>{busy ? "Submitting…" : "Submit enquiry"}</Button><span className="text-xs text-muted">Your details are visible only to authorised Bridge staff.</span></div>
         </form>
