@@ -3,12 +3,23 @@
 alter table public.bridge_dit_ingest_sessions
   add column if not exists assigned_user_id text;
 
-update public.bridge_dit_ingest_sessions
-set assigned_user_id = created_by
-where assigned_user_id is null;
-
-alter table public.bridge_dit_ingest_sessions
-  alter column assigned_user_id set not null;
+-- Preserve assignment only where the original creator is still an active DIT member.
+-- Legacy sessions without a verified DIT assignee remain unassigned and are not visible
+-- to DIT operators until a Studio Owner assigns them through the audited reassignment flow.
+update public.bridge_dit_ingest_sessions s
+set assigned_user_id = s.created_by
+where s.assigned_user_id is null
+  and exists (
+    select 1 from public.bridge_organization_memberships m
+    join public.bridge_profiles p on p.user_id = m.user_id
+    where m.organization_id = s.organization_id
+      and m.user_id = s.created_by
+      and m.membership_role = 'dit'
+      and m.status = 'active'
+      and p.account_type = 'studio'
+      and p.email_verified = true
+      and p.organization_id = s.organization_id
+  );
 
 create index if not exists bridge_dit_ingest_sessions_assignee_idx
   on public.bridge_dit_ingest_sessions (organization_id, assigned_user_id, created_at desc);
