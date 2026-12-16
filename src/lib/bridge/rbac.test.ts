@@ -223,6 +223,7 @@ describe("PRD authorization matrix", () => {
     const member: Actor = {
       ...actor("studio-member", "studio"),
       organizationId: "11111111-1111-4111-8111-111111111111",
+      studioMembershipRole: "owner",
     };
     const sameOrgTitle = {
       ownerUserId: "studio-owner",
