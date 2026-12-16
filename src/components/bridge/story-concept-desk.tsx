@@ -44,17 +44,17 @@ function SubmissionDocuments({ submissionId }: { submissionId: string }) {
 
   return (
     <div className="space-y-2 rounded-xl border border-line p-3">
-      <p className="text-xs font-semibold">Private PDF documents · manual security review</p>
+      <p className="text-xs font-semibold">Private PDF documents · malware scan and manual review</p>
       {documents.map((doc) => (
         <div key={doc.id} className="rounded-lg bg-elevated p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="break-all text-sm font-medium">{doc.original_name}</p>
               <p className="text-xs text-muted">
-                {(doc.byte_size / 1024 / 1024).toFixed(1)} MB · SHA-256 {doc.sha256 ? doc.sha256.slice(0, 16) + "…" : "pending"} · {doc.verification_status}
+                {(doc.byte_size / 1024 / 1024).toFixed(1)} MB · SHA-256 {doc.sha256 ? doc.sha256.slice(0, 16) + "…" : "pending"} · Malware scan: {doc.malware_scan_status}{doc.malware_scan_provider ? ` · ${doc.malware_scan_provider}` : ""} · Review: {doc.verification_status}
               </p>
             </div>
-            <Button size="sm" variant="outline" onClick={async () => {
+            <Button size="sm" variant="outline" disabled={doc.malware_scan_status !== "CLEAN"} onClick={async () => {
               try {
                 const result = await getNetworkSubmissionPdfDownload({ data: { documentId: doc.id } });
                 window.open(result.downloadUrl, "_blank", "noopener,noreferrer");
@@ -82,7 +82,7 @@ function SubmissionDocuments({ submissionId }: { submissionId: string }) {
         </div>
       ))}
       {review.isError ? <p role="alert" className="text-xs text-accent">{String(review.error)}</p> : null}
-      <p className="text-xs text-muted">Only mark a document verified after opening and reviewing its contents. This is a manual review, not an automated malware scan.</p>
+      <p className="text-xs text-muted">Only open documents with a CLEAN automated scan result. After opening, complete the separate manual content review. An unconfigured or failed scanner blocks download and verification.</p>
     </div>
   );
 }
