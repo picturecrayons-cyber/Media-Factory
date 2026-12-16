@@ -9,6 +9,7 @@ import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 import { listTitles } from "@/lib/bridge/titles";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -30,7 +31,7 @@ function Studio() {
   );
 }
 
-function StudioDashboard({ actor }: { actor: { userId: string; organizationId?: string | null; organizationName?: string | null; displayName: string } }) {
+function StudioDashboard({ actor }: { actor: BridgeActor }) {
   const [search, setSearch] = useState("");
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
