@@ -68,7 +68,7 @@ export function StudioMemberDesk({ actor }: { actor: BridgeActor }) {
   const currentMember = members.find((member) => member.userId === actor.userId);
   const isOwner = currentMember?.membershipRole === "owner";
   const isAdmin = currentMember?.membershipRole === "admin";
-  const canManage = isOwner || isAdmin;
+  const canManage = isOwner || (isAdmin && Boolean(currentMember?.adminPermissions.includes("studio.members.manage_operational")));
   if (!canManage) return <p className="text-sm text-muted">Only the active Studio owner or admin can manage organization membership.</p>;
 
   return (
