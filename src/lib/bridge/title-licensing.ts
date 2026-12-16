@@ -224,10 +224,12 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
   const [snapshot] = await tx<{ revenue_share_percent: number; scope: string; exclusivity: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id where l.id=${lic.id} for update`;
   const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   if (snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
-      Number(snapshot?.revenue_share_percent) !== 80 || terms?.rightsOwnerSharePct !== 80 ||
-      terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD" ||
-      terms?.agreementVersion !== lic.agreement_version)
-    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD agreement snapshot");
+      !Number.isInteger(terms?.rightsOwnerSharePct) || !Number.isInteger(terms?.distributorSharePct) ||
+      terms!.rightsOwnerSharePct! < 1 || terms!.distributorSharePct! < 1 ||
+      terms!.rightsOwnerSharePct! + terms!.distributorSharePct! !== 100 ||
+      Number(snapshot?.revenue_share_percent) !== terms?.rightsOwnerSharePct ||
+      terms?.exploitationModel !== "TVOD" || terms?.agreementVersion !== lic.agreement_version)
+    throw new Error("Owner acceptance requires the immutable negotiated TVOD agreement snapshot with a valid 100% share split");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
