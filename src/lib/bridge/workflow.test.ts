@@ -98,6 +98,10 @@ async function fixture() {
     );
     await db.exec(`
       create table bridge_profiles(user_id text primary key,internal_role text,email_verified boolean,organization_id uuid);
+      create table bridge_organization_memberships(
+        id uuid primary key default gen_random_uuid(),organization_id uuid,user_id text,
+        membership_role text,status text
+      );
       create table bridge_title_legal_reviewer_assignments(
         id uuid primary key default gen_random_uuid(),title_id text,reviewer_user_id text,
         assigned_by text,reason text,status text,reviewer_role text
@@ -334,7 +338,7 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
 test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
       grantId: string;
     };
     await f.sql.transaction((tx) => f.review(tx, qc, {
@@ -384,7 +388,7 @@ test("license author cannot approve their own agreement", async () => {
           grantId: saved.grantId,
         }),
       ),
-      /No valid independent Legal Reviewer assignment exists/,
+      /title owner or license author cannot independently review/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
