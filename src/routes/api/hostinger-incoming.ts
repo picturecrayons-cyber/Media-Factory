@@ -5,6 +5,7 @@ import {
   parseHostingerIncomingPayload,
   readLimitedRequestBody,
   type HostingerIncomingMailRecord,
+  toBridgeBusinessEnquiry,
 } from "@/lib/bridge/hostinger-incoming";
 import { bridgeEnv } from "@/lib/bridge/env";
 
@@ -59,16 +60,6 @@ function safePayloadShape(value: unknown): Record<string, unknown> {
   };
 }
 
-
-function senderToContact(sender: string): { email: string; contactName: string } {
-  const match = sender.match(/^\\s*(.*?)\\s*<([^<>]+)>\\s*$/);
-  const email = (match?.[2] ?? sender).trim().toLowerCase();
-  const displayName = (match?.[1] ?? "").replace(/^["']|["']$/g, "").trim();
-  return {
-    email,
-    contactName: (displayName || email.split("@")[0] || "Email contact").slice(0, 120),
-  };
-}
 
 export const Route = createFileRoute("/api/hostinger-incoming")({
   server: {
@@ -154,15 +145,8 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
 
             if (!inserted[0]) return { ok: true, duplicate: true, enquiryId: null };
 
-            const contact = senderToContact(message.sender);
+            const lead = toBridgeBusinessEnquiry(message);
             const enquiryId = randomUUID();
-            const leadMessage = [
-              `Subject: ${message.subject || "(no subject)"}`,
-              message.preview
-                ? `Preview: ${message.preview}`
-                : "No preview is available; open the original message in Hostinger.",
-              message.threadId ? `Hostinger thread: ${message.threadId}` : "",
-            ].filter(Boolean).join("\n").slice(0, 3000);
 
             await tx`
               insert into public.bridge_business_enquiries (
@@ -170,9 +154,9 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
                 phone, country, message, source, status, submitter_user_id,
                 created_at, updated_at
               ) values (
-                ${enquiryId}, 'OTHER', 'OTHER', ${contact.contactName}, ${contact.email},
-                null, null, 'Unknown', ${leadMessage}, 'hostinger_inbound_email',
-                'NEW', null, now(), now()
+                ${enquiryId}, ${lead.category}, ${lead.enquiryType}, ${lead.contactName}, ${lead.email},
+                ${lead.companyName}, ${lead.phone}, ${lead.country}, ${lead.message}, ${lead.source},
+                ${lead.status}, null, now(), now()
               )
             `;
 
