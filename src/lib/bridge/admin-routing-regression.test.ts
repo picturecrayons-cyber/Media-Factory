@@ -430,3 +430,21 @@ test("Studio invitation revocation is restricted to active organization Owners/A
   assert.match(desk, /Pending invitations/);
   assert.match(desk, /revokeMutation\.mutate\(invite\.id\)/);
 });
+
+
+test("expired Studio invitations are retired atomically before a replacement is created", () => {
+  const members = read("./studio-members.ts");
+  const studioCreate = members.slice(
+    members.indexOf("export const createStudioMemberInvite"),
+    members.indexOf("export const revokeStudioMemberInvite"),
+  );
+  const adminCreate = members.slice(
+    members.indexOf("export const createStudioOrganizationInvite"),
+  );
+  for (const create of [studioCreate, adminCreate]) {
+    assert.match(create, /sql\.transaction\(async \(tx\)/);
+    assert.match(create, /pg_advisory_xact_lock\(hashtextextended/);
+    assert.match(create, /update bridge_studio_invites[\s\S]*accepted_at is null[\s\S]*revoked_at is null[\s\S]*expires_at <= now\(\)/);
+    assert.match(create, /insert into bridge_studio_invites/);
+  }
+});
