@@ -15,7 +15,6 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -553,7 +552,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 <p>
                   Loop authorization: {pub?.authorizationStatus ?? "Not authorized"}.{" "}
                   {pub &&
-                  publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)
+                  pub.isActive
                     ? "Active window"
                     : "No active distribution window"}
                 </p>
