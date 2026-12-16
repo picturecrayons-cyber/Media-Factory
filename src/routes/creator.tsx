@@ -70,9 +70,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
             ["Overview", "#overview"],
             ["My Titles", "#my-titles"],
             ["Add Title", "#add-title"],
-            ["Assets & Review", "#assets-review"],
             ["Activity", "#activity"],
-            ["Statements", "#statements"],
           ].map(([label, href]) => (
             <a key={href} href={href} className="rounded-full border border-line px-3 py-2 text-xs font-medium text-muted transition hover:border-accent hover:text-fg">
               {label}
@@ -145,13 +143,6 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         </aside>
       </section>
 
-      <section id="assets-review" className="scroll-mt-24 grid gap-3 md:grid-cols-2">
-        <InfoPanel title="Metadata & Credits" description="Open a title to review the metadata and credits fields enabled for your account." href="#my-titles" action="Open my titles" />
-        <InfoPanel title="Rights & Ownership" description="Provide requested ownership evidence. Attestations do not replace signed chain-of-title documents or Legal verification." href="#my-titles" action="Review title records" />
-        <InfoPanel title="My Assets & Uploads" description="Upload status, verified file details and asset versions are shown inside each title's secure workspace." href="#my-titles" action="Open title assets" />
-        <InfoPanel title="Review & Delivery" description="Track QC and rights feedback. Delivery appears only after the required Bridge authorization." href="#my-titles" action="View title status" />
-      </section>
-
       <section id="activity" className="scroll-mt-24 space-y-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Activity</p>
@@ -175,17 +166,8 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         {!titlesQ.isPending && !titlesQ.isError && !recent.length ? <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p> : null}
       </section>
 
-      <section id="statements" className="scroll-mt-24 rounded-2xl border border-line bg-surface p-5">
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
-        <h2 className="mt-1 font-display text-xl font-semibold">Statements</h2>
-        <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
-          Creator earnings and downloadable statements appear only when verified creator-payable ledger and reconciliation data are connected. Title licensing values are not creator earnings.
-        </p>
-        <p className="mt-3 text-xs font-semibold text-muted">Statement feed: not connected / not verified</p>
-      </section>
-
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
-        <p>Creator access is limited to your authorized records. QC, Legal and publishing approvals remain separate.</p>
+        <p>Creator access is limited to your authorized records. QC, Legal and publishing approvals remain separate. Statements are unavailable until verified payout data is connected.</p>
         <Link to="/account" className="font-semibold hover:text-fg">Manage account →</Link>
       </footer>
     </div>
