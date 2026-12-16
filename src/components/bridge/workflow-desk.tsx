@@ -32,6 +32,7 @@ type LinkedTitleDocument = {
 };
 
 type GrantEvidenceSummary = {
+  entries: Array<Record<string, unknown>>;
   agreementReference: string;
   ownershipReference: string;
   declarationReference: string;
@@ -121,7 +122,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const grants = workflow.data?.grants ?? [];
   const linkedDocuments = (workflow.data?.documents ?? []) as LinkedTitleDocument[];
   const latestGrant = grants[0];
-  const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence, linkedDocuments);
+  const latestGrantEvidence = latestGrant?.evidenceSummary as GrantEvidenceSummary | undefined;
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
     const reference = summarizeGrantEvidence(grant.evidence).agreementReference || "Not recorded";
     (groups[reference] ??= []).push(grant);
@@ -293,10 +294,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ))}
                     </div>
                   ) : null}
-                  {latestGrantEvidence.entries.length ? (
+                  {(latestGrantEvidence?.entries.length ?? 0) ? (
                     <div className="space-y-2 rounded-lg border border-line p-3">
                       <h4 className="text-sm font-semibold">Saved evidence history</h4>
-                      {latestGrantEvidence.entries.map((entry, index) => (
+                      {(latestGrantEvidence?.entries ?? []).map((entry, index) => (
                         <article key={`${latestGrant?.id ?? "grant"}-${index}`} className="border-t border-line pt-2 text-xs">
                           <p className="font-medium">{entry.type || "Evidence record"} · {entry.verificationStatus || "Verification status not recorded"}</p>
                           {entry.scope ? <p className="mt-1">{entry.scope}</p> : null}
@@ -370,7 +371,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   : ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type)
                                     ? "EXECUTED_DISTRIBUTION_AGREEMENT"
                                     : null;
-                                const alreadyAttached = selectedGrant.evidence?.some((entry: GrantEvidenceRecord & { documentId?: string }) => entry.documentId === document.document_id);
+                                const alreadyAttached = selectedGrant.evidence?.some((entry: { documentId?: string }) => entry.documentId === document.document_id);
                                 return evidenceType ? (
                                   <div key={document.document_id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-xs">
                                     <div className="min-w-0">
