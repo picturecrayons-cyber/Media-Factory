@@ -153,6 +153,8 @@ test("Studio invitations are organization-scoped, role-limited, email-bound and 
   assert.match(members, /status = 'active'/);
   assert.match(members, /createStudioMemberInvite/);
   assert.match(members, /acceptStudioMemberInvite/);
+  const roster = members.slice(members.indexOf("export const listStudioMembers"), members.indexOf("function studioInviteToken"));
+  assert.match(roster, /expires_at > now\(\)/);
   const accept = members.slice(
     members.indexOf("export const acceptStudioMemberInvite"),
     members.indexOf("export const listStudioOrganizationsForAdmin"),
