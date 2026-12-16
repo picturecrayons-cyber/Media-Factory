@@ -32,7 +32,10 @@ type LinkedTitleDocument = {
 };
 
 type GrantEvidenceSummary = {
-  entries: Array<Record<string, unknown>>;
+  entries: Array<{
+    type?: string; verificationStatus?: string; scope?: string; declarationReference?: string;
+    note?: string; source?: string; recorded_at?: string;
+  }>;
   agreementReference: string;
   ownershipReference: string;
   declarationReference: string;
