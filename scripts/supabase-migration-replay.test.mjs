@@ -88,3 +88,21 @@ test("Sales role is granted only commercial lead, pipeline and revenue-read capa
     assert.ok(!salesBlock[1].includes(forbidden), `Sales must not receive ${forbidden}`);
   }
 });
+
+
+test("Loop TVOD ledger migration is idempotent, title-mapped and service-role-only", () => {
+  const migration = readFileSync(
+    fileURLToPath(new URL("../supabase/migrations/20261216103000_bridge_loop_tvod_revenue_ledger.sql", import.meta.url)),
+    "utf8",
+  );
+  assert.match(migration, /bridge_record_loop_tvod_revenue/i);
+  assert.match(migration, /loop_tvod_orders/i);
+  assert.match(migration, /bridge_financial_ledger/i);
+  assert.match(migration, /idempotency_key/i);
+  assert.match(migration, /razorpay_refund_id/i);
+  assert.match(migration, /refunds exceed captured order amount/i);
+  assert.match(migration, /revoke all on function[\s\S]*from public, anon, authenticated/i);
+  assert.match(migration, /grant execute on function[\s\S]*to service_role/i);
+  assert.doesNotMatch(migration, /loop_user_tvod_entitlements\s+set/i);
+  assert.ok(replaySource.includes("20261216103000_bridge_loop_tvod_revenue_ledger.sql"));
+});
