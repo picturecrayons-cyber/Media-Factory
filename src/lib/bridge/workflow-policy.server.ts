@@ -9,6 +9,23 @@ export function publicationIsActive(status: string | undefined, start: string | 
     && new Date(end ?? "").getTime() > now;
 }
 
+export function validateLoopLicenseRequest(data: {
+  territories: string[];
+  windowStart: string;
+  windowEnd: string;
+}) {
+  if (data.territories.length !== 1 || data.territories[0] !== "WORLDWIDE") {
+    throw new Error("The approved digital distribution licence requires WORLDWIDE territory.");
+  }
+  if (new Date(data.windowEnd) <= new Date(data.windowStart) || new Date(data.windowEnd) <= new Date()) {
+    throw new Error("The approved digital distribution licence requires a future, ordered term.");
+  }
+}
+
+export function loopLicenseExclusivity() {
+  return "NON_EXCLUSIVE" as const;
+}
+
 export function formatCommercialSummary(terms: { rightsOwnerSharePct?: number; distributorSharePct?: number } | null | undefined) {
   if (!terms || !Number.isFinite(Number(terms.rightsOwnerSharePct)) || !Number.isFinite(Number(terms.distributorSharePct))) return undefined;
   return `${Number(terms.rightsOwnerSharePct)}% rights holder / ${Number(terms.distributorSharePct)}% distributor`;
