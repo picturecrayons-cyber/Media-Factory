@@ -104,4 +104,5 @@ test("HLS DIT workflow creates drafts, verifies both OCI vaults and finalizes on
   assert.match(agent, /verifyObjectSha256\(resource\.primary_object_key/);
   assert.match(agent, /verifyObjectSha256\(recoveryKey/);
   assert.match(agent, /rewriteBridgeHlsPlaylist/);
+  assert.match(agent, /for \(const manifest of resources\.filter\(\(resource\) => resource\.resource_kind === "MANIFEST"\)\)/);
 });
