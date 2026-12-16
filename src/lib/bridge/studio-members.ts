@@ -41,7 +41,7 @@ export const listStudioMembers = createServerFn({ method: "GET" })
     if (managerRole === "admin") {
       const grants = await sql<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
         where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
-          and permission_key = any(${["studio.members.manage_operational", "studio.invitations.manage_operational"]}::text[]) and revoked_at is null limit 1`;
+          and revoked_at is null limit 1`;
       if (!grants[0]) throw new Error("Studio Admin has not been granted member-management permission by the Owner");
     }
     const rows = await sql<{
