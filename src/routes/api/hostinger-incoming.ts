@@ -148,7 +148,7 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
                 ${message.subject}, ${message.threadId}, ${message.preview},
                 ${message.messageReceivedAt}::timestamptz, 'PENDING'
               )
-              on conflict (payload_sha256) do nothing
+              on conflict do nothing
               returning id
             `;
 
