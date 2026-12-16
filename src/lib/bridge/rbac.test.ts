@@ -89,15 +89,17 @@ describe("organization-scoped Studio membership RBAC", () => {
     }
   });
 
-  it("does not let a Studio role escape its organization or become internal staff", () => {
+  it("keeps Studio membership scoped and separate from internal authority", () => {
     const owner = { ...studio(), organizationId: "org-a", membershipRole: "owner" as const };
     const sameOrg = { ownerUserId: "another-user", ownerAccountType: "studio" as const, ownerOrganizationId: "org-a", status: "DRAFT" as const };
     const otherOrg = { ...sameOrg, ownerOrganizationId: "org-b" };
     assert.equal(canReadTitle(owner, sameOrg), true);
     assert.equal(canReadTitle(owner, otherOrg), false);
     assert.equal(hasPermission(owner, "title.rights_review"), false);
+    assert.equal(hasPermission(owner, "title.legal_final_approve"), false);
     assert.equal(hasPermission(owner, "loop.publish"), false);
-    assert.equal(hasPermission({ ...owner, internalRole: "super_admin" }, "title.create"), false);
+    assert.equal(isValidInternalRoleAssignment("studio", "admin"), false);
+    assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), true);
   });
 });
 
