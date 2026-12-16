@@ -1,10 +1,8 @@
 import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { createHash, randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { bridgeEnv } from "./env";
-import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle } from "./rbac";
 import { loadTitle, recordTransition } from "./titles";
@@ -12,15 +10,19 @@ import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { assertNotDevUser } from "./guards";
 
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
+const loadNodeCrypto = createServerOnlyFn(() => import("node:crypto"));
+const loadRazorpayCrypto = createServerOnlyFn(() => import("./razorpay-crypto"));
 
-function requireRazorpayKeys() {
+
+const requireRazorpayKeys = createServerOnlyFn(() => {
   const keyId = bridgeEnv.razorpayKeyId();
   const keySecret = bridgeEnv.razorpayKeySecret();
   if (!keyId || !keySecret) throw new Error("Razorpay is not configured");
   return { keyId, keySecret };
-}
+});
 
-async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+const razorpayFetch = createServerOnlyFn(async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { keyId, keySecret } = requireRazorpayKeys();
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
   const res = await fetch(`https://api.razorpay.com/v1${path}`, {
@@ -33,7 +35,7 @@ async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T
   });
   if (!res.ok) throw new Error("Razorpay request failed");
   return (await res.json()) as T;
-}
+});
 
 type RzPayment = {
   id: string;
@@ -45,7 +47,7 @@ type RzPayment = {
 
 const loadBridgeMail = createServerOnlyFn(() => import("./mail.server"));
 
-async function sendLicenseReceiptEmail(
+const sendLicenseReceiptEmail = createServerOnlyFn(async function sendLicenseReceiptEmail(
   sql: Awaited<ReturnType<typeof getSql>>,
   userId: string,
   titleId: string,
@@ -122,9 +124,9 @@ async function sendLicenseReceiptEmail(
       error: message,
     });
   }
-}
+});
 
-export async function grantFromCapturedPayment(opts: {
+export const grantFromCapturedPayment = createServerOnlyFn(async function grantFromCapturedPayment(opts: {
   orderId: string;
   paymentId: string;
   actorUserId?: string | null;
@@ -136,7 +138,7 @@ export async function grantFromCapturedPayment(opts: {
   if (captured.order_id !== opts.orderId) {
     throw new Error("Payment does not match order");
   }
-  const sql = await getSql();
+  const sql = await getServerSql();
   const rows = await sql<{
     id: string;
     user_id: string;
@@ -251,7 +253,7 @@ export async function grantFromCapturedPayment(opts: {
   await sendLicenseReceiptEmail(sql, payment.user_id, payment.title_id, payment.id, false);
 
   return { paymentId: payment.id, entitled: true, titleId: payment.title_id };
-}
+});
 
 export const getCheckoutConfig = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -278,7 +280,7 @@ export const createLicenseOrder = createServerFn({ method: "POST" })
     const title = await loadTitle(data.titleId);
     if (!title || (!canReadTitle(actor, title) && actor.accountType !== "buyer")) throw new Error("Not found");
     await assertBuyerPublishable(title.id);
-    const sql = await getSql();
+    const sql = await getServerSql();
     if (title.status !== "LIVE_FOR_BUYERS" && title.status !== "IN_NEGOTIATION" && title.status !== "LICENSED" && title.status !== "DELIVERED") {
       throw new Error("Title is not open for a new license order");
     }
@@ -331,6 +333,7 @@ export const createLicenseOrder = createServerFn({ method: "POST" })
       }),
     });
 
+    const { randomBytes } = await loadNodeCrypto();
     const id = randomBytes(16).toString("hex");
     const inserted = await sql<{ id: string }>`
       insert into bridge_payments (
@@ -406,6 +409,7 @@ export const verifyLicensePayment = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const { keySecret } = requireRazorpayKeys();
+    const { verifyRazorpaySignature, paymentVerifyBody } = await loadRazorpayCrypto();
     const ok = verifyRazorpaySignature({
       secret: keySecret,
       body: paymentVerifyBody(data.orderId, data.paymentId),
@@ -424,7 +428,7 @@ export const listOwnEntitlements = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "entitlement.read_own");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       title_id: string;
       payment_id: string;
@@ -445,9 +449,11 @@ export const listOwnEntitlements = createServerFn({ method: "GET" })
     };
   });
 
-export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
+export const ingestRazorpayWebhook = createServerOnlyFn(async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
+  const { verifyRazorpaySignature } = await loadRazorpayCrypto();
+  const { createHash, randomBytes } = await loadNodeCrypto();
   const ok = verifyRazorpaySignature({ secret, body: rawBody, signature });
   if (!ok) throw new Error("Invalid webhook signature");
   const payload = JSON.parse(rawBody) as {
@@ -459,7 +465,7 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   const eventId =
     payment?.id && eventName ? `${eventName}:${payment.id}` : createHash("sha256").update(rawBody).digest("hex");
   const payloadHash = createHash("sha256").update(rawBody).digest("hex");
-  const sql = await getSql();
+  const sql = await getServerSql();
   await sql`
     insert into bridge_webhook_events (event_id, event_name, payload_hash, status)
     values (${eventId}, ${eventName}, ${payloadHash}, ${"received"})
@@ -511,4 +517,4 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
     `;
     throw error;
   }
-}
+});
