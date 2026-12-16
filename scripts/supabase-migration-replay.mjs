@@ -88,17 +88,22 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const approvedCandidateMigrations = [
+  "20261212140000_bridge_studio_owner_admin_invitations.sql",
+  "20261216113000_bridge_dit_investor_workflows.sql",
+];
+const allowedPreviewOnlyMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  ...approvedCandidateMigrations,
+]);
+if (previewOnlyNames.some((name) => !allowedPreviewOnlyMigrations.has(name))) {
   throw new Error(
-    "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+    "Unexpected migration outside the reconciled Production ledger or approved candidate set: " +
+      previewOnlyNames.filter((name) => !allowedPreviewOnlyMigrations.has(name)).join(", "),
   );
+}
+if (approvedCandidateMigrations.some((name) => !previewOnlyNames.includes(name))) {
+  throw new Error("An approved candidate migration is missing from the branch migration directory");
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
   throw new Error(
@@ -462,6 +467,23 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Replay the exact new PR candidate migrations only after the reconciled
+  // Production baseline. This is still a disposable local Supabase database;
+  // it never connects to Production or Testing. Keep the historical 106-row
+  // manifest immutable and validate candidate SQL independently.
+  for (const name of approvedCandidateMigrations) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Candidate migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied candidate ${name}`);
   }
 
   // These objects are created by the recovered Production migration ledger.
