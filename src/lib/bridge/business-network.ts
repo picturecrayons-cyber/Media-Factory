@@ -102,26 +102,28 @@ export const createBuyerProspect = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
     const sql = await getSql();
-    const rows = await sql<{ id: string }>`
-      insert into bridge_buyer_prospects
-        (name, official_website, headquarters_country, buyer_type, public_contact_email,
-         territories, preferred_languages, licensing_models, verification_notes,
-         verification_status, prospect_status)
-      values (
-        ${data.name}, nullif(${data.officialWebsite ?? ""}, ""),
-        nullif(${data.headquartersCountry ?? ""}, ""), nullif(${data.buyerType ?? ""}, ""),
-        nullif(${data.publicContactEmail ?? ""}, ""), ${data.territories},
-        ${data.preferredLanguages}, ${data.licensingModels},
-        nullif(${data.verificationNotes ?? ""}, ""), 'UNVERIFIED', 'IMPORTED'
-      )
-      returning id::text as id
-    `;
-    await writeAudit({
-      actorUserId: actor.userId, action: "buyer.prospect_created",
-      entityType: "bridge_buyer_prospect", entityId: rows[0].id,
-      metadata: { name: data.name, verificationStatus: "UNVERIFIED" },
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string }>`
+        insert into bridge_buyer_prospects
+          (name, official_website, headquarters_country, buyer_type, public_contact_email,
+           territories, preferred_languages, licensing_models, verification_notes,
+           verification_status, prospect_status)
+        values (
+          ${data.name}, nullif(${data.officialWebsite ?? ""}, ""),
+          nullif(${data.headquartersCountry ?? ""}, ""), nullif(${data.buyerType ?? ""}, ""),
+          nullif(${data.publicContactEmail ?? ""}, ""), ${data.territories},
+          ${data.preferredLanguages}, ${data.licensingModels},
+          nullif(${data.verificationNotes ?? ""}, ""), 'UNVERIFIED', 'IMPORTED'
+        )
+        returning id::text as id
+      `;
+      await writeAudit({
+        actorUserId: actor.userId, action: "buyer.prospect_created",
+        entityType: "bridge_buyer_prospect", entityId: rows[0].id,
+        metadata: { name: data.name, verificationStatus: "UNVERIFIED" },
+      }, tx);
+      return { id: rows[0].id };
     });
-    return { id: rows[0].id };
   });
 
 const updateProspectInput = z.object({
@@ -139,28 +141,30 @@ export const updateBuyerProspect = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
     const sql = await getSql();
-    const [existing] = await sql<{ official_website: string | null }>`
-      select official_website from bridge_buyer_prospects where id = ${data.prospectId}::uuid for update
-    `;
-    if (!existing) throw new Error("Buyer prospect not found");
-    if (data.verificationStatus === "VERIFIED" && (!existing.official_website || (data.verificationNotes ?? "").trim().length < 12)) {
-      throw new Error("Verified status requires an official website and documented verification notes (12+ characters).");
-    }
-    await sql`
-      update bridge_buyer_prospects
-      set verification_status = ${data.verificationStatus},
-          prospect_status = ${data.prospectStatus},
-          verification_notes = coalesce(nullif(${data.verificationNotes ?? ""}, ""), verification_notes),
-          source_verified_at = case when ${data.verificationStatus} = 'VERIFIED' then now() else source_verified_at end,
-          updated_at = now()
-      where id = ${data.prospectId}::uuid
-    `;
-    await writeAudit({
-      actorUserId: actor.userId, action: "buyer.prospect_updated",
-      entityType: "bridge_buyer_prospect", entityId: data.prospectId,
-      metadata: { verificationStatus: data.verificationStatus, prospectStatus: data.prospectStatus },
+    return sql.transaction(async (tx) => {
+      const [existing] = await tx<{ official_website: string | null }>`
+        select official_website from bridge_buyer_prospects where id = ${data.prospectId}::uuid for update
+      `;
+      if (!existing) throw new Error("Buyer prospect not found");
+      if (data.verificationStatus === "VERIFIED" && (!existing.official_website || (data.verificationNotes ?? "").trim().length < 12)) {
+        throw new Error("Verified status requires an official website and documented verification notes (12+ characters).");
+      }
+      await tx`
+        update bridge_buyer_prospects
+        set verification_status = ${data.verificationStatus},
+            prospect_status = ${data.prospectStatus},
+            verification_notes = coalesce(nullif(${data.verificationNotes ?? ""}, ""), verification_notes),
+            source_verified_at = case when ${data.verificationStatus} = 'VERIFIED' then now() else source_verified_at end,
+            updated_at = now()
+        where id = ${data.prospectId}::uuid
+      `;
+      await writeAudit({
+        actorUserId: actor.userId, action: "buyer.prospect_updated",
+        entityType: "bridge_buyer_prospect", entityId: data.prospectId,
+        metadata: { verificationStatus: data.verificationStatus, prospectStatus: data.prospectStatus },
+      }, tx);
+      return { ok: true };
     });
-    return { ok: true };
   });
 
 const reviewRequestInput = z.object({
@@ -177,20 +181,23 @@ export const reviewDistributionInterestRequest = createServerFn({ method: "POST"
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`
-      update bridge_distribution_interest_requests
-      set status = ${data.status}, reviewer_note = ${data.reviewerNote},
-          reviewed_by = ${actor.userId}, reviewed_at = now(), updated_at = now()
-      where id = ${data.requestId}::uuid
-      returning id::text as id, status
-    `;
-    if (!rows[0]) throw new Error("Distribution interest request not found");
-    await writeAudit({
-      actorUserId: actor.userId, action: "distribution_interest.reviewed",
-      entityType: "bridge_distribution_interest_request", entityId: rows[0].id,
-      metadata: { status: rows[0].status },
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; status: string }>`
+        update bridge_distribution_interest_requests
+        set status = ${data.status}, reviewer_note = ${data.reviewerNote},
+            reviewed_by = ${actor.userId}, reviewed_at = now(), updated_at = now()
+        where id = ${data.requestId}::uuid
+          and status in ('SUBMITTED','UNDER_REVIEW','NEEDS_INFORMATION','DISCUSSION')
+        returning id::text as id, status
+      `;
+      if (!rows[0]) throw new Error("Distribution request not found or already closed");
+      await writeAudit({
+        actorUserId: actor.userId, action: "distribution_interest.reviewed",
+        entityType: "bridge_distribution_interest_request", entityId: rows[0].id,
+        metadata: { status: rows[0].status },
+      }, tx);
+      return { ok: true, status: rows[0].status };
     });
-    return { ok: true, status: rows[0].status };
   });
 
 const dealStatusInput = z.object({
@@ -207,23 +214,25 @@ export const updateBuyerDealStatus = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     requireSuperAdmin(actor);
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`
-      update bridge_deals
-      set status = ${data.status}, updated_at = now(),
-          deal_terms = coalesce(deal_terms, '{}'::jsonb) || jsonb_build_object('bridge_review_note', ${data.note})
-      where id = ${data.dealId}::uuid
-        and (
-          (${data.status} = 'IN_REVIEW' and status = 'REQUESTED')
-          or (${data.status} = 'NEGOTIATING' and status in ('IN_REVIEW','NEGOTIATING'))
-          or (${data.status} = 'REJECTED' and status not in ('PAID','LICENSE_ACTIVE','REJECTED'))
-        )
-      returning id::text as id, status
-    `;
-    if (!rows[0]) throw new Error("Deal not found or the requested transition is not permitted");
-    await writeAudit({
-      actorUserId: actor.userId, action: "buyer.deal_status_updated",
-      entityType: "bridge_deal", entityId: rows[0].id,
-      metadata: { status: rows[0].status },
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; status: string }>`
+        update bridge_deals
+        set status = ${data.status}, updated_at = now(),
+            deal_terms = coalesce(deal_terms, '{}'::jsonb) || jsonb_build_object('bridge_review_note', ${data.note})
+        where id = ${data.dealId}::uuid
+          and (
+            (${data.status} = 'IN_REVIEW' and status = 'REQUESTED')
+            or (${data.status} = 'NEGOTIATING' and status in ('IN_REVIEW','NEGOTIATING'))
+            or (${data.status} = 'REJECTED' and status not in ('PAID','LICENSE_ACTIVE','REJECTED'))
+          )
+        returning id::text as id, status
+      `;
+      if (!rows[0]) throw new Error("Deal not found or the requested transition is not permitted");
+      await writeAudit({
+        actorUserId: actor.userId, action: "buyer.deal_status_updated",
+        entityType: "bridge_deal", entityId: rows[0].id,
+        metadata: { status: rows[0].status },
+      }, tx);
+      return { ok: true, status: rows[0].status };
     });
-    return { ok: true, status: rows[0].status };
   });
