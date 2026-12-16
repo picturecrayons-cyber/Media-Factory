@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -28,14 +29,15 @@ function Dashboard() {
     <RequireBridge allow="super_admin">
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin">
-          <DashboardBody />
+          <DashboardBody actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function DashboardBody() {
+function DashboardBody({ actor }: { actor: { userId: string } }) {
+  useBridgeRealtimeRefresh({ channelName: `super-admin-dashboard:${actor.userId}`, queryKey: ["bridge-titles"] });
   const dashboardQ = useQuery({
     queryKey: ["bridge-dashboard-session"],
     queryFn: () => getDashboardSession(),
