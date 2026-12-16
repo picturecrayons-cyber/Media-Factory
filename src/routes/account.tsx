@@ -65,7 +65,7 @@ function Account() {
                 {!actor.emailVerified ? <div className="mt-5"><ResendVerify /></div> : null}
               </section>
 
-              {customerAccount ? <BusinessProfileForm /> : null}
+              {customerAccount ? <BusinessProfileForm actorUserId={actor.userId} /> : null}
 
               {customerAccount ? (
                 <section className="space-y-4 border-t border-line pt-8">
@@ -102,9 +102,9 @@ function Account() {
   );
 }
 
-function BusinessProfileForm() {
+function BusinessProfileForm({ actorUserId }: { actorUserId: string }) {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey:["my-business-profile"], queryFn:()=>getMyBusinessProfile(), retry:1 });
+  const query = useQuery({ queryKey:["my-business-profile", actorUserId], queryFn:()=>getMyBusinessProfile(), retry:1 });
   const [form,setForm]=useState<BusinessProfile>(emptyProfile);
   const [error,setError]=useState("");
   useEffect(()=>{
@@ -118,7 +118,7 @@ function BusinessProfileForm() {
       city:form.city||null,state:form.state||null,postalCode:form.postalCode||null,
       invoiceEmail:form.invoiceEmail||null,
     }}),
-    onSuccess:async(result)=>{setForm({...emptyProfile,...result.profile});setError("");await qc.invalidateQueries({queryKey:["my-business-profile"]});toast("Business profile saved");},
+    onSuccess:async(result)=>{setForm({...emptyProfile,...result.profile});setError("");await qc.invalidateQueries({queryKey:["my-business-profile", actorUserId]});toast("Business profile saved");},
     onError:(reason)=>setError(reason instanceof Error?reason.message:"Could not save business profile"),
   });
   const set=(key:keyof BusinessProfile,value:string)=>setForm(current=>({...current,[key]:value}));
