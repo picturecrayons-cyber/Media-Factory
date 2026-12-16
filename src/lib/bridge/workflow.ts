@@ -78,7 +78,7 @@ const reviewInput = z.object({
 
 const assignLegalReviewerInput = z.object({
   titleId: z.string().min(8),
-  reviewerUserId: z.string().min(8),
+  reviewerUserId: z.string().trim().min(1).max(256),
   reason: z.string().trim().min(8).max(1000),
   independenceConfirmed: z.literal(true),
 });
