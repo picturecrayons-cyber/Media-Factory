@@ -438,7 +438,7 @@ test("Legal Reviewer can record findings but cannot perform final approval", asy
       grantId: string;
     };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
-    const authorAsLegalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
+    const authorAsLegalReviewer = { ...superAdmin, internalRole: "legal_reviewer" as const };
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.review(tx, authorAsLegalReviewer, {
