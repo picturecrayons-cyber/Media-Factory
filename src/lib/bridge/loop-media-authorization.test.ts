@@ -75,7 +75,7 @@ test("OCI integrity requires a real verified primary and recovery read-back for 
   assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_object_sha256: "b".repeat(64) }, "title-1"), false);
   assert.equal(hasVerifiedOciReadback({ ...evidence, recovery_manifest_verified: false }, "title-1"), false);
   assert.match(route, /verifyObject\(objectKey, asset\.content_type, bucket\)/);
-  assert.match(route, /verifyObject\(\s*asset\.recovery_object_key!?,\s*asset\.content_type,\s*asset\.recovery_bucket!?\s*\)/);
+  assert.match(route, /verifyObject\(\s*asset\.recovery_object_key!?,\s*asset\.content_type,\s*asset\.recovery_bucket!?,?\s*\)/);
 });
 
 test("HLS media role requires a READY versioned package and live Primary/Recovery object evidence", () => {
