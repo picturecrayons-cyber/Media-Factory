@@ -9,9 +9,9 @@
   --color-faint: #9ca3af;
   --color-line: #e7edf2;
   --color-line-strong: #cbd5df;
-  --color-accent: #007291;
-  --color-accent-strong: #005f78;
-  --color-accent-soft: #eaf9fd;
+  --color-accent: #087dff;
+  --color-accent-strong: #005bd1;
+  --color-accent-soft: #eaf3ff;
   --color-accent-fg: #ffffff;
   --color-ok: #18864b;
   --color-warn: #b7791f;
@@ -45,7 +45,7 @@
   }
 
   ::selection {
-    background: #bcefff;
+    background: #c9e6ff;
     color: #123;
   }
 }
@@ -97,15 +97,15 @@
   }
 }
 
-/* Light blue and white panels. Dark brand colors are not applied. */
+/* Crayons Bridge logo-blue brand tokens and neutral surfaces. */
 @layer components {
   .bridge-nav-item:hover {
-    background: #e7f7fd;
+    background: #eaf3ff;
   }
   .bridge-panel,
   .bridge-stat {
     background: #ffffff;
-    border: 1px solid #d7e7f2;
-    box-shadow: 0 12px 32px rgba(8, 80, 120, .08);
+    border: 1px solid #d6e5f7;
+    box-shadow: 0 12px 32px rgba(0, 91, 209, .08);
   }
 }
