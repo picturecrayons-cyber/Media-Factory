@@ -108,12 +108,12 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
 
     const reconciliation = loopTvodReconciliationRows[0] ?? {};
     const boundOrders = Number(reconciliation.bound_order_count ?? 0);
-    const orderCapturePaise = Number(reconciliation.order_capture_paise ?? 0);
+    const orderCapturePaise = BigInt(reconciliation.order_capture_paise ?? 0);
     const ledgerCaptureCount = Number(reconciliation.ledger_capture_count ?? 0);
-    const ledgerCapturePaise = Number(reconciliation.ledger_capture_paise ?? 0);
+    const ledgerCapturePaise = BigInt(reconciliation.ledger_capture_paise ?? 0);
     const processedRefundEvents = Number(reconciliation.processed_refund_events ?? 0);
     const ledgerRefundCount = Number(reconciliation.ledger_refund_count ?? 0);
-    const ledgerRefundPaise = Number(reconciliation.ledger_refund_paise ?? 0);
+    const ledgerRefundPaise = BigInt(reconciliation.ledger_refund_paise ?? 0);
     const reconciliationReasons: string[] = [];
 
     if (boundOrders === 0) reconciliationReasons.push("No captured Loop TVOD orders are available to reconcile.");
@@ -139,12 +139,12 @@ export const getSalesCentreSnapshot = createServerFn({ method: "GET" })
     const loopTvodReconciliation = {
       status: reconciliationReasons.length === 0 ? "PASS" : "NOT VERIFIED",
       boundOrders,
-      orderCapturePaise,
+      orderCapturePaise: orderCapturePaise.toString(),
       ledgerCaptureCount,
-      ledgerCapturePaise,
+      ledgerCapturePaise: ledgerCapturePaise.toString(),
       processedRefundEvents,
       ledgerRefundCount,
-      ledgerRefundPaise,
+      ledgerRefundPaise: ledgerRefundPaise.toString(),
       pendingPaymentEvents: Number(reconciliation.pending_payment_events ?? 0),
       staleCreatedOrders: Number(reconciliation.stale_created_orders ?? 0),
       reconciliationRequiredOrders: Number(reconciliation.reconciliation_required_orders ?? 0),
