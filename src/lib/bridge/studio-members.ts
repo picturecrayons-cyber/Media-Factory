@@ -182,14 +182,28 @@ export const createStudioMemberInvite = createServerFn({ method: "POST" })
 
     const { token, hash } = studioInviteToken();
     const inviteId = randomUUID();
-    await sql`
-      insert into bridge_studio_invites
-        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
-      values (
-        ${inviteId}::uuid, ${actor.organizationId}::uuid, ${email}, ${data.role},
-        ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
-      )
-    `;
+    await sql.transaction(async (tx) => {
+      // Serialize invitations for this organization/email pair so concurrent requests
+      // cannot race the partial unique index while an expired invitation is retired.
+      await tx`select pg_advisory_xact_lock(hashtextextended(${actor.organizationId + ":" + email}, 0))`;
+      await tx`
+        update bridge_studio_invites
+        set revoked_at = now()
+        where organization_id = ${actor.organizationId}::uuid
+          and lower(trim(email)) = ${email}
+          and accepted_at is null
+          and revoked_at is null
+          and expires_at <= now()
+      `;
+      await tx`
+        insert into bridge_studio_invites
+          (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+        values (
+          ${inviteId}::uuid, ${actor.organizationId}::uuid, ${email}, ${data.role},
+          ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
+        )
+      `;
+    });
     const url = bridgeStudioInvitationUrl(token, bridgeEnv.appUrl());
     try {
       await sendStudioInviteMail(email, data.role, organization[0].legal_name, url);
@@ -431,14 +445,26 @@ export const createStudioOrganizationInvite = createServerFn({ method: "POST" })
 
     const { token, hash } = studioInviteToken();
     const inviteId = randomUUID();
-    await sql`
-      insert into bridge_studio_invites
-        (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
-      values (
-        ${inviteId}::uuid, ${organization.id}::uuid, ${email}, ${data.role},
-        ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
-      )
-    `;
+    await sql.transaction(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${organization.id + ":" + email}, 0))`;
+      await tx`
+        update bridge_studio_invites
+        set revoked_at = now()
+        where organization_id = ${organization.id}::uuid
+          and lower(trim(email)) = ${email}
+          and accepted_at is null
+          and revoked_at is null
+          and expires_at <= now()
+      `;
+      await tx`
+        insert into bridge_studio_invites
+          (id, organization_id, email, membership_role, token_hash, invited_by, expires_at)
+        values (
+          ${inviteId}::uuid, ${organization.id}::uuid, ${email}, ${data.role},
+          ${hash}, ${actor.userId}, ${new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString()}
+        )
+      `;
+    });
     const url = bridgeStudioInvitationUrl(token, bridgeEnv.appUrl());
     try {
       await sendStudioInviteMail(email, data.role, organization.legal_name, url);
