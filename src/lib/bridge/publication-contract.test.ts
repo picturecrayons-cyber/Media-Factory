@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
+import * as workflowPolicy from "./workflow-policy.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
@@ -21,10 +22,11 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  titleId = "title-1",
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
-    id: "title-1",
+    id: titleId,
     slug: "film",
     name: "Film",
     status: "LICENSED",
@@ -108,6 +110,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./workflow-policy": workflowPolicy,
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -249,8 +252,14 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
-    const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    const h = harness(
+      [grant], true, false, undefined, true, commercialTerms,
+      "cb8c141dc72d727a53a4f35d8851e100",
+    );
+    await assert.rejects(
+      h.authorize({ context, data: { ...data, bridgeTitleId: "cb8c141dc72d727a53a4f35d8851e100" } }),
+      /Distribution Authorization Blocked/,
+    );
     assert.equal(h.writes.length, 0);
   }
 });

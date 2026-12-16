@@ -41,6 +41,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { assessTitleWorkspaceReadiness } from "@/lib/bridge/title-workspace-readiness";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -139,23 +140,27 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
-  const qcReady =
-    reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
-  const distributionReady = Boolean(
-    pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
-  );
+  const readiness = assessTitleWorkspaceReadiness({
+    loading: reviewQ.isPending,
+    error: reviewQ.isError,
+    titleLanguage: title.language,
+    masterKey: title.masterKey,
+    qc: reviewQ.data?.qc,
+    // Current workflow DTO omits reviewer identity and approval actor roles.
+    qcReviewerVerified: false,
+    grants: reviewQ.data?.grants,
+    documents: reviewQ.data?.documents,
+    legalStatus: reviewQ.data?.legal?.status ?? null,
+    licenses: reviewQ.data?.licenses,
+    publicationActive: Boolean(
+      pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
+    ),
+    // The current read DTO does not expose the Legal Reviewer's verified role.
+    // Therefore the UI must not promote an accepted note into independent clearance.
+    independentLegalReviewerVerified: false,
+    // There is no separate, role-verified Global Super Admin final-approval record in this DTO.
+    verifiedSuperAdminApproval: false,
+  });
 
   return (
     <div className="space-y-5">
@@ -181,7 +186,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {title.status}
+                Recorded lifecycle · {title.status}
               </span>
             </div>
             {title.synopsis ? (
@@ -246,7 +251,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">Recorded lifecycle · {title.status}</span>
           </div>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
@@ -264,11 +269,28 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="QC evidence" value={readiness.qc} />
+                <Metric label="Rights evidence" value={readiness.rights} />
+                <Metric label="Licensing authorization" value={readiness.licensing} />
+                <Metric label="Loop publication" value={readiness.publish} />
               </div>
+              {readiness.reasons.length ? (
+                <div className="mt-4 rounded-xl border border-line bg-elevated/30 p-4" role="status">
+                  <h3 className="text-sm font-semibold">Outstanding release evidence</h3>
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
+                    {readiness.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                </div>
+              ) : null}
+              <EvidenceInventorySummary
+                files={assets}
+                productionAssets={productionAssets}
+                productionLoading={productionAssetsQ.isPending}
+                productionError={productionAssetsQ.isError}
+                documents={reviewQ.data?.documents ?? []}
+                reviewLoading={reviewQ.isPending}
+                reviewError={reviewQ.isError}
+              />
             </>
           ) : null}
         </section>
@@ -286,7 +308,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <ProductionAssetsPanel
           titleId={title.id}
           masterLanguage={title.masterLanguage ?? null}
-          locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
+          locked={!["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
           assets={productionAssets}
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
@@ -295,6 +317,79 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     </div>
   );
 }
+function EvidenceInventorySummary({
+  files,
+  productionAssets,
+  productionLoading,
+  productionError,
+  documents,
+  reviewLoading,
+  reviewError,
+}: {
+  files: Array<{ id: string; kind: string; verified: boolean }>;
+  productionAssets: ProductionAssetView[];
+  productionLoading: boolean;
+  productionError: boolean;
+  documents: Array<{
+    document_id: string;
+    evidence_type: string;
+    document_type: string;
+    file_name: string;
+    status: string;
+    revoked_at: string | null;
+    legal_review_decision: string | null;
+  }>;
+  reviewLoading: boolean;
+  reviewError: boolean;
+}) {
+  const verifiedFiles = files.filter((file) => file.verified);
+  const masterRecords = files.filter((file) => file.kind === "master");
+  const galleryEligible = verifiedFiles.filter((file) =>
+    ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail"].includes(file.kind),
+  );
+  return (
+    <section className="mt-5 rounded-xl border border-line p-4" aria-labelledby="evidence-inventory-heading">
+      <h3 id="evidence-inventory-heading" className="text-sm font-semibold">Evidence inventory reconciliation</h3>
+      <p className="mt-1 text-xs text-muted">
+        These are separate registers with different record types. Do not add their counts together or assume they represent the same files.
+      </p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Metric label="Bridge file records" value={String(files.length)} />
+        <Metric label="Verified Bridge records" value={String(verifiedFiles.length)} />
+        <Metric label="Gallery-eligible media records" value={String(galleryEligible.length)} />
+        <Metric label="Production links" value={productionLoading ? "LOADING" : productionError ? "NOT VERIFIED" : String(productionAssets.length)} />
+      </div>
+      <p className="mt-3 text-xs text-muted">
+        Master records: {masterRecords.length}. Multiple master records are not automatically duplicates; compare immutable object identity and SHA-256 before any consolidation.
+      </p>
+      <div className="mt-4 border-t border-line pt-3">
+        <h4 className="text-sm font-semibold">Title-linked legal documents</h4>
+        {reviewLoading ? <p className="mt-2 text-xs text-muted">Legal evidence register loading…</p> : null}
+        {reviewError ? <p className="mt-2 text-xs text-muted">NOT VERIFIED — legal evidence register unavailable.</p> : null}
+        {!reviewLoading && !reviewError && documents.length === 0 ? (
+          <p className="mt-2 text-xs text-muted">No title-linked legal documents are recorded in this register.</p>
+        ) : null}
+        {!reviewLoading && !reviewError && documents.length > 0 ? (
+          <ul className="mt-2 space-y-2">
+            {documents.map((document) => (
+              <li key={document.document_id} className="rounded-lg bg-elevated/30 p-3 text-xs">
+                <p className="font-semibold">{document.file_name}</p>
+                <p className="mt-1 text-muted">
+                  {document.evidence_type} · {document.document_type} · {document.status}
+                  {document.revoked_at ? " · REVOKED" : ""}
+                </p>
+                <p className="mt-1 text-muted">
+                  Legal evidence decision: {document.legal_review_decision ?? "NOT RECORDED"}
+                </p>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-line bg-elevated/40 p-4">
@@ -353,7 +448,7 @@ function ProductionAssetsPanel({
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Production</p>
           <h2 className="mt-1 font-display text-xl font-semibold">Linked production assets</h2>
-          <p className="mt-1 text-sm text-muted">References to verified files already stored in Bridge. Originals remain in their existing OCI locations.</p>
+          <p className="mt-1 text-sm text-muted">Links to existing Bridge assets. This register does not prove byte identity or SHA-256 integrity; originals remain in their existing OCI locations.</p>
         </div>
         <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">
           {assets.length} linked
@@ -414,7 +509,7 @@ function ProductionAssetsPanel({
                           </p>
                         </div>
                         <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold">
-                          {asset.verifiedSource ? "Verified source" : "Reference"}
+                          {asset.verifiedSource ? "Source record active · checksum not shown" : "Reference only"}
                         </span>
                       </div>
                     </article>
@@ -846,7 +941,7 @@ function FilesPanel({
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Upload</p>
           <h2 className="mt-1 font-display text-xl font-semibold">Package in three steps</h2>
-          <p className="mt-1 text-sm text-muted">{readyCount} of 7 files ready. A file is Ready only after storage verification.</p>
+          <p className="mt-1 text-sm text-muted">{readyCount} of 7 package slots have a verified file. Each slot counts once; this is not the total asset, gallery or Production-link count.</p>
         </div>
       </div>
 

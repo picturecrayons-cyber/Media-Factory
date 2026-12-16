@@ -1,5 +1,36 @@
 import { z } from "zod";
 
+export const JANANAM_TVOD_TITLE_ID = "cb8c141dc72d727a53a4f35d8851e100";
+
+export function requiresJananamTvodTerms(titleId: string) {
+  return titleId === JANANAM_TVOD_TITLE_ID;
+}
+
+export function assertPublicationCanReauthorize(
+  status: string | null | undefined,
+  revokedAt: string | Date | null | undefined,
+) {
+  if (revokedAt || (status ?? "").toUpperCase() === "REVOKED") {
+    throw new Error("A revoked Loop authorization cannot be reactivated by changing its publication window. A separate, independently approved authorization is required.");
+  }
+}
+
+export function effectiveDistributionStatus(
+  status: string | null | undefined,
+  revokedAt: string | Date | null | undefined,
+  windowEnd: string | Date | null | undefined,
+  now = Date.now(),
+) {
+  if (revokedAt || (status ?? "").toUpperCase() === "REVOKED") return "REVOKED";
+  const normalized = (status ?? "").toUpperCase() || "PENDING";
+  if (
+    ["AUTHORIZED", "LIVE"].includes(normalized) &&
+    windowEnd &&
+    new Date(windowEnd instanceof Date ? windowEnd.getTime() : windowEnd).getTime() <= now
+  ) return "EXPIRED";
+  return normalized;
+}
+
 export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
