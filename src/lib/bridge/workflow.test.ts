@@ -129,7 +129,8 @@ async function fixture() {
       insert into bridge_asset_versions(id,title_id,asset_group,asset_type,version,s3_key,checksum_sha256,byte_size,processing_state,created_by)
         values('00000000-0000-4000-8000-000000000001','title-123','VIDEO','MASTER',1,'sealed/master',repeat('a',64),100,'PASSED','qc');
       update bridge_assets set asset_version_id='00000000-0000-4000-8000-000000000001' where id='master';
-      insert into bridge_profiles(user_id,internal_role,email_verified) values('legal','legal_reviewer',true);
+      insert into bridge_profiles(user_id,internal_role,email_verified) values
+        ('legal','legal_reviewer',true),('super-admin','super_admin',true);
       insert into bridge_title_legal_reviewer_assignments(title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role)
         values('title-123','legal','admin','Independent legal reviewer assignment','ACTIVE','LEGAL');
     `);
@@ -482,7 +483,7 @@ test("Legal Reviewer assignment must be active and title-specific", async () => 
   try {
     const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
-    await f.sql.query("update bridge_title_legal_reviewer_assignments set status='REVOKED'");
+    await f.sql.query("delete from bridge_title_legal_reviewer_assignments");
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, legal, {
         titleId: "title-123", stage: "LEGAL", decision: "APPROVE",
