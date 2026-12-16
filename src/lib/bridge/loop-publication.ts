@@ -64,7 +64,7 @@ function iso(v: string | Date | null) {
 }
 
 /** Pre-flight verification checking rights, assets, QC and operator authority */
-export async function verifyDistributionPreflight(
+export const verifyDistributionPreflight = createServerOnlyFn(async function verifyDistributionPreflight(
   sql: Sql,
   titleId: string,
   rightsRequest?: {
@@ -193,7 +193,7 @@ export async function verifyDistributionPreflight(
     rightsGrantId,
     commercialTerms,
   };
-}
+});
 
 export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -295,7 +295,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       loop_status: string | null;
       listed: boolean | null;
       published: boolean | null;
-      playback_path: string | null;
       qc_approved: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
@@ -307,7 +306,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
-             l.status as loop_status, l.listed, l.published, l.playback_path,
+             l.status as loop_status, l.listed, l.published,
              exists(
                select 1 from bridge_qc_cases q
                where q.title_id=b.id and q.status='PASSED'
@@ -357,14 +356,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           r.packaging_status === "COMPLETE" &&
           r.curation_status === "APPROVED" &&
           r.delivery_status === "READY";
-        const publicationWindowEnded = Boolean(
-          r.window_end && new Date(r.window_end).getTime() <= Date.now(),
-        );
-        const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
-        );
+        const publicationWindowEnded = policy.isWindowEnded(r.window_end);
+        const publicationWindowOpen = policy.isWindowOpen(r.window_start, r.window_end);
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
@@ -487,7 +480,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
       }>`select id,territories,languages,media,window_start,window_end,evidence
         from bridge_rights_grants
-        where id=${data.bridgeTitleId ? activeLicense.rights_grant_id : activeLicense.rights_grant_id}
+        where id=${activeLicense.rights_grant_id}
           and title_id=${data.bridgeTitleId} and status='VALID'
         for update`;
       if (!activeGrant?.window_start || !activeGrant.window_end) {
@@ -884,11 +877,10 @@ export const getLoopPublication = createServerFn({ method: "GET" })
         windowEnd: iso(r.window_end),
         approvedAt: iso(r.approved_at),
         revokedAt: iso(r.revoked_at),
-        commercialTerms: (r.metadata?.commercialTerms as CommercialTermsSummary) || null,
+        commercialSummary: (await loadLoopPublicationPolicy()).formatCommercialSummary(r.metadata?.commercialTerms),
         loopStatus: r.loop_status,
         listed: r.listed,
         published: r.published,
-        playbackPath: r.playback_path,
       },
     };
   });
