@@ -8,15 +8,15 @@ export const Route = createFileRoute("/submit-concept")({ component: SubmitConce
 
 function SubmitConcept() {
   return (
-    <RequireBridge allow="studio">
+    <RequireBridge allow="creator">
       {(actor) => (
         <BridgeShell actor={actor} title="Story / Concept submission">
           <main className="mx-auto max-w-3xl space-y-6">
             <header className="space-y-2">
-              <Link to="/studio" className="text-sm text-accent hover:underline">← Studio Home</Link>
+              <Link to="/creator" className="text-sm text-accent hover:underline">← Creator Home</Link>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Separate submission workflow</p>
               <h1 className="font-display text-3xl font-semibold">Story / Concept</h1>
-              <p className="text-sm text-muted">Submit a concept for internal curation. This workflow is separate from finished-film licensing and does not publish to Loop or buyers automatically.</p>
+              <p className="text-sm text-muted">Submit a story or concept for internal curation. This workflow is separate from finished-film licensing and never publishes to Crayons Loop or buyers automatically.</p>
             </header>
             {STORY_CONCEPT_ENABLED ? (
               <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -24,8 +24,8 @@ function SubmitConcept() {
               </section>
             ) : (
               <section className="rounded-2xl border border-dashed border-line p-5">
-                <p className="font-semibold">Coming soon</p>
-                <p className="mt-1 text-sm text-muted">Story / Concept submissions are not enabled in this environment. The workflow remains unavailable until its feature flag and release checks are complete.</p>
+                <p className="font-semibold">Not enabled in this environment</p>
+                <p className="mt-1 text-sm text-muted">The Story / Concept service is present, but its release flag is currently off. Contact Bridge support; do not resubmit this concept as a finished film.</p>
               </section>
             )}
           </main>
