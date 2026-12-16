@@ -31,6 +31,12 @@ async function requireStudioMember(userId: string) {
   if (!rows[0] || !["owner", "admin", "producer"].includes(rows[0].membership_role)) {
     throw new Error("Active Studio Owner, Admin or Producer membership required");
   }
+  if (rows[0].membership_role === "admin") {
+    const grants = await sql<{ permission_key: string }>`select permission_key from bridge_studio_admin_permissions
+      where organization_id = ${actor.organizationId}::uuid and user_id = ${actor.userId}
+        and permission_key = ${"studio.production.assign"} and revoked_at is null limit 1`;
+    if (!grants[0]) throw new Error("Studio Admin has not been granted production-task management permission by the Owner");
+  }
   return { ...actor, studioMembershipRole: rows[0].membership_role };
 }
 
