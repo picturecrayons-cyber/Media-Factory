@@ -44,6 +44,7 @@ describe("Hostinger incoming mail webhook", () => {
         from: "Producer <producer@example.com>",
         subject: "Production delivery enquiry",
         thread_id: "thr_123",
+        message_id: "msg_123",
         snippet: "A short message preview",
         timestamp: "2026-11-14T09:30:00Z",
       },
@@ -51,6 +52,7 @@ describe("Hostinger incoming mail webhook", () => {
 
     assert.deepEqual(result, {
       eventName: "message.received",
+      providerMessageId: "msg_123",
       mailbox,
       sender: "Producer <producer@example.com>",
       subject: "Production delivery enquiry",
@@ -93,6 +95,7 @@ describe("Hostinger incoming mail webhook", () => {
 
     assert.equal(result.subject.length, 998);
     assert.equal(result.preview?.length, 1500);
+    assert.equal(result.providerMessageId, null);
     assert.equal(result.threadId, null);
     assert.equal(result.messageReceivedAt, null);
   });
