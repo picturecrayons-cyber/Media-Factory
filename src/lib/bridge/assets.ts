@@ -5,10 +5,10 @@ import type { Sql } from "@/lib/db";
 import { ASSET_KINDS } from "./types";
 import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
-import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
+import type { OttIngestKind } from "./ott-ingest-spec";
 
 const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
 const loadNodeCrypto = createServerOnlyFn(() => import("node:crypto"));
@@ -88,6 +88,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
   });
 
 async function openUploadAsset(userId: string, assetId: string) {
+  const assetPolicy = await loadAssetPolicy();
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
   assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "asset.sign_upload");
@@ -105,7 +106,7 @@ async function openUploadAsset(userId: string, assetId: string) {
   const asset = rows[0];
   if (!asset) throw new Error("Asset not found");
   const title = await (await loadTitles()).loadTitle(asset.title_id);
-  if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
+  if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !assetPolicy.isUploadableStatus(title.status)) {
     throw new Error("Upload confirmation is closed for this title");
   }
   return asset;
@@ -186,7 +187,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     const asset = rows[0];
     if (!asset) throw new Error("Asset not found");
     const title = await (await loadTitles()).loadTitle(asset.title_id);
-    if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
+    if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !assetPolicy.isUploadableStatus(title.status)) {
       throw new Error("Upload confirmation is closed for this title");
     }
     if (asset.byte_size != null)
