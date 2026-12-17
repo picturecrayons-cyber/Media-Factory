@@ -144,7 +144,7 @@ async function signedFetch(opts: {
   method: "GET" | "HEAD" | "POST" | "DELETE";
   path: string;
   body?: unknown;
-  timeoutMs?: number;
+  timeoutMs?: number | null;
   headers?: Record<string, string>;
 }) {
   const url = new URL(opts.path, endpoint(opts.cfg.region));
@@ -166,7 +166,7 @@ async function signedFetch(opts: {
     method: opts.method,
     headers: safeHeaders,
     body,
-    signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
+    ...(opts.timeoutMs === null ? {} : { signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000) }),
   });
 }
 
@@ -444,7 +444,7 @@ export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind
  * The caller streams this response to an authorized client; no PAR URL or
  * object path is returned to the browser.
  */
-export async function fetchObjectResponse(key: string, bucket?: string, range?: string) {
+export async function fetchObjectResponse(key: string, bucket?: string, range?: string, timeoutMs: number | null = 120_000) {
   const cfg = config();
   const targetBucket = bucket?.trim() || cfg.bucket;
   const namespace = await resolveNamespace(cfg);
@@ -456,7 +456,7 @@ export async function fetchObjectResponse(key: string, bucket?: string, range?: 
     cfg,
     method: "GET",
     path,
-    timeoutMs: 120_000,
+    timeoutMs,
     headers: range ? { range } : undefined,
   });
 }
