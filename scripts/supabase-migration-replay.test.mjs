@@ -123,3 +123,18 @@ test("Preview-only Investor Access enquiry migration is locally replayed and ver
   assert.match(migrationSource, /'INVESTOR'/);
   assert.match(migrationSource, /'INVESTOR_ACCESS'/);
 });
+
+test("emergency HLS revocation is Super Admin-only, reasoned, transactional and audited", () => {
+  const actionSource = readFileSync(
+    new URL("../src/lib/bridge/dit-agent.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(actionSource, /export const revokeHlsPackage = createServerFn/);
+  assert.match(actionSource, /assertPermission\(actor, "loop\.revoke"\)/);
+  assert.match(actionSource, /actor\.internalRole !== "super_admin"/);
+  assert.match(actionSource, /reason: z\.string\(\)\.trim\(\)\.min\(12\)/);
+  assert.match(actionSource, /for update/);
+  assert.match(actionSource, /status = 'REVOKED', revoked_at = now\(\), revoked_by/);
+  assert.match(actionSource, /hls\.package_emergency_revoked/);
+  assert.match(actionSource, /'bridge_hls_package'/);
+});
