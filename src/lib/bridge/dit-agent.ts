@@ -713,9 +713,8 @@ export const requestHlsPackageResourceUpload = createServerFn({ method: "POST" }
     if (resource.status === "VERIFIED") return { alreadyUploaded: true as const, resourceId: data.resourceId };
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-      throw new Error("Distinct OCI Primary and Recovery buckets are required for HLS package uploads");
+    if (!primaryBucket) {
+      throw new Error("OCI Primary bucket is required for HLS package uploads");
     }
     const objectKey = "bridge-hls/" + actor.organizationId + "/" + pkg.title_id + "/" + data.packageId + "/PRIMARY/" + resource.relative_path;
     const signed = await signUpload({ key: objectKey, contentType: resource.content_type, expiresIn: 3600, bucket: primaryBucket });
@@ -753,36 +752,26 @@ export const verifyHlsPackageResource = createServerFn({ method: "POST" })
     if (resource.status === "VERIFIED") return { verified: true as const, alreadyVerified: true as const };
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
-    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket ||
-        resource.primary_bucket !== primaryBucket || !resource.primary_object_key) {
-      throw new Error("HLS Primary and Recovery vault configuration or upload evidence is incomplete");
+    if (!primaryBucket || resource.primary_bucket !== primaryBucket || !resource.primary_object_key) {
+      throw new Error("HLS Primary vault configuration or upload evidence is incomplete");
     }
     const primaryMeta = await verifyObject(resource.primary_object_key, resource.content_type, primaryBucket);
     if (primaryMeta.byteSize !== Number(resource.byte_size) || !primaryMeta.etag) {
       throw new Error("HLS Primary object size or ETag does not match its package manifest");
     }
     const primaryHash = await verifyObjectSha256(resource.primary_object_key, resource.sha256, Number(resource.byte_size), primaryBucket);
-    const recoveryKey = "bridge-hls/" + actor.organizationId + "/" + pkg.title_id + "/" + data.packageId + "/RECOVERY/" + resource.relative_path;
-    await sealVerifiedObject(resource.primary_object_key, recoveryKey, primaryMeta.etag, undefined, recoveryBucket);
-    const recoveryMeta = await verifyObject(recoveryKey, resource.content_type, recoveryBucket);
-    if (recoveryMeta.byteSize !== Number(resource.byte_size) || !recoveryMeta.etag) {
-      throw new Error("HLS Recovery object size does not match its package manifest");
-    }
-    const recoveryHash = await verifyObjectSha256(recoveryKey, resource.sha256, Number(resource.byte_size), recoveryBucket);
-    if (primaryHash.sha256 !== recoveryHash.sha256) throw new Error("HLS Primary and Recovery SHA-256 values differ");
-
     await sql.transaction(async (tx) => {
       await tx`
         update bridge_hls_package_resources
         set status = 'VERIFIED', primary_etag = ${primaryMeta.etag}, primary_verified_at = now(),
-            recovery_bucket = ${recoveryBucket}, recovery_object_key = ${recoveryKey},
-            recovery_etag = ${recoveryMeta.etag}, recovery_verified_at = now(), updated_at = now()
+            recovery_bucket = null, recovery_object_key = null,
+            recovery_etag = null, recovery_verified_at = null, updated_at = now()
         where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
       `;
-      await audit(tx, actor.userId, "hls.package_resource_verified", data.packageId, {
+      await audit(tx, actor.userId, "hls.package_resource_primary_verified", data.packageId, {
         resourceId: data.resourceId, relativePath: resource.relative_path,
-        primaryBucket, recoveryBucket, byteSize: primaryHash.byteSize, sha256: primaryHash.sha256,
+        primaryBucket, byteSize: primaryHash.byteSize, sha256: primaryHash.sha256,
+        recoveryStatus: "NOT_CONFIGURED",
       });
     });
     return { verified: true as const, alreadyVerified: false as const, resourceId: data.resourceId, byteSize: primaryHash.byteSize, sha256: primaryHash.sha256 };
@@ -801,7 +790,7 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
     const resources = await sql<{
       resource_id: string; resource_kind: "MANIFEST" | "SEGMENT"; relative_path: string;
       content_type: string; byte_size: number | string; sha256: string;
-      primary_bucket: string; primary_object_key: string; status: string;
+      primary_bucket: string | null; primary_object_key: string | null; status: string;
     }>`
       select resource_id, resource_kind, relative_path, content_type, byte_size, sha256,
         primary_bucket, primary_object_key, status
@@ -810,7 +799,7 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
       order by relative_path
     `;
     if (resources.length < 2 || resources.some((resource) => resource.status !== "VERIFIED")) {
-      throw new Error("Every HLS manifest and segment must be verified in Primary and Recovery before finalization");
+      throw new Error("Every HLS manifest and segment must be verified in OCI Primary before finalization");
     }
     const master = resources.find((resource) => resource.resource_id === "master" && resource.resource_kind === "MANIFEST");
     if (!master) throw new Error("HLS master manifest is missing");
