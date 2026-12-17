@@ -331,17 +331,33 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       revenue_share_percent: number; term_years: number;
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
-      rights_grant_id: string; territories: string[]; languages: string[];
+      rights_grant_id: string; territories: string[]; languages: string[]; evidence: Array<Record<string, unknown>>;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages
+      g.territories,g.languages,g.evidence
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
-    return { licenses: rows.map((row) => ({
-      ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
+    return { licenses: rows.map((row) => {
+      const terms = readCommercialTerms(row.evidence);
+      return { ...row,
+        commercialTerms: terms ? {
+          rightsOwnerSharePct: Number(terms.rightsOwnerSharePct),
+          bridgeSharePct: Number(terms.bridgeSharePct ?? 0),
+          distributorSharePct: Number(terms.distributorSharePct),
+          exploitationModel: terms.exploitationModel ?? "TVOD",
+          agreementVersion: terms.agreementVersion ?? row.agreement_version,
+        } : {
+          rightsOwnerSharePct: Number(row.revenue_share_percent),
+          bridgeSharePct: 0,
+          distributorSharePct: Math.max(0,100-Number(row.revenue_share_percent)),
+          exploitationModel: "TVOD",
+          agreementVersion: row.agreement_version,
+        },
+        effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
       owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
-    })) };
+      };
+    }) };
   });
 
 export const listOwnTitleNotifications = createServerFn({ method: "GET" })
