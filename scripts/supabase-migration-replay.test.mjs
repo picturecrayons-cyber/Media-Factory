@@ -88,7 +88,7 @@ test("Loop licence approval requires independent Legal evidence acceptance befor
 
 
 test("HLS registry candidate migration is replayed locally with server-only RLS and immutability checks", () => {
-  const migrationName = "20261216100000_bridge_loop_hls_package_resource_registry.sql";
+  const migrationName = "20261217100000_bridge_loop_hls_package_resource_registry.sql";
   const migrationSource = readFileSync(
     new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
     "utf8",
