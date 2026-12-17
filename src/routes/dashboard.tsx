@@ -107,7 +107,7 @@ function DashboardBody() {
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
-      <section aria-labelledby="attention-title" className="rounded-sm border border-line" data-dashboard-section="attention">
+      <section aria-labelledby="attention-title" className="rounded-sm border border-line scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4">
           <h2 id="attention-title" className="font-display text-xl font-semibold">Needs attention</h2>
           <p className="text-sm font-semibold">{titlesQ.isPending || titlesQ.isError ? "—" : `${actionItems.length} pending`}</p>
