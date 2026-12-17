@@ -4,6 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
 import { rewriteBridgeHlsPlaylist } from "./hls-package";
@@ -104,6 +105,10 @@ const hlsResourceActionInput = z.object({
   resourceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
 });
 const hlsPackageActionInput = z.object({ packageId: z.string().uuid() });
+const revokeHlsPackageInput = z.object({
+  packageId: z.string().uuid(),
+  reason: z.string().trim().min(12).max(1000),
+});
 
 
 type DitRoleRow = { membership_role: string };
@@ -843,4 +848,70 @@ export const finalizeHlsPackage = createServerFn({ method: "POST" })
       });
     });
     return { packageId: data.packageId, status: "READY" as const, resourceCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
+  });
+
+
+/**
+ * Emergency stop for a published HLS package. Only a verified Super Admin
+ * with the explicit loop.revoke permission may invoke this action.
+ * The database trigger enforces the one-way READY -> REVOKED transition.
+ */
+export const revokeHlsPackage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(revokeHlsPackageInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.revoke");
+    if (actor.internalRole !== "super_admin") {
+      throw new Error("Super Admin access is required for emergency HLS revocation");
+    }
+
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const packages = await tx<{
+        id: string;
+        title_id: string;
+        status: string;
+        package_version: number;
+      }>`
+        select id, title_id, status, package_version
+        from bridge_hls_packages
+        where id = ${data.packageId}::uuid
+        for update
+      `;
+      const pkg = packages[0];
+      if (!pkg) throw new Error("HLS package was not found");
+      if (pkg.status === "REVOKED") {
+        return { packageId: pkg.id, status: "REVOKED" as const, alreadyRevoked: true as const };
+      }
+      if (pkg.status !== "READY") {
+        throw new Error("Only a READY HLS package can be emergency-revoked");
+      }
+
+      const revoked = await tx<{ id: string }>`
+        update bridge_hls_packages
+        set status = 'REVOKED', revoked_at = now(), revoked_by = ${actor.userId},
+            revocation_reason = ${data.reason}
+        where id = ${data.packageId}::uuid and status = 'READY'
+        returning id
+      `;
+      if (!revoked[0]) throw new Error("HLS package state changed; revocation was not applied");
+
+      await tx`
+        insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (
+          ${actor.userId}, 'hls.package_emergency_revoked', 'bridge_hls_package',
+          ${data.packageId},
+          ${JSON.stringify({
+            titleId: pkg.title_id,
+            packageVersion: pkg.package_version,
+            reason: data.reason,
+            previousStatus: "READY",
+            newStatus: "REVOKED",
+          })}::jsonb
+        )
+      `;
+      return { packageId: pkg.id, status: "REVOKED" as const, alreadyRevoked: false as const };
+    });
   });
