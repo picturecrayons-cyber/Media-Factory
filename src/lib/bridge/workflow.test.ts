@@ -424,3 +424,12 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
     await f.db.close();
   }
 });
+
+
+test("three-party agreement allocation is valid only when the signed shares total 100 percent", () => {
+  const threeParty = { ...license, rightsOwnerSharePct: 70, bridgeSharePct: 10, distributorSharePct: 20 };
+  assert.equal(policy.loopLicenseInput.safeParse(threeParty).success, true);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...threeParty, bridgeSharePct: 15 }).success, false);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...threeParty, bridgeSharePct: -1 }).success, false);
+  assert.equal(policy.loopLicenseInput.safeParse({ ...license, rightsOwnerSharePct: 80, distributorSharePct: 20 }).success, true);
+});
