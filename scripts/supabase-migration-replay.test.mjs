@@ -100,7 +100,7 @@ test("HLS registry candidate migration is replayed locally with server-only RLS 
   assert.match(migrationSource, /bridge_guard_hls_package_immutability/);
   assert.match(migrationSource, /bridge_guard_hls_resource_immutability/);
   assert.match(migrationSource, /revoked_at timestamptz/);
-  assert.match(migrationSource, /revoked_by text references public\\.bridge_profiles\\(user_id\\)/);
+  assert.ok(migrationSource.includes("revoked_by text references public.bridge_profiles(user_id)"));
   assert.match(migrationSource, /revocation_reason text/);
   assert.match(migrationSource, /READY HLS packages permit only an audited READY to REVOKED transition/);
   assert.match(migrationSource, /new\\.revoked_by is null/);
