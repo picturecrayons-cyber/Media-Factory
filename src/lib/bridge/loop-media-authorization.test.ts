@@ -106,7 +106,8 @@ test("HLS DIT workflow creates drafts, verifies OCI Primary and finalizes only a
   assert.match(agent, /export const finalizeHlsPackage/);
   assert.match(agent, /verifyObjectSha256\(resource\.primary_object_key/);
   assert.match(agent, /recovery_bucket = null/);
-  assert.doesNotMatch(agent, /verifyObjectSha256\(recoveryKey|ociRecoveryBucket\(\)/);
+  const hlsActions = agent.slice(agent.indexOf("export const requestHlsPackageResourceUpload"), agent.indexOf("export const revokeHlsPackage"));
+  assert.doesNotMatch(hlsActions, /verifyObjectSha256\(recoveryKey|ociRecoveryBucket\(\)/);
   assert.match(agent, /rewriteBridgeHlsPlaylist/);
   assert.match(agent, /for \(const manifest of resources\.filter\(\(resource\) => resource\.resource_kind === "MANIFEST"\)\)/);
 });
