@@ -5,7 +5,7 @@
 - Snapshot date: 2026-12-14.
 - Production migration ledger: **106** entries.
 - Active historical Production migration SQL files: **106**.
-- HLS candidate migrations validated by PR #1248: **2**; kept outside the historical Production ledger replay.
+- HLS candidate migrations validated by PR #1248: **3**; kept outside the historical Production ledger replay.
 - Preview-only migration excluded from the Production replay: **1**.
 - The replay runner verifies all 106 historical source files against this manifest before applying anything in its disposable local Supabase stack.
 - This evidence inventory does not authorize a Production migration, merge, deployment, rights approval, or title publication.
