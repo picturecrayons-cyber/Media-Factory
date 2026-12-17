@@ -78,14 +78,14 @@ test("OCI integrity requires a real verified primary and recovery read-back for 
   assert.match(route, /verifyObject\(\s*asset\.recovery_object_key!?,\s*asset\.content_type,\s*asset\.recovery_bucket!?,?\s*\)/);
 });
 
-test("HLS media role requires a READY versioned package and live Primary/Recovery object evidence", () => {
+test("HLS media role requires a READY versioned package and live OCI Primary evidence only", () => {
   assert.match(route, /input\.role === "HLS"/);
   assert.match(route, /bridge_hls_package_resources/);
   assert.match(route, /bridge_hls_packages/);
   assert.match(route, /p\.status = 'READY'/);
-  assert.match(route, /resource\.recovery_bucket !== recoveryBucket/);
+  assert.match(route, /resource\.primary_bucket !== primaryBucket/);
   assert.match(route, /verifyObject\(resource\.primary_object_key/);
-  assert.match(route, /verifyObject\(resource\.recovery_object_key/);
+  assert.doesNotMatch(route.slice(route.indexOf('if (input.role === "HLS")'), route.indexOf("type AssetRow")), /ociRecoveryBucket\(\)|resource\.recovery_object_key|recoveryBucket/);
   assert.match(route, /rewriteBridgeHlsPlaylist/);
   assert.match(hlsMigration, /create table if not exists public\.bridge_hls_packages/i);
   assert.match(hlsMigration, /create table if not exists public\.bridge_hls_package_resources/i);
