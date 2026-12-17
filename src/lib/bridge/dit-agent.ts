@@ -728,7 +728,7 @@ export const requestHlsPackageResourceUpload = createServerFn({ method: "POST" }
     return { alreadyUploaded: false as const, resourceId: data.resourceId, upload: signed };
   });
 
-/** Read back each HLS object from OCI Primary, copy to isolated Recovery and verify SHA-256 in both vaults. */
+/** Verify each HLS object directly from OCI Primary using object metadata and SHA-256 read-back. */
 export const verifyHlsPackageResource = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(hlsResourceActionInput)
