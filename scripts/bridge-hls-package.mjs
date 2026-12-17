@@ -151,7 +151,7 @@ export async function packageMasterToHls({ source, outputDir, ffmpeg = "ffmpeg",
     "-hls_flags", "independent_segments",
     join(output, "master.m3u8"),
   ];
-  await run(ffmpeg, args);
+  try { await run(ffmpeg, args); } catch (error) { await rm(output, { recursive: true, force: true }); throw error; }
   const playlist = await readFile(join(output, "master.m3u8"), "utf8");
   if (!playlist.startsWith("#EXTM3U") || !playlist.includes('#EXT-X-MAP:URI="init.mp4"')) {
     throw new Error("FFmpeg output did not produce the expected fMP4 VOD playlist");
