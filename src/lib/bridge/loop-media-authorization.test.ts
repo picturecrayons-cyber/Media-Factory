@@ -109,3 +109,37 @@ test("HLS DIT workflow creates drafts, verifies both OCI vaults and finalizes on
   assert.match(agent, /rewriteBridgeHlsPlaylist/);
   assert.match(agent, /for \(const manifest of resources\.filter\(\(resource\) => resource\.resource_kind === "MANIFEST"\)\)/);
 });
+
+
+test("active publication window and title lifecycle are required for every media role", () => {
+  const roles: LoopMediaRole[] = ["POSTER", "TRAILER", "MASTER", "HLS"];
+  const active = {
+    authorization_status: "AUTHORIZED",
+    title_status: "LICENSED",
+    revoked_at: null,
+    approved_at: "2026-12-01T00:00:00.000Z",
+    window_start: "2026-12-01T00:00:00.000Z",
+    window_end: "2027-12-01T00:00:00.000Z",
+  };
+  const now = Date.parse("2026-12-17T00:00:00.000Z");
+  for (const role of roles) {
+    assert.equal(isLoopMediaRoleAuthorized(active, role, now), true);
+    assert.equal(isLoopMediaRoleAuthorized({ ...active, authorization_status: "HOLD" }, role, now), false);
+    assert.equal(isLoopMediaRoleAuthorized({ ...active, title_status: "PREPARING" }, role, now), false);
+    assert.equal(isLoopMediaRoleAuthorized({ ...active, approved_at: null }, role, now), false);
+    assert.equal(isLoopMediaRoleAuthorized({ ...active, window_start: "2026-12-18T00:00:00.000Z" }, role, now), false);
+    assert.equal(isLoopMediaRoleAuthorized({ ...active, window_end: "2026-12-16T00:00:00.000Z" }, role, now), false);
+    assert.equal(isLoopMediaRoleAuthorized({ ...active, window_start: "not-a-date" }, role, now), false);
+  }
+});
+
+test("HLS requires a verified Loop-to-Bridge identity link and an active rental before resource lookup", () => {
+  const identityGate = route.indexOf("bridge_loop_identity_links");
+  const rentalGate = route.indexOf("loop_user_tvod_entitlements");
+  const hlsResourceLookup = route.indexOf("bridge_hls_package_resources");
+  assert.ok(identityGate >= 0 && rentalGate > identityGate && hlsResourceLookup > rentalGate);
+  assert.match(route, /auth_user_id = \$\{input\.userId\}::uuid and verified_at is not null/);
+  assert.match(route, /access_type = 'RENTAL'/);
+  assert.match(route, /status = 'ACTIVE'/);
+  assert.match(route, /expires_at > now\(\)/);
+});
