@@ -36,16 +36,27 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
 
   useEffect(() => {
     let active = true;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     setUrl(null);
     setFailed(false);
     if (!poster) return () => { active = false; };
-    void requestAssetDownload({ data: { assetId: poster.id } })
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error("Poster preview request timed out")), 12_000);
+    });
+    void Promise.race([
+      requestAssetDownload({ data: { assetId: poster.id } }),
+      timeoutPromise,
+    ])
       .then((signed) => {
         if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
         else if (active) setFailed(true);
       })
-      .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+      .catch(() => { if (active) setFailed(true); })
+      .finally(() => { if (timeout) clearTimeout(timeout); });
+    return () => {
+      active = false;
+      if (timeout) clearTimeout(timeout);
+    };
   }, [poster?.id]);
 
   return (
@@ -59,7 +70,7 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
         />
       ) : (
         <div className="grid h-full place-items-center px-4 text-center text-xs text-muted">
-          {poster && !failed ? "Loading poster preview…" : poster ? "Poster preview unavailable" : "Add vertical poster"}
+          {poster && !failed ? "Loading poster preview…" : poster ? "Poster preview unavailable" : "Artwork not uploaded"}
         </div>
       )}
     </div>
