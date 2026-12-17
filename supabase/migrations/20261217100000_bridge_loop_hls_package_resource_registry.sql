@@ -12,6 +12,9 @@ create table if not exists public.bridge_hls_packages (
   ready_by text references public.bridge_profiles(user_id) on delete restrict,
   created_at timestamptz not null default now(),
   ready_at timestamptz,
+  revoked_at timestamptz,
+  revoked_by text references public.bridge_profiles(user_id) on delete restrict,
+  revocation_reason text,
   constraint bridge_hls_package_version_check check (package_version > 0),
   constraint bridge_hls_package_status_check check (status in ('DRAFT','READY','REVOKED')),
   constraint bridge_hls_package_manifest_check check (
@@ -20,6 +23,9 @@ create table if not exists public.bridge_hls_packages (
   constraint bridge_hls_package_totals_check check (resource_count >= 0 and total_bytes >= 0),
   constraint bridge_hls_package_ready_check check (
     status <> 'READY' or (ready_at is not null and ready_by is not null and manifest_sha256 is not null and resource_count > 0)
+  ),
+  constraint bridge_hls_package_revoked_check check (
+    status <> 'REVOKED' or (revoked_at is not null and revoked_by is not null and length(trim(revocation_reason)) > 0)
   ),
   constraint bridge_hls_package_title_version_key unique (title_id, package_version),
   constraint bridge_hls_package_id_title_key unique (id, title_id)
@@ -195,8 +201,40 @@ begin
     end if;
     return old;
   end if;
-  if old.status in ('READY', 'REVOKED') then
-    raise exception 'READY or REVOKED HLS packages are immutable; create a new package version';
+
+  if old.status = 'REVOKED' then
+    raise exception 'REVOKED HLS packages are immutable';
+  end if;
+
+  if old.status = 'READY' then
+    -- The only permitted READY-package update is an auditable one-way revocation.
+    -- All package identity, manifest, totals and readiness evidence stay unchanged.
+    if new.status <> 'REVOKED'
+       or new.id is distinct from old.id
+       or new.title_id is distinct from old.title_id
+       or new.package_version is distinct from old.package_version
+       or new.manifest_sha256 is distinct from old.manifest_sha256
+       or new.resource_count is distinct from old.resource_count
+       or new.total_bytes is distinct from old.total_bytes
+       or new.created_by is distinct from old.created_by
+       or new.ready_by is distinct from old.ready_by
+       or new.created_at is distinct from old.created_at
+       or new.ready_at is distinct from old.ready_at
+       or new.revoked_at is null
+       or new.revoked_by is null
+       or new.revocation_reason is null
+       or length(trim(new.revocation_reason)) = 0 then
+      raise exception 'READY HLS packages permit only an audited READY to REVOKED transition';
+    end if;
+    return new;
+  end if;
+
+  if old.status <> 'DRAFT' then
+    raise exception 'Only DRAFT HLS packages can be edited';
+  end if;
+
+  if new.status = 'REVOKED' then
+    raise exception 'A DRAFT HLS package cannot be revoked';
   end if;
   return new;
 end;
