@@ -144,7 +144,6 @@ async function inventoryBucket(targetBucket) {
 }
 
 const primaryInventory = await inventoryBucket(bucket);
-const recoveryInventory = await inventoryBucket(recoveryBucket);
 
 const report = {
   reportType: "READ_ONLY_OCI_OBJECT_INVENTORY",
@@ -152,8 +151,7 @@ const report = {
   provider: "oracle-cloud-infrastructure-object-storage",
   region,
   primary: primaryInventory,
-  recovery: recoveryInventory,
-  complete: primaryInventory.complete && recoveryInventory.complete,
+  complete: primaryInventory.complete,
   costAssessment: {
     status: "NOT_AVAILABLE_FROM_OBJECT_LISTING",
     note: "Object inventory does not establish billed storage, request, retrieval, replication, or egress charges. No prices or savings are estimated.",
