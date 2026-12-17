@@ -52,7 +52,7 @@ if (
 
 const CANDIDATE_MIGRATIONS = new Set([
   "20261213090000_bridge_independent_legal_super_admin_approval.sql",
-  "20261216100000_bridge_loop_hls_package_resource_registry.sql",
+  "20261217100000_bridge_loop_hls_package_resource_registry.sql",
 ]);
 const PREVIEW_ONLY_MIGRATION =
   "20261214133000_bridge_business_enquiries_service_availability.sql";
