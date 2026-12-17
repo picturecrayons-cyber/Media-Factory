@@ -379,7 +379,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       window_start: string | Date | null;
       window_end: string | Date | null;
       reviewed_at: string | Date;
-      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
+      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; bridgeSharePct?: number; distributorSharePct: number } }>;
     }>`
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
@@ -399,20 +399,26 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           ? candidates[0].evidence?.find((entry) => entry.commercialTerms)?.commercialTerms
           : null;
         const ownerShare = terms?.rightsOwnerSharePct;
+        const bridgeShare = terms?.bridgeSharePct ?? 0;
         const loopShare = terms?.distributorSharePct;
         const validSplit =
           typeof ownerShare === "number" &&
           typeof loopShare === "number" &&
           Number.isInteger(ownerShare) &&
+          Number.isInteger(bridgeShare) &&
           Number.isInteger(loopShare) &&
-          ownerShare >= 0 &&
-          loopShare >= 0 &&
-          ownerShare + loopShare === 100;
+          ownerShare >= 0 && bridgeShare >= 0 && loopShare >= 0 &&
+          ownerShare + bridgeShare + loopShare === 100;
         return {
           ...receipt,
+          allocationModel: validSplit ? (terms?.bridgeSharePct === undefined ? "LEGACY_TWO_PARTY" : "THREE_PARTY") : "UNVERIFIED",
           grossProducerSharePaise:
             receipt.amountPaise !== null && validSplit
               ? producerSharePaise(receipt.amountPaise, ownerShare)
+              : null,
+          grossBridgeSharePaise:
+            receipt.amountPaise !== null && validSplit
+              ? producerSharePaise(receipt.amountPaise, bridgeShare)
               : null,
           grossLoopCommissionPaise:
             receipt.amountPaise !== null && validSplit
