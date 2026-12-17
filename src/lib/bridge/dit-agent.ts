@@ -4,8 +4,10 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
+import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+import { rewriteBridgeHlsPlaylist } from "./hls-package";
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -55,6 +57,59 @@ const signoffInput = z.object({
   originalFilenamesPreserved: z.literal(true),
   cameraCardRetained: z.literal(true),
 });
+
+const hlsPackageResourceInput = z.object({
+  resourceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+  resourceKind: z.enum(["MANIFEST", "SEGMENT"]),
+  relativePath: z.string().trim().min(1).max(1024),
+  contentType: z.enum([
+    "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl",
+    "video/mp2t", "video/mp4", "application/octet-stream",
+  ]),
+  byteSize: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  sha256: z.string().regex(/^[a-fA-F0-9]{64}$/),
+  isEntrypoint: z.boolean().optional().default(false),
+});
+const createHlsPackageInput = z.object({
+  titleId: z.string().min(8).max(160),
+  resources: z.array(hlsPackageResourceInput).min(2).max(5000),
+}).superRefine((data, ctx) => {
+  const entrypoints = data.resources.filter((resource) => resource.isEntrypoint);
+  if (entrypoints.length !== 1 || entrypoints[0]?.resourceId !== "master" || entrypoints[0]?.resourceKind !== "MANIFEST") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Exactly one master HLS manifest entrypoint is required", path: ["resources"] });
+  }
+  const ids = new Set<string>();
+  const paths = new Set<string>();
+  for (const [index, resource] of data.resources.entries()) {
+    if (resource.relativePath.startsWith("/") || resource.relativePath.includes("\\") ||
+        resource.relativePath.includes("?") || resource.relativePath.includes("#") ||
+        resource.relativePath.split("/").some((part) => !part || part === "." || part === "..")) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "HLS resource paths must be package-relative and cannot traverse folders", path: ["resources", index, "relativePath"] });
+    }
+    if (ids.has(resource.resourceId) || paths.has(resource.relativePath)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "HLS resource IDs and package paths must be unique", path: ["resources", index] });
+    }
+    ids.add(resource.resourceId);
+    paths.add(resource.relativePath);
+    const manifestType = ["application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl"].includes(resource.contentType);
+    if ((resource.resourceKind === "MANIFEST") !== manifestType) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Manifest and segment content types must match the resource kind", path: ["resources", index, "contentType"] });
+    }
+    if (resource.isEntrypoint !== (resource.resourceId === "master")) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "The reserved master ID is only valid for the entrypoint manifest", path: ["resources", index, "resourceId"] });
+    }
+  }
+});
+const hlsResourceActionInput = z.object({
+  packageId: z.string().uuid(),
+  resourceId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+});
+const hlsPackageActionInput = z.object({ packageId: z.string().uuid() });
+const revokeHlsPackageInput = z.object({
+  packageId: z.string().uuid(),
+  reason: z.string().trim().min(12).max(1000),
+});
+
 
 type DitRoleRow = { membership_role: string };
 type SessionRow = {
@@ -570,4 +625,282 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
       });
     });
     return { sessionId: data.sessionId, status: "SIGNED_OFF" as const };
+  });
+
+
+async function requireHlsPackage(sql: Awaited<ReturnType<typeof getSql>>, packageId: string, organizationId: string) {
+  const rows = await sql<{ id: string; title_id: string; package_version: number; status: string }>`
+    select p.id, p.title_id, p.package_version, p.status
+    from bridge_hls_packages p
+    where p.id = ${packageId}::uuid
+    limit 1
+  `;
+  if (!rows[0]) throw new Error("HLS package was not found");
+  await requireStudioTitle(sql, rows[0].title_id, organizationId);
+  return rows[0];
+}
+
+/** Register a versioned HLS package manifest; no OCI object is served until every file is verified in both vaults. */
+export const createHlsPackageDraft = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(createHlsPackageInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const title = await requireStudioTitle(sql, data.titleId, actor.organizationId!);
+    const files = normalizeDitFiles(data.resources.map((resource) => ({
+      relativePath: resource.relativePath,
+      byteSize: resource.byteSize,
+      sha256: resource.sha256.toLowerCase(),
+    })));
+    const packageDigest = ditManifestDigest(files);
+    const packageTotals = ditManifestTotals(files);
+    const packageId = randomUUID();
+    let packageVersion = 1;
+
+    await sql.transaction(async (tx) => {
+      await tx`select id from bridge_titles where id = ${title.id} for update`;
+      const versions = await tx<{ next_version: number }>`
+        select (coalesce(max(package_version), 0) + 1)::int as next_version
+        from bridge_hls_packages where title_id = ${title.id}
+      `;
+      packageVersion = Number(versions[0]?.next_version ?? 1);
+      await tx`
+        insert into bridge_hls_packages (id, title_id, package_version, status, created_by)
+        values (${packageId}::uuid, ${title.id}, ${packageVersion}, 'DRAFT', ${actor.userId})
+      `;
+      await tx`
+        insert into bridge_hls_package_resources (
+          package_id, title_id, resource_id, resource_kind, relative_path, content_type,
+          byte_size, sha256, status, is_entrypoint, created_by
+        )
+        select ${packageId}::uuid, ${title.id}, r.resource_id, r.resource_kind, r.relative_path,
+          r.content_type, r.byte_size, lower(r.sha256), 'UPLOAD_PENDING', r.is_entrypoint, ${actor.userId}
+        from jsonb_to_recordset(${JSON.stringify(data.resources)}::jsonb) as r(
+          resource_id text, resource_kind text, relative_path text, content_type text,
+          byte_size bigint, sha256 text, is_entrypoint boolean
+        )
+      `;
+      await audit(tx, actor.userId, "hls.package_draft_created", packageId, {
+        titleId: title.id, packageVersion, resourceCount: packageTotals.fileCount,
+        totalBytes: packageTotals.totalBytes, manifestSha256: packageDigest,
+      });
+    });
+    return { packageId, packageVersion, resourceCount: packageTotals.fileCount, totalBytes: packageTotals.totalBytes };
+  });
+
+/** Issue a short-lived upload URL for one HLS package resource in the OCI Primary Vault. */
+export const requestHlsPackageResourceUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(hlsResourceActionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const pkg = await requireHlsPackage(sql, data.packageId, actor.organizationId!);
+    if (pkg.status !== "DRAFT") throw new Error("Only a draft HLS package can accept uploads");
+    const rows = await sql<{
+      relative_path: string; content_type: string; status: string;
+    }>`
+      select relative_path, content_type, status
+      from bridge_hls_package_resources
+      where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
+      limit 1
+    `;
+    const resource = rows[0];
+    if (!resource) throw new Error("HLS package resource was not found");
+    if (resource.status === "VERIFIED") return { alreadyUploaded: true as const, resourceId: data.resourceId };
+    const { bridgeEnv, signUpload } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    if (!primaryBucket) {
+      throw new Error("OCI Primary bucket is required for HLS package uploads");
+    }
+    const objectKey = "bridge-hls/" + actor.organizationId + "/" + pkg.title_id + "/" + data.packageId + "/PRIMARY/" + resource.relative_path;
+    const signed = await signUpload({ key: objectKey, contentType: resource.content_type, expiresIn: 3600, bucket: primaryBucket });
+    await sql`
+      update bridge_hls_package_resources
+      set status = 'UPLOAD_PENDING', primary_bucket = ${primaryBucket}, primary_object_key = ${objectKey},
+          primary_etag = null, primary_verified_at = null, recovery_bucket = null,
+          recovery_object_key = null, recovery_etag = null, recovery_verified_at = null, updated_at = now()
+      where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
+    `;
+    return { alreadyUploaded: false as const, resourceId: data.resourceId, upload: signed };
+  });
+
+/** Verify each HLS object directly from OCI Primary using object metadata and SHA-256 read-back. */
+export const verifyHlsPackageResource = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(hlsResourceActionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const pkg = await requireHlsPackage(sql, data.packageId, actor.organizationId!);
+    if (pkg.status !== "DRAFT") throw new Error("Only a draft HLS package can be verified");
+    const rows = await sql<{
+      relative_path: string; content_type: string; byte_size: number | string; sha256: string;
+      primary_bucket: string | null; primary_object_key: string | null; status: string;
+    }>`
+      select relative_path, content_type, byte_size, sha256, primary_bucket, primary_object_key, status
+      from bridge_hls_package_resources
+      where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
+      limit 1
+    `;
+    const resource = rows[0];
+    if (!resource) throw new Error("HLS package resource was not found");
+    if (resource.status === "VERIFIED") return { verified: true as const, alreadyVerified: true as const };
+    const { bridgeEnv, verifyObject, verifyObjectSha256 } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    if (!primaryBucket || resource.primary_bucket !== primaryBucket || !resource.primary_object_key) {
+      throw new Error("HLS Primary vault configuration or upload evidence is incomplete");
+    }
+    const primaryMeta = await verifyObject(resource.primary_object_key, resource.content_type, primaryBucket);
+    if (primaryMeta.byteSize !== Number(resource.byte_size) || !primaryMeta.etag) {
+      throw new Error("HLS Primary object size or ETag does not match its package manifest");
+    }
+    const primaryHash = await verifyObjectSha256(resource.primary_object_key, resource.sha256, Number(resource.byte_size), primaryBucket);
+    await sql.transaction(async (tx) => {
+      await tx`
+        update bridge_hls_package_resources
+        set status = 'VERIFIED', primary_etag = ${primaryMeta.etag}, primary_verified_at = now(),
+            recovery_bucket = null, recovery_object_key = null,
+            recovery_etag = null, recovery_verified_at = null, updated_at = now()
+        where package_id = ${data.packageId}::uuid and resource_id = ${data.resourceId}
+      `;
+      await audit(tx, actor.userId, "hls.package_resource_primary_verified", data.packageId, {
+        resourceId: data.resourceId, relativePath: resource.relative_path,
+        primaryBucket, byteSize: primaryHash.byteSize, sha256: primaryHash.sha256,
+        recoveryStatus: "NOT_CONFIGURED",
+      });
+    });
+    return { verified: true as const, alreadyVerified: false as const, resourceId: data.resourceId, byteSize: primaryHash.byteSize, sha256: primaryHash.sha256 };
+  });
+
+/** Validate the complete HLS playlist/resource graph before marking the package READY. */
+export const finalizeHlsPackage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(hlsPackageActionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireDitOperator(context.userId);
+    const sql = await getSql();
+    const pkg = await requireHlsPackage(sql, data.packageId, actor.organizationId!);
+    if (pkg.status !== "DRAFT") throw new Error("Only a draft HLS package can be finalized");
+    const resources = await sql<{
+      resource_id: string; resource_kind: "MANIFEST" | "SEGMENT"; relative_path: string;
+      content_type: string; byte_size: number | string; sha256: string;
+      primary_bucket: string | null; primary_object_key: string | null; status: string;
+    }>`
+      select resource_id, resource_kind, relative_path, content_type, byte_size, sha256,
+        primary_bucket, primary_object_key, status
+      from bridge_hls_package_resources
+      where package_id = ${data.packageId}::uuid
+      order by relative_path
+    `;
+    if (resources.length < 2 || resources.some((resource) => resource.status !== "VERIFIED")) {
+      throw new Error("Every HLS manifest and segment must be verified in OCI Primary before finalization");
+    }
+    const master = resources.find((resource) => resource.resource_id === "master" && resource.resource_kind === "MANIFEST");
+    if (!master) throw new Error("HLS master manifest is missing");
+    const { fetchObjectResponse } = await loadDitOciStorage();
+    const registeredResources = resources.filter((resource) => resource.resource_id !== "master").map((resource) => ({
+      resourceId: resource.resource_id, relativePath: resource.relative_path, resourceKind: resource.resource_kind,
+    }));
+    for (const manifest of resources.filter((resource) => resource.resource_kind === "MANIFEST")) {
+      if (!manifest.primary_object_key || !manifest.primary_bucket) {
+        throw new Error("A verified HLS manifest is missing its Primary Vault object mapping");
+      }
+      const response = await fetchObjectResponse(manifest.primary_object_key, manifest.primary_bucket);
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error("An HLS manifest could not be read from OCI Primary: " + manifest.relative_path);
+      }
+      const playlist = await response.text();
+      rewriteBridgeHlsPlaylist(playlist, manifest.relative_path, registeredResources.filter((resource) => resource.resourceId !== manifest.resource_id));
+    }
+    const files = normalizeDitFiles(resources.map((resource) => ({
+      relativePath: resource.relative_path, byteSize: Number(resource.byte_size), sha256: resource.sha256,
+    })));
+    const digest = ditManifestDigest(files);
+    const totals = ditManifestTotals(files);
+    await sql.transaction(async (tx) => {
+      await tx`
+        update bridge_hls_packages
+        set status = 'READY', manifest_sha256 = ${digest}, resource_count = ${totals.fileCount},
+            total_bytes = ${totals.totalBytes}, ready_by = ${actor.userId}, ready_at = now()
+        where id = ${data.packageId}::uuid and status = 'DRAFT'
+      `;
+      await audit(tx, actor.userId, "hls.package_ready", data.packageId, {
+        titleId: pkg.title_id, packageVersion: pkg.package_version,
+        resourceCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest,
+      });
+    });
+    return { packageId: data.packageId, status: "READY" as const, resourceCount: totals.fileCount, totalBytes: totals.totalBytes, manifestSha256: digest };
+  });
+
+
+/**
+ * Emergency stop for a published HLS package. Only a verified Super Admin
+ * with the explicit loop.revoke permission may invoke this action.
+ * The database trigger enforces the one-way READY -> REVOKED transition.
+ */
+export const revokeHlsPackage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(revokeHlsPackageInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.revoke");
+    if (actor.internalRole !== "super_admin") {
+      throw new Error("Super Admin access is required for emergency HLS revocation");
+    }
+
+    const sql = await getSql();
+    return await sql.transaction(async (tx) => {
+      const packages = await tx<{
+        id: string;
+        title_id: string;
+        status: string;
+        package_version: number;
+      }>`
+        select id, title_id, status, package_version
+        from bridge_hls_packages
+        where id = ${data.packageId}::uuid
+        for update
+      `;
+      const pkg = packages[0];
+      if (!pkg) throw new Error("HLS package was not found");
+      if (pkg.status === "REVOKED") {
+        return { packageId: pkg.id, status: "REVOKED" as const, alreadyRevoked: true as const };
+      }
+      if (pkg.status !== "READY") {
+        throw new Error("Only a READY HLS package can be emergency-revoked");
+      }
+
+      const revoked = await tx<{ id: string }>`
+        update bridge_hls_packages
+        set status = 'REVOKED', revoked_at = now(), revoked_by = ${actor.userId},
+            revocation_reason = ${data.reason}
+        where id = ${data.packageId}::uuid and status = 'READY'
+        returning id
+      `;
+      if (!revoked[0]) throw new Error("HLS package state changed; revocation was not applied");
+
+      await tx`
+        insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (
+          ${actor.userId}, 'hls.package_emergency_revoked', 'bridge_hls_package',
+          ${data.packageId},
+          ${JSON.stringify({
+            titleId: pkg.title_id,
+            packageVersion: pkg.package_version,
+            reason: data.reason,
+            previousStatus: "READY",
+            newStatus: "REVOKED",
+          })}::jsonb
+        )
+      `;
+      return { packageId: pkg.id, status: "REVOKED" as const, alreadyRevoked: false as const };
+    });
   });

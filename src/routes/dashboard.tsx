@@ -5,6 +5,8 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
 import { getDashboardSession } from "@/lib/bridge/session";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { getTitleWorkflow } from "@/lib/bridge/workflow";
+import { assessRightsReadiness } from "@/lib/bridge/rights-readiness";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -20,7 +22,7 @@ const PRODUCTION_TITLE_IDS = new Set([
 const ACTION_GUIDANCE: Record<string, string> = {
   QC_REVIEW: "QC review pending",
   RIGHTS_REVIEW: "Rights review pending",
-  LICENSING_READY: "Licensing decision pending",
+  LICENSING_READY: "Rights evidence verification pending",
 };
 
 function Dashboard() {
@@ -47,29 +49,56 @@ function DashboardBody() {
     enabled: dashboardQ.isSuccess,
     retry: 1,
   });
+  const rightsQ = useQuery({
+    queryKey: ["bridge-production-rights-assessments"],
+    queryFn: async () => {
+      const production = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+      return Promise.all(production.map(async (title) => {
+        const workflow = await getTitleWorkflow({ data: { titleId: title.id } });
+        const assessment = assessRightsReadiness({
+          title: { id: title.id, language: title.language, status: title.status },
+          grants: workflow.grants,
+          documents: workflow.documents,
+          licenses: workflow.licenses,
+          legal: workflow.legal,
+        });
+        return { titleId: title.id, assessment };
+      }));
+    },
+    enabled: dashboardQ.isSuccess && titlesQ.isSuccess,
+    retry: false,
+  });
 
   if (dashboardQ.isPending) return <p className="text-sm text-muted">Checking access…</p>;
   if (dashboardQ.isError) return <p role="alert" className="text-sm text-accent">Super Admin access required.</p>;
 
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const rightsUnavailable = rightsQ.isPending || rightsQ.isError;
   const actionItems = titles.filter((title) => title.status in ACTION_GUIDANCE);
+  const evidenceReadyIds = new Set((rightsQ.data ?? []).filter((item) => item.assessment.ready).map((item) => item.titleId));
   const liveOrCommercial = titles.filter((title) =>
-    ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
+    evidenceReadyIds.has(title.id) && ["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status),
   );
-  const readyToList = titles.filter((title) => title.status === "LICENSING_READY").length;
+  const titleStatusLabels = Object.fromEntries(titles.map((title) => [
+    title.id,
+    rightsQ.isPending ? "CHECKING READINESS" : rightsQ.isError ? "READINESS UNAVAILABLE" :
+      title.status === "LICENSING_READY" && !evidenceReadyIds.has(title.id) ? "EVIDENCE PENDING" :
+      title.status.replaceAll("_", " "),
+  ]));
+  const readyToList = evidenceReadyIds.size;
   const activeDeals = titles.filter((title) =>
-    title.status === "LICENSED" || title.status === "IN_NEGOTIATION",
+    evidenceReadyIds.has(title.id) && (title.status === "LICENSED" || title.status === "IN_NEGOTIATION"),
   ).length;
   const licensedValuePaise = titles.reduce(
     (sum, title) =>
-      title.status === "LICENSED" || title.status === "DELIVERED"
+      evidenceReadyIds.has(title.id) && (title.status === "LICENSED" || title.status === "DELIVERED")
         ? sum + title.licensingFeePaise
         : sum,
     0,
   );
   const unavailable = titlesQ.isPending || titlesQ.isError;
-  const metric = (value: number) => unavailable ? "—" : String(value);
-  const money = unavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
+  const metric = (value: number) => unavailable || rightsUnavailable ? "—" : String(value);
+  const money = unavailable || rightsUnavailable ? "—" : `₹${(licensedValuePaise / 100).toLocaleString("en-IN")}`;
 
   return (
     <div className="space-y-7">
@@ -78,7 +107,7 @@ function DashboardBody() {
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
-      <section aria-labelledby="attention-title" className="rounded-sm border border-line">
+      <section aria-labelledby="attention-title" className="rounded-sm border border-line scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4">
           <h2 id="attention-title" className="font-display text-xl font-semibold">Needs attention</h2>
           <p className="text-sm font-semibold">{titlesQ.isPending || titlesQ.isError ? "—" : `${actionItems.length} pending`}</p>
@@ -106,20 +135,23 @@ function DashboardBody() {
         )}
       </section>
 
-      <section aria-labelledby="business-title" className="space-y-3">
+      <section aria-labelledby="business-title" className="space-y-3" data-dashboard-section="business">
         <h2 id="business-title" className="font-display text-xl font-semibold">Business</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Recorded licensed value*" value={money} />
           <Stat label="Live / commercial titles" value={metric(liveOrCommercial.length)} />
-          <Stat label="Licensing decisions" value={metric(readyToList)} />
+          <Stat label="Evidence-ready titles" value={unavailable || rightsUnavailable ? "—" : String(readyToList)} />
           <Stat label="Licensed / negotiating" value={metric(activeDeals)} />
         </div>
         <p className="text-xs text-muted">*Recorded title fees only; not cash received, settlements or accounting.</p>
       </section>
 
-      <section aria-labelledby="portfolio-title" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
+      <section aria-labelledby="portfolio-title" className="space-y-3" data-dashboard-section="portfolio">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
+            <p className="mt-1 text-xs text-muted">Three tracked titles · rights and publication decisions remain with their authorised reviewers.</p>
+          </div>
           <span className="text-xs text-muted">{unavailable ? "—" : `${titles.length} titles`}</span>
         </div>
         {titlesQ.isError ? (
@@ -127,7 +159,7 @@ function DashboardBody() {
         ) : titlesQ.isPending ? (
           <p className="py-4 text-sm text-muted">Loading production gallery…</p>
         ) : (
-          <TitlePosterGallery titles={titles} />
+          <TitlePosterGallery titles={titles} statusLabels={titleStatusLabels} />
         )}
       </section>
 

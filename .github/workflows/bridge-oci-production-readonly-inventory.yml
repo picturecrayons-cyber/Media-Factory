@@ -45,6 +45,32 @@ jobs:
           test "$MAX_OBJECTS" -le 500000
       - name: Validate inventory script syntax
         run: node --check scripts/oci-production-readonly-inventory.mjs
+      - name: Validate required OCI secrets are present
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+        shell: bash
+        run: |
+          missing=()
+          for name in OCI_TENANCY_OCID OCI_USER_OCID OCI_FINGERPRINT OCI_PRIVATE_KEY OCI_NAMESPACE; do
+            if [ -z "${!name}" ]; then
+              case "$name" in
+                OCI_TENANCY_OCID) missing+=("PRODUCTION_OCI_TENANCY_OCID") ;;
+                OCI_USER_OCID) missing+=("PRODUCTION_OCI_USER_OCID") ;;
+                OCI_FINGERPRINT) missing+=("PRODUCTION_OCI_FINGERPRINT") ;;
+                OCI_PRIVATE_KEY) missing+=("PRODUCTION_OCI_PRIVATE_KEY") ;;
+                OCI_NAMESPACE) missing+=("PRODUCTION_OCI_NAMESPACE") ;;
+              esac
+            fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing GitHub Environment secrets: %s\\n' "${missing[@]}"
+            exit 1
+          fi
+          echo "All required OCI secret names are present."
       - name: Read-only OCI inventory (no DB access)
         env:
           OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}

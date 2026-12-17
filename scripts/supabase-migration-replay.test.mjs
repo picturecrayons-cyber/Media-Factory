@@ -60,3 +60,93 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("Loop licence approval requires independent Legal evidence acceptance before distinct Super Admin approval", () => {
+  const migrationName = "20261213090000_bridge_independent_legal_super_admin_approval.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "independent approval migration must be replayed in the isolated database");
+  assert.match(replaySource, /bridge_enforce_separate_super_admin_license_approval/);
+  assert.match(replaySource, /bridge_enforce_legal_case_reviewer_independence/);
+  assert.match(replaySource, /legal_case_reviewer_trigger_enabled/);
+  assert.match(replaySource, /final_approval_trigger_enabled/);
+  assert.match(replaySource, /public_catalog_enforces_independent_approval/);
+  assert.match(migrationSource, /reviewer_role is distinct from 'legal_reviewer'/);
+  assert.match(migrationSource, /approver_role is distinct from 'super_admin'/);
+  assert.match(migrationSource, /reviewer_email_verified is distinct from true/);
+  assert.match(migrationSource, /approver_email_verified is distinct from true/);
+  assert.match(migrationSource, /r\.reviewer_user_id <> new\.approved_by::text/);
+  assert.match(migrationSource, /bridge_title_license_separate_super_admin_approval/);
+  assert.match(migrationSource, /bridge_legal_case_reviewer_independence/);
+  assert.match(migrationSource, /Only a verified Legal Reviewer may record a legal case decision/);
+  assert.match(migrationSource, /lc\.reviewed_by <> new\.approved_by::text/);
+  assert.match(migrationSource, /ACCEPTED_AS_EVIDENCE/);
+  assert.match(migrationSource, /OWNERSHIP_CHAIN_OF_TITLE/);
+});
+
+
+test("HLS registry candidate migration is replayed locally with server-only RLS and immutability checks", () => {
+  const migrationName = "20261217100000_bridge_loop_hls_package_resource_registry.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "HLS registry migration must be replayed in the isolated database");
+  assert.match(replaySource, /hlsRegistryGate/);
+  assert.match(replaySource, /hls_triggers_enabled/);
+  assert.match(replaySource, /hls_functions_server_only/);
+  assert.match(migrationSource, /bridge_guard_hls_package_immutability/);
+  assert.match(migrationSource, /bridge_guard_hls_resource_immutability/);
+  assert.match(migrationSource, /revoked_at timestamptz/);
+  assert.ok(migrationSource.includes("revoked_by text references public.bridge_profiles(user_id)"));
+  assert.match(migrationSource, /revocation_reason text/);
+  assert.match(migrationSource, /READY HLS packages permit only an audited READY to REVOKED transition/);
+  assert.ok(migrationSource.includes("new.revoked_by is null"));
+  assert.ok(migrationSource.includes("new.revocation_reason is null"));
+  assert.match(migrationSource, /REVOKED HLS packages are immutable/);
+  assert.ok(migrationSource.includes("revoke all on table public.bridge_hls_package_resources from public, anon, authenticated;"));
+});
+
+test("HLS Primary-only playback candidate remains outside the historical Production ledger", () => {
+  const migrationName = "20261218120000_bridge_hls_primary_only_playback.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "Primary-only HLS migration must be classified as a candidate");
+  assert.match(migrationSource, /OCI Primary object read-back evidence/);
+  assert.match(migrationSource, /recovery_bucket is null/);
+  assert.match(migrationSource, /primary_bucket <> recovery_bucket/);
+});
+
+test("Preview-only Investor Access enquiry migration is locally replayed and verified as server-only", () => {
+  const migrationName = "20261214133000_bridge_business_enquiries_service_availability.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "Preview-only migration must be tested in the isolated database");
+  assert.match(replaySource, /applied Preview-only/);
+  assert.match(replaySource, /previewEnquiryGate/);
+  assert.match(replaySource, /investor_category_supported/);
+  assert.match(replaySource, /investor_access_type_supported/);
+  assert.match(migrationSource, /'INVESTOR'/);
+  assert.match(migrationSource, /'INVESTOR_ACCESS'/);
+});
+
+test("emergency HLS revocation is Super Admin-only, reasoned, transactional and audited", () => {
+  const actionSource = readFileSync(
+    new URL("../src/lib/bridge/dit-agent.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(actionSource, /export const revokeHlsPackage = createServerFn/);
+  assert.match(actionSource, /assertPermission\(actor, "loop\.revoke"\)/);
+  assert.match(actionSource, /actor\.internalRole !== "super_admin"/);
+  assert.match(actionSource, /reason: z\.string\(\)\.trim\(\)\.min\(12\)/);
+  assert.match(actionSource, /for update/);
+  assert.match(actionSource, /status = 'REVOKED', revoked_at = now\(\), revoked_by/);
+  assert.match(actionSource, /hls\.package_emergency_revoked/);
+  assert.match(actionSource, /'bridge_hls_package'/);
+});

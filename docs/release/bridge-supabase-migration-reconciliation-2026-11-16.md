@@ -4,16 +4,11 @@
 - Project ref: `mlmgugivsyoxzdgwkbpu`.
 - Snapshot date: 2026-12-14.
 - Production migration ledger: **106** entries.
-- Active migration SQL files: **106**, each named using the exact Production version and migration name.
-- Total source SQL bytes: **257805**.
-- Every source file is the exact UTF-8 statement text stored in the Production migration ledger, with statements joined by LF. SHA-256 values below are calculated over those exact bytes. No SQL formatting, whitespace normalization, or semantic rewriting is performed.
-- The 36 filename gaps identified against the prior `main` branch were restored from Production's stored SQL statements. The two timestamp aliases were replaced with canonical Production-version filenames:
-  - `20261207123932_bridge_title_license_control_plane_jananam_80_20.sql`
-  - `20261208210531_bridge_authoritative_rights_oci_provenance_20261209.sql`
-- The previous `20261118123335_bridge_master_language.sql` source had one extra trailing byte relative to Production; it has been corrected to the exact 458-byte Production statement.
-- The previously mismatched PR #745 Story/Concept declaration file was not used as source; the exact 2,483-byte Production statement is restored under its canonical filename.
-- This manifest is an evidence inventory only. It does not authorize `db push`, migration repair, Production writes, merge, deployment, or publication.
-- The local replay runner verifies every active file against this manifest before applying any migration. It is restricted to the disposable local Supabase Postgres endpoint at `127.0.0.1:55432/postgres`.
+- Active historical Production migration SQL files: **106**.
+- HLS candidate migrations validated by PR #1248: **3**; kept outside the historical Production ledger replay.
+- Preview-only migration excluded from the Production replay: **1**.
+- The replay runner verifies all 106 historical source files against this manifest before applying anything in its disposable local Supabase stack.
+- This evidence inventory does not authorize a Production migration, merge, deployment, rights approval, or title publication.
 
 ## Complete Production version manifest
 
@@ -125,7 +120,6 @@
 | 20261210042717 | 20261209190000_bridge_storage_catalog_label_correction | 872 | `9d37741398c2d599f2a58c582e87246b01dee60608f112cb60d0ea9ecd9a1150` |
 | 20261210042718 | 20261210000000_bridge_remove_duplicate_evidence_deny_policies | 372 | `49eb9f95c52ded4845f27d13363a6f8d1a49ba14c9859c1410f30905aab48652` |
 | 20261210233257 | bridge_immutable_asset_lineage_20261211 | 3593 | `c3426143d50b3d2da997ac8861de50fd2ea5ad765e2bb4ac01659dbbd24c8870` |
-
 ## Previously committed files
 
 All 17 files previously under `supabase/migrations/` are preserved byte-for-byte under `supabase/migrations_archive_unreconciled_20261116/`.
@@ -174,3 +168,4 @@ Production contains six pre-ledger tables that are not created by any of the 69 
 - `public.bridge_buyer_interest`: exact Production columns, UUID primary key, submission FK, interest-state check/index, RLS enabled with no client policies. Production has zero rows; none are copied into CI.
 
 The replay runner recreates all six empty pre-ledger table schemas and their verified baseline access settings only in the fresh local database; it inserts no live data and uses no remote Supabase credentials. The local stack uses dedicated Postgres/API ports 55432/55431 to avoid collisions with parallel CI jobs. It validates RLS and the exact expected policies on all six tables: `deny_client_access` on the three server-only tables, both verified policies on `bridge_story_concept_submissions`, no client policies on `bridge_buyer_interest`, and the internal-only `bridge_delivery_jobs` policy. These fixtures do not create a new Production migration and do not change the Production schema.
+

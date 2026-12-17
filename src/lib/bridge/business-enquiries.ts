@@ -8,10 +8,10 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
 const enquirySchema = z.object({
-  category: z.enum(["PRODUCER", "STUDIO", "BUYER", "DISTRIBUTOR", "OTHER"]),
+  category: z.enum(["PRODUCER", "STUDIO", "BUYER", "DISTRIBUTOR", "INVESTOR", "OTHER"]),
   enquiryType: z.enum([
     "FILM_SUBMISSION", "BUYER_ACCESS", "FILM_LICENSING",
-    "MEDIA_SERVICES", "MEDIA_STORAGE", "DISTRIBUTION_PARTNERSHIP", "OTHER",
+    "MEDIA_SERVICES", "MEDIA_STORAGE", "DISTRIBUTION_PARTNERSHIP", "INVESTOR_ACCESS", "OTHER",
   ]),
   contactName: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),

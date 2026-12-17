@@ -1,7 +1,7 @@
 -- Public business enquiries are written only by the trusted server runtime.
 create table if not exists public.bridge_business_enquiries (
   id text primary key,
-  category text not null check (category in ('PRODUCER','STUDIO','BUYER','DISTRIBUTOR','OTHER')),
+  category text not null check (category in ('PRODUCER','STUDIO','BUYER','DISTRIBUTOR','INVESTOR','OTHER')),
   enquiry_type text not null default 'OTHER',
   contact_name text not null check (length(contact_name) between 2 and 120),
   email text not null check (length(email) <= 254),
@@ -24,13 +24,19 @@ alter table public.bridge_business_enquiries
   add column if not exists enquiry_type text not null default 'OTHER';
 
 alter table public.bridge_business_enquiries
+  drop constraint if exists bridge_business_enquiries_category_check;
+alter table public.bridge_business_enquiries
+  add constraint bridge_business_enquiries_category_check
+  check (category in ('PRODUCER','STUDIO','BUYER','DISTRIBUTOR','INVESTOR','OTHER'));
+
+alter table public.bridge_business_enquiries
   drop constraint if exists bridge_business_enquiries_enquiry_type_check;
 
 alter table public.bridge_business_enquiries
   add constraint bridge_business_enquiries_enquiry_type_check
   check (enquiry_type in (
     'FILM_SUBMISSION','BUYER_ACCESS','FILM_LICENSING',
-    'MEDIA_SERVICES','MEDIA_STORAGE','DISTRIBUTION_PARTNERSHIP','OTHER'
+    'MEDIA_SERVICES','MEDIA_STORAGE','DISTRIBUTION_PARTNERSHIP','INVESTOR_ACCESS','OTHER'
   ));
 
 create index if not exists bridge_business_enquiries_created_at_idx
