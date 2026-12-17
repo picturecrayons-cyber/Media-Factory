@@ -80,75 +80,80 @@ async function resolveNamespace() {
 const namespace = await resolveNamespace();
 if (!namespace) throw new Error("OCI namespace lookup returned an empty value");
 
-const objects = [];
-let start;
-let pages = 0;
-while (true) {
-  const params = new URLSearchParams({
-    limit: String(PAGE_SIZE),
-    fields: "name,size,timeCreated,storageTier,archivalState",
-  });
-  if (start) params.set("start", start);
-  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o?${params.toString()}`;
-  const page = await (await get(path)).json();
-  const batch = Array.isArray(page.objects) ? page.objects : [];
-  objects.push(...batch);
-  pages += 1;
-  if (objects.length >= MAX_OBJECTS) {
-    throw new Error(`Inventory exceeded safety cap (${MAX_OBJECTS}); no partial totals will be reported as complete.`);
+async function inventoryBucket(targetBucket) {
+  const objects = [];
+  let start;
+  let pages = 0;
+  while (true) {
+    const params = new URLSearchParams({
+      limit: String(PAGE_SIZE),
+      fields: "name,size,timeCreated,storageTier,archivalState",
+    });
+    if (start) params.set("start", start);
+    const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o?${params.toString()}`;
+    const page = await (await get(path)).json();
+    const batch = Array.isArray(page.objects) ? page.objects : [];
+    objects.push(...batch);
+    pages += 1;
+    if (objects.length >= MAX_OBJECTS) {
+      throw new Error(`Inventory for bucket ${targetBucket} exceeded safety cap (${MAX_OBJECTS}); no partial totals will be reported as complete.`);
+    }
+    if (!page.nextStartWith || batch.length === 0) break;
+    start = page.nextStartWith;
+    if (pages > Math.ceil(MAX_OBJECTS / PAGE_SIZE) + 1) {
+      throw new Error(`Pagination for bucket ${targetBucket} exceeded safety limit`);
+    }
   }
-  if (!page.nextStartWith || batch.length === 0) break;
-  start = page.nextStartWith;
-  if (pages > Math.ceil(MAX_OBJECTS / PAGE_SIZE) + 1) {
-    throw new Error("Pagination exceeded safety limit");
+
+  const now = Date.now();
+  const totals = {
+    objectCount: objects.length,
+    totalBytes: 0,
+    byStorageTier: {},
+    ageCohorts: { under30Days: 0, days30To90: 0, days91To365: 0, over365Days: 0, unknownCreatedAt: 0 },
+    byTopLevelPrefix: {},
+    protectedTitleNameMatches: { jananam1947: 0, pranayam1947: 0 },
+    objectsMissingSize: 0,
+    objectsMissingStorageTier: 0,
+  };
+  for (const object of objects) {
+    const size = Number(object.size);
+    if (Number.isSafeInteger(size) && size >= 0) totals.totalBytes += size;
+    else totals.objectsMissingSize += 1;
+    const tier = object.storageTier || "UNKNOWN";
+    totals.byStorageTier[tier] = (totals.byStorageTier[tier] || 0) + 1;
+    if (!object.storageTier) totals.objectsMissingStorageTier += 1;
+    const created = Date.parse(object.timeCreated || "");
+    if (!Number.isFinite(created)) totals.ageCohorts.unknownCreatedAt += 1;
+    else {
+      const ageDays = Math.max(0, (now - created) / 86400000);
+      if (ageDays < 30) totals.ageCohorts.under30Days += 1;
+      else if (ageDays < 90) totals.ageCohorts.days30To90 += 1;
+      else if (ageDays < 365) totals.ageCohorts.days91To365 += 1;
+      else totals.ageCohorts.over365Days += 1;
+    }
+    const name = String(object.name || "");
+    const firstPrefix = name.includes("/") ? name.split("/")[0] : "(root)";
+    totals.byTopLevelPrefix[firstPrefix] = (totals.byTopLevelPrefix[firstPrefix] || 0) + 1;
+    const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (normalized.includes("jananam1947")) totals.protectedTitleNameMatches.jananam1947 += 1;
+    if (normalized.includes("pranayam1947")) totals.protectedTitleNameMatches.pranayam1947 += 1;
   }
+
+  return { bucket: targetBucket, namespaceResolved: true, pagesRead: pages, complete: true, totals };
 }
 
-const now = Date.now();
-const totals = {
-  objectCount: objects.length,
-  totalBytes: 0,
-  byStorageTier: {},
-  ageCohorts: { under30Days: 0, days30To90: 0, days91To365: 0, over365Days: 0, unknownCreatedAt: 0 },
-  byTopLevelPrefix: {},
-  protectedTitleNameMatches: { jananam1947: 0, pranayam1947: 0 },
-  objectsMissingSize: 0,
-  objectsMissingStorageTier: 0,
-};
-for (const object of objects) {
-  const size = Number(object.size);
-  if (Number.isSafeInteger(size) && size >= 0) totals.totalBytes += size;
-  else totals.objectsMissingSize += 1;
-  const tier = object.storageTier || "UNKNOWN";
-  totals.byStorageTier[tier] = (totals.byStorageTier[tier] || 0) + 1;
-  if (!object.storageTier) totals.objectsMissingStorageTier += 1;
-  const created = Date.parse(object.timeCreated || "");
-  if (!Number.isFinite(created)) totals.ageCohorts.unknownCreatedAt += 1;
-  else {
-    const ageDays = Math.max(0, (now - created) / 86400000);
-    if (ageDays < 30) totals.ageCohorts.under30Days += 1;
-    else if (ageDays < 90) totals.ageCohorts.days30To90 += 1;
-    else if (ageDays < 365) totals.ageCohorts.days91To365 += 1;
-    else totals.ageCohorts.over365Days += 1;
-  }
-  const name = String(object.name || "");
-  const firstPrefix = name.includes("/") ? name.split("/")[0] : "(root)";
-  totals.byTopLevelPrefix[firstPrefix] = (totals.byTopLevelPrefix[firstPrefix] || 0) + 1;
-  const normalized = name.toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (normalized.includes("jananam1947")) totals.protectedTitleNameMatches.jananam1947 += 1;
-  if (normalized.includes("pranayam1947")) totals.protectedTitleNameMatches.pranayam1947 += 1;
-}
+const primaryInventory = await inventoryBucket(bucket);
+const recoveryInventory = await inventoryBucket(recoveryBucket);
 
 const report = {
   reportType: "READ_ONLY_OCI_OBJECT_INVENTORY",
   generatedAt: new Date().toISOString(),
   provider: "oracle-cloud-infrastructure-object-storage",
   region,
-  bucket,
-  namespaceResolved: true,
-  pagesRead: pages,
-  complete: true,
-  totals,
+  primary: primaryInventory,
+  recovery: recoveryInventory,
+  complete: primaryInventory.complete && recoveryInventory.complete,
   costAssessment: {
     status: "NOT_AVAILABLE_FROM_OBJECT_LISTING",
     note: "Object inventory does not establish billed storage, request, retrieval, replication, or egress charges. No prices or savings are estimated.",
