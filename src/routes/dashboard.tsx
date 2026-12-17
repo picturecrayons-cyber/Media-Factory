@@ -107,7 +107,7 @@ function DashboardBody() {
         <p className="mt-1 text-sm text-muted">Business · Production · Access · Audit</p>
       </section>
 
-      <section aria-labelledby="attention-title" className="rounded-sm border border-line">
+      <section aria-labelledby="attention-title" className="rounded-sm border border-line" data-dashboard-section="attention">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-4">
           <h2 id="attention-title" className="font-display text-xl font-semibold">Needs attention</h2>
           <p className="text-sm font-semibold">{titlesQ.isPending || titlesQ.isError ? "—" : `${actionItems.length} pending`}</p>
@@ -135,7 +135,7 @@ function DashboardBody() {
         )}
       </section>
 
-      <section aria-labelledby="business-title" className="space-y-3">
+      <section aria-labelledby="business-title" className="space-y-3" data-dashboard-section="business">
         <h2 id="business-title" className="font-display text-xl font-semibold">Business</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Stat label="Recorded licensed value*" value={money} />
@@ -146,9 +146,12 @@ function DashboardBody() {
         <p className="text-xs text-muted">*Recorded title fees only; not cash received, settlements or accounting.</p>
       </section>
 
-      <section aria-labelledby="portfolio-title" className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
+      <section aria-labelledby="portfolio-title" className="space-y-3" data-dashboard-section="portfolio">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="portfolio-title" className="font-display text-xl font-semibold">Production portfolio</h2>
+            <p className="mt-1 text-xs text-muted">Three tracked titles · rights and publication decisions remain with their authorised reviewers.</p>
+          </div>
           <span className="text-xs text-muted">{unavailable ? "—" : `${titles.length} titles`}</span>
         </div>
         {titlesQ.isError ? (
