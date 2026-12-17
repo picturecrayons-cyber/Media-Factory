@@ -98,14 +98,15 @@ test("HLS media role requires a READY versioned package and live Primary/Recover
   assert.doesNotMatch(hlsMigration, /bridge_dit_ingest_files/);
 });
 
-test("HLS DIT workflow creates drafts, verifies both OCI vaults and finalizes only after playlist graph validation", () => {
+test("HLS DIT workflow creates drafts, verifies OCI Primary and finalizes only after playlist graph validation", () => {
   const agent = readFileSync(new URL("./dit-agent.ts", import.meta.url), "utf8");
   assert.match(agent, /export const createHlsPackageDraft/);
   assert.match(agent, /export const requestHlsPackageResourceUpload/);
   assert.match(agent, /export const verifyHlsPackageResource/);
   assert.match(agent, /export const finalizeHlsPackage/);
   assert.match(agent, /verifyObjectSha256\(resource\.primary_object_key/);
-  assert.match(agent, /verifyObjectSha256\(recoveryKey/);
+  assert.match(agent, /recovery_bucket = null/);
+  assert.doesNotMatch(agent, /verifyObjectSha256\(recoveryKey|ociRecoveryBucket\(\)/);
   assert.match(agent, /rewriteBridgeHlsPlaylist/);
   assert.match(agent, /for \(const manifest of resources\.filter\(\(resource\) => resource\.resource_kind === "MANIFEST"\)\)/);
 });
