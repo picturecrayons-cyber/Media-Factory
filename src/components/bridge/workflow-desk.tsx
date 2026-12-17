@@ -45,6 +45,7 @@ type GrantEvidenceRecord = {
   recorded_at?: string;
   commercialTerms?: {
     rightsOwnerSharePct?: number;
+    bridgeSharePct?: number;
     distributorSharePct?: number;
     exploitationModel?: string;
     agreementVersion?: string;
@@ -132,14 +133,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     const safe = (v: string) =>
       '"' + (/^[=+@-]/.test(v) ? "'" : "") + v.replaceAll('"', '""') + '"';
     const lines = [
-      ["Payment", "Purchased at", "Captured paise", "Currency", "Rights holder gross share paise", "Loop gross share paise", "Reconciliation"],
+      ["Payment", "Purchased at", "Captured paise", "Currency", "Owner gross share paise", "Bridge gross share paise", "Loop gross share paise", "Allocation model", "Reconciliation"],
       ...(revenue.data?.receipts ?? []).map((r) => [
         r.paymentId,
         r.purchasedAt,
         r.amountPaise === null ? "" : String(r.amountPaise),
         r.currency ?? "",
         r.grossProducerSharePaise === null ? "" : String(r.grossProducerSharePaise),
+        r.grossBridgeSharePaise === null ? "" : String(r.grossBridgeSharePaise),
         r.grossLoopCommissionPaise === null ? "" : String(r.grossLoopCommissionPaise),
+        r.allocationModel ?? "UNVERIFIED",
         r.amountPaise === null
           ? "Amount evidence missing"
           : "Gross captured; fees/tax/refunds require reconciliation",
@@ -300,7 +303,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
                       ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
                       ["Revenue split", latestGrantEvidence.commercialTerms
-                        ? `${latestGrantEvidence.commercialTerms.rightsOwnerSharePct ?? "?"}% rights holder / ${latestGrantEvidence.commercialTerms.distributorSharePct ?? "?"}% distributor`
+                        ? `${latestGrantEvidence.commercialTerms.rightsOwnerSharePct ?? "?"}% Owner / ${latestGrantEvidence.commercialTerms.bridgeSharePct ?? 0}% Bridge / ${latestGrantEvidence.commercialTerms.distributorSharePct ?? "?"}% Loop`
                         : "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.rightsOwnerSharePct !== undefined && latestGrantEvidence.commercialTerms?.distributorSharePct !== undefined)],
                       ["Exploitation model", latestGrantEvidence.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.exploitationModel)],
                       ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
@@ -479,7 +482,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                   <p>Ownership ref: {evidence.ownershipReference || "Not recorded"}</p>
                                   <p>Agreement ref: {evidence.agreementReference || "Not recorded"}</p>
                                   <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
-                                  <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
+                                  <p>Bridge share: {typeof bridgeShare === "number" && Number.isInteger(bridgeShare) ? `${bridgeShare}%` : "Not recorded"}</p>
+                                  <p>Loop share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
@@ -518,15 +522,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         hasPermission(actor, "title.rights_review") ? (
-                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+                          <div className="space-y-2 border-t border-line pt-3">
+                            <p className="text-xs text-muted">A draft grant cannot be approved directly. The registered owner must first accept the matching title licence, and Legal must verify the executed agreement and chain-of-title documents.</p>
                             {button(
-                              "Review existing rights grant",
+                              "Reject this draft",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
                                     titleId: title.id,
                                     stage: "LEGAL",
-                                    decision: "APPROVE",
+                                    decision: "REJECT",
                                     note,
                                     grantId: selectedGrant.id,
                                   },
