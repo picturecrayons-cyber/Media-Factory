@@ -628,16 +628,32 @@ try {
           and has_function_privilege('service_role', p.oid, 'EXECUTE')
           and not has_function_privilege('anon', p.oid, 'EXECUTE')
           and not has_function_privilege('authenticated', p.oid, 'EXECUTE')
-      ) as hls_functions_server_only
+      ) as hls_functions_server_only,
+      (
+        select count(*) = 3
+        from information_schema.columns
+        where table_schema = 'public'
+          and table_name = 'bridge_hls_packages'
+          and column_name in ('revoked_at', 'revoked_by', 'revocation_reason')
+      ) as hls_revocation_audit_columns,
+      (
+        select position('READY HLS packages permit only an audited READY to REVOKED transition' in pg_get_functiondef(p.oid)) > 0
+          and position('new.revoked_by is null' in pg_get_functiondef(p.oid)) > 0
+          and position('new.revocation_reason is null' in pg_get_functiondef(p.oid)) > 0
+        from pg_proc p
+        join pg_namespace n on n.oid = p.pronamespace
+        where n.nspname = 'public' and p.proname = 'bridge_guard_hls_package_immutability'
+      ) as hls_audited_revocation_guard
   `);
   const hlsGate = hlsRegistryGate.rows[0];
   if (!hlsGate?.packages_table_ready || !hlsGate?.resources_table_ready ||
       !hlsGate?.packages_rls_enabled || !hlsGate?.resources_rls_enabled ||
       !hlsGate?.browser_roles_blocked || !hlsGate?.service_role_crud ||
-      !hlsGate?.hls_triggers_enabled || !hlsGate?.hls_functions_server_only) {
+      !hlsGate?.hls_triggers_enabled || !hlsGate?.hls_functions_server_only ||
+      !hlsGate?.hls_revocation_audit_columns || !hlsGate?.hls_audited_revocation_guard) {
     throw new Error("HLS package registry postcondition failed: " + JSON.stringify(hlsGate));
   }
-  console.log("[migration-replay] verified HLS registry RLS, service-role-only table access, four validation/immutability triggers and invoker functions");
+  console.log("[migration-replay] verified HLS registry RLS, service-role-only table access, four validation/immutability triggers, invoker functions and audited READY-to-REVOKED guard");
 
   const previewEnquiryGateResult = await client.query(`
     select
