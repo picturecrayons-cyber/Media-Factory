@@ -750,7 +750,7 @@ export const verifyHlsPackageResource = createServerFn({ method: "POST" })
     const resource = rows[0];
     if (!resource) throw new Error("HLS package resource was not found");
     if (resource.status === "VERIFIED") return { verified: true as const, alreadyVerified: true as const };
-    const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
+    const { bridgeEnv, verifyObject, verifyObjectSha256 } = await loadDitOciStorage();
     const primaryBucket = bridgeEnv.ociBucket();
     if (!primaryBucket || resource.primary_bucket !== primaryBucket || !resource.primary_object_key) {
       throw new Error("HLS Primary vault configuration or upload evidence is incomplete");
