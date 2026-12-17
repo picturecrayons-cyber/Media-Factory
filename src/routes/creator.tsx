@@ -44,8 +44,8 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
     .slice(0, 5);
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 pb-16">
-      <header id="overview" className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
+    <div className="mx-auto max-w-5xl space-y-5 pb-12">
+      <header id="overview" className="border-b border-line pb-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Creator Desk</p>
@@ -65,7 +65,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
             </Link>
           </div>
         </div>
-        <nav aria-label="Creator workspace sections" className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
+        <nav aria-label="Creator workspace sections" className="mt-4 flex flex-wrap gap-2 border-t border-line pt-3">
           {[
             ["Overview", "#overview"],
             ["My Titles", "#my-titles"],
@@ -99,7 +99,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           </div>
         ) : null}
         {!titlesQ.isPending && !titlesQ.isError ? (
-          <div className="grid gap-3 grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Metric label="My titles" value={titles.length} />
             <Metric label="In progress" value={inProgress} />
             <Metric label="Licensing ready" value={licensingReady} />
@@ -117,7 +117,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           </div>
           <a href="#add-title" className="text-sm font-semibold text-accent hover:underline">Create a title →</a>
         </div>
-        <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+        <div className="border-y border-line py-3">
           {titlesQ.isError ? (
             <p className="text-sm text-muted">Title gallery unavailable because the account data could not be loaded.</p>
           ) : titlesQ.isPending ? (
@@ -137,7 +137,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
           </div>
           <NewSubmissionPanel />
         </div>
-        <aside className="space-y-3 rounded-2xl border border-line bg-surface p-5">
+        <aside className="space-y-3 border-t border-line pt-4">
           <p className="text-xs font-semibold uppercase tracking-widest text-muted">Separate workflow</p>
           <h3 className="font-display text-lg font-semibold">Story & Concept</h3>
           <p className="text-sm leading-relaxed text-muted">Concept submissions remain separate from finished-film title records and licensing assets.</p>
@@ -175,7 +175,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         {!titlesQ.isPending && !titlesQ.isError && !recent.length ? <p className="rounded-xl border border-dashed border-line p-4 text-sm text-muted">No title updates yet.</p> : null}
       </section>
 
-      <section id="statements" className="scroll-mt-24 rounded-2xl border border-line bg-surface p-5">
+      <section id="statements" className="scroll-mt-24 border-t border-line pt-4">
         <p className="text-xs font-semibold uppercase tracking-widest text-muted">Creator finance</p>
         <h2 className="mt-1 font-display text-xl font-semibold">Statements</h2>
         <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted">
@@ -194,7 +194,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <article className="rounded-xl border border-line bg-surface p-4">
+    <article className="border-t border-line py-3">
       <p className="text-xs font-medium text-muted">{label}</p>
       <p className="mt-2 font-display text-2xl font-semibold tabular-nums">{value}</p>
     </article>
@@ -203,7 +203,7 @@ function Metric({ label, value }: { label: string; value: number }) {
 
 function InfoPanel({ title, description, action, href }: { title: string; description: string; action: string; href: string }) {
   return (
-    <article className="rounded-xl border border-line bg-surface p-4">
+    <article className="rounded-md border border-line p-3">
       <h3 className="font-semibold">{title}</h3>
       <p className="mt-2 text-sm leading-relaxed text-muted">{description}</p>
       <a href={href} className="mt-3 inline-flex text-sm font-semibold text-accent hover:underline">{action} →</a>
