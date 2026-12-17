@@ -109,6 +109,18 @@ test("HLS registry candidate migration is replayed locally with server-only RLS 
   assert.ok(migrationSource.includes("revoke all on table public.bridge_hls_package_resources from public, anon, authenticated;"));
 });
 
+test("HLS Primary-only playback candidate remains outside the historical Production ledger", () => {
+  const migrationName = "20261218120000_bridge_hls_primary_only_playback.sql";
+  const migrationSource = readFileSync(
+    new URL(`../supabase/migrations/${migrationName}`, import.meta.url),
+    "utf8",
+  );
+  assert.ok(replaySource.includes(migrationName), "Primary-only HLS migration must be classified as a candidate");
+  assert.match(migrationSource, /OCI Primary object read-back evidence/);
+  assert.match(migrationSource, /recovery_bucket is null/);
+  assert.match(migrationSource, /primary_bucket <> recovery_bucket/);
+});
+
 test("Preview-only Investor Access enquiry migration is locally replayed and verified as server-only", () => {
   const migrationName = "20261214133000_bridge_business_enquiries_service_availability.sql";
   const migrationSource = readFileSync(
