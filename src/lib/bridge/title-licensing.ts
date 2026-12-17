@@ -373,6 +373,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
         },
         effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
       owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+        evidence: undefined,
       };
     }) };
   });
