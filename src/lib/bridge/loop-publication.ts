@@ -609,6 +609,57 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
         throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
       }
+      // Build a typed media manifest from existing, verified Bridge asset references.
+      // Originals remain in OCI. A screener is never substituted for the feature master,
+      // and legal/compliance documents are excluded from consumer playback metadata.
+      const linkedProductionAssets = await sql<{
+        id: string; kind: string; s3_key: string | null; verified_object_key: string | null;
+        storage_provider: string | null; storage_bucket: string | null; storage_verified_at: string | Date | null;
+        checksum_sha256: string | null; byte_size: number | string | null; content_type: string | null;
+        storage_business_state: string; restore_state: string; legal_hold: boolean; commercial_hold: boolean;
+      }>`select id,kind,s3_key,verified_object_key,storage_provider,storage_bucket,storage_verified_at,
+          checksum_sha256,byte_size,content_type,storage_business_state,restore_state,legal_hold,commercial_hold
+        from bridge_assets
+        where title_id=${title.id}
+          and kind in ('master','trailer','screener','poster','poster_vertical','poster_horizontal','thumbnail','subtitle','subtitle_extra','censor_certificate')
+        order by created_at desc`;
+      const manifestAssets = linkedProductionAssets.filter((asset) =>
+        Boolean(asset.verified_object_key && asset.storage_provider === "OCI" && asset.storage_bucket &&
+          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
+          Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
+          asset.storage_business_state.toUpperCase() === "ACTIVE" &&
+          asset.restore_state.toUpperCase() === "READY" && !asset.legal_hold && !asset.commercial_hold)
+      );
+      const byKind = (kind: string) => manifestAssets.filter((asset) => asset.kind === kind)
+        .map((asset) => ({
+          bridgeAssetId: asset.id,
+          objectKey: asset.verified_object_key,
+          provider: "OCI",
+          bucket: asset.storage_bucket,
+          checksumSha256: asset.checksum_sha256,
+          byteSize: Number(asset.byte_size),
+          contentType: asset.content_type,
+        }));
+      const mediaManifest = {
+        schemaVersion: 1,
+        sourceOfTruth: "CRAYONS_BRIDGE",
+        storage: "OCI",
+        featureMasters: byKind("master"),
+        trailers: [...byKind("trailer"), ...byKind("screener")],
+        posters: [...byKind("poster"), ...byKind("poster_vertical"), ...byKind("poster_horizontal")],
+        thumbnails: byKind("thumbnail"),
+        subtitles: [...byKind("subtitle"), ...byKind("subtitle_extra")],
+        complianceDocuments: byKind("censor_certificate").map((asset) => ({
+          ...asset,
+          consumerVisible: false,
+          playbackEligible: false,
+        })),
+        playbackEligible: byKind("master").length > 0,
+      };
+      if (mediaManifest.featureMasters.length === 0) {
+        throw new Error("A verified OCI feature master is required; a screener or trailer cannot be substituted.");
+      }
+
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
@@ -628,6 +679,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             authorizationVersion: 1,
             authorizedBy: actor.userId,
             commercialTerms: preflight.commercialTerms || null,
+            mediaManifest,
           })}::jsonb,
           'approved', true, true, false, ${data.accessTier}, now()
         )
