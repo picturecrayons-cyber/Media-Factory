@@ -255,7 +255,7 @@ export const Route = createFileRoute("/api/loop/media")({
               package_id: string; resource_id: string; resource_kind: "MANIFEST" | "SEGMENT";
               relative_path: string; content_type: string; byte_size: number | string; sha256: string;
               primary_bucket: string; primary_object_key: string; primary_etag: string; primary_verified_at: string | Date;
-              recovery_bucket: string; recovery_object_key: string; recovery_etag: string; recovery_verified_at: string | Date;
+              recovery_bucket: string | null; recovery_object_key: string | null; recovery_etag: string | null; recovery_verified_at: string | Date | null;
             };
             const resources = await sql<HlsResourceRow>`
               select r.package_id, r.resource_id, r.resource_kind, r.relative_path, r.content_type, r.byte_size, r.sha256,
@@ -269,22 +269,17 @@ export const Route = createFileRoute("/api/loop/media")({
             `;
             const resource = resources[0];
             const primaryBucket = bridgeEnv.ociBucket();
-            const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-            if (!resource || !primaryBucket || !recoveryBucket || resource.primary_bucket !== primaryBucket || resource.recovery_bucket !== recoveryBucket ||
+            if (!resource || !primaryBucket || resource.primary_bucket !== primaryBucket ||
                 !resource.primary_object_key || !resource.primary_etag || !resource.primary_verified_at ||
-                !resource.recovery_bucket || resource.recovery_bucket === resource.primary_bucket ||
-                !resource.recovery_object_key || !resource.recovery_etag || !resource.recovery_verified_at ||
                 !/^[a-f0-9]{64}$/i.test(resource.sha256) || !Number.isSafeInteger(Number(resource.byte_size)) || Number(resource.byte_size) <= 0) {
-              return Response.json({ error: "Verified HLS package resource is unavailable" }, { status: 404 });
+              return Response.json({ error: "Verified HLS Primary package resource is unavailable" }, { status: 404 });
             }
             if (resource.resource_kind === "MANIFEST" && range !== null) {
               return Response.json({ error: "Byte ranges are not accepted for HLS playlists" }, { status: 416 });
             }
             const livePrimary = await verifyObject(resource.primary_object_key, resource.content_type, resource.primary_bucket);
-            const liveRecovery = await verifyObject(resource.recovery_object_key, resource.content_type, resource.recovery_bucket);
-            if (livePrimary.byteSize !== Number(resource.byte_size) || livePrimary.etag !== resource.primary_etag || !livePrimary.etag ||
-                liveRecovery.byteSize !== Number(resource.byte_size) || liveRecovery.etag !== resource.recovery_etag || !liveRecovery.etag) {
-              return Response.json({ error: "HLS Primary or Recovery object no longer matches verified read-back evidence" }, { status: 404 });
+            if (livePrimary.byteSize !== Number(resource.byte_size) || livePrimary.etag !== resource.primary_etag || !livePrimary.etag) {
+              return Response.json({ error: "HLS Primary object no longer matches verified read-back evidence" }, { status: 404 });
             }
             const upstream = await fetchObjectResponse(resource.primary_object_key, resource.primary_bucket,
               resource.resource_kind === "SEGMENT" ? range || undefined : undefined);
