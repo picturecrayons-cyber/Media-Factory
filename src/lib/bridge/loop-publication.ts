@@ -613,18 +613,18 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       // Originals remain in OCI. A screener is never substituted for the feature master,
       // and legal/compliance documents are excluded from consumer playback metadata.
       const linkedProductionAssets = await sql<{
-        id: string; kind: string; s3_key: string | null; verified_object_key: string | null;
+        id: string; kind: string; asset_version_id: string | null; s3_key: string | null; verified_object_key: string | null;
         storage_provider: string | null; storage_bucket: string | null; storage_verified_at: string | Date | null;
         checksum_sha256: string | null; byte_size: number | string | null; content_type: string | null;
         storage_business_state: string; restore_state: string; legal_hold: boolean; commercial_hold: boolean;
-      }>`select id,kind,s3_key,verified_object_key,storage_provider,storage_bucket,storage_verified_at,
+      }>`select id,kind,asset_version_id,s3_key,verified_object_key,storage_provider,storage_bucket,storage_verified_at,
           checksum_sha256,byte_size,content_type,storage_business_state,restore_state,legal_hold,commercial_hold
         from bridge_assets
         where title_id=${title.id}
           and kind in ('master','trailer','screener','poster','poster_vertical','poster_horizontal','thumbnail','subtitle','subtitle_extra','censor_certificate')
         order by created_at desc`;
       const manifestAssets = linkedProductionAssets.filter((asset) =>
-        Boolean(asset.verified_object_key && asset.storage_provider === "OCI" && asset.storage_bucket &&
+        Boolean(asset.asset_version_id && asset.verified_object_key && asset.storage_provider === "OCI" && asset.storage_bucket &&
           asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
           Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
           asset.storage_business_state.toUpperCase() === "ACTIVE" &&
