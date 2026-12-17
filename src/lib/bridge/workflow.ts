@@ -420,9 +420,11 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
               ? producerSharePaise(receipt.amountPaise, ownerShare)
               : null,
           grossBridgeSharePaise:
-            receipt.amountPaise !== null && validSplit && hasBridgeShare
-              ? producerSharePaise(receipt.amountPaise, bridgeShare)
-              : hasBridgeShare ? null : 0,
+            hasBridgeShare
+              ? receipt.amountPaise !== null && validSplit
+                ? producerSharePaise(receipt.amountPaise, bridgeShare)
+                : null
+              : 0,
           grossLoopCommissionPaise:
             receipt.amountPaise !== null && validSplit
               ? producerSharePaise(receipt.amountPaise, loopShare)
