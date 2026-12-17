@@ -5,7 +5,7 @@ import { hasVerifiedOciReadback, isLoopMediaRoleAuthorized, type LoopMediaRole }
 
 const route = readFileSync(new URL("../../routes/api/loop/media.ts", import.meta.url), "utf8");
 const migration = readFileSync(new URL("../../../supabase/migrations/20261213090000_bridge_independent_legal_super_admin_approval.sql", import.meta.url), "utf8");
-const hlsMigration = readFileSync(new URL("../../../supabase/migrations/20261216100000_bridge_loop_hls_package_resource_registry.sql", import.meta.url), "utf8");
+const hlsMigration = readFileSync(new URL("../../../supabase/migrations/20261217100000_bridge_loop_hls_package_resource_registry.sql", import.meta.url), "utf8");
 
 test("Bridge media route applies the same authorization gate before selecting any media role", () => {
   const gate = route.indexOf("isLoopMediaRoleAuthorized(publication ?? null, input.role, now)");
