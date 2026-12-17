@@ -685,7 +685,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${Number(preflight.commercialTerms?.distributorSharePct)}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
