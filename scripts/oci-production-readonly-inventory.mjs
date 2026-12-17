@@ -44,9 +44,9 @@ if (!Number.isSafeInteger(MAX_OBJECTS) || MAX_OBJECTS < 1 || MAX_OBJECTS > 50000
 
 const base = `https://objectstorage.${region}.oraclecloud.com`;
 
-function signedHeaders(url) {
+function signedHeaders(method, url) {
   const date = new Date().toUTCString();
-  const target = `get ${url.pathname}${url.search}`;
+  const target = `${method.toLowerCase()} ${url.pathname}${url.search}`;
   const canonical = `(request-target): ${target}\nhost: ${url.host}\ndate: ${date}`;
   const signer = createSign("RSA-SHA256");
   signer.update(canonical);
@@ -59,16 +59,36 @@ function signedHeaders(url) {
   };
 }
 
-async function get(path) {
+async function request(method, path) {
   const url = new URL(path, base);
-  const response = await fetch(url, {
-    method: "GET",
-    headers: signedHeaders(url),
+  return fetch(url, {
+    method,
+    headers: signedHeaders(method, url),
     signal: AbortSignal.timeout(30000),
     redirect: "error",
   });
+}
+
+async function get(path) {
+  const response = await request("GET", path);
   if (!response.ok) throw new Error(`OCI read request failed (${response.status})`);
   return response;
+}
+
+async function headObject(objectName) {
+  const encodedName = objectName.split("/").map(encodeURIComponent).join("/");
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o/${encodedName}`;
+  const response = await request("HEAD", path);
+  if (!response.ok) return { metadataReadable: false, httpStatus: response.status };
+  return {
+    metadataReadable: true,
+    httpStatus: response.status,
+    lastModified: response.headers.get("last-modified"),
+    contentLength: response.headers.get("content-length"),
+    etag: response.headers.get("etag"),
+    ociMd5Base64: response.headers.get("content-md5"),
+    sha256Metadata: response.headers.get("opc-meta-sha256") || response.headers.get("opc-meta-checksum-sha256"),
+  };
 }
 
 async function resolveNamespace() {
@@ -80,6 +100,32 @@ async function resolveNamespace() {
 const namespace = await resolveNamespace();
 if (!namespace) throw new Error("OCI namespace lookup returned an empty value");
 
+// Exact source references from the three active Bridge title records.
+// Each title includes both the raw asset key and the title-level verified reference
+// where those differ. These are lookup candidates only; no object is changed.
+const EXPECTED_OBJECTS = [
+  {
+    title: "Jananam 1947 Pranayam Thudarunnu",
+    candidateKeys: [
+      "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/cb8c141dc72d727a53a4f35d8851e100/master/1794170971223-JANANAM_1947_PRANAYAM_THUDARUNNU_Sx_Ex.mov",
+      "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/cb8c141dc72d727a53a4f35d8851e100/master/1794170971223-JANANAM_1947_PRANAYAM_THUDARUNNU_Sx_Ex.mov.verified/ba4ceb6b75db6d13b892a12ab4c1ca38",
+    ],
+  },
+  {
+    title: "Pranayam 1947",
+    candidateKeys: [
+      "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/master/1793859906062-PRANAYAM_1947_FULL_MOVIE_TELUGU__H.264_FINAL_FILM_HUB_5.1_2..mp4",
+      "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/master/1793859906062-PRANAYAM_1947_FULL_MOVIE_TELUGU__H.264_FINAL_FILM_HUB_5.1_2..mp4.verified/cd920a6fe3b79f938a4322f0aa643ee9",
+    ],
+  },
+  {
+    title: "Malayalakkara Residency",
+    candidateKeys: [
+      "bridge/R4m0pcfNx5JkH6HeWadl026RtKMsfXQy/858f0ec5a11bc9acd2e9c20266541a3a/master/1792502089896-MALAYALAKKARA_RESIDENCY___Official_Loop_Loop_X___Crayons_Pic.mp4",
+    ],
+  },
+];
+
 async function inventoryBucket(targetBucket) {
   const objects = [];
   let start;
@@ -87,7 +133,7 @@ async function inventoryBucket(targetBucket) {
   while (true) {
     const params = new URLSearchParams({
       limit: String(PAGE_SIZE),
-      fields: "name,size,timeCreated,storageTier,archivalState",
+      fields: "name,size,timeCreated,md5,etag,storageTier,archivalState",
     });
     if (start) params.set("start", start);
     const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o?${params.toString()}`;
@@ -140,7 +186,51 @@ async function inventoryBucket(targetBucket) {
     if (normalized.includes("pranayam1947")) totals.protectedTitleNameMatches.pranayam1947 += 1;
   }
 
-  return { bucket: targetBucket, namespaceResolved: true, pagesRead: pages, complete: true, totals };
+  const objectByName = new Map(objects.map((object) => [String(object.name || ""), object]));
+  const requestedObjects = [];
+  let metadataHeadRequests = 0;
+  for (const expected of EXPECTED_OBJECTS) {
+    const candidates = [];
+    for (const key of expected.candidateKeys) {
+      const listed = objectByName.get(key);
+      if (!listed) {
+        candidates.push({ objectKey: key, objectExists: false });
+        continue;
+      }
+      metadataHeadRequests += 1;
+      const head = await headObject(key);
+      candidates.push({
+        objectKey: key,
+        objectExists: true,
+        listedSizeBytes: Number.isSafeInteger(Number(listed.size)) ? Number(listed.size) : null,
+        listedCreatedAt: listed.timeCreated || null,
+        listedEtag: listed.etag || null,
+        listedMd5Base64: listed.md5 || null,
+        storageTier: listed.storageTier || null,
+        archivalState: listed.archivalState || null,
+        ...head,
+        sizeMatchesListAndHead: head.metadataReadable
+          ? Number(listed.size) === Number(head.contentLength)
+          : null,
+      });
+    }
+    requestedObjects.push({
+      title: expected.title,
+      exists: candidates.some((candidate) => candidate.objectExists && candidate.metadataReadable),
+      matchingCandidateCount: candidates.filter((candidate) => candidate.objectExists).length,
+      candidates,
+    });
+  }
+
+  return {
+    bucket: targetBucket,
+    namespaceResolved: true,
+    pagesRead: pages,
+    complete: true,
+    totals,
+    requestedObjects,
+    metadataHeadRequests,
+  };
 }
 
 const primaryInventory = await inventoryBucket(bucket);
@@ -157,8 +247,9 @@ const report = {
     note: "Object inventory does not establish billed storage, request, retrieval, replication, or egress charges. No prices or savings are estimated.",
   },
   safety: {
-    operations: ["GET namespace", "GET object listing"],
-    objectReads: 0,
+    operations: ["GET namespace", "GET object listing", "HEAD exact candidate objects"],
+    objectContentReads: 0,
+    objectMetadataHeadRequests: primaryInventory.metadataHeadRequests,
     objectWrites: 0,
     copies: 0,
     tierTransitions: 0,
@@ -166,7 +257,7 @@ const report = {
     deletes: 0,
     databaseWrites: 0,
     titleOrLicenseChanges: 0,
-    note: "No object names, media bytes, or object metadata rows are emitted in this report. Title-name matches are advisory only and do not establish Bridge asset ownership or active playback state.",
+    note: "Only exact candidate object keys and metadata are reported. HEAD requests read object metadata only; no media bytes are downloaded. OCI MD5/ETag values are reported as supplied by OCI and are not represented as SHA-256. No object writes, copies, tier transitions, restores, deletes, database writes, title changes, or license changes occur.",
   },
 };
 await writeFile("inventory-report.json", JSON.stringify(report, null, 2) + String.fromCharCode(10), { mode: 0o600 });
