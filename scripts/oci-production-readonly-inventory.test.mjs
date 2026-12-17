@@ -24,7 +24,7 @@ test("HLS package readiness requires Primary read-back only; Recovery is optiona
   assert.match(hlsActions, /OCI Primary bucket is required for HLS package uploads/);
   assert.match(hlsActions, /verifyObjectSha256\(resource\.primary_object_key/);
   assert.match(hlsActions, /recovery_bucket = null/);
-  assert.match(hlsActions, /verified OCI Primary before finalization/);
+  assert.match(hlsActions, /Every HLS manifest and segment must be verified in OCI Primary before finalization/);
   assert.doesNotMatch(hlsActions, /ociRecoveryBucket\(\)|sealVerifiedObject|recoveryBucket/);
   assert.match(migration, /verified OCI Primary object read-back evidence/);
   assert.match(migration, /verified OCI Primary evidence/);
