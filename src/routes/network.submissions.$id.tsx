@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { getStoryConceptDetail } from "@/lib/bridge/story-concept-api";
+import type { StoryConceptDetail } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/network/submissions/$id")({
   component: NetworkConceptPage,
@@ -39,7 +40,7 @@ function ConceptDetail({ id }: { id: string }) {
   });
   if (query.isPending) return <p className="text-sm text-muted">Loading Network submission…</p>;
   if (query.isError || !query.data?.concept) return <p role="alert" className="text-sm">This Network submission is unavailable or you do not have access.</p>;
-  const c = query.data.concept;
+  const c: StoryConceptDetail = query.data.concept;
   return (
     <article className="space-y-5 rounded-2xl border border-line bg-surface p-5 sm:p-7">
       <div>
