@@ -16,7 +16,7 @@ const reviewer: Actor = {
   internalRole: "qc_reviewer",
 };
 
-function loadHandler(assigned = true) {
+function loadHandler(assigned = true, requestActor: Actor = reviewer) {
   const queries: string[] = [];
   const writes: string[] = [];
   const sql = (async <T = Record<string, unknown>>(strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -54,7 +54,7 @@ function loadHandler(assigned = true) {
     zod: { z },
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
-    "./session": { requireVerifiedActor: async () => reviewer },
+    "./session": { requireVerifiedActor: async (userId: string) => { assert.equal(userId, "qc-reviewer-1"); return requestActor; } },
     "./rbac": rbac,
     "./asset-roles": assetRoles,
   };
@@ -81,8 +81,8 @@ const valid = {
 
 test("assigned QC reviewer records PASS without changing title lifecycle", async () => {
   const f = loadHandler(true);
-  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<{ status: string; titleStatus: string }>;
-  const result = await record(f.sql, reviewer, valid);
+  const endpoint = f.exports.submitAssignedQcReview as (args: { context: { userId: string }; data: typeof valid }) => Promise<{ status: string; titleStatus: string }>;
+  const result = await endpoint({ context: { userId: "qc-reviewer-1" }, data: valid });
   assert.equal(result.status, "PASSED");
   assert.equal(result.titleStatus, "QC_REVIEW");
   assert.equal(f.writes.length, 2, "only QC case and audit log are written");
@@ -129,6 +129,15 @@ test("non-QC roles cannot submit QC even when an assignment exists", async () =>
   const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<unknown>;
   const creator: Actor = { ...reviewer, internalRole: null };
   await assert.rejects(record(f.sql, creator, valid), /Forbidden/);
+  assert.equal(f.queries.length, 0);
+  assert.equal(f.writes.length, 0);
+});
+
+test("unverified identity is rejected before any QC database query", async () => {
+  const unverified: Actor = { ...reviewer, emailVerified: false };
+  const f = loadHandler(true, unverified);
+  const endpoint = f.exports.submitAssignedQcReview as (args: { context: { userId: string }; data: typeof valid }) => Promise<unknown>;
+  await assert.rejects(endpoint({ context: { userId: "qc-reviewer-1" }, data: valid }), /Email verification required/);
   assert.equal(f.queries.length, 0);
   assert.equal(f.writes.length, 0);
 });
