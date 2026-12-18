@@ -19,7 +19,7 @@ describe("Bridge HLS manifest resource mapping", () => {
       "seg-001.ts",
       "#EXTINF:6.0,",
       "seg-002.ts",
-    ].join("\\n");
+    ].join("\n");
 
     expect(rewriteHlsManifestToResourceMarkers(input, "hls/variant/720p.m3u8", resources)).toBe([
       "#EXTM3U",
@@ -29,7 +29,7 @@ describe("Bridge HLS manifest resource mapping", () => {
       "bridge-resource://segment_001",
       "#EXTINF:6.0,",
       "bridge-resource://segment_002",
-    ].join("\\n"));
+    ].join("\n"));
   });
 
   it("rejects external, absolute, traversal, query and unregistered URIs", () => {
@@ -42,7 +42,7 @@ describe("Bridge HLS manifest resource mapping", () => {
       "missing.ts",
     ]) {
       expect(() => rewriteHlsManifestToResourceMarkers(
-        `#EXTM3U\\n#EXTINF:6,\\n${uri}`,
+        \`#EXTM3U\n#EXTINF:6,\n\${uri}\`,
         "hls/variant/720p.m3u8",
         resources,
       )).toThrow();
