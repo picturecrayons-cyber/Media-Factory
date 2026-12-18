@@ -225,7 +225,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("negotiated TVOD licence drafts require an integer share split totaling 100%", () => {
+test("negotiated TVOD licence drafts require integer whole percentages", () => {
   const base = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
