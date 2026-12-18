@@ -408,41 +408,12 @@ const approveLicenseInput = z.object({
 });
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
+  // Legacy single-step approval is intentionally disabled. The current workflow
+  // requires assigned independent Legal review followed by a separate Super Admin.
   data = approveLicenseInput.parse(data);
-  assertPermission(actor, "title.rights_review");
-  const [lic] = await tx<{
-    id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
-    from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
-    where l.id=${data.licenseId} for update of l,t`;
-  if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
-    throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
-  if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
-  if (lic.created_by === actor.userId)
-    throw new Error("The licence author cannot approve their own licence");
-  if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
-  if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
-  await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
-  await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
-  await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
-  await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
-    values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
-  await notifyTitleOwner(tx, {
-    titleId: lic.title_id,
-    eventKey: `title-license:${lic.id}:approved`,
-    category: "LICENSING",
-    title: "Bridge approved your digital licence",
-    message: "Bridge has approved your title-specific digital licence. Your title remains unpublished until a destination-specific publication authorization is issued and its readiness checks pass.",
-    targetPath: `/title/${lic.title_id}?tab=licensing`,
-  });
-  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note });
-  return { status: "APPROVED" as const };
+  void tx;
+  void actor;
+  throw new Error("Single-step licence approval is disabled. Use assigned independent Legal review and separate Super Admin final approval.");
 }
 
 export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
