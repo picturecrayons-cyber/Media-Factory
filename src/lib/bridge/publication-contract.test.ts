@@ -199,6 +199,7 @@ test("status alignment never bypasses operator, rights or commercial coverage", 
     { grants: [{ ...grant, status: "REVOKED" }], allowed: true, data },
     { grants: [{ ...grant, territories: ["US"] }], allowed: true, data },
     { grants: [grant], allowed: false, data },
+    { grants: [grant], allowed: true, data: { ...data, languages: ["English"] } },
     { grants: [grant], allowed: true, data: { ...data, accessTier: "SVOD" } },
   ]) {
     const h = harness(scenario.grants, scenario.allowed);
