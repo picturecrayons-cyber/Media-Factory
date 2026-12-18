@@ -1,8 +1,11 @@
-import { randomUUID } from "node:crypto";
-import { createServerFn } from "@tanstack/react-start";
+import { createServerOnlyFn, createServerFn } from "@tanstack/react-start";
+
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, type Sql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
+const loadNodeCrypto = createServerOnlyFn(() => import("node:crypto"));
+const loadLoopPublicationPolicy = createServerOnlyFn(() => import("./loop-publication-policy.server"));
 import { loopStageType } from "@/lib/bridge/loop-lanes";
 import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
@@ -48,29 +51,11 @@ export type PublicationRow = {
   loop_status: string;
   listed: boolean;
   published: boolean;
-  playback_path: string | null;
+  is_active: boolean;
 };
 
 const publishInput = z.object({
   bridgeTitleId: z.string().min(1),
-  destination: z.literal("CRAYONS_LOOP").default("CRAYONS_LOOP"),
-  territories: z.array(z.string().min(2).max(32)).min(1).max(50),
-  languages: z.array(z.string().min(2).max(40)).min(1).max(20),
-  exploitationModels: z
-    .array(z.enum(["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"]))
-    .min(1)
-    .max(5),
-  windowStart: z.string().datetime().nullable().optional(),
-  windowEnd: z.string().datetime().nullable().optional(),
-  accessTier: z.enum(["FREE", "SVOD", "TVOD"]),
-  commercialTerms: z
-    .object({
-      rightsOwnerSharePct: z.number().min(0).max(100).optional(),
-      distributorSharePct: z.number().min(0).max(100).optional(),
-      feePaise: z.number().nonnegative().optional(),
-      notes: z.string().max(500).optional(),
-    })
-    .optional(),
 });
 
 function iso(v: string | Date | null) {
@@ -79,7 +64,7 @@ function iso(v: string | Date | null) {
 }
 
 /** Pre-flight verification checking rights, assets, QC and operator authority */
-export async function verifyDistributionPreflight(
+export const verifyDistributionPreflight = createServerOnlyFn(async function verifyDistributionPreflight(
   sql: Sql,
   titleId: string,
   rightsRequest?: {
@@ -114,6 +99,7 @@ export async function verifyDistributionPreflight(
     return { eligible: false, reasons: ["Title record does not exist in Crayons Bridge."] };
   }
 
+  const policy = await loadLoopPublicationPolicy();
   const reasons: string[] = [];
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
@@ -127,14 +113,7 @@ export async function verifyDistributionPreflight(
   }
 
   // 2. Rights readiness verification
-  const validRightsStatuses = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ];
-  if (!validRightsStatuses.includes(title.status)) {
+  if (!policy.isTitleDistributionStatusAllowed(title.status)) {
     reasons.push(
       `Underlying rights clearance and lifecycle status (${title.status}) is not distribution-ready. Must reach at least LICENSING_READY.`,
     );
@@ -199,14 +178,8 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  if (!policy.isApprovedCommercialTerms(commercialTerms))
+    reasons.push("Approved title-specific TVOD commercial terms are required.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -220,7 +193,7 @@ export async function verifyDistributionPreflight(
     rightsGrantId,
     commercialTerms,
   };
-}
+});
 
 export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -229,7 +202,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.publish");
-    const sql = await getSql();
+    const sql = await getServerSql();
 
     const titleRows = await sql<{ id: string; language: string; name: string }>`
       select id, language, name from bridge_titles where id = ${data.bridgeTitleId} limit 1
@@ -255,14 +228,8 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     } | null = null;
 
     for (const grant of grants) {
-      const candidate = {
-        destination: "CRAYONS_LOOP" as const,
-        territories: ["WORLDWIDE"],
-        languages: [title.language],
-        exploitationModels: ["TVOD"],
-        windowStart: iso(grant.window_start)!,
-        windowEnd: iso(grant.window_end)!,
-      };
+      const policy = await loadLoopPublicationPolicy();
+      const candidate = policy.buildPreflightRequest(title.language, grant);
       if (findCoveringRightsGrant([grant], candidate)) {
         request = candidate;
         break;
@@ -279,7 +246,23 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     }
 
     const result = await verifyDistributionPreflight(sql, data.bridgeTitleId, request);
-    return { ...result, request };
+    return {
+      eligible: result.eligible,
+      reasons: result.reasons,
+      title: result.title ? {
+        id: result.title.id,
+        slug: result.title.slug,
+        name: result.title.name,
+        status: result.title.status,
+        language: result.title.language,
+        synopsis: result.title.synopsis,
+        year: result.title.year,
+        runtime_minutes: result.title.runtime_minutes,
+        content_type: result.title.content_type,
+      } : null,
+      rightsGrantId: result.rightsGrantId,
+      request,
+    };
   });
 
 export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
@@ -288,8 +271,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.read_catalog");
-    const sql = await getSql();
+    const sql = await getServerSql();
 
+    const policy = await loadLoopPublicationPolicy();
     const rows = await sql<{
       id: string;
       slug: string;
@@ -311,7 +295,6 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       loop_status: string | null;
       listed: boolean | null;
       published: boolean | null;
-      playback_path: string | null;
       qc_approved: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
@@ -323,7 +306,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
-             l.status as loop_status, l.listed, l.published, l.playback_path,
+             l.status as loop_status, l.listed, l.published,
              exists(
                select 1 from bridge_qc_cases q
                where q.title_id=b.id and q.status='PASSED'
@@ -367,23 +350,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialTermsValid = policy.isApprovedCommercialTerms(commercialTerms);
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
           r.curation_status === "APPROVED" &&
           r.delivery_status === "READY";
-        const publicationWindowEnded = Boolean(
-          r.window_end && new Date(r.window_end).getTime() <= Date.now(),
-        );
-        const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
-        );
+        const publicationWindowEnded = policy.isWindowEnded(r.window_end);
+        const publicationWindowOpen = policy.isWindowOpen(r.window_start, r.window_end);
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
@@ -395,13 +369,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           commercialTermsValid &&
           Boolean(r.qc_approved) &&
           gatesReady &&
-          [
-            "LICENSING_READY",
-            "LIVE_FOR_BUYERS",
-            "IN_NEGOTIATION",
-            "LICENSED",
-            "DELIVERED",
-          ].includes(r.status) &&
+          policy.isTitleDistributionStatusAllowed(r.status) &&
           Boolean(r.master_key) &&
           Boolean(r.poster_key);
 
@@ -412,20 +380,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Approved title-specific TVOD commercial terms are required");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
         if (r.delivery_status !== "READY") blockers.push("Final delivery is not certified READY");
-        if (
-          ![
-            "LICENSING_READY",
-            "LIVE_FOR_BUYERS",
-            "IN_NEGOTIATION",
-            "LICENSED",
-            "DELIVERED",
-          ].includes(r.status)
-        ) {
+        if (!policy.isTitleDistributionStatusAllowed(r.status)) {
           blockers.push(`Rights status (${r.status}) is not cleared for distribution`);
         }
         if (!r.master_key) blockers.push("QC master video is missing");
@@ -454,8 +414,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
                 listed: Boolean(r.listed) && !publicationWindowEnded,
                 published: Boolean(r.published) && !publicationWindowEnded,
-                playbackPath: r.playback_path,
-              }
+                      }
             : null,
         };
       }),
@@ -470,16 +429,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.publish");
 
-    if (!data.windowStart || !data.windowEnd) {
-      throw new Error("An explicit, owner-approved distribution term is mandatory.");
-    }
-    if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
-      throw new Error("Distribution window end date must be strictly after window start date.");
-    }
-    if (data.accessTier !== "TVOD" || data.exploitationModels.length !== 1 || data.exploitationModels[0] !== "TVOD") {
-      throw new Error("Consumer access tier must be covered by the requested exploitation models.");
-    }
-    return (await getSql()).transaction(async (sql) => {
+    const policy = await loadLoopPublicationPolicy();
+    const { randomUUID } = await loadNodeCrypto();
+    return (await getServerSql()).transaction(async (sql) => {
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
@@ -518,18 +470,37 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           )
         order by approved_at desc limit 1 for update`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
-      if (!data.windowStart || !data.windowEnd ||
-          new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-          new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
+      const [activeGrant] = await sql<{
+        id: string;
+        territories: string[];
+        languages: string[];
+        media: string[];
+        window_start: string | Date | null;
+        window_end: string | Date | null;
+        evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
+      }>`select id,territories,languages,media,window_start,window_end,evidence
+        from bridge_rights_grants
+        where id=${activeLicense.rights_grant_id}
+          and title_id=${data.bridgeTitleId} and status='VALID'
+        for update`;
+      if (!activeGrant?.window_start || !activeGrant.window_end) {
+        throw new Error("An active, owner-approved rights window is required.");
+      }
+      const destination = "CRAYONS_LOOP" as const;
+      const territories = activeGrant.territories ?? [];
+      const languages = activeGrant.languages ?? [];
+      const exploitationModels = ["TVOD"];
+      const windowStart = iso(activeGrant.window_start)!;
+      const windowEnd = iso(activeGrant.window_end)!;
+      const accessTier = "TVOD" as const;
+      if (
+        new Date(activeLicense.effective_at).toISOString() !== new Date(windowStart).toISOString() ||
+        new Date(activeLicense.expires_at).toISOString() !== new Date(windowEnd).toISOString()
+      ) {
         throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
       }
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
-        destination: data.destination,
-        territories: data.territories,
-        languages: data.languages,
-        exploitationModels: data.exploitationModels,
-        windowStart: data.windowStart,
-        windowEnd: data.windowEnd,
+        destination, territories, languages, exploitationModels, windowStart, windowEnd,
       });
       if (!preflight.eligible || !preflight.title) {
         throw new Error(`Distribution Authorization Blocked: ${preflight.reasons.join(" · ")}`);
@@ -538,19 +509,14 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("Publication rights grant does not match the approved title licence.");
       }
       if (
-        !data.windowStart || !data.windowEnd ||
-        new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-        new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()
+        !windowStart || !windowEnd ||
+        new Date(activeLicense.effective_at).toISOString() !== new Date(windowStart).toISOString() ||
+        new Date(activeLicense.expires_at).toISOString() !== new Date(windowEnd).toISOString()
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
-      if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
-      ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+      if (!policy.matchesApprovedLicenseTerms(activeLicense, preflight.commercialTerms)) {
+        throw new Error("Approved title licence and Bridge grant commercial terms do not match.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
@@ -617,7 +583,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             authorizedBy: actor.userId,
             commercialTerms: preflight.commercialTerms || null,
           })}::jsonb,
-          'approved', true, true, false, ${data.accessTier}, now()
+          'approved', true, true, false, ${accessTier}, now()
         )
         on conflict (bridge_title_id) do update set
           slug=excluded.slug,title=excluded.title,synopsis=excluded.synopsis,
@@ -632,8 +598,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           exploitation_models, window_start, window_end, approved_by, approved_at, metadata,
           updated_at, rights_grant_id, title_license_id
         ) values (
-          ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${data.territories}, ${data.languages},
-          ${data.exploitationModels}, ${data.windowStart}, ${data.windowEnd},
+          ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${territories}, ${languages},
+          ${exploitationModels}, ${windowStart}, ${windowEnd},
           ${actor.userId}, now(),
           ${JSON.stringify({
             destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
@@ -672,8 +638,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
-          ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+          ${JSON.stringify({accessTier:accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${policy.distributorSharePercent()}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
@@ -683,15 +649,15 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${policy.authorizationNotification(languages, windowStart, windowEnd)},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
         actorUserId: actor.userId, action: "distribution.authorize_loop",
         entityType: "bridge_title", entityId: title.id,
         metadata: { destination:"CRAYONS_LOOP",loopTitleId,rightsGrantId:preflight.rightsGrantId,
-          titleLicenseId:activeLicense.id,territories:data.territories,languages:data.languages,
-          exploitationModels:data.exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
+          titleLicenseId:activeLicense.id,territories:territories,languages:languages,
+          exploitationModels:exploitationModels,windowStart:windowStart,windowEnd:windowEnd },
       },sql);
       return {ok:true,loopTitleId,titleLicenseId:activeLicense.id,destinationPackageId:destinationPackage.id,status:"AUTHORIZED" as const};
     });
@@ -704,7 +670,7 @@ export const suspendLoopPublication = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.revoke");
-    return (await getSql()).transaction(async (sql) => {
+    return (await getServerSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
       select loop_title_id from bridge_loop_publications where bridge_title_id = ${data.bridgeTitleId} limit 1
     `;
@@ -759,7 +725,7 @@ export const revokeLoopPublication = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.revoke");
-    return (await getSql()).transaction(async (sql) => {
+    return (await getServerSql()).transaction(async (sql) => {
       const pubs = await sql<{ loop_title_id: string }>`
       select loop_title_id from bridge_loop_publications where bridge_title_id = ${data.bridgeTitleId} limit 1
     `;
@@ -818,7 +784,7 @@ export const extendDistributionWindow = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.publish");
-    return (await getSql()).transaction(async (sql) => {
+    return (await getServerSql()).transaction(async (sql) => {
       const pubs = await sql<{
         loop_title_id: string;
         window_start: string | Date | null;
@@ -884,10 +850,11 @@ export const getLoopPublication = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.read_catalog");
-    const sql = await getSql();
+    const sql = await getServerSql();
 
     const rows = await sql<PublicationRow>`
-      select p.*, l.status as loop_status, l.listed, l.published, l.playback_path
+      select p.*, l.status as loop_status, l.listed, l.published,
+        (lower(p.authorization_status) in ('authorized', 'live') and p.window_start <= now() and p.window_end > now()) as is_active
       from bridge_loop_publications p
       join loop_titles l on l.id = p.loop_title_id
       where p.bridge_title_id = ${data.bridgeTitleId}
@@ -902,6 +869,7 @@ export const getLoopPublication = createServerFn({ method: "GET" })
         bridgeTitleId: r.bridge_title_id,
         loopTitleId: r.loop_title_id,
         authorizationStatus: r.authorization_status,
+        isActive: r.is_active,
         territories: r.territories,
         languages: r.languages,
         exploitationModels: r.exploitation_models,
@@ -909,11 +877,10 @@ export const getLoopPublication = createServerFn({ method: "GET" })
         windowEnd: iso(r.window_end),
         approvedAt: iso(r.approved_at),
         revokedAt: iso(r.revoked_at),
-        commercialTerms: (r.metadata?.commercialTerms as CommercialTermsSummary) || null,
+        commercialSummary: (await loadLoopPublicationPolicy()).formatCommercialSummary(r.metadata?.commercialTerms),
         loopStatus: r.loop_status,
         listed: r.listed,
         published: r.published,
-        playbackPath: r.playback_path,
       },
     };
   });

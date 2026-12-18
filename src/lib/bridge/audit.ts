@@ -1,6 +1,8 @@
-import { getSql, type Sql } from "@/lib/db";
+import { createServerOnlyFn } from "@tanstack/react-start";
+import type { Sql } from "@/lib/db";
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
 
-export async function writeAudit(
+export const writeAudit = createServerOnlyFn(async function writeAudit(
   opts: {
     actorUserId: string;
     action: string;
@@ -10,7 +12,7 @@ export async function writeAudit(
   },
   transaction?: Sql,
 ) {
-  const sql = transaction ?? (await getSql());
+  const sql = transaction ?? (await getServerSql());
   await sql`
     insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
     values (
@@ -21,4 +23,4 @@ export async function writeAudit(
       ${JSON.stringify(opts.metadata ?? {})}
     )
   `;
-}
+});

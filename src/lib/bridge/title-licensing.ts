@@ -1,28 +1,23 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, type Sql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput } from "./workflow-policy";
+const loadTitleLicensingPolicy = createServerOnlyFn(() => import("./title-licensing-policy.server"));
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
 
-const DEFAULT_DIGITAL_LICENSE = {
-  scope: "DIGITAL_DISTRIBUTION",
-  exclusivity: "NON_EXCLUSIVE",
-  revenueSharePercent: 80,
-  
-  agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
-} as const;
-
-// The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
-// These are the three production masters on the Founder Centre, not a public catalogue bypass.
-const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
-  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
-  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
-]);
+const loopLicenseRequestInput = z.object({
+  titleId: z.string().min(8),
+  territories: z.array(z.string().trim().min(2).max(32)).min(1).max(50),
+  languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+  windowStart: z.string().datetime(),
+  windowEnd: z.string().datetime(),
+  agreementReference: z.string().trim().min(8).max(500),
+  ownershipReference: z.string().trim().min(8).max(500),
+});
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -47,9 +42,11 @@ async function notifyTitleOwner(
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
-  data: z.infer<typeof loopLicenseInput>,
+  data: z.infer<typeof loopLicenseRequestInput>,
 ) {
-  data = loopLicenseInput.parse(data);
+  data = loopLicenseRequestInput.parse(data);
+  const policy = await loadTitleLicensingPolicy();
+  const DEFAULT_DIGITAL_LICENSE = policy.DEFAULT_DIGITAL_LICENSE;
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
@@ -71,12 +68,7 @@ export async function saveLoopLicense(
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
-  if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
-    throw new Error("The fast digital licence template is non-exclusive only");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
-    throw new Error("The approved 80:20 TVOD template is limited to the three production films");
-  if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+  policy.assertApprovedLoopTvodTitle(data.titleId);
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -84,12 +76,12 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
+      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${DEFAULT_DIGITAL_LICENSE.exclusivity},
       ${JSON.stringify([{
         agreementReference: data.agreementReference,
         ownershipReference: data.ownershipReference,
         template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
+        commercialTerms: { rightsOwnerSharePct: DEFAULT_DIGITAL_LICENSE.rightsHolderSharePercent, distributorSharePct: DEFAULT_DIGITAL_LICENSE.loopSharePercent, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
@@ -97,7 +89,7 @@ export async function saveLoopLicense(
     effective_at,expires_at,agreement_version,created_by
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
+    'DIGITAL_DISTRIBUTION',${DEFAULT_DIGITAL_LICENSE.exclusivity},${DEFAULT_DIGITAL_LICENSE.rightsHolderSharePercent},${termYears},${data.windowStart},${data.windowEnd},
     ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
   ) returning id`;
   await notifyTitleOwner(tx, {
@@ -105,7 +97,7 @@ export async function saveLoopLicense(
     eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: "Bridge has prepared a non-exclusive digital TVOD licence proposal with 80% rights-holder share and 20% Crayons Loop share of eligible TVOD receipts, subject to the executed agreement's definition of Net Receipts and applicable tax, refund and payment-fee adjustments. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
+    message: policy.ownerNotificationMessage(),
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
@@ -117,10 +109,10 @@ export async function saveLoopLicense(
 
 export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(loopLicenseInput)
+  .validator(loopLicenseRequestInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
 const attachDraftEvidenceInput = z.object({
@@ -212,29 +204,31 @@ export const attachDraftEvidence = createServerFn({ method: "POST" })
   .validator(attachDraftEvidenceInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => attachEvidenceToExistingDraft(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => attachEvidenceToExistingDraft(tx, actor, data));
   });
 
 const acceptLicenseInput = z.object({
   licenseId: z.string().uuid(),
-  agreementVersion: z.literal(DEFAULT_DIGITAL_LICENSE.agreementVersion),
 });
 
 export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof acceptLicenseInput>) {
   data = acceptLicenseInput.parse(data);
+  const policy = await loadTitleLicensingPolicy();
+  const DEFAULT_DIGITAL_LICENSE = policy.DEFAULT_DIGITAL_LICENSE;
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; status: string; agreement_version: string;
   }>`select id,title_id,owner_user_id,status,agreement_version from bridge_title_licenses where id=${data.licenseId} for update`;
-  if (!lic || lic.owner_user_id !== actor.userId || lic.agreement_version !== data.agreementVersion)
+  if (!lic || lic.owner_user_id !== actor.userId || lic.agreement_version !== DEFAULT_DIGITAL_LICENSE.agreementVersion)
     throw new Error("Licence not found for this owner or agreement version");
   if (lic.status !== "PENDING_OWNER_ACCEPTANCE") throw new Error("Licence is not awaiting owner acceptance");
   const [snapshot] = await tx<{ revenue_share_percent: number; scope: string; exclusivity: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select l.revenue_share_percent,l.scope,l.exclusivity,g.evidence from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id where l.id=${lic.id} for update`;
   const terms = snapshot?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   if (snapshot?.scope !== "DIGITAL_DISTRIBUTION" || snapshot?.exclusivity !== "NON_EXCLUSIVE" ||
-      Number(snapshot?.revenue_share_percent) !== 80 || terms?.rightsOwnerSharePct !== 80 ||
-      terms?.distributorSharePct !== 20 || terms?.exploitationModel !== "TVOD" ||
+      Number(snapshot?.revenue_share_percent) !== DEFAULT_DIGITAL_LICENSE.rightsHolderSharePercent ||
+      terms?.rightsOwnerSharePct !== DEFAULT_DIGITAL_LICENSE.rightsHolderSharePercent ||
+      terms?.distributorSharePct !== DEFAULT_DIGITAL_LICENSE.loopSharePercent || terms?.exploitationModel !== "TVOD" ||
       terms?.agreementVersion !== lic.agreement_version)
-    throw new Error("Owner acceptance requires the exact immutable 80:20 non-exclusive TVOD agreement snapshot");
+    throw new Error("Owner acceptance requires the exact immutable non-exclusive TVOD agreement snapshot");
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
@@ -254,7 +248,7 @@ export const acceptBridgeDigitalLicense = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     if (!actor.emailVerified || actor.internalRole) throw new Error("Only the verified title owner may accept this licence");
-    return (await getSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
   });
 
 const approveLicenseInput = z.object({
@@ -264,6 +258,7 @@ const approveLicenseInput = z.object({
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
+  const policy = await loadTitleLicensingPolicy();
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
@@ -272,8 +267,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
-    throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
+  if (!policy.isApprovedLoopTvodTitle(lic.title_id))
+    throw new Error("This title is not eligible for the approved digital TVOD licence workflow");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
@@ -305,7 +300,7 @@ export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
   .validator(approveLicenseInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
   });
 
 export const getOwnTitleLicenses = createServerFn({ method: "GET" })
@@ -318,22 +313,36 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
       throw new Error("Not found");
-    const sql = await getSql();
+    const policy = await loadTitleLicensingPolicy();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string; status: string; scope: string; exclusivity: string;
-      revenue_share_percent: number; term_years: number;
-      effective_at: string | Date; expires_at: string | Date;
-      owner_accepted_at: string | Date | null; agreement_version: string;
-      rights_grant_id: string; territories: string[]; languages: string[];
-    }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
-      l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages
+      revenue_share_percent: number;
+      rights_owner_share_percent: number | null;
+      distributor_share_percent: number | null;
+      term_years: number; effective_at: string | Date; expires_at: string | Date;
+      owner_accepted_at: string | Date | null; territories: string[]; languages: string[];
+    }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,
+      l.rights_owner_share_percent,l.distributor_share_percent,l.term_years,
+      l.effective_at,l.expires_at,l.owner_accepted_at,g.territories,g.languages
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
-      ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
+      id: row.id,
+      status: row.status,
+      scope: row.scope,
+      exclusivity: row.exclusivity,
+      commercialSummary: policy.commercialSummary(
+        row.rights_owner_share_percent ?? row.revenue_share_percent,
+        row.distributor_share_percent ?? (100 - Number(row.revenue_share_percent)),
+      ),
+      term_years: row.term_years,
+      effective_at: safeIsoDate(row.effective_at),
+      expires_at: safeIsoDate(row.expires_at),
       owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
+      territories: row.territories,
+      languages: row.languages,
     })) };
   });
 
@@ -341,7 +350,7 @@ export const listOwnTitleNotifications = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       id: string; category: string; title: string; message: string; target_path: string;
       source_type: string; source_id: string; read_at: string | Date | null; created_at: string | Date;
@@ -356,7 +365,7 @@ export const markOwnTitleNotificationRead = createServerFn({ method: "POST" })
   .validator(z.object({ notificationId: z.string().uuid() }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
+    const sql = await getServerSql();
     await sql`update bridge_notifications set read_at=now()
       where id=${data.notificationId}::uuid and recipient_user_id=${actor.userId}`;
     return { ok: true };
@@ -435,7 +444,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
@@ -457,7 +466,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const licenses = await sql<{

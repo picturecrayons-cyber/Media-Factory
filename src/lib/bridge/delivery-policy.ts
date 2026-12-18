@@ -30,6 +30,12 @@ export function downloadDecision(opts: {
     }
     return { allow: true, reason: "Technical package downloads are limited to the title owner or an internal reviewer" };
   }
+  if (opts.kind === "screener" && !opts.actorIsOwner && !opts.actorIsInternal) {
+    return {
+      allow: false,
+      reason: "Buyer screener access requires a server-generated watermarked copy; raw screener delivery is disabled",
+    };
+  }
   if (opts.actorIsOwner || opts.actorIsInternal) {
     return { allow: true, reason: "Owner or internal reviewer" };
   }

@@ -7,7 +7,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { Pool } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import * as policy from "./workflow-policy.ts";
+import * as policy from "./workflow-policy.server.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
 import { submitTitleForQc } from "./title-submission.ts";
@@ -117,7 +117,7 @@ async function fixture() {
       return b;
     };
     const modules: Record<string, unknown> = {
-      "@tanstack/react-start": { createServerFn: builder },
+      "@tanstack/react-start": { createServerFn: builder, createServerOnlyFn: (fn: unknown) => fn },
       zod: { z },
       "@/lib/auth/middleware": { authMiddleware: {} },
       "@/lib/db": { getSql: async () => sql },
@@ -126,7 +126,7 @@ async function fixture() {
       "./asset-roles": assetRoles,
       "./titles": {},
     "./env": {bridgeEnv:{}},
-      "./workflow-policy": policy,
+      "./workflow-policy.server": policy,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");

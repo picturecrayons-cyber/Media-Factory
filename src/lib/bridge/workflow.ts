@@ -1,13 +1,24 @@
-import { createServerFn } from "@tanstack/react-start";
+import { createServerFn, createServerOnlyFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
-import { getSql, type Sql } from "@/lib/db";
+import type { Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+const loadWorkflowPolicy = createServerOnlyFn(() => import("./workflow-policy.server"));
+const getServerSql = createServerOnlyFn(async () => (await import("@/lib/db")).getSql());
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+
+const loopLicenseRequestInput = z.object({
+  titleId: z.string().min(8),
+  territories: z.array(z.string().trim().min(2).max(32)).min(1).max(50),
+  languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+  windowStart: z.string().datetime(),
+  windowEnd: z.string().datetime(),
+  agreementReference: z.string().trim().min(8).max(500),
+  ownershipReference: z.string().trim().min(8).max(500),
+});
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -18,9 +29,12 @@ async function audit(tx: Sql, user: string, title: string, action: string, metad
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
-  data: z.infer<typeof loopLicenseInput>,
+  data: z.infer<typeof loopLicenseRequestInput>,
 ) {
-  data = loopLicenseInput.parse(data);
+  data = loopLicenseRequestInput.parse(data);
+  const policy = await loadWorkflowPolicy();
+  policy.validateLoopLicenseRequest(data);
+  const exclusivity = policy.loopLicenseExclusivity();
   // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
   // Draft creation is a licensing operation, not a legal approval action.
   // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
@@ -45,15 +59,11 @@ export async function saveLoopLicense(
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
+      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${exclusivity},
       ${JSON.stringify([
         {
           agreementReference: data.agreementReference,
           ownershipReference: data.ownershipReference,
-          commercialTerms: {
-            rightsOwnerSharePct: data.rightsOwnerSharePct,
-            distributorSharePct: data.distributorSharePct,
-          },
         },
       ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   await audit(tx, actor.userId, data.titleId, "license.loop_draft", { grantId: grant.id });
@@ -62,10 +72,10 @@ export async function saveLoopLicense(
 
 export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(loopLicenseInput)
+  .validator(loopLicenseRequestInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
   });
 
 const reviewInput = z.object({
@@ -141,7 +151,7 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getServerSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
@@ -163,7 +173,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     )
       throw new Error("Not found");
 
-    const sql = await getSql();
+    const sql = await getServerSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
@@ -179,9 +189,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const licenses = (canReadLegal || (!actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator")))
       ? await sql<{
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
-          revenue_share_percent: number; term_years: number; effective_at: string | Date;
+          revenue_share_percent: number; rights_owner_share_percent: number | string | null;
+          distributor_share_percent: number | string | null; term_years: number; effective_at: string | Date;
           expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
-        }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
+        }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,rights_owner_share_percent,distributor_share_percent,term_years,
           effective_at,expires_at,owner_accepted_at,agreement_version
           from bridge_title_licenses
           where title_id=${data.titleId} and (
@@ -247,28 +258,106 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
-    // Ordinary title readers may see the QC state, never reviewer findings,
-    // reviewer identity or internal review timestamps.
+    // Readiness is calculated here so the browser receives booleans, never storage keys or gate formulas.
+    const qcReadiness = await sql<{ ready: boolean }>`
+      select exists (
+        select 1 from bridge_qc_cases q
+        where q.title_id=${data.titleId} and q.status='PASSED'
+          and q.reviewer_findings->0->>'masterKey'=${title.masterKey}
+          and q.reviewer_findings->0->>'posterKey'=${title.posterKey}
+      ) as ready
+    `;
     const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
+    const rightsReadiness = await sql<{ ready: boolean }>`
+      select exists (
+        select 1 from bridge_rights_grants g
+        join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
+        where g.title_id=${data.titleId} and g.status='VALID' and g.window_end > now() and l.status='APPROVED'
+      ) as ready
+    `;
 
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
+    const legalGrantApprovals = canReadLegal ? await sql<{ grant_id: string | null }>`
+      select evidence->0->>'grantId' as grant_id
+      from bridge_legal_cases
+      where title_id=${data.titleId} and status='APPROVED'
+    ` : [];
+    const approvedGrantIds = new Set(legalGrantApprovals.map((row) => row.grant_id).filter((id): id is string => Boolean(id)));
+    const workflowPolicy = await loadWorkflowPolicy();
 
+    const rightsReviewChecklistByGrant = Object.fromEntries(grants.map((grant) => {
+      const evidence = grant.evidence ?? [];
+      const commercialTerms = evidence.find((entry) => entry.commercialTerms)?.commercialTerms;
+      const license = licenses.find((item) => item.rights_grant_id === grant.id);
+      const commercialTermsValid = Boolean(
+        license && license.owner_accepted_at &&
+        ["APPROVED", "AUTHORIZED"].includes(license.status) &&
+        commercialTerms &&
+        Number(license.rights_owner_share_percent ?? license.revenue_share_percent) === Number(commercialTerms.rightsOwnerSharePct) &&
+        Number(license.distributor_share_percent) === Number(commercialTerms.distributorSharePct) &&
+        commercialTerms.exploitationModel === "TVOD" &&
+        commercialTerms.agreementVersion === license.agreement_version
+      );
+      const windowAndCoverageValid = Boolean(
+        grant.territories.length > 0 && grant.languages.length > 0 &&
+        grant.window_start && grant.window_end &&
+        new Date(grant.window_end).getTime() > new Date(grant.window_start).getTime() &&
+        new Date(grant.window_end).getTime() > Date.now()
+      );
+      return [grant.id, {
+        ownershipEvidenceRecorded: evidence.some((entry) => Boolean(entry.ownershipReference?.trim())),
+        agreementEvidenceRecorded: evidence.some((entry) => Boolean(entry.agreementReference?.trim())),
+        nonExclusive: grant.exclusivity === "NON_EXCLUSIVE",
+        commercialTermsValid,
+        windowAndCoverageValid,
+        legalApproved: approvedGrantIds.has(grant.id),
+      }];
+    }));
+
+    const qcCurrentAssetsMatch = qcReadiness[0]?.ready === true;
+    const legalReady = ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status);
+    const rightsReady = rightsReadiness[0]?.ready === true;
     return {
+      readiness: {
+        qcReady: qcCurrentAssetsMatch,
+        legalReady,
+        rightsReady,
+        packageReady: qcCurrentAssetsMatch && legalReady,
+      },
       owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
-        ...row,
+        id: row.id,
+        rights_grant_id: row.rights_grant_id,
+        status: row.status,
+        scope: row.scope,
+        exclusivity: row.exclusivity,
+        commercialSummary: workflowPolicy.formatCommercialSummary({
+          rightsOwnerSharePct: Number(row.rights_owner_share_percent ?? row.revenue_share_percent),
+          distributorSharePct: Number(row.distributor_share_percent),
+        }),
+        term_years: row.term_years,
         effective_at: safeIsoDate(row.effective_at),
         expires_at: safeIsoDate(row.expires_at),
         owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
       })),
-      grants: grants.map((g) => ({
-        ...g,
-        window_start: safeIsoDate(g.window_start),
-        window_end: safeIsoDate(g.window_end),
+      grants: grants.map((grant) => ({
+        ...grant,
+        window_start: safeIsoDate(grant.window_start),
+        window_end: safeIsoDate(grant.window_end),
+        evidenceSummary: workflowPolicy.summarizeGrantEvidence(grant.evidence, documents),
+        evidence: (grant.evidence ?? []).map((entry) => {
+          const { commercialTerms, ...safeEntry } = entry;
+          return {
+            ...safeEntry,
+            commercialSummary: workflowPolicy.formatCommercialSummary(commercialTerms),
+            exploitationModel: commercialTerms?.exploitationModel,
+          };
+        }),
       })),
+      rightsReviewChecklistByGrant,
       documents: documents.map((document) => ({
         ...document,
         verified_at: document.verified_at ? safeIsoDate(document.verified_at) : null,
@@ -276,7 +365,12 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         legal_reviewed_at: document.legal_reviewed_at ? safeIsoDate(document.legal_reviewed_at) : null,
       })),
       qc: canReadQc && qcFindings[0]
-        ? { ...qcFindings[0], reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString() }
+        ? {
+            status: qcFindings[0].status,
+            reviewed_at: new Date(qcFindings[0].reviewed_at).toISOString(),
+            currentAssetsMatch: qcCurrentAssetsMatch,
+            reviewer_findings: qcFindings[0].reviewer_findings.map((finding) => ({ note: finding.note })),
+          }
         : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
@@ -293,7 +387,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
     const title = await loadTitle(data.titleId);
     if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
       throw new Error("Forbidden");
-    const sql = await getSql();
+    const sql = await getServerSql();
     const rows = await sql<{
       payment_id: string;
       purchased_at: string | Date;
@@ -384,6 +478,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
       where g.title_id=${data.titleId} and l.status='APPROVED'`;
+    const { producerSharePaise } = await loadWorkflowPolicy();
     return {
       receipts: receipts.map((receipt) => {
         const at = new Date(receipt.purchasedAt).getTime();
@@ -456,7 +551,7 @@ export const recordSettlementEvidence = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.record_settlement");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
-    return (await getSql()).transaction(async (tx) => {
+    return (await getServerSql()).transaction(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtextextended(${`settlement:${data.reference}`},0))`;
       const prior =
         await tx`select id from bridge_audit_logs where action='finance.settlement_evidence'

@@ -1,9 +1,10 @@
+import { createServerOnlyFn } from "@tanstack/react-start";
 import { resolveBridgeConfiguredOrigin } from "./origin.ts";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
-function read(key: string): string | undefined {
+const read = createServerOnlyFn((key: string): string | undefined => {
   const v = typeof process === "undefined" ? undefined : process.env[key]?.trim();
   return v || undefined;
-}
+});
 
 export const bridgeEnv = {
   supabaseUrl: () => resolveCanonicalSupabaseUrl(read("VITE_SUPABASE_URL"), read("NEXT_PUBLIC_SUPABASE_URL")),
@@ -38,7 +39,7 @@ export const bridgeEnv = {
   databaseUrl: () => read("DATABASE_URL") || read("POSTGRES_URL"),
 };
 
-export function integrationStatus() {
+export const integrationStatus = createServerOnlyFn(() => {
   return {
     postgres: Boolean(bridgeEnv.databaseUrl()),
     supabase: Boolean(bridgeEnv.supabaseUrl() && (bridgeEnv.supabaseAnon() || bridgeEnv.supabaseService())),
@@ -60,4 +61,4 @@ export function integrationStatus() {
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
   };
-}
+});
