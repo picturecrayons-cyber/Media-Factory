@@ -22,6 +22,7 @@ const EXPECTED_MIGRATIONS = 106;
 const PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261218050318_bridge_safe_title_realtime_state_20261218.sql",
   "20261218084756_bridge_title_agreement_schema_reconciliation.sql",
+  "20261218085917_bridge_title_agreement_schema_reconciliation.sql",
   "20261218090430_bridge_freeze_executed_agreement_terms.sql",
 ]);
 const FIXTURE_MIGRATION =
