@@ -45,12 +45,12 @@ export function rewriteHlsManifestToResourceMarkers(
   ) throw new Error("HLS manifest is invalid or exceeds the supported size");
 
   const rewriteUri = (uri: string) =>
-    \`bridge-resource://\${resolveResourceId(uri, manifestRelativePath, resources)}\`;
+    "bridge-resource://" + resolveResourceId(uri, manifestRelativePath, resources);
 
   return manifest.split(/\r?\n/).map((line) => {
     if (!line) return line;
     if (line.startsWith("#")) {
-      return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => \`URI="\${rewriteUri(uri)}"\`);
+      return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => "URI=\"" + rewriteUri(uri) + "\"");
     }
     return rewriteUri(line);
   }).join("\n");
