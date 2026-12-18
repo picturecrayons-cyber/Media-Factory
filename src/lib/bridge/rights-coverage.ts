@@ -6,6 +6,7 @@ export type BridgeRightsGrant = {
   media: unknown;
   window_start: string | Date | null;
   window_end: string | Date | null;
+  term_type?: "FIXED_TERM" | "PERPETUAL" | null;
   exclusivity: string;
 };
 
@@ -16,6 +17,7 @@ export type RightsCoverageRequest = {
   exploitationModels: string[];
   windowStart?: string | null;
   windowEnd?: string | null;
+  termType?: "FIXED_TERM" | "PERPETUAL" | null;
   now?: Date;
 };
 
@@ -49,6 +51,7 @@ function windowCovers(
   grant: BridgeRightsGrant,
   requestedStart: string | null | undefined,
   requestedEnd: string | null | undefined,
+  requestedTermType: "FIXED_TERM" | "PERPETUAL" | null | undefined,
   now: Date
 ) {
   const grantStart = grant.window_start ? new Date(grant.window_start) : null;
@@ -57,13 +60,22 @@ function windowCovers(
   const effectiveEnd = requestedEnd ? new Date(requestedEnd) : null;
 
   if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => value === null || Number.isFinite(value.getTime()))) return false;
-  if (grantEnd && grantEnd <= now) return false;
-  if (effectiveEnd && (effectiveEnd <= effectiveStart || effectiveEnd <= now)) return false;
-  if (grantStart && grantEnd && grantEnd <= grantStart) return false;
-  if (grantEnd && !effectiveEnd) return false;
+  const isPerpetual = grant.term_type === "PERPETUAL";
+  const requestedPerpetual = requestedTermType
+    ? requestedTermType === "PERPETUAL"
+    : requestedEnd == null;
+  if (isPerpetual !== requestedPerpetual) return false;
+  if (isPerpetual) {
+    if (grantEnd || effectiveEnd) return false;
+  } else {
+    if (!grantEnd || !effectiveEnd) return false;
+    if (grantEnd <= now || effectiveEnd <= effectiveStart || effectiveEnd <= now) return false;
+    if (grantEnd <= (grantStart ?? effectiveStart)) return false;
+    if (effectiveEnd > grantEnd) return false;
+  }
   if (grantStart && effectiveStart < grantStart) return false;
+  if (grantStart && grantStart > now) return false;
   if (grantEnd && effectiveStart >= grantEnd) return false;
-  if (grantEnd && effectiveEnd && effectiveEnd > grantEnd) return false;
   return true;
 }
 
@@ -82,7 +94,7 @@ export function findCoveringRightsGrant(grants: BridgeRightsGrant[], request: Ri
       if (!coversRequested(territories, request.territories, ["WORLDWIDE", "GLOBAL", "ALL", "*"])) return false;
       if (!coversRequested(languages, request.languages, ["ALL", "*"])) return false;
       if (!mediaCovers(media, request.destination, request.exploitationModels)) return false;
-      if (!windowCovers(grant, request.windowStart, request.windowEnd, now)) return false;
+      if (!windowCovers(grant, request.windowStart, request.windowEnd, request.termType, now)) return false;
 
       return true;
     }) ?? null

@@ -38,8 +38,24 @@ test("rejects omitted or null publication ends under a finite grant", () => {
 
 test("allows an unbounded publication only under an unbounded grant", () => {
   assert.equal(
-    findCoveringRightsGrant([{ ...baseGrant, window_end: null }], { ...request, windowEnd: null })?.id,
+    findCoveringRightsGrant([{ ...baseGrant, window_end: null, term_type: "PERPETUAL" }], { ...request, windowEnd: null, termType: "PERPETUAL" })?.id,
     "grant-1"
+  );
+});
+
+test("requires the requested fixed/perpetual term type to match the approved grant", () => {
+  const perpetual = { ...baseGrant, window_end: null, term_type: "PERPETUAL" as const };
+  assert.equal(
+    findCoveringRightsGrant([baseGrant], { ...request, termType: "PERPETUAL" }),
+    null,
+  );
+  assert.equal(
+    findCoveringRightsGrant([perpetual], { ...request, termType: "FIXED_TERM" }),
+    null,
+  );
+  assert.equal(
+    findCoveringRightsGrant([perpetual], { ...request, windowEnd: null, termType: "PERPETUAL" })?.id,
+    "grant-1",
   );
 });
 

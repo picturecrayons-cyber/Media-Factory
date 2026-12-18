@@ -6,7 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
+import { listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
@@ -25,8 +25,8 @@ function AdminControlPlane() {
 }
 
 function AdminBody({ actor }: { actor: any }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
-  const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1, refetchInterval: 15_000, refetchIntervalInBackground: false });
+  const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1, refetchInterval: 15_000, refetchIntervalInBackground: false });
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
   const qcCount = titles.filter((title) => ["PREPARING", "QC_REVIEW"].includes(title.status)).length;
@@ -93,8 +93,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
-    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
-    authorized?: boolean;
+    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string | null; termType?: "FIXED_TERM" | "PERPETUAL" };
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -115,6 +114,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
             exploitationModels: result.request.exploitationModels,
             windowStart: result.request.windowStart,
             windowEnd: result.request.windowEnd,
+            termType: result.request.termType,
           } : undefined,
         },
       }));
@@ -125,34 +125,6 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     }
   }
 
-  async function authorize(titleId: string) {
-    const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    try {
-      await authorizeLoopPublication({
-        data: {
-          bridgeTitleId: titleId,
-          destination: "CRAYONS_LOOP",
-          territories: result.request.territories,
-          languages: result.request.languages,
-          exploitationModels: result.request.exploitationModels as ("SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL")[],
-          windowStart: result.request.windowStart,
-          windowEnd: result.request.windowEnd,
-          accessTier: "TVOD",
-        },
-      });
-      setResults((current) => ({
-        ...current,
-        [titleId]: { ...current[titleId], authorized: true },
-      }));
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop authorization failed");
-    } finally {
-      setRunningId(null);
-    }
-  }
 
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
@@ -171,20 +143,22 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
               </div>
               <div className="flex items-center gap-3">
                 {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
-                    {result.authorized ? "AUTHORIZED" : result.eligible ? "PASS" : "BLOCKED"}
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                    {result.eligible ? "PASS" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
                 <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                   {runningId === title.id ? "Checking…" : "Run preflight"}
                 </Button>
-                {result?.eligible && result.request && !result.authorized ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
-                  </Button>
-                ) : null}
+
               </div>
             </div>
+            {result?.eligible && result.request ? (
+              <p className="mt-2 text-xs text-muted">Rights coverage passed · {result.request.territories.join(", ")} · {result.request.languages.join(", ")} · {result.request.exploitationModels.join(", ")} · {result.request.termType === "PERPETUAL" ? "Perpetual — no scheduled expiry" : `Fixed term to ${result.request.windowEnd ?? "expiry not supplied"}`}</p>
+            ) : null}
+            {result?.eligible ? (
+              <p className="mt-1 text-xs font-medium text-amber-500">Preflight only. Separate owner acceptance, legal approval, publication authorization and media certification are still required.</p>
+            ) : null}
             {result && !result.eligible ? (
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
                 {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}

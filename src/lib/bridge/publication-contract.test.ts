@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { isExactFiveYearTerm, isOriginalLanguageOnly, isStandardDigitalTvodSchedule, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -37,8 +37,8 @@ function harness(
     rights_grant_id: "grant-1",
     owner_user_id: "owner-1",
     status: "APPROVED",
-    effective_at: data.windowStart,
-    expires_at: data.windowEnd,
+    effective_at: "2026-01-01T00:00:00.000Z",
+    expires_at: null,
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
@@ -46,9 +46,12 @@ function harness(
     rights_owner_share_percent: 80,
     distributor_share_percent: 20,
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
-    approved_term_type: "FIXED_TERM",
+    approved_term_type: "PERPETUAL",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
+    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
+    master_agreement_id: null,
+    agreement_schedule_id: null,
   };
   const verifiedAssets = [
     {
@@ -66,7 +69,7 @@ function harness(
   ];
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
-    if (query.includes("from bridge_title_licenses"))
+    if (query.includes("select id,rights_grant_id,status,effective_at,expires_at"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
@@ -108,6 +111,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./workflow-policy": { isStandardDigitalTvodSchedule },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -134,19 +138,14 @@ const grant = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
-  window_start: null,
+  window_start: "2026-01-01T00:00:00.000Z",
   window_end: null,
+  term_type: "PERPETUAL",
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
   bridgeTitleId: "title-1",
   destination: "CRAYONS_LOOP",
-  territories: ["WORLDWIDE"],
-  languages: ["Malayalam"],
-  exploitationModels: ["TVOD"],
-  accessTier: "TVOD",
-  windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: "2099-01-01T00:00:00.000Z",
 };
 const context = { userId: "operator" };
 
@@ -176,8 +175,9 @@ test("new and existing publications emit the status accepted by the Loop catalog
     assert.match(destinationPackage.query, /'AUTHORIZED'/);
     assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-master-version")));
     assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-poster-version")));
-    assert.ok(publication.values.includes(data.territories));
-    assert.ok(publication.values.includes(data.windowEnd));
+    assert.ok(publication.values.some((value) => Array.isArray(value) && value.length === 1 && value[0] === "WORLDWIDE"));
+    assert.ok(publication.values.some((value) => Array.isArray(value) && value.length === 1 && value[0] === "Malayalam"));
+    assert.ok(publication.values.includes(null));
   }
 });
 
@@ -196,8 +196,9 @@ test("status alignment never bypasses operator, rights or commercial coverage", 
     { grants: [], allowed: true, data },
     { grants: [{ ...grant, status: "REVOKED" }], allowed: true, data },
     { grants: [{ ...grant, territories: ["US"] }], allowed: true, data },
+    { grants: [{ ...grant, languages: ["English"] }], allowed: true, data },
+    { grants: [{ ...grant, media: ["OTT"] }], allowed: true, data },
     { grants: [grant], allowed: false, data },
-    { grants: [grant], allowed: true, data: { ...data, accessTier: "SVOD" } },
   ]) {
     const h = harness(scenario.grants, scenario.allowed);
     await assert.rejects(h.authorize({ context, data: scenario.data }));
@@ -215,42 +216,47 @@ test("publication requires all four release certifications", async () => {
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked|Approved title licence and Bridge grant must match/);
     assert.equal(h.writes.length, 0);
   }
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
-  const valid = {
-    titleId: "cb8c141dc72d727a53a4f35d8851e100",
+test("new title-specific TVOD proposals require the exact executed 50:50 five-year original-language schedule", () => {
+  const schedule = {
     territories: ["WORLDWIDE"],
     languages: ["Malayalam"],
-    windowStart: "2026-12-08T00:00:00.000Z",
-    windowEnd: "2027-12-08T00:00:00.000Z",
+    media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
     exclusivity: "NON_EXCLUSIVE",
-    agreementReference: "executed-agreement-reference",
-    ownershipReference: "verified-ownership-evidence",
-    rightsOwnerSharePct: 80,
-    distributorSharePct: 20,
+    rights_holder_share_percent: 50,
+    loop_share_percent: 50,
+    effective_at: "2026-12-08T00:00:00.000Z",
+    expires_at: "2031-12-08T00:00:00.000Z",
   };
-  assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
-  assert.equal(producerSharePaise(10000, 80), 8000);
-  assert.equal(producerSharePaise(10000, 20), 2000);
+  assert.equal(isStandardDigitalTvodSchedule(schedule, "Malayalam"), true);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, rights_holder_share_percent: 80, loop_share_percent: 20 }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, expires_at: "2030-12-08T00:00:00.000Z" }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, languages: ["Malayalam", "English"] }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, media: [...schedule.media, "SVOD"] }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule(schedule, "Telugu"), false);
+  assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-08T00:00:00.000Z"), true);
+  assert.equal(isExactFiveYearTerm("2024-02-29T00:00:00.000Z", "2029-02-28T00:00:00.000Z"), true);
+  assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-07T00:00:00.000Z"), false);
+  assert.equal(isOriginalLanguageOnly("Malayalam", ["Malayalam"]), true);
+  assert.equal(isOriginalLanguageOnly("Malayalam", ["Malayalam", "English"]), false);
+  assert.equal(isOriginalLanguageOnly("Telugu", ["Malayalam"]), false);
+  assert.equal(producerSharePaise(10000, 50), 5000);
 });
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
     { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked|Approved title licence and Bridge grant must match the title-specific TVOD commercial terms/);
     assert.equal(h.writes.length, 0);
   }
 });

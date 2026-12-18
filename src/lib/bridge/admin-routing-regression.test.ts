@@ -75,7 +75,10 @@ test("shared title workspace has an explicit role gate and Studio list scope", (
   const assets = read("./assets.ts");
   const workflow = read("./workflow.ts");
   assert.match(assets, /canOperateOnTitle\(actor, title, "asset.sign_upload", "asset.sign_upload"\)/);
-  assert.match(workflow, /owner_organization_id/);
+  // The workspace delegates canonical title loading to loadTitle(), then applies
+  // the shared RBAC predicate; organization scoping belongs in the title-list query.
+  assert.match(workflow, /const title = await loadTitle\(data\.titleId\)/);
+  assert.match(workflow, /!canReadTitle\(actor, title\)/);
   assert.match(workflow, /canOperateOnTitle\(/);
   assert.match(titles, /canReadTitle\(actor, title\)/);
   assert.match(titles, /canMutateTitle\(actor, title, "title.update_own", "title.license"\)/);

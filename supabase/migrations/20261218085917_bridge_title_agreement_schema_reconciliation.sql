@@ -1,0 +1,6 @@
+-- Compatibility marker for the already-recorded Production migration version.
+-- Production applied the additive schema reconciliation at version 20261218085917.
+-- Testing already applied the same idempotent schema at version 20261218084756.
+-- Keep this migration intentionally empty: the schema is created by the canonical
+-- 20261218084756 migration in clean replay environments. This file reconciles the
+-- remote migration ledger without applying duplicate DDL or touching existing rows.

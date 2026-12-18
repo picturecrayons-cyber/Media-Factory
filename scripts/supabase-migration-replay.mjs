@@ -18,6 +18,13 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 106;
+// Explicit Preview/Testing-only migrations are not part of the recovered Production ledger.
+const PREVIEW_ONLY_MIGRATIONS = new Set([
+  "20261218050318_bridge_safe_title_realtime_state_20261218.sql",
+  "20261218084756_bridge_title_agreement_schema_reconciliation.sql",
+  "20261218085917_bridge_title_agreement_schema_reconciliation.sql",
+  "20261218090430_bridge_freeze_executed_agreement_terms.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -88,16 +95,17 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const allowedPreviewOnlyMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  ...PREVIEW_ONLY_MIGRATIONS,
+]);
+const unexpectedPreviewOnlyNames = previewOnlyNames.filter(
+  (name) => !allowedPreviewOnlyMigrations.has(name),
+);
+if (unexpectedPreviewOnlyNames.length > 0) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      unexpectedPreviewOnlyNames.join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
@@ -584,6 +592,147 @@ try {
     $bridge_core_policies$;
   `);
 
+  // The recovered 106-row ledger predates the verified Bridge private authorization helpers.
+  // Restore their exact Testing definitions only in this disposable local replay database.
+  // This is a test baseline fixture, not a hosted migration or an authorization shim.
+  await client.query("create schema if not exists bridge_private; revoke all on schema bridge_private from public, anon; grant usage on schema bridge_private to authenticated, service_role;");
+  await client.query("create or replace function bridge_private.current_user_id() returns text language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select coalesce((select l.bridge_user_id from public.bridge_loop_identity_links l where l.auth_user_id = (select auth.uid()) limit 1), (select p.user_id from public.bridge_profiles p where p.user_id = (select auth.uid())::text limit 1)); $function$;");
+  await client.query("create or replace function bridge_private.current_internal_role() returns text language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select p.internal_role from public.bridge_profiles p where p.user_id = bridge_private.current_user_id() and p.email_verified = true limit 1; $function$;");
+  await client.query("create or replace function bridge_private.is_staff() returns boolean language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select coalesce(bridge_private.current_internal_role() in ('admin','qc_reviewer','legal_reviewer','finance','viewer'), false); $function$;");
+  await client.query("create or replace function bridge_private.is_admin() returns boolean language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select coalesce(bridge_private.current_internal_role() in ('admin','super_admin'), false); $function$;");
+  await client.query("create or replace function bridge_private.can_manage_title(p_title_id text) returns boolean language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select exists (select 1 from public.bridge_titles t where t.id = p_title_id and (bridge_private.is_admin() or exists (select 1 from public.bridge_profiles p where p.user_id = bridge_private.current_user_id() and p.email_verified = true and ((t.owner_user_id = p.user_id and p.account_type in ('independent_creator','studio')) or (t.owner_account_type = 'studio' and t.owner_organization_id is not null and exists (select 1 from public.bridge_organization_memberships m where m.organization_id = t.owner_organization_id and m.user_id = p.user_id and m.status = 'active')))))); $function$;");
+  await client.query("create or replace function bridge_private.can_read_title(p_title_id text) returns boolean language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select exists (select 1 from public.bridge_titles t where t.id = p_title_id and (bridge_private.can_manage_title(t.id) or (bridge_private.is_staff() and bridge_private.current_internal_role() <> 'legal_reviewer') or (bridge_private.current_internal_role() = 'legal_reviewer' and exists (select 1 from public.bridge_title_legal_reviewer_assignments a where a.title_id = t.id and a.reviewer_user_id = bridge_private.current_user_id() and a.reviewer_role = 'LEGAL' and a.status = 'ACTIVE' and a.revoked_at is null)) or exists (select 1 from public.bridge_buyer_title_access a where a.title_id = t.id and a.buyer_user_id = bridge_private.current_user_id() and a.revoked_at is null and (a.expires_at is null or a.expires_at > now()) and public.bridge_title_buyer_visibility(t.id)))); $function$;");
+  await client.query("revoke all on function bridge_private.current_user_id() from public, anon; revoke all on function bridge_private.current_internal_role() from public, anon; revoke all on function bridge_private.is_staff() from public, anon; revoke all on function bridge_private.is_admin() from public, anon; revoke all on function bridge_private.can_manage_title(text) from public, anon; revoke all on function bridge_private.can_read_title(text) from public, anon; grant execute on function bridge_private.current_user_id() to authenticated, service_role; grant execute on function bridge_private.current_internal_role() to authenticated, service_role; grant execute on function bridge_private.is_staff() to authenticated, service_role; grant execute on function bridge_private.is_admin() to authenticated, service_role; grant execute on function bridge_private.can_manage_title(text) to authenticated, service_role; grant execute on function bridge_private.can_read_title(text) to authenticated, service_role;");
+  // These two verified Production helpers live in the "private" schema, not
+  // "bridge_private". Restore their exact Testing definitions only in this
+  // disposable local replay DB; never apply this fixture to a hosted project.
+  await client.query("create schema if not exists private; revoke all on schema private from public, anon; grant usage on schema private to authenticated, service_role;");
+  // These two pre-ledger Testing baseline relations are absent from the recovered migration ledger.
+  // Recreate empty, server-only fixture shapes locally; no owner claims or Testing/Production rows are copied.
+  await client.query(`
+    create table if not exists public.bridge_title_operational_assignments (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      assignee_user_id text not null,
+      assignment_role text not null,
+      status text not null default 'ACTIVE',
+      assigned_by text not null,
+      reason text not null,
+      created_at timestamptz not null default now(),
+      updated_at timestamptz not null default now(),
+      revoked_at timestamptz,
+      revoked_by text,
+      revoke_reason text
+    );
+  `);
+  await client.query(`
+    create table if not exists public.bridge_verified_title_owners (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      owner_user_id text not null,
+      owner_account_type text not null,
+      owner_organization_id uuid,
+      claim_id uuid not null,
+      verified_by text not null,
+      verified_at timestamptz not null default now(),
+      revoked_at timestamptz
+    );
+  `);
+  await client.query("alter table public.bridge_title_operational_assignments enable row level security; alter table public.bridge_verified_title_owners enable row level security;");
+  await client.query("create policy bridge_title_operational_assignments_client_deny on public.bridge_title_operational_assignments for all to authenticated using (false) with check (false);");
+  await client.query("create policy deny_browser_access on public.bridge_verified_title_owners for all to anon, authenticated using (false) with check (false);");
+  await client.query("revoke all on table public.bridge_title_operational_assignments, public.bridge_verified_title_owners from public, anon, authenticated;");
+  await client.query("grant all privileges on table public.bridge_title_operational_assignments to service_role; grant select on table public.bridge_verified_title_owners to service_role;");
+  await client.query(`
+    create or replace function private.bridge_has_verified_title_claim(p_title_id text)
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path to ''
+    set row_security to 'off'
+    as $function$
+      select exists (
+        select 1
+        from public.bridge_verified_title_owners v
+        join public.bridge_loop_identity_links l
+          on l.bridge_user_id = v.owner_user_id
+         and l.auth_user_id = auth.uid()
+        join public.bridge_profiles bp
+          on bp.user_id = l.bridge_user_id
+        where v.title_id = p_title_id
+          and v.revoked_at is null
+          and (
+            (v.owner_account_type = 'independent_creator'
+              and bp.account_type = 'independent_creator')
+            or
+            (v.owner_account_type = 'studio'
+              and bp.account_type = 'studio'
+              and bp.organization_id = v.owner_organization_id
+              and exists (
+                select 1 from public.bridge_organization_memberships m
+                where m.organization_id = v.owner_organization_id
+                  and m.user_id = v.owner_user_id
+                  and m.status = 'active'
+              ))
+          )
+      );
+    $function$;
+
+    create or replace function private.bridge_has_title_operational_access(p_title_id text)
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path to ''
+    set row_security to 'off'
+    as $function$
+      select exists (
+        select 1
+        from public.bridge_title_operational_assignments a
+        join public.bridge_profiles p on p.user_id = a.assignee_user_id
+        where a.title_id = p_title_id
+          and a.status = 'ACTIVE'
+          and p.email_verified = true
+          and p.internal_role is null
+          and p.account_type in ('independent_creator', 'studio')
+          and (
+            a.assignee_user_id = (select auth.uid())::text
+            or exists (
+              select 1
+              from public.bridge_loop_identity_links l
+              where l.bridge_user_id = a.assignee_user_id
+                and l.auth_user_id = (select auth.uid())
+            )
+          )
+      );
+    $function$;
+
+    revoke all on function private.bridge_has_verified_title_claim(text) from public, anon;
+    revoke all on function private.bridge_has_title_operational_access(text) from public, anon;
+    grant execute on function private.bridge_has_verified_title_claim(text) to authenticated, service_role;
+    grant execute on function private.bridge_has_title_operational_access(text) to authenticated, service_role;
+  `);
+  const requiredAuthorizationHelpers = await client.query("select to_regprocedure('bridge_private.can_read_title(text)') is not null as can_read_title, to_regprocedure('private.bridge_has_verified_title_claim(text)') is not null as verified_claim, to_regprocedure('private.bridge_has_title_operational_access(text)') is not null as operational_access");
+  if (Object.values(requiredAuthorizationHelpers.rows[0]).some((present) => !present)) {
+    throw new Error("Verified pre-ledger Bridge authorization helper baseline is incomplete: " + JSON.stringify(requiredAuthorizationHelpers.rows[0]));
+  }
+
+  // Exercise the isolated feature migrations after the recovered Production baseline.
+  // These run only against the disposable local replay database, never a hosted project.
+  for (const name of [...PREVIEW_ONLY_MIGRATIONS].sort()) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+      console.log(`[migration-replay] applied isolated feature migration ${name}`);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Isolated feature migration failed: ${name}: ${String(error)}`);
+    }
+  }
+
   const bridgeRls = await client.query(`
     select
       count(*)::int as total_bridge_tables,
@@ -671,6 +820,10 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_master_agreements",
+    "public.bridge_master_agreement_schedules",
+    "public.bridge_title_license_acceptances",
+    "public.bridge_title_realtime_state",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -683,6 +836,68 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const agreementSchema = await client.query(`
+    select
+      to_regclass('public.bridge_master_agreements') is not null as master_agreements,
+      to_regclass('public.bridge_master_agreement_schedules') is not null as master_schedules,
+      to_regclass('public.bridge_title_license_acceptances') is not null as owner_acceptances,
+      exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='bridge_title_licenses'
+          and column_name='master_agreement_id'
+      ) as license_master_agreement_column,
+      exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='bridge_title_licenses'
+          and column_name='agreement_schedule_id'
+      ) as license_schedule_column,
+      exists (
+        select 1 from pg_constraint
+        where conname='bridge_title_licenses_require_agreement_schedule'
+      ) as schedule_required_for_new_licenses,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_title_license_acceptances'::regclass
+          and tgname='bridge_title_license_acceptances_immutable_rows'
+          and not tgisinternal
+      ) as owner_acceptance_immutable,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_master_agreement_schedules'::regclass
+          and tgname='bridge_title_realtime_state_changed'
+          and not tgisinternal
+      ) as schedule_realtime_trigger,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_master_agreements'::regclass
+          and tgname='bridge_master_agreements_immutable_terms'
+          and not tgisinternal
+      ) as master_agreement_immutable,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_master_agreement_schedules'::regclass
+          and tgname='bridge_master_agreement_schedules_immutable_terms'
+          and not tgisinternal
+      ) as schedule_terms_immutable
+  `);
+  const agreementState = agreementSchema.rows[0];
+  if (
+    !agreementState.master_agreements ||
+    !agreementState.master_schedules ||
+    !agreementState.owner_acceptances ||
+    !agreementState.license_master_agreement_column ||
+    !agreementState.license_schedule_column ||
+    !agreementState.schedule_required_for_new_licenses ||
+    !agreementState.owner_acceptance_immutable ||
+    !agreementState.schedule_realtime_trigger ||
+    !agreementState.master_agreement_immutable ||
+    !agreementState.schedule_terms_immutable
+  ) {
+    throw new Error("Title-specific agreement schema/immutability/Realtime verification failed: " +
+      JSON.stringify(agreementState));
+  }
+  console.log("[migration-replay] verified title agreement schema, owner acceptance immutability and title-scoped Realtime triggers");
 
   const baselineRls = await client.query(`
     select

@@ -9,13 +9,12 @@ import {
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
-  authorizeLoopPublication,
   getLoopPublication,
   revokeLoopPublication,
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { isExactFiveYearTerm, isOriginalLanguageOnly, publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -445,21 +444,53 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {(() => {
                             const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
                             const terms = evidence.commercialTerms;
-                            const ownerShare = terms?.rightsOwnerSharePct;
-                            const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const ownerShare = Number(terms?.rightsOwnerSharePct);
+                            const distributorShare = Number(terms?.distributorSharePct);
+                            const titleLicense = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
+                            const scheduleBacked = Boolean(titleLicense?.master_agreement_id && titleLicense?.agreement_schedule_id);
+                            const licenseSharePairPresent =
+                              titleLicense?.rights_owner_share_percent !== null &&
+                              titleLicense?.rights_owner_share_percent !== undefined &&
+                              titleLicense?.distributor_share_percent !== null &&
+                              titleLicense?.distributor_share_percent !== undefined;
+                            const sharesMatchLicense = !licenseSharePairPresent || (
+                              ownerShare === Number(titleLicense?.rights_owner_share_percent) &&
+                              distributorShare === Number(titleLicense?.distributor_share_percent) &&
+                              terms?.agreementVersion === titleLicense?.agreement_version
+                            );
+                            const validSharePair =
+                              Number.isFinite(ownerShare) && Number.isFinite(distributorShare) &&
+                              ownerShare > 0 && distributorShare > 0 && ownerShare + distributorShare === 100;
+                            const titleScopeValid = !scheduleBacked || (
+                              Boolean(titleLicense?.effective_at) &&
+                              Boolean(titleLicense?.expires_at) &&
+                              Number(titleLicense?.term_years) === 5 &&
+                              isExactFiveYearTerm(titleLicense!.effective_at, titleLicense!.expires_at) &&
+                              isOriginalLanguageOnly(title.language, selectedGrant.languages) &&
+                              selectedGrant.territories.length === 1 &&
+                              selectedGrant.territories[0] === "WORLDWIDE"
+                            );
+                            const validSplit =
+                              validSharePair && sharesMatchLicense && titleScopeValid &&
+                              terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
                               Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
-                              new Date(selectedGrant.window_end) > new Date();
+                              new Date(selectedGrant.window_end) > new Date() &&
+                              (!scheduleBacked || (
+                                new Date(selectedGrant.window_start).toISOString() === new Date(titleLicense!.effective_at).toISOString() &&
+                                new Date(selectedGrant.window_end).toISOString() === new Date(titleLicense!.expires_at).toISOString()
+                              ));
                             const checks = [
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              ["Title-specific revenue split · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
@@ -494,12 +525,18 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           const titleLicense = workflow.data?.licenses?.find(
                             (item) => item.rights_grant_id === selectedGrant.id,
                           );
+                          const digitalGrant =
+                            (selectedGrant.media || []).some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) ||
+                            summarizeGrantEvidence(selectedGrant.evidence).commercialTerms?.exploitationModel === "TVOD";
                           const hasEvidence = Boolean(
                             summarizeGrantEvidence(selectedGrant.evidence).agreementReference &&
                             summarizeGrantEvidence(selectedGrant.evidence).ownershipReference
                           );
                           if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
                             return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
+                          }
+                          if (digitalGrant && !titleLicense) {
+                            return <p className="text-xs text-muted">Digital rights cannot use generic Legal approval. A title-specific licence, owner acceptance and independent Legal approval are required.</p>;
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
@@ -517,6 +554,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
+                        !(selectedGrant.media || []).some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) &&
+                        summarizeGrantEvidence(selectedGrant.evidence).commercialTerms?.exploitationModel !== "TVOD" &&
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
@@ -562,24 +601,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
-                    authorizeLoopPublication({
-                      data: {
-                        bridgeTitleId: title.id,
-                        destination: "CRAYONS_LOOP",
-                        territories: valid.territories,
-                        languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
-                        windowStart: valid.window_start,
-                        windowEnd: valid.window_end,
-                        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                      },
-                    }),
-                  )
-                : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
+              <p className="text-xs text-muted">
+                New Loop authorizations are issued from the central Distribution Desk. The destination
+                scope and term are derived from the approved Bridge licence; they are not re-entered here.
+              </p>
+              {!valid ? <p>Blocked: approved, unexpired Loop licence required.</p> : null}
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>

@@ -118,12 +118,16 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryKey: ["loop-pub", id, actor.userId],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
     enabled: !buyerView,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];

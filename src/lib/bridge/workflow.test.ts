@@ -141,11 +141,43 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, review: exports.reviewWorkflow };
   } catch (error) {
     await db.close();
     throw error;
   }
+}
+async function seedNonDigitalGrant(f: Awaited<ReturnType<typeof fixture>>, createdBy: string) {
+  const rows = await f.sql.query<{ id: string }>(`
+    insert into bridge_rights_grants(
+      title_id,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by
+    ) values (
+      'title-123','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,'["THEATRICAL"]'::jsonb,
+      now() - interval '1 day',now() + interval '5 years','NON_EXCLUSIVE',
+      '[{"agreementReference":"agreement-123","ownershipReference":"ownership-123"}]'::jsonb,
+      'DRAFT', $1
+    ) returning id
+  `, [createdBy]);
+  await f.sql.query(
+    `insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
+     values ($1,'rights.grant.created','rights_grant',$2,'{}')`,
+    [createdBy, rows[0].id],
+  );
+  return rows[0].id;
+}
+async function seedDigitalGrant(f: Awaited<ReturnType<typeof fixture>>, createdBy: string) {
+  const rows = await f.sql.query<{ id: string }>(`
+    insert into bridge_rights_grants(
+      title_id,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by
+    ) values (
+      'title-123','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,
+      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,
+      now() - interval '1 day',now() + interval '5 years','NON_EXCLUSIVE',
+      '[{"agreementReference":"agreement-123","ownershipReference":"ownership-123","commercialTerms":{"rightsOwnerSharePct":50,"distributorSharePct":50,"exploitationModel":"TVOD","agreementVersion":"agreement-version-123"}}]'::jsonb,
+      'DRAFT', $1
+    ) returning id
+  `, [createdBy]);
+  return rows[0].id;
 }
 const owner = {
   userId: "owner",
@@ -156,25 +188,10 @@ const owner = {
 const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
-const license = {
-  titleId: "title-123",
-  territories: ["WORLDWIDE"],
-  languages: ["Malayalam"],
-  windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: "2031-01-01T00:00:00.000Z",
-  exclusivity: "NON_EXCLUSIVE",
-  agreementReference: "agreement-123",
-  ownershipReference: "ownership-123",
-  rightsOwnerSharePct: 80,
-  distributorSharePct: 20,
-};
-
-test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
+test("real SQL services persist QC, non-digital Legal approval, lifecycle and audit", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
+    const grantId = await seedNonDigitalGrant(f, admin.userId);
     await f.sql.transaction((tx) =>
       f.review(tx, qc, {
         titleId: "title-123",
@@ -189,7 +206,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         stage: "LEGAL",
         decision: "APPROVE",
         note: "Ownership and agreement verified",
-        grantId: saved.grantId,
+        grantId,
       }),
     );
     assert.equal(
@@ -272,14 +289,23 @@ test("an audit failure rolls back review records and lifecycle", async () => {
     await f.db.close();
   }
 });
-test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
-  assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
-  for (const data of [
-    { ...license, territories: ["IN"] },
-    { ...license, windowEnd: license.windowStart },
-    { ...license, distributorSharePct: 30 },
-  ])
-    assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
+test("standard TVOD proposal accepts only the exact title-specific executed schedule", () => {
+  const schedule = {
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
+    exclusivity: "NON_EXCLUSIVE",
+    rights_holder_share_percent: 50,
+    loop_share_percent: 50,
+    effective_at: "2026-01-01T00:00:00.000Z",
+    expires_at: "2031-01-01T00:00:00.000Z",
+  };
+  assert.equal(policy.isStandardDigitalTvodSchedule(schedule, "Malayalam"), true);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, territories: ["IN"] }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, languages: ["Malayalam", "English"] }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, loop_share_percent: 20 }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, expires_at: "2030-12-31T00:00:00.000Z" }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule(schedule, "Telugu"), false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
   assert.equal(policy.publicationIsActive("AUTHORIZED", null, "2000-01-01"), false);
 });
@@ -304,13 +330,11 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("verified Super Admin can approve a non-digital rights grant created by themselves", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
-      grantId: string;
-    };
+    const grantId = await seedNonDigitalGrant(f, superAdmin.userId);
     await f.sql.transaction((tx) =>
       f.review(tx, superAdmin, {
         titleId: "title-123",
@@ -325,7 +349,7 @@ test("verified Super Admin can approve their own license draft as the single Bri
         stage: "LEGAL",
         decision: "APPROVE",
         note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
+        grantId,
       }),
     );
     assert.equal(
@@ -349,9 +373,7 @@ test("license author cannot approve their own agreement", async () => {
   try {
     const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
     const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
+    const grantId = await seedNonDigitalGrant(f, admin.userId);
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await assert.rejects(
       f.sql.transaction((tx) =>
@@ -360,7 +382,7 @@ test("license author cannot approve their own agreement", async () => {
           stage: "LEGAL",
           decision: "APPROVE",
           note: "Agreement checked",
-          grantId: saved.grantId,
+          grantId,
         }),
       ),
       /Only the verified Super Admin may approve their own license draft/,
@@ -374,6 +396,29 @@ test("license author cannot approve their own agreement", async () => {
   }
 });
 
+
+test("generic Legal approval cannot bypass owner acceptance for digital TVOD grants", async () => {
+  const f = await fixture();
+  try {
+    const grantId = await seedDigitalGrant(f, admin.userId);
+    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    await assert.rejects(
+      f.sql.transaction((tx) => f.review(tx, legal, {
+        titleId: "title-123",
+        stage: "LEGAL",
+        decision: "APPROVE",
+        note: "Attempted generic TVOD approval",
+        grantId,
+      })),
+      /Digital rights require the title-specific owner-accepted licence and independent Legal approval workflow/,
+    );
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status, "RIGHTS_REVIEW");
+    assert.equal((await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status, "DRAFT");
+    assert.equal((await f.sql.query("select * from bridge_legal_cases")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
 
 test("Submit for QC advances PREPARING with the referenced vertical poster and writes lifecycle plus audit only", async () => {
   const f = await fixture();
