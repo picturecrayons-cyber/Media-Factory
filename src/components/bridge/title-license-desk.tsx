@@ -11,6 +11,7 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
+  const [confirmations, setConfirmations] = useState<Record<string, { authority: boolean; agreement: boolean }>>({});
   const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
@@ -27,8 +28,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     refetchIntervalInBackground: false,
   });
   const accept = useMutation({
-    mutationFn: ({ licenseId, agreementVersion }: { licenseId: string; agreementVersion: string }) => acceptBridgeDigitalLicense({
-      data: { licenseId, agreementVersion },
+    mutationFn: ({ licenseId, agreementVersion, authorityConfirmed, agreementAccepted }: { licenseId: string; agreementVersion: string; authorityConfirmed: boolean; agreementAccepted: boolean }) => acceptBridgeDigitalLicense({
+      data: { licenseId, agreementVersion, authorityConfirmed: authorityConfirmed as true, agreementAccepted: agreementAccepted as true },
     }),
     onSuccess: async () => {
       setError("");
@@ -56,7 +57,9 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         <h3 className="text-sm font-semibold">Your licence proposals</h3>
         {licenses.isPending ? <p className="text-sm text-muted">Loading licence proposals…</p> : null}
         {licenses.isError ? <p role="alert" className="text-sm">Licence proposals are unavailable.</p> : null}
-        {licenses.data?.licenses.map((lic) => (
+        {licenses.data?.licenses.map((lic) => {
+          const confirmation = confirmations[lic.id] ?? { authority: false, agreement: false };
+          return (
           <article key={lic.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
@@ -66,18 +69,37 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at || "Perpetual — no scheduled expiry"}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
-              <button
-                type="button"
-                disabled={accept.isPending}
-                onClick={() => accept.mutate({ licenseId: lic.id, agreementVersion: lic.agreement_version })}
-                className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
-              >
-                {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
-              </button>
+              <div className="space-y-2 border-t border-line pt-3">
+                <label className="flex items-start gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={confirmation.authority}
+                    onChange={(event) => setConfirmations((current) => ({ ...current, [lic.id]: { ...confirmation, authority: event.target.checked } }))}
+                  />
+                  <span>I confirm that I am authorized to bind the rights owner for this title.</span>
+                </label>
+                <label className="flex items-start gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={confirmation.agreement}
+                    onChange={(event) => setConfirmations((current) => ({ ...current, [lic.id]: { ...confirmation, agreement: event.target.checked } }))}
+                  />
+                  <span>I have reviewed and accept this exact title-specific agreement, rights scope, term and commercial snapshot.</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={accept.isPending || !confirmation.authority || !confirmation.agreement}
+                  onClick={() => accept.mutate({ licenseId: lic.id, agreementVersion: lic.agreement_version, authorityConfirmed: true, agreementAccepted: true })}
+                  className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                >
+                  {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
+                </button>
+              </div>
             ) : null}
             {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p> : null}
           </article>
-        ))}
+          );
+        })}
         {!licenses.isPending && licenses.data?.licenses.length === 0 ? <p className="text-sm text-muted">No licence proposals for this title.</p> : null}
       </div>
       <div className="space-y-2 border-t border-line pt-3">
