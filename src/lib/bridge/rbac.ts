@@ -143,6 +143,14 @@ export function canAccessAdminWorkstations(actor: Actor): boolean {
     hasPermission(actor, "title.read_catalog");
 }
 
+/** General Media Storage is limited to verified Creator and Studio accounts. */
+export function canAccessMediaStorageWorkspace(actor: Actor): boolean {
+  return actor.emailVerified &&
+    !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
+    hasPermission(actor, "asset.sign_download");
+}
+
 /** Title workspace is for Creator/Studio accounts and internal staff with catalog-read access. */
 export function canAccessTitleWorkspace(actor: Actor): boolean {
   if (!actor.emailVerified) return false;
