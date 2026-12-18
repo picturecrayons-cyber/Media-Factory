@@ -13,7 +13,6 @@ The OAuth confidential application client secret remains a GitHub Environment se
 An OCI Identity Domain administrator must create/confirm an OAuth confidential application allowed to perform token exchange and an Identity Propagation Trust with:
 
 - Issuer: `https://token.actions.githubusercontent.com`
-- JWKS endpoint: `https://token.actions.githubusercontent.com/.well-known/jwks`
 - Type: `JWT`
 - Subject type: `Resource`
 - Active: `true`
@@ -26,7 +25,7 @@ An OCI Identity Domain administrator must create/confirm an OAuth confidential a
   - `environment` = `bridge-production-storage-readonly`
 - Claim propagations: `ext_repository`, `ext_workflow_ref`, `ext_environment`
 
-The exact claim-validation fields and issuer/JWKS settings must be verified against the live GitHub OIDC token and OCI Identity Domain configuration before enabling the trust. Do not broaden the trust to all repositories or branches.
+Configure the Identity Propagation Trust using Oracle's documented JWT issuer-validation flow. Verify that OCI resolves and validates GitHub's current OIDC signing keys for `https://token.actions.githubusercontent.com`; do not add undocumented trust fields or broaden trust to all repositories or branches. Confirm the exact claim names and values against a non-production test token before enabling Production access.
 
 ## Minimum OCI authorization
 
