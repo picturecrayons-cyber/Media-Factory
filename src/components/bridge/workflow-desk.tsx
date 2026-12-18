@@ -526,7 +526,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             (item) => item.rights_grant_id === selectedGrant.id,
                           );
                           const digitalGrant =
-                            selectedGrant.media.some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) ||
+                            (selectedGrant.media || []).some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) ||
                             summarizeGrantEvidence(selectedGrant.evidence).commercialTerms?.exploitationModel === "TVOD";
                           const hasEvidence = Boolean(
                             summarizeGrantEvidence(selectedGrant.evidence).agreementReference &&
@@ -554,7 +554,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
-                        !selectedGrant.media.some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) &&
+                        !(selectedGrant.media || []).some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) &&
                         summarizeGrantEvidence(selectedGrant.evidence).commercialTerms?.exploitationModel !== "TVOD" &&
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
