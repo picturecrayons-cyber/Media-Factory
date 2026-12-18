@@ -10,7 +10,7 @@ import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { writeAudit } from "./audit";
 
-async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
+async function audit(tx: Sql, user: string, title: string, action: string, metadata: Record<string, unknown>) {
   await writeAudit(
     { actorUserId: user, action, entityType: "bridge_title", entityId: title, metadata },
     tx,

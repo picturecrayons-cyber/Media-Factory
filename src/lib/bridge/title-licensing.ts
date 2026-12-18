@@ -25,7 +25,7 @@ const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
   "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
 ]);
 
-async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
+async function audit(tx: Sql, user: string, title: string, action: string, metadata: Record<string, unknown>) {
   await writeAudit(
     { actorUserId: user, action, entityType: "bridge_title", entityId: title, metadata },
     tx,

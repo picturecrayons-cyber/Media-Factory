@@ -136,7 +136,7 @@ async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId
   return rows[0];
 }
 
-function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["transaction"]>[0]>[0], userId: string, action: string, entityId: string, metadata: object) {
+function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["transaction"]>[0]>[0], userId: string, action: string, entityId: string, metadata: Record<string, unknown>) {
   return writeAudit(
     { actorUserId: userId, action, entityType: "bridge_dit_ingest_session", entityId, metadata },
     tx,
