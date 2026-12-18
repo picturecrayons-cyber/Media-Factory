@@ -14,12 +14,6 @@ export const Route = createFileRoute("/admin")({
   component: AdminControlPlane,
 });
 
-const PRODUCTION_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
-
 function AdminControlPlane() {
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
@@ -27,8 +21,8 @@ function AdminControlPlane() {
 function AdminBody({ actor }: { actor: any }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
-  const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
+  const titles = (titlesQ.data?.titles ?? []);
+  const publications = (publicationsQ.data?.titles ?? []);
   const qcCount = titles.filter((title) => ["PREPARING", "QC_REVIEW"].includes(title.status)).length;
   const rightsCount = titles.filter((title) => title.status === "RIGHTS_REVIEW").length;
   const liveCount = publications.filter((item) => item.publication?.published).length;
@@ -84,12 +78,7 @@ function AdminBody({ actor }: { actor: any }) {
 
 
 function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
-  const releaseTitleIds = new Set([
-    "f15e0a5385aaf8365f6ad730de747da0",
-    "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3a",
-  ]);
-  const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
+  const releaseTitles = titles;
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
