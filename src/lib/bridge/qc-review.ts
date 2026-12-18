@@ -39,7 +39,7 @@ export async function hasActiveQcTitleAssignment(db: Sql, userId: string, titleI
       and upper(trim(assignment_role))='QC_REVIEWER'
       and upper(trim(status))='ACTIVE'
       and revoked_at is null
-    limit 1`;
+    limit 1 for update`;
   return Boolean(assignment);
 }
 
