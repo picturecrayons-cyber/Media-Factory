@@ -9,6 +9,7 @@ import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { writeAudit } from "./audit";
+import { safeIsoDate } from "./date-utils";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: Record<string, unknown>) {
   await writeAudit(
@@ -146,12 +147,6 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
-
-function safeIsoDate(value: string | Date | null | undefined) {
-  if (!value) return "";
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
-}
 
 export const getTitleWorkflow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
