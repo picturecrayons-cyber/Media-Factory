@@ -6,7 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
+import { listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
@@ -149,7 +149,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                   Select for preflight
                 </label>
                 {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
                     {result.eligible ? "PREFLIGHT PASS" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
