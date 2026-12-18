@@ -413,10 +413,11 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
+    master_agreement_id: string; agreement_schedule_id: string;
     status: string; effective_at: string | null; expires_at: string | null; created_by: string; agreement_version: string; title_status: string;
     requested_rights_model: string | null; requested_term_type: string | null; requested_third_party_distribution_policy: string | null;
     rights_owner_share_percent: number | null; distributor_share_percent: number | null; agreement_document_id: string | null;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
     l.requested_rights_model,l.requested_term_type,l.requested_third_party_distribution_policy,
     l.rights_owner_share_percent,l.distributor_share_percent,l.agreement_document_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
@@ -440,6 +441,50 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     !ownerAcceptance.authority_confirmed ||
     !ownerAcceptance.agreement_accepted
   ) throw new Error("Immutable owner acceptance evidence with authority and agreement confirmations is required");
+  const [schedule] = await tx<{
+    id: string;
+    master_agreement_id: string;
+    schedule_version: string;
+    executed_document_id: string;
+    ownership_evidence_document_id: string;
+    rights_holder_share_percent: number | string;
+    loop_share_percent: number | string;
+    effective_at: string | Date;
+    expires_at: string | Date;
+    status: string;
+    owner_accepted_at: string | Date | null;
+    legal_reviewed_at: string | Date | null;
+    master_status: string;
+    master_legal_reviewed_at: string | Date | null;
+  }>`select s.id,s.master_agreement_id,s.schedule_version,s.executed_document_id,
+      s.ownership_evidence_document_id,s.rights_holder_share_percent,s.loop_share_percent,
+      s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
+      ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at
+    from bridge_master_agreement_schedules s
+    join bridge_master_agreements ma on ma.id=s.master_agreement_id
+    where s.id=${lic.agreement_schedule_id}
+      and s.master_agreement_id=${lic.master_agreement_id}
+      and s.title_id=${lic.title_id}
+      and s.owner_user_id=${lic.owner_user_id}
+      and s.status='ACTIVE'
+      and s.owner_accepted_at is not null
+      and s.legal_reviewed_at is not null
+      and ma.status='EXECUTED'
+      and ma.legal_reviewed_at is not null
+      and exists (select 1 from bridge_creator_documents d where d.id=s.executed_document_id and d.status='VERIFIED' and d.revoked_at is null)
+      and exists (select 1 from bridge_creator_documents d where d.id=s.ownership_evidence_document_id and d.status='VERIFIED' and d.revoked_at is null)
+    limit 1 for update of s,ma`;
+  if (
+    !schedule ||
+    schedule.executed_document_id !== lic.agreement_document_id ||
+    schedule.schedule_version !== lic.agreement_version ||
+    lic.requested_term_type !== "FIXED_TERM" ||
+    !lic.effective_at || !lic.expires_at ||
+    new Date(schedule.effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
+    new Date(schedule.expires_at).getTime() !== new Date(lic.expires_at).getTime() ||
+    Number(schedule.rights_holder_share_percent) !== Number(lic.rights_owner_share_percent) ||
+    Number(schedule.loop_share_percent) !== Number(lic.distributor_share_percent)
+  ) throw new Error("The active executed master-agreement schedule must still match the accepted title licence");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
     throw new Error("This controlled TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
@@ -479,7 +524,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and (dl.document_id=${lic.agreement_document_id} or dl.evidence_type in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE'))
   `;
   const agreementReviewed = evidenceReviews.some((row) => row.document_id === lic.agreement_document_id && row.decision === "ACCEPTED_AS_EVIDENCE");
-  const ownershipReviewed = evidenceReviews.some((row) => ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(row.evidence_type) && row.decision === "ACCEPTED_AS_EVIDENCE");
+  const ownershipReviewed = evidenceReviews.some((row) => row.document_id === schedule.ownership_evidence_document_id && ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(row.evidence_type) && row.decision === "ACCEPTED_AS_EVIDENCE");
   if (!agreementReviewed || !ownershipReviewed)
     throw new Error("Independent legal approval of both the executed agreement and ownership chain is required");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
