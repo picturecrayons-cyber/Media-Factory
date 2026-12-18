@@ -4,7 +4,6 @@ import { getSql } from "@/lib/db";
 import type { AccountType, InternalRole, Permission } from "./types";
 import type { Actor } from "./rbac";
 import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
-import { getBusinessInsights } from "./business-insights";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
@@ -191,7 +190,7 @@ export const getDashboardSession = createServerFn({ method: "GET" })
     return { profile: actor };
   });
 
-export { getBusinessInsights };\n\nexport const getBridgePublicStatus = createServerFn({ method: "GET" }).handler(async () => {
+export const getBridgePublicStatus = createServerFn({ method: "GET" }).handler(async () => {
   return {
     product: PRODUCT_NAME,
     owner: LEGAL_OWNER,
