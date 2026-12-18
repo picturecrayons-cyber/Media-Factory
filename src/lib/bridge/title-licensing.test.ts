@@ -112,6 +112,18 @@ function fixture() {
       state.writes.push("acceptance");
       return [];
     }
+    if (query.includes("update bridge_title_licenses set status='OWNER_ACCEPTED'")) {
+      license.status = "OWNER_ACCEPTED";
+      return [];
+    }
+    if (query.includes("update bridge_title_licenses set status='APPROVED'")) {
+      license.status = "APPROVED";
+      return [];
+    }
+    if (query.includes("update bridge_titles set status='LICENSING_READY'")) {
+      license.title_status = "LICENSING_READY";
+      return [];
+    }
     if (query.includes("select owner_user_id from bridge_titles"))
       return [{ owner_user_id: "owner-001" }];
     if (query.includes("select id,agreement_version,owner_user_id,agreement_sha256,agreement_snapshot"))
