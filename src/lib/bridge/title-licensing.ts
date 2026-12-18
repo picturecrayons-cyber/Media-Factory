@@ -142,6 +142,8 @@ export async function saveLoopLicense(
     !sameValues(schedule.territories, ["WORLDWIDE"]) ||
     !sameValues(schedule.languages, [title.language]) ||
     !sameValues(data.languages, [title.language]) ||
+    !schedule.media.includes("DIGITAL") ||
+    !schedule.media.includes("CRAYONS_LOOP") ||
     !schedule.media.includes("TVOD") ||
     new Date(schedule.effective_at).getTime() !== new Date(data.windowStart).getTime() ||
     new Date(schedule.expires_at).getTime() !== new Date(data.windowEnd).getTime()
@@ -149,8 +151,8 @@ export async function saveLoopLicense(
   const agreementVersion = schedule.schedule_version;
   const startAt = new Date(schedule.effective_at);
   const endAt = new Date(schedule.expires_at);
-  const termYears = (endAt.getTime() - startAt.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
-  if (!Number.isFinite(termYears) || termYears <= 0 || !isExactFiveYearTerm(startAt, endAt))
+  const termYears = 5;
+  if (!isExactFiveYearTerm(startAt, endAt))
     throw new Error("The executed agreement schedule must have the exact five-year standard term");
 
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
