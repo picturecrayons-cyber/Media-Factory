@@ -19,14 +19,12 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "The controlled Loop distribution flow requires WORLDWIDE territory" });
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The controlled digital licence flow is non-exclusive only" });
-    if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
-      ctx.addIssue({ code: "custom", message: "Title-specific rights-holder and distributor shares must total exactly 100%" });
-    if (v.termType === "FIXED_TERM" && !v.windowEnd)
-      ctx.addIssue({ code: "custom", message: "A fixed-term licence requires an expiry date" });
-    if (v.termType === "PERPETUAL" && v.windowEnd)
-      ctx.addIssue({ code: "custom", message: "A perpetual licence must not have a scheduled expiry date" });
-    if (v.termType === "FIXED_TERM" && v.windowEnd && new Date(v.windowEnd) <= new Date(v.windowStart))
-      ctx.addIssue({ code: "custom", message: "Licence end must follow start" });
+    if (v.rightsOwnerSharePct !== 50 || v.distributorSharePct !== 50)
+      ctx.addIssue({ code: "custom", message: "The standard digital TVOD proposal is 50% rights-holder / 50% Crayons Loop" });
+    if (v.termType !== "FIXED_TERM" || !v.windowEnd)
+      ctx.addIssue({ code: "custom", message: "The standard digital TVOD proposal requires a fixed five-year term" });
+    else if (!isExactFiveYearTerm(v.windowStart, v.windowEnd))
+      ctx.addIssue({ code: "custom", message: "The standard digital TVOD proposal must run for exactly five calendar years" });
   });
 
 export function publicationIsActive(
@@ -55,4 +53,23 @@ export function producerSharePaise(amount: number, sharePct: number) {
   )
     throw new Error("Invalid revenue calculation");
   return Number((BigInt(amount) * BigInt(sharePct)) / 100n);
+}
+
+
+/** Compare UTC instants using a calendar-year anniversary (leap days clamp to month end). */
+export function isExactFiveYearTerm(start: string | Date, end: string | Date): boolean {
+  const startDate = new Date(start);
+  const endDate = new Date(end);
+  if (!Number.isFinite(startDate.getTime()) || !Number.isFinite(endDate.getTime())) return false;
+  const expected = new Date(startDate.getTime());
+  const month = expected.getUTCMonth();
+  expected.setUTCFullYear(expected.getUTCFullYear() + 5);
+  if (expected.getUTCMonth() !== month) expected.setUTCDate(0);
+  return expected.getTime() === endDate.getTime();
+}
+
+/** New proposal rights must be bound to exactly the title's recorded original language. */
+export function isOriginalLanguageOnly(titleLanguage: string | null | undefined, languages: string[]): boolean {
+  if (!titleLanguage || languages.length !== 1 || typeof languages[0] !== "string") return false;
+  return languages[0].trim().toLocaleLowerCase("en") === titleLanguage.trim().toLocaleLowerCase("en");
 }
