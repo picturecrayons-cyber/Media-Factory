@@ -237,6 +237,27 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
+    const reviewerAssignments = canReadLegal ? await sql<{
+      id:string;reviewer_user_id:string;assigned_by:string;reason:string;status:string;reviewer_role:string;assigned_at:string|Date;revoked_at:string|Date|null;
+    }>`select id,reviewer_user_id,assigned_by,reason,status,reviewer_role,assigned_at,revoked_at
+      from bridge_title_legal_reviewer_assignments
+      where title_id=${data.titleId}
+      order by assigned_at desc limit 10` : [];
+
+    const legalEvidenceReviews = canReadLegal ? await sql<{
+      id:string;source_kind:string;document_id:string;decision:string;reason:string;reviewer_user_id:string;reviewer_role:string;reviewed_at:string|Date;
+    }>`select id,source_kind,document_id,decision,reason,reviewer_user_id,reviewer_role,reviewed_at
+      from bridge_legal_evidence_reviews
+      where title_id=${data.titleId}
+      order by reviewed_at desc limit 50` : [];
+
+    const acceptanceRecords = canReadLegal ? await sql<{
+      id:string;license_id:string;owner_user_id:string;agreement_version:string;agreement_sha256:string;agreement_snapshot:Record<string,unknown>;authority_confirmed:boolean;agreement_accepted:boolean;accepted_at:string|Date;
+    }>`select id,license_id,owner_user_id,agreement_version,agreement_sha256,agreement_snapshot,authority_confirmed,agreement_accepted,accepted_at
+      from bridge_title_license_acceptances
+      where title_id=${data.titleId}
+      order by accepted_at desc limit 10` : [];
+
     return {
       owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
@@ -262,6 +283,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
+
+      reviewerAssignments: reviewerAssignments.map((row)=>({...row,assigned_at:safeIsoDate(row.assigned_at),revoked_at:row.revoked_at?safeIsoDate(row.revoked_at):null})),
+      legalEvidenceReviews: legalEvidenceReviews.map((row)=>({...row,reviewed_at:safeIsoDate(row.reviewed_at)})),
+      acceptanceRecords: acceptanceRecords.map((row)=>({...row,accepted_at:safeIsoDate(row.accepted_at)})),
     };
   });
 
