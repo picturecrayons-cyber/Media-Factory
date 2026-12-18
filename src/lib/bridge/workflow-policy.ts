@@ -37,6 +37,18 @@ export function publicationIsActive(
   );
 }
 
+export function isValidRevenueSplit(ownerSharePct: number, distributorSharePct: number) {
+  return (
+    Number.isFinite(ownerSharePct) &&
+    Number.isFinite(distributorSharePct) &&
+    ownerSharePct >= 0 && ownerSharePct <= 100 &&
+    distributorSharePct >= 0 && distributorSharePct <= 100 &&
+    Math.abs(ownerSharePct * 100 - Math.round(ownerSharePct * 100)) < 1e-7 &&
+    Math.abs(distributorSharePct * 100 - Math.round(distributorSharePct * 100)) < 1e-7 &&
+    Math.round(ownerSharePct * 100) + Math.round(distributorSharePct * 100) === 10000
+  );
+}
+
 export function producerSharePaise(amount: number, sharePct: number) {
   if (
     !Number.isSafeInteger(amount) ||
