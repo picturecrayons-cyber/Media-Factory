@@ -43,6 +43,22 @@ test("allows an unbounded publication only under an unbounded grant", () => {
   );
 });
 
+test("requires the requested fixed/perpetual term type to match the approved grant", () => {
+  const perpetual = { ...baseGrant, window_end: null, term_type: "PERPETUAL" as const };
+  assert.equal(
+    findCoveringRightsGrant([baseGrant], { ...request, termType: "PERPETUAL" }),
+    null,
+  );
+  assert.equal(
+    findCoveringRightsGrant([perpetual], { ...request, termType: "FIXED_TERM" }),
+    null,
+  );
+  assert.equal(
+    findCoveringRightsGrant([perpetual], { ...request, windowEnd: null, termType: "PERPETUAL" })?.id,
+    "grant-1",
+  );
+});
+
 test("accepts a publication ending exactly at the grant end", () => {
   assert.equal(findCoveringRightsGrant([baseGrant], { ...request, windowEnd: "2027-01-01T00:00:00.000Z" })?.id, "grant-1");
 });
