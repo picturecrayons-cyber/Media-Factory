@@ -496,8 +496,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 <div className="grid gap-1 border-t border-line pt-2 text-xs text-muted sm:grid-cols-2">
                                   <p>Ownership ref: {evidence.ownershipReference || "Not recorded"}</p>
                                   <p>Agreement ref: {evidence.agreementReference || "Not recorded"}</p>
-                                  <p>Rights owner share: {typeof ownerShare === "number" && Number.isInteger(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
-                                  <p>Distributor share: {typeof distributorShare === "number" && Number.isInteger(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
+                                  <p>Rights owner share: {typeof ownerShare === "number" && Number.isFinite(ownerShare) ? `${ownerShare}%` : "Not recorded"}</p>
+                                  <p>Distributor share: {typeof distributorShare === "number" && Number.isFinite(distributorShare) ? `${distributorShare}%` : "Not recorded"}</p>
                                 </div>
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
