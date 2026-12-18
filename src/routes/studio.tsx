@@ -3,6 +3,7 @@ import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { BridgeDashboardCard } from "@/components/bridge/dashboard-card";
+import { BusinessInsightsPanel } from "@/components/bridge/business-insights-panel";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
@@ -13,9 +14,6 @@ export const Route = createFileRoute("/studio")({ component: Studio });
 type StudioSection = "titles" | "productions" | "dit" | null;
 
 const comingSoonModules = [
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
-  ["Insights", "Verified portfolio and performance analytics."],
 ] as const;
 
 function Studio() {
@@ -60,6 +58,8 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           </div>
         </div>
       </section>
+
+      <BusinessInsightsPanel heading="Studio revenue & performance" description="View verified film receipts, paid studio shares and pending settlements for your studio titles." />
 
       <section aria-labelledby="studio-operations">
         <div className="mb-3">
