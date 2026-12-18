@@ -126,6 +126,8 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   const q = useQuery({
     queryKey: ["loop-publication-readiness"],
     queryFn: () => listLoopPublicationReadiness(),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
 
   // Authorization Form State
