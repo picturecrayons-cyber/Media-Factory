@@ -1,0 +1,42 @@
+<!--
+Crayons Bridge — Supabase Auth > Email Templates > Confirm signup
+Copy the HTML below into the Confirmation email template.
+
+Use {{ .ConfirmationURL }}: Supabase creates its one-time verification URL and
+appends the redirect_to value supplied by signUpWithEmail(). The Site URL and
+Redirect URLs must also be configured in Supabase Auth > URL Configuration.
+Do not hardcode localhost or a deployment host in this template.
+-->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Confirm your email — Crayons Bridge</title>
+  </head>
+  <body style="margin:0;padding:0;background:#f4f7f8;font-family:Arial,Helvetica,sans-serif;color:#17212b;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f4f7f8;padding:32px 12px;">
+      <tr><td align="center">
+        <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #e2e9ed;border-radius:16px;overflow:hidden;">
+          <tr><td style="padding:28px 32px;border-bottom:1px solid #e8eef1;">
+            <img src="https://www.crayonspictures.in/brand/crayons-bridge-logo.svg" width="168" height="48" alt="Crayons Bridge" style="display:block;width:168px;height:auto;border:0;">
+          </td></tr>
+          <tr><td style="padding:32px;">
+            <p style="margin:0 0 10px;font-size:12px;font-weight:bold;letter-spacing:1.4px;text-transform:uppercase;color:#007291;">WELCOME TO CRAYONS BRIDGE</p>
+            <h1 style="margin:0 0 16px;font-size:26px;line-height:1.25;color:#14212b;">Confirm your email address</h1>
+            <p style="margin:0 0 14px;font-size:15px;line-height:1.7;color:#53616b;">Thank you for creating a Crayons Bridge account. Confirm your email address to continue setting up your secure workspace.</p>
+            <p style="margin:0 0 24px;font-size:14px;line-height:1.7;color:#53616b;">This confirmation link is personal and can only be used once. If you did not create this account, you can safely ignore this email.</p>
+            <a href="{{ .ConfirmationURL }}" style="display:inline-block;padding:14px 24px;border-radius:999px;background:#007291;color:#fff;text-decoration:none;font-size:14px;font-weight:bold;">Confirm email address</a>
+            <p style="margin:26px 0 0;font-size:12px;line-height:1.6;color:#7b8790;">Button not working? Copy and paste this link into your browser:<br><a href="{{ .ConfirmationURL }}" style="color:#007291;word-break:break-all;">Confirm your Crayons Bridge account</a></p>
+          </td></tr>
+          <tr><td style="padding:22px 32px;background:#f8fafb;border-top:1px solid #e8eef1;font-size:12px;line-height:1.7;color:#7b8790;">
+            <strong style="color:#42515b;">Crayons Bridge</strong><br>
+            A secure workspace for media supply chain, rights, licensing and delivery.<br>
+            StreamVista OPC Pvt Ltd<br>
+            <a href="https://www.crayonspictures.in/" style="color:#007291;">www.crayonspictures.in</a>
+          </td></tr>
+        </table>
+      </td></tr>
+    </table>
+  </body>
+</html>

@@ -9,7 +9,10 @@ export function normalizeBridgeOrigin(value: string | undefined): string | undef
   try {
     const candidate = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     const url = new URL(candidate);
-    if (url.protocol !== "https:" && url.hostname !== "localhost") return undefined;
+    // Localhost is for development only. It must never be accepted as an
+    // authentication callback origin because email links are opened on the
+    // recipient's device, not the developer's machine.
+    if (url.protocol !== "https:") return undefined;
     return url.origin;
   } catch {
     return undefined;

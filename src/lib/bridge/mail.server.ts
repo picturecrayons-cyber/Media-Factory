@@ -22,7 +22,7 @@ export function formatBrandedEmailHtml(title: string, bodyHtml: string, cta?: { 
     <tr><td align="center">
       <table width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #dce3e8;border-radius:18px;overflow:hidden;">
         <tr><td style="padding:28px 32px 18px;border-bottom:1px solid #e7edf1;">
-          <div style="font-size:22px;line-height:1.2;font-weight:700;color:#172033;">Crayons <span style="color:#10b5ea;">Bridge</span></div>
+          <img src="https://www.crayonspictures.in/brand/crayons-bridge-logo.svg" width="168" height="48" alt="Crayons Bridge" style="display:block;width:168px;height:auto;border:0;outline:none;text-decoration:none;" />
         </td></tr>
         <tr><td style="padding:30px 32px;">
           <h1 style="margin:0 0 14px;font-size:24px;line-height:1.3;color:#111827;">${title}</h1>
@@ -70,6 +70,26 @@ export async function sendTransactionalEmail(opts: TransactionalEmailOptions): P
 
 export async function sendBridgeMail(opts: { to: string; subject: string; text: string; html?: string }) {
   return sendTransactionalEmail(opts);
+}
+
+export async function sendEmailConfirmationNotice(opts: {
+  to: string;
+  name?: string;
+  confirmationUrl: string;
+}) {
+  const subject = "Confirm your email address — Crayons Bridge";
+  const safeName = (opts.name || "there").replace(/[<>]/g, "");
+  const body = `<p>Hello ${safeName},</p><p>Thank you for creating a Crayons Bridge account. Please confirm that this email address belongs to you to continue setting up your workspace.</p><p>This secure link can be used once. If you did not request this account, you can ignore this message.</p>`;
+  return sendTransactionalEmail({
+    to: opts.to,
+    subject,
+    text: `Hello ${safeName}, confirm your email address for Crayons Bridge using this secure link: ${opts.confirmationUrl}\n\nIf you did not request this account, ignore this email.`,
+    html: formatBrandedEmailHtml(subject, body, {
+      label: "Confirm email address",
+      url: opts.confirmationUrl,
+    }),
+    category: "auth_confirmation",
+  });
 }
 
 export async function sendWelcomeEmail(opts: { to: string; name: string }) {
