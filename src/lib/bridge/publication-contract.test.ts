@@ -246,7 +246,7 @@ test("negotiated TVOD licence drafts require an integer share split totaling 100
       true,
     );
   }
-  for (const [owner, distributor] of [[80, 25], [50, 40], [50.5, 49.5], [-1, 101]] as const) {
+  for (const [owner, distributor] of [[80, 25], [50, 40], [50.5, 49.5], [-1, 101], [101, -1]] as const) {
     assert.equal(
       loopLicenseInput.safeParse({
         ...base,
