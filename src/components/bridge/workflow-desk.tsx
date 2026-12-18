@@ -217,7 +217,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ? ["Prepare"]
               : actor.internalRole === "finance"
                 ? ["Revenue"]
-                : ["Prepare"]
+                : ["Prepare", ...( ["studio", "independent_creator"].includes(actor.accountType) ? ["Business"] : [])]
         ).map((s) => (
           <button
             type="button"
@@ -477,7 +477,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Independent Legal Reviewer approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
                             return (
                               <>
@@ -500,7 +500,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
                                     ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                    : "PENDING — do not mark READY until every required item is verified and the assigned Legal Reviewer approves."}
                                 </p>
                               </>
                             );
