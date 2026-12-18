@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
@@ -12,6 +13,7 @@ export const Route = createFileRoute("/creator")({ component: Creator });
 
 const LIVE = new Set(["LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"]);
 const IN_PROGRESS = new Set(["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]);
+const BRIDGE_TITLES_REALTIME_KEY = ["bridge-titles"] as const;
 
 function Creator() {
   return (
@@ -26,10 +28,14 @@ function Creator() {
 }
 
 function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?: string | null } }) {
+  const realtime = useBridgeRealtimeRefresh({
+    channelName: `creator-titles:${actor.userId}`,
+    queryKey: BRIDGE_TITLES_REALTIME_KEY,
+  });
   const titlesQ = useQuery({
     queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
     queryFn: () => listTitles(),
-    staleTime: 30_000,
+    staleTime: 0,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
@@ -85,7 +91,7 @@ function CreatorDashboard({ actor }: { actor: { userId: string; organizationId?:
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-xl font-semibold">Overview</h2>
           <div className="flex items-center gap-3 text-xs text-muted">
-            <span>{titlesQ.isFetching && !titlesQ.isPending ? "Refreshing…" : "Live account data"}</span>
+            <span role="status">{realtime.status === "connected" ? "Live updates connected" : realtime.status === "connecting" ? "Connecting live updates…" : realtime.status === "error" ? "Live updates unavailable · refresh to check latest" : "Live updates offline · refresh to check latest"}</span>
             <button type="button" onClick={() => void titlesQ.refetch()} disabled={titlesQ.isFetching} className="font-semibold text-accent underline disabled:opacity-50">
               Refresh
             </button>

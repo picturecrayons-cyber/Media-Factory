@@ -22,6 +22,7 @@ type TitleRow = {
   owner_user_id: string;
   owner_account_type: string;
   owner_organization_id?: string | null;
+  record_classification?: string | null;
   status: string;
   synopsis: string;
   language: string;
@@ -133,6 +134,106 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
           )
         order by t.updated_at desc limit 200
       `;
+}
+
+async function listStudioOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+  const orgId = organizationId || null;
+  const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  const classificationColumn = await sql<{ exists: boolean }>`
+    select exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'bridge_titles'
+        and column_name = 'record_classification'
+    ) as exists
+  `;
+  const hasClassification = Boolean(classificationColumn[0]?.exists);
+  if (mergeColumnAvailable && hasClassification) {
+    return sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
+        and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+        and (
+          t.owner_user_id = ${userId}
+          or (
+            ${orgId}::text is not null
+            and t.owner_organization_id = ${orgId}
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = ${orgId}
+                and m.user_id = ${userId}
+                and m.status = 'active'
+            )
+          )
+        )
+      order by t.updated_at desc limit 200
+    `;
+  }
+  if (mergeColumnAvailable) {
+    return sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
+        and t.merged_into_title_id is null
+        and (
+          t.owner_user_id = ${userId}
+          or (
+            ${orgId}::text is not null
+            and t.owner_organization_id = ${orgId}
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = ${orgId}
+                and m.user_id = ${userId}
+                and m.status = 'active'
+            )
+          )
+        )
+      order by t.updated_at desc limit 200
+    `;
+  }
+  if (hasClassification) {
+    return sql<TitleRow>`
+      select t.* from bridge_titles t
+      where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
+        and coalesce(t.record_classification, 'UNCLASSIFIED') <> 'TEST'
+        and (
+          t.owner_user_id = ${userId}
+          or (
+            ${orgId}::text is not null
+            and t.owner_organization_id = ${orgId}
+            and exists (
+              select 1 from bridge_organization_memberships m
+              where m.organization_id = ${orgId}
+                and m.user_id = ${userId}
+                and m.status = 'active'
+            )
+          )
+        )
+      order by t.updated_at desc limit 200
+    `;
+  }
+  return sql<TitleRow>`
+    select t.* from bridge_titles t
+    where t.owner_account_type = 'studio'
+        and t.submission_type = 'finished_film'
+      and (
+        t.owner_user_id = ${userId}
+        or (
+          ${orgId}::text is not null
+          and t.owner_organization_id = ${orgId}
+          and exists (
+            select 1 from bridge_organization_memberships m
+            where m.organization_id = ${orgId}
+              and m.user_id = ${userId}
+              and m.status = 'active'
+          )
+        )
+      )
+    order by t.updated_at desc limit 200
+  `;
 }
 
 function slugify(name: string, id: string): string {
@@ -361,9 +462,21 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = actor.accountType === "studio"
+        ? await listStudioOwned(sql, actor.userId, actor.organizationId)
+        : await listOwned(sql, actor.userId, null);
     }
-    return { titles: rows.flatMap((row) => {
+    // Test fixtures remain available to internal operators only. Older QA
+    // records may predate record_classification, so also exclude clearly marked
+    // fixture titles by whole-word markers. This is a server-side workspace
+    // boundary; it does not alter the underlying title or its rights state.
+    const testFixtureName = /(^|[^a-z])(test|testing|qa)([^a-z]|$)/i;
+    const visibleRows = actor.internalRole
+      ? rows
+      : rows.filter((row) =>
+          row.record_classification !== "TEST" && !testFixtureName.test(row.name ?? ""),
+        );
+    return { titles: visibleRows.flatMap((row) => {
       try {
         return [mapTitle(row)];
       } catch (error) {

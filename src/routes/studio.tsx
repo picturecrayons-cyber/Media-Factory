@@ -1,108 +1,156 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
+import { listTitles } from "@/lib/bridge/titles";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-const comingSoonModules = [
-  ["Productions", "Project-level production tracking and milestone management."],
-  ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
-  ["Insights", "Verified portfolio and performance analytics."],
-] as const;
+function StudioRealtime({ userId }: { userId: string }) {
+  useBridgeRealtimeRefresh({ channelName: `studio-titles:${userId}`, queryKey: ["bridge-titles"] });
+  return null;
+}
 
 function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
-          <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
-            <section id="home" className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio workspace</p>
-                <h2 className="mt-1 font-display text-2xl font-semibold sm:text-3xl">{actor.organizationName || actor.displayName}</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted">Manage studio-owned titles and coordinate organization, production and DIT work. Member access and title visibility remain server-authorized.</p>
-              </div>
-              <Link to="/deliveries" className="rounded-sm border border-line px-4 py-2 text-sm font-semibold">View deliveries</Link>
-            </section>
-
-            <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Studio workspace navigation">
-              <a href="#studio-titles" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Studio Titles</strong><p className="mt-1 text-sm text-muted">Finished films and story concepts</p></a>
-              <a href="#studio-operations" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Production & DIT</strong><p className="mt-1 text-sm text-muted">Production operations and media handover</p></a>
-              <Link to="/account" className="rounded-sm border border-line p-4 hover:border-accent"><strong>Account</strong><p className="mt-1 text-sm text-muted">Studio account profile</p></Link>
-              <a href="#studio-dit" className="rounded-sm border border-line p-4 hover:border-accent"><strong>DIT Agent</strong><p className="mt-1 text-sm text-muted">Camera-card manifest, checksum evidence and sign-off</p></a>
-            </section>
-
-            <section id="studio-titles" className="space-y-6">
-              <div className="space-y-4">
-                <div>
-                  <h3 className="font-display text-xl font-semibold">New submission</h3>
-                  <p className="mt-1 text-sm text-muted">Choose a dedicated submission workflow. Every title remains subject to Bridge QC, Legal and Rights approvals.</p>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Link to="/submit-film" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>New Finished Film</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a completed film for rights and buyer review</p>
-                  </Link>
-                  <Link to="/submit-concept" className="rounded-sm border border-line p-4 hover:border-accent">
-                    <strong>Story / Concept</strong>
-                    <p className="mt-1 text-sm text-muted">Submit a story or concept for separate curation</p>
-                  </Link>
-                </div>
-              </div>
-
-              <div className="border-t border-line pt-5">
-                <h3 className="font-display text-xl font-semibold">Finished films</h3>
-                <p className="mt-1 text-sm text-muted">Only titles authorized for this studio account should appear here.</p>
-              </div>
-              <TitleList empty="No finished films are currently returned for this studio account." />
-              <MyStoryConcepts />
-            </section>
-
-
-            <section id="studio-members" className="space-y-3">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-display text-xl font-semibold">Members & Roles</h3>
-                  <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Role management — Coming soon</span>
-                </div>
-                <p className="mt-1 text-sm text-muted">The verified member roster is read-only. Invitations, access changes and owner transfers are not enabled from this workspace.</p>
-              </div>
-              <StudioMemberDesk />
-            </section>
-
-            <section id="studio-dit" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Studio DIT Agent</h3>
-                <p className="mt-1 text-sm text-muted">Register source-card manifests, compare Primary and Recovery manifest evidence, and record operator sign-off. Server actions are restricted to active Studio owner, admin, producer or DIT memberships.</p>
-              </div>
-              <DitAgentDesk actor={actor} />
-            </section>
-
-            <section id="studio-operations" className="space-y-3">
-              <div>
-                <h3 className="font-display text-xl font-semibold">Coming soon</h3>
-                <p className="mt-1 text-sm text-muted">These modules are not connected yet. They are shown for visibility only and are not presented as active services.</p>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {comingSoonModules.map(([name, description]) => (
-                  <article key={name} className="rounded-sm border border-dashed border-line p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold">{name}</h4>
-                      <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
-                    </div>
-                    <p className="mt-2 text-sm text-muted">{description}</p>
-                  </article>
-                ))}
-              </div>
-            </section>
-          </div>
+        <BridgeShell actor={actor} title="Studio workspace">
+          <StudioRealtime userId={actor.userId} />
+          <StudioDashboard actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
+}
+
+function StudioDashboard({ actor }: { actor: BridgeActor }) {
+  const [search, setSearch] = useState("");
+  const titlesQ = useQuery({
+    queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
+    queryFn: () => listTitles(),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    refetchOnReconnect: true,
+    retry: 1,
+  });
+  const titles = titlesQ.data?.titles ?? [];
+  const drafts = titles.filter((title) => title.status === "DRAFT").length;
+  const inProgress = titles.filter((title) => ["UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"].includes(title.status)).length;
+  const ready = titles.filter((title) => ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(title.status)).length;
+  const filtered = titles.filter((title) => `${title.name} ${title.language} ${title.year ?? ""}`.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-8 pb-16">
+      <section id="studio-home" className="overflow-hidden rounded-2xl border border-line bg-surface">
+        <div className="grid gap-6 p-5 sm:p-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+          <div className="max-w-3xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Studio control room</p>
+            <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">{actor.organizationName || actor.displayName}</h2>
+            <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted">A single workspace for studio-owned films, submissions, production handover and DIT verification. All title access is resolved by Bridge permissions.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/submit-film" className="inline-flex min-h-11 items-center rounded-full bg-accent px-5 text-sm font-semibold text-bg hover:opacity-90">Submit finished film</Link>
+            <Link to="/deliveries" className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent">Open deliveries</Link>
+          </div>
+        </div>
+        <nav aria-label="Studio workspace sections" className="flex gap-2 overflow-x-auto border-t border-line px-5 py-3 sm:px-8">
+          <a href="#studio-titles" className="whitespace-nowrap rounded-full border border-line px-3 py-2 text-xs font-medium">Titles</a>
+          <a href="#studio-submissions" className="whitespace-nowrap rounded-full border border-line px-3 py-2 text-xs font-medium">Submissions</a>
+          <a href="#studio-operations" className="whitespace-nowrap rounded-full border border-line px-3 py-2 text-xs font-medium">Production & DIT</a>
+          <a href="#studio-members" className="whitespace-nowrap rounded-full border border-line px-3 py-2 text-xs font-medium">Members</a>
+          <Link to="/account" className="whitespace-nowrap rounded-full border border-line px-3 py-2 text-xs font-medium">Account</Link>
+        </nav>
+      </section>
+
+      <section aria-label="Studio title summary" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <Metric label="Studio titles" value={titles.length} />
+        <Metric label="Drafts" value={drafts} />
+        <Metric label="In production / review" value={inProgress} />
+        <Metric label="Ready / licensed status" value={ready} />
+      </section>
+
+      <section id="studio-titles" className="scroll-mt-28 space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Studio catalogue</p>
+            <h2 className="mt-1 font-display text-2xl font-semibold">Finished films</h2>
+            <p className="mt-1 text-sm text-muted">Only titles returned for this verified studio account are displayed. Test fixtures are excluded from non-internal workspaces.</p>
+          </div>
+          <label className="w-full sm:max-w-xs">
+            <span className="sr-only">Search studio titles</span>
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, language or year" className="h-11 w-full rounded-full border border-line-strong bg-surface px-4 text-sm outline-none focus:border-accent" />
+          </label>
+        </div>
+        <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6">
+          {titlesQ.isPending ? <p role="status" className="text-sm text-muted">Loading studio titles…</p> : null}
+          {titlesQ.isError ? <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm"><p>Studio titles could not be loaded. No title data is shown until Bridge responds.</p><button type="button" onClick={() => void titlesQ.refetch()} className="font-semibold text-accent underline">Retry</button></div> : null}
+          {!titlesQ.isPending && !titlesQ.isError ? <TitleList records={filtered} empty="No finished films match this studio account or search." /> : null}
+        </div>
+      </section>
+
+      <section id="studio-submissions" className="scroll-mt-28 grid gap-4 lg:grid-cols-[1fr_1fr]">
+        <article className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">New title</p>
+          <h2 className="mt-2 font-display text-xl font-semibold">Submit a finished film</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Create a studio-owned film record and submit its materials for Bridge review. Submission does not grant QC, Legal, Rights or publication approval.</p>
+          <Link to="/submit-film" className="mt-5 inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 text-sm font-semibold hover:border-accent">Start film submission</Link>
+        </article>
+        <article className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Development</p>
+          <h2 className="mt-2 font-display text-xl font-semibold">Story & concept submissions</h2>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Keep story concepts separate from completed-film records and their licensing assets.</p>
+          <Link to="/submit-concept" className="mt-5 inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 text-sm font-semibold hover:border-accent">Submit a concept</Link>
+          <div className="mt-5 border-t border-line pt-4"><MyStoryConcepts /></div>
+        </article>
+      </section>
+
+      <section id="studio-operations" className="scroll-mt-28 space-y-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Production operations</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold">Production & DIT</h2>
+          <p className="mt-1 max-w-3xl text-sm text-muted">The currently connected operational workflow is camera-card registration, OCI ingest, Primary and Recovery verification, and operator sign-off.</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6">
+          <h3 className="font-display text-lg font-semibold">Studio DIT Agent</h3>
+          <p className="mt-1 text-sm text-muted">Register source-card manifests, verify both storage copies independently and record DIT sign-off. Server actions require an active authorized Studio membership.</p>
+          <div className="mt-5"><DitAgentDesk actor={actor} /></div>
+        </div>
+        <div className="grid gap-3 md:grid-cols-3">
+          <Capability title="Camera-card ingest" detail="Register source media and manifest evidence through the DIT desk." state="Connected" />
+          <Capability title="Primary / Recovery checks" detail="Read-back and checksum verification are required before sign-off." state="Connected workflow" />
+          <Capability title="Production calendar & milestones" detail="No connected scheduling or milestone service is enabled in this workspace yet." state="Not connected" />
+        </div>
+      </section>
+
+      <section id="studio-members" className="scroll-mt-28 space-y-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Organization</p>
+          <h2 className="mt-1 font-display text-2xl font-semibold">Members & access</h2>
+          <p className="mt-1 text-sm text-muted">Verified member information is read-only. Invitations, role changes, suspensions and owner transfers are not enabled here.</p>
+        </div>
+        <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6"><StudioMemberDesk /></div>
+      </section>
+
+      <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5 text-xs text-muted">
+        <p>Crayons Bridge remains the authority for QC, Legal, Rights and Loop publication decisions.</p>
+        <Link to="/account" className="font-semibold hover:text-fg">Studio account settings →</Link>
+      </footer>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number }) {
+  return <article className="rounded-xl border border-line bg-surface p-4 sm:p-5"><p className="text-xs font-medium text-muted">{label}</p><p className="mt-2 font-display text-3xl font-semibold tabular-nums">{value}</p></article>;
+}
+
+function Capability({ title, detail, state }: { title: string; detail: string; state: string }) {
+  return <article className="rounded-xl border border-line bg-surface p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{title}</h3><span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">{state}</span></div><p className="mt-2 text-sm leading-relaxed text-muted">{detail}</p></article>;
 }

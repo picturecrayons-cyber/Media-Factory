@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
@@ -14,6 +15,8 @@ export const Route = createFileRoute("/admin")({
   component: AdminControlPlane,
 });
 
+const ADMIN_TITLES_REALTIME_KEY = ["bridge-titles"] as const;
+
 const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
   "f15e0a5385aaf8365f6ad730de747da0",
@@ -25,6 +28,7 @@ function AdminControlPlane() {
 }
 
 function AdminBody({ actor }: { actor: any }) {
+  useBridgeRealtimeRefresh({ channelName: `admin-titles:${actor.userId}`, queryKey: ADMIN_TITLES_REALTIME_KEY });
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
