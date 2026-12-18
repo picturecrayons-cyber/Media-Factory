@@ -607,6 +607,22 @@ try {
   // "bridge_private". Restore their exact Testing definitions only in this
   // disposable local replay DB; never apply this fixture to a hosted project.
   await client.query("create schema if not exists private; revoke all on schema private from public, anon; grant usage on schema private to authenticated, service_role;");
+  // bridge_verified_title_owners is a pre-ledger Testing baseline object, not present in the recovered 106-file migration ledger.
+  // Recreate only the empty relation shape needed to compile the verified authorization helper in this disposable replay DB.
+  // No owner claims or Production/Testing rows are copied into this local fixture.
+  await client.query(`
+    create table if not exists public.bridge_verified_title_owners (
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      owner_user_id text not null,
+      owner_account_type text not null,
+      owner_organization_id uuid,
+      claim_id uuid not null,
+      verified_by text not null,
+      verified_at timestamptz not null default now(),
+      revoked_at timestamptz
+    );
+  `);
   await client.query(`
     create or replace function private.bridge_has_verified_title_claim(p_title_id text)
     returns boolean
