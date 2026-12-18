@@ -56,6 +56,22 @@ test("broad media tokens preserve explicit exploitation-model restrictions", () 
   }
 });
 
+test("rejects a Malayalam grant when the requested title language is Telugu", () => {
+  assert.equal(
+    findCoveringRightsGrant([baseGrant], { ...request, languages: ["Telugu"] }),
+    null,
+  );
+});
+
+test("accepts a Telugu grant only for the Telugu-language request", () => {
+  const teluguGrant = { ...baseGrant, languages: ["Telugu"] };
+  assert.equal(
+    findCoveringRightsGrant([teluguGrant], { ...request, languages: ["Telugu"] })?.id,
+    "grant-1",
+  );
+  assert.equal(findCoveringRightsGrant([teluguGrant], request), null);
+});
+
 test("rejects expired or revoked grants", () => {
   assert.equal(findCoveringRightsGrant([{ ...baseGrant, status: "EXPIRED" }], request), null);
   assert.equal(findCoveringRightsGrant([{ ...baseGrant, status: "REVOKED" }], request), null);
