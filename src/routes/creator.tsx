@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -43,8 +43,8 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
             <p className="mt-3 text-sm leading-6 text-muted">A dedicated workspace for independent creators and authorized film representatives to submit titles, follow review progress and manage approved delivery activity.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <a href="/submit-film" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90">Submit a finished film</a>
-            <a href="/account" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 py-2 text-sm font-semibold transition hover:border-accent">Business profile</a>
+            <Link to="/submit-film" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90">Submit a finished film</Link>
+            <Link to="/account" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 py-2 text-sm font-semibold transition hover:border-accent">Business profile</Link>
           </div>
         </div>
       </section>
