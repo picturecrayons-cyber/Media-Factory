@@ -70,73 +70,400 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
 
 const reviewInput = z.object({
   titleId: z.string().min(8),
-  stage: z.enum(["QC", "LEGAL"]),
+  stage: z.enum(["QC", "LEGAL", "SUPER_ADMIN"]),
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
 });
 
+const assignLegalReviewerInput = z.object({
+  titleId: z.string().min(8),
+  reviewerUserId: z.string().trim().min(1).max(256),
+  reason: z.string().trim().min(8).max(1000),
+  independenceConfirmed: z.literal(true),
+});
+
+export async function assignTitleLegalReviewer(
+  tx: Sql,
+  actor: Actor,
+  input: z.infer<typeof assignLegalReviewerInput>,
+) {
+  const data = assignLegalReviewerInput.parse(input);
+  if (!actor.emailVerified || actor.internalRole !== "super_admin")
+    throw new Error("Verified Super Admin permission is required to assign a Legal Reviewer");
+  assertPermission(actor, "title.rights_review");
+  const [title] = await tx<{ status: string; owner_user_id: string; owner_organization_id: string | null }>`select status,owner_user_id,owner_organization_id
+    from bridge_titles where id=${data.titleId} for update`;
+  if (!title || title.status !== "RIGHTS_REVIEW") throw new Error("Title must be in RIGHTS_REVIEW");
+  if (actor.userId === title.owner_user_id) throw new Error("Title owner cannot assign its independent Legal Reviewer");
+  const [assignerConflict] = await tx<{ conflicted: boolean }>`select (
+      exists (select 1 from bridge_organization_memberships m
+        where m.user_id=${actor.userId} and m.organization_id=${title.owner_organization_id} and m.status='ACTIVE')
+      or exists (select 1 from bridge_assets a where a.title_id=${data.titleId} and a.created_by=${actor.userId})
+      or exists (select 1 from bridge_rights_grants g where g.title_id=${data.titleId} and g.created_by=${actor.userId})
+    ) as conflicted`;
+  if (assignerConflict?.conflicted) throw new Error("A title owner-organization member, uploader or grant author cannot assign the independent reviewer");
+  const [candidate] = await tx<{ user_id: string }>`select p.user_id from bridge_profiles p
+    where p.user_id=${data.reviewerUserId} and p.internal_role='legal_reviewer' and p.email_verified=true
+      and p.user_id<>${title.owner_user_id}
+      and not exists (select 1 from bridge_organization_memberships m
+        where m.user_id=p.user_id and m.organization_id=${title.owner_organization_id} and m.status='ACTIVE')
+      and not exists (select 1 from bridge_assets a
+        where a.title_id=${data.titleId} and a.created_by=p.user_id)
+      and not exists (select 1 from bridge_rights_grants g
+        where g.title_id=${data.titleId} and g.created_by=p.user_id)
+    limit 1`;
+  if (!candidate) throw new Error("Selected account is not an eligible independent verified Legal Reviewer");
+  const [existing] = await tx<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+    where title_id=${data.titleId} and status='ACTIVE' limit 1 for update`;
+  if (existing) throw new Error("An active Legal Reviewer is already assigned to this title");
+  await tx`insert into bridge_title_legal_reviewer_assignments(
+      title_id,reviewer_user_id,assigned_by,reason,reviewer_role,status
+    ) values (${data.titleId},${data.reviewerUserId},${actor.userId},${data.reason},'LEGAL','ACTIVE')`;
+  await audit(tx,actor.userId,data.titleId,"legal.reviewer_assigned",{
+    reviewerUserId:data.reviewerUserId,reason:data.reason,independenceConfirmed:data.independenceConfirmed,
+  });
+  return { status: "ACTIVE" as const, reviewerUserId: data.reviewerUserId };
+}
+
+export const assignBridgeLegalReviewer = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(assignLegalReviewerInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx) => assignTitleLegalReviewer(tx, actor, data));
+  });
+
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
-  assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  const requiredPermission = data.stage === "QC"
+    ? "title.qc_review"
+    : data.stage === "LEGAL"
+      ? "title.rights_review"
+      : "title.license";
+  assertPermission(actor, requiredPermission);
   const [title] = await tx<{
     status: string;
-    language: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+    owner_user_id: string;
+    owner_organization_id: string | null;
+  }>`select status,master_key,poster_key,owner_user_id,owner_organization_id
+    from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
-  const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
-  if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
 
   if (data.stage === "QC") {
-    const assets = await tx<{
+    if (title.status !== "QC_REVIEW") throw new Error("Title must be in QC_REVIEW");
+    const versions = await tx<{
       id: string;
-      kind: string;
       s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
-    if (
-      data.decision === "APPROVE" &&
-      !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
-    )
-      throw new Error("Verified current master and artwork are required");
-    await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
-      ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-
-    // A legal note cannot substitute for owner acceptance and verified documents.
-    // The dedicated owner-consented title-licence flow is the only approval path.
-    if (data.decision === "APPROVE") {
-      throw new Error(
-        "Legacy grant-only approval is disabled. Verify title-linked ownership and executed agreement documents, obtain title-owner acceptance of the exact licence, then use the dedicated licence review flow. No rights status was changed.",
-      );
+      checksum_sha256: string | null;
+      byte_size: number | null;
+      processing_state: string;
+      asset_key: string;
+      asset_checksum: string | null;
+      asset_byte_size: number | null;
+      storage_verified_at: string | Date | null;
+      storage_provider: string | null;
+      storage_bucket: string | null;
+      verified_object_key: string | null;
+      storage_business_state: string;
+      restore_state: string;
+      legal_hold: boolean;
+      commercial_hold: boolean;
+      version_asset_group: string;
+      version_asset_type: string;
+    }>`select v.id,v.s3_key,v.checksum_sha256,v.byte_size,v.processing_state,
+        v.asset_group as version_asset_group,v.asset_type as version_asset_type,
+        a.s3_key as asset_key,a.checksum_sha256 as asset_checksum,
+        a.byte_size as asset_byte_size,a.storage_verified_at,a.storage_provider,
+        a.storage_bucket,a.verified_object_key,a.storage_business_state,a.restore_state,
+        a.legal_hold,a.commercial_hold
+      from bridge_assets a
+      join bridge_asset_versions v on v.id=a.asset_version_id and v.title_id=a.title_id
+      where a.title_id=${data.titleId} and a.kind='master'
+        and a.s3_key=${title.master_key} and a.byte_size>0
+      order by a.created_at desc limit 1`;
+    const version = versions[0];
+    const checksum = version?.checksum_sha256?.toLowerCase();
+    const assetChecksum = version?.asset_checksum?.toLowerCase();
+    const validVersion = Boolean(
+      version &&
+      version.processing_state === "PASSED" &&
+      version.version_asset_group === "VIDEO" &&
+      version.version_asset_type === "MASTER" &&
+      version.storage_provider === "OCI" &&
+      Boolean(version.storage_bucket) &&
+      version.storage_verified_at &&
+      version.verified_object_key === version.asset_key &&
+      version.storage_business_state.toUpperCase() === "ACTIVE" &&
+      version.restore_state.toUpperCase() === "READY" &&
+      !version.legal_hold && !version.commercial_hold &&
+      /^[a-f0-9]{64}$/.test(checksum ?? "") &&
+      checksum === assetChecksum &&
+      version.s3_key === version.asset_key &&
+      Number(version.byte_size) > 0 &&
+      Number(version.byte_size) === Number(version.asset_byte_size)
+    );
+    const artwork = await tx<{ id: string; kind: string; s3_key: string }>`select id,kind,s3_key
+      from bridge_assets where title_id=${data.titleId} and byte_size>0`;
+    const [verifiedArtwork] = await tx<{ verified: boolean }>`select exists(
+      select 1 from bridge_assets
+      where title_id=${data.titleId} and s3_key=${title.poster_key}
+        and byte_size>0 and storage_verified_at is not null
+        and storage_provider='OCI' and storage_bucket is not null
+        and verified_object_key=s3_key
+        and storage_business_state='ACTIVE' and restore_state='READY'
+        and legal_hold=false and commercial_hold=false
+        and checksum_sha256 is not null and length(checksum_sha256)=64
+        and checksum_sha256 !~ '[^0-9a-f]'
+    ) as verified`;
+    if (data.decision === "APPROVE" && (!validVersion || !verifiedArtwork?.verified ||
+      !hasVerifiedMasterAndArtwork(artwork, title.master_key, title.poster_key))) {
+      throw new Error("A storage-verified current master with matching SHA-256 Asset Version and verified artwork is required");
     }
-
-    const [grant] = await tx<{
-      status: string;
-    }>`select status from bridge_rights_grants
-      where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},'REJECTED',
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note, decision: "REJECT" }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status='REVOKED'
-      where id=${data.grantId} and status='DRAFT'`;
+    await tx`insert into bridge_qc_cases(title_id,asset_version_id,status,reviewer_findings,reviewed_by,reviewed_at)
+      values (${data.titleId},${data.decision === "APPROVE" ? version!.id : null},
+        ${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
+        ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key,
+          assetVersionId: data.decision === "APPROVE" ? version!.id : null,
+          checksumSha256: data.decision === "APPROVE" ? checksum : null }])}::jsonb,
+        ${actor.userId},now())`;
+    const next = data.decision === "APPROVE" ? "RIGHTS_REVIEW" : "PREPARING";
+    await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
+    await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+      values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+    await audit(tx,actor.userId,data.titleId,`workflow.qc.${data.decision.toLowerCase()}`,
+      { assetVersionId: data.decision === "APPROVE" ? version!.id : null });
+    return { status: next };
   }
-  const next = data.stage === "QC" && data.decision === "APPROVE"
-    ? "RIGHTS_REVIEW"
-    : "PREPARING";
+
+  if (!data.grantId) throw new Error("Select a license draft");
+  const [grant] = await tx<{
+    id: string;
+    status: string;
+    window_end: string | Date | null;
+    created_by: string;
+    territories: unknown;
+    languages: unknown;
+    media: unknown;
+    evidence: unknown;
+  }>`select id,status,window_end,created_by,territories,languages,media,evidence
+    from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+  if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+
+  if (data.stage === "LEGAL") {
+    if (title.status !== "RIGHTS_REVIEW") throw new Error("Title must be in RIGHTS_REVIEW");
+    if (actor.internalRole !== "legal_reviewer") throw new Error("An assigned Legal Reviewer is required");
+    if (grant.created_by === actor.userId || title.owner_user_id === actor.userId)
+      throw new Error("A title owner or license author cannot independently review this title");
+    const [reviewer] = await tx<{ user_id: string }>`select p.user_id
+      from bridge_profiles p
+      join bridge_title_legal_reviewer_assignments a
+        on a.reviewer_user_id=p.user_id and a.title_id=${data.titleId}
+      join bridge_profiles assigner
+        on assigner.user_id=a.assigned_by
+        and assigner.internal_role='super_admin' and assigner.email_verified=true
+      where p.user_id=${actor.userId} and p.internal_role='legal_reviewer'
+        and p.email_verified=true and a.status='ACTIVE' and a.reviewer_role='LEGAL'
+        and a.assigned_by<>${actor.userId}
+        and a.assigned_by<>${title.owner_user_id}
+        and a.assigned_by<>${grant.created_by}
+        and not exists (
+          select 1 from bridge_organization_memberships m
+          where m.user_id=assigner.user_id and m.organization_id=${title.owner_organization_id}
+            and m.status='ACTIVE'
+        )
+        and not exists (
+          select 1 from bridge_assets u
+          where u.title_id=${data.titleId} and u.created_by=assigner.user_id
+        )
+        and not exists (
+          select 1 from bridge_organization_memberships m
+          where m.user_id=p.user_id and m.organization_id=${title.owner_organization_id}
+            and m.status='ACTIVE'
+        )
+        and not exists (
+          select 1 from bridge_assets u
+          where u.title_id=${data.titleId} and u.created_by=p.user_id
+        )
+      limit 1`;
+    if (!reviewer) throw new Error("No valid independent Legal Reviewer assignment exists for this title");
+    if (data.decision === "APPROVE" && (!grant.window_end || new Date(grant.window_end) <= new Date()))
+      throw new Error("License has expired or has no valid end date");
+    await tx`insert into bridge_legal_review_events(title_id,grant_id,reviewer_user_id,decision,reviewer_note)
+      values (${data.titleId},${data.grantId},${actor.userId},${data.decision},${data.note})`;
+    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+      values (${data.titleId},${data.decision === "APPROVE" ? "IN_REVIEW" : "REJECTED"},
+        ${JSON.stringify([{ grantId: data.grantId, note: data.note, independentReviewer: true }])}::jsonb,
+        ${actor.userId},now())`;
+    // Legal review is evidence assessment only. It never makes a grant VALID.
+    await audit(tx,actor.userId,data.titleId,`workflow.legal.${data.decision.toLowerCase()}`,
+      { grantId: data.grantId, awaitingSuperAdmin: data.decision === "APPROVE" });
+    return { status: title.status, awaitingSuperAdmin: data.decision === "APPROVE" };
+  }
+
+  if (actor.internalRole !== "super_admin") throw new Error("Only Super Admin may provide final rights approval");
+  if (title.status !== "RIGHTS_REVIEW") throw new Error("Title must remain in RIGHTS_REVIEW until final approval");
+  if (title.owner_user_id === actor.userId) throw new Error("Title owner cannot provide final rights approval");
+  if (grant.created_by === actor.userId) throw new Error("The license author cannot provide final rights approval");
+  const [uploadedByFinalApprover] = await tx<{ exists: boolean }>`select exists(
+    select 1 from bridge_assets where title_id=${data.titleId} and created_by=${actor.userId}
+  ) as exists`;
+  if (uploadedByFinalApprover?.exists) throw new Error("A master or asset uploader cannot provide final rights approval");
+  const [legalReview] = await tx<{ reviewer_user_id: string }>`select reviewer_user_id
+    from bridge_legal_review_events
+    where title_id=${data.titleId} and grant_id=${data.grantId} and decision='APPROVE'
+      and reviewer_user_id<>${actor.userId}
+    order by created_at desc limit 1`;
+  if (data.decision === "APPROVE" && !legalReview)
+    throw new Error("A separate independent Legal Reviewer approval is required before Super Admin approval");
+  if (data.decision === "APPROVE" && (!grant.window_end || new Date(grant.window_end) <= new Date()))
+    throw new Error("License has expired or has no valid end date");
+  if (data.decision === "APPROVE") {
+    const [license] = await tx<{
+      id: string; status: string; owner_user_id: string; agreement_version: string;
+      effective_at: string | Date; expires_at: string | Date; created_by: string;
+    }>`select id,status,owner_user_id,agreement_version,effective_at,expires_at,created_by
+      from bridge_title_licenses
+      where title_id=${data.titleId} and rights_grant_id=${data.grantId}
+      for update`;
+    if (!license || license.status !== "OWNER_ACCEPTED" ||
+        license.owner_user_id !== title.owner_user_id ||
+        license.created_by === actor.userId || license.created_by === title.owner_user_id)
+      throw new Error("The exact owner-accepted title licence is required before Super Admin final approval");
+
+    const [acceptance] = await tx<{
+      agreement_sha256: string; agreement_version: string; owner_user_id: string;
+      authority_confirmed: boolean; agreement_accepted: boolean;
+      agreement_snapshot: Record<string, unknown>;
+    }>`select agreement_sha256,agreement_version,owner_user_id,authority_confirmed,agreement_accepted,agreement_snapshot
+      from bridge_title_license_acceptances
+      where license_id=${license.id} and title_id=${data.titleId}
+        and owner_user_id=${title.owner_user_id} and agreement_version=${license.agreement_version}
+      for update`;
+    if (!acceptance || !acceptance.authority_confirmed || !acceptance.agreement_accepted ||
+        acceptance.agreement_version !== license.agreement_version ||
+        !/^[0-9a-f]{64}$/.test(acceptance.agreement_sha256))
+      throw new Error("Immutable owner acceptance of the exact title-specific agreement is required");
+
+    const [grantTerms] = await tx<{
+      evidence: Array<{
+        type?: string; documentId?: string;
+        commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string };
+      }>;
+      territories: string[]; languages: string[]; media: string[];
+    }>`select evidence,territories,languages,media
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId}
+      for update`;
+    const agreementEvidence = grantTerms?.evidence?.find((item) => item.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && item.documentId);
+    const ownershipEvidence = grantTerms?.evidence?.find((item) => item.type === "OWNERSHIP_CHAIN_OF_TITLE" && item.documentId);
+    const terms = grantTerms?.evidence?.find((item) => item.commercialTerms)?.commercialTerms;
+    if (!grantTerms || !agreementEvidence?.documentId || !ownershipEvidence?.documentId ||
+        !terms || terms.exploitationModel !== "TVOD" || terms.agreementVersion !== license.agreement_version ||
+        !Number.isFinite(terms.rightsOwnerSharePct) || !Number.isFinite(terms.distributorSharePct) ||
+        Math.round((Number(terms.rightsOwnerSharePct) + Number(terms.distributorSharePct)) * 100) !== 10000)
+      throw new Error("Owner-accepted negotiated TVOD terms must match the selected grant and total exactly 100%");
+
+    const docs = await tx<{
+      id: string; document_type: string; evidence_type: string;
+      checksum_sha256: string | null; verified_at: string | Date | null;
+    }>`select d.id,d.document_type,dl.evidence_type,d.checksum_sha256,d.verified_at
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id
+      where dl.title_id=${data.titleId}
+        and d.id=any(${[agreementEvidence.documentId,ownershipEvidence.documentId]}::text[])
+        and d.status='VERIFIED' and d.revoked_at is null
+        and d.verified_at is not null and d.checksum_sha256 ~ '^[0-9a-f]{64}(title_id,grant_id,approval_gate,scope_snapshot,note,approved_by,approved_at)
+      values (${data.titleId},${data.grantId},'LEGAL_SCOPE',
+        ${JSON.stringify({ territories: grant.territories, languages: grant.languages, media: grant.media, evidence: grant.evidence })}::jsonb,
+        ${data.note},${actor.userId},now())`;
+  await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+    values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+      ${JSON.stringify([{ grantId: data.grantId, legalReviewerUserId: legalReview?.reviewer_user_id ?? null,
+        superAdminFinalApproval: true, note: data.note }])}::jsonb,${actor.userId},now())`;
+  if (data.decision === "APPROVE")
+    await tx`update bridge_rights_grants set status='VALID' where id=${data.grantId}`;
+  else
+    await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId}`;
+  if (data.decision === "APPROVE")
+    await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now()
+      where rights_grant_id=${data.grantId} and status='OWNER_ACCEPTED'`;
+  const next = data.decision === "APPROVE" ? "LICENSING_READY" : "PREPARING";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
-  await audit(
-    tx,
-    actor.userId,
-    data.titleId,
-    `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
-  );
+  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+    values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+  await audit(tx,actor.userId,data.titleId,`workflow.super_admin.${data.decision.toLowerCase()}`,
+    { grantId: data.grantId, legalReviewerUserId: legalReview?.reviewer_user_id ?? null });
+  return { status: next };
+}
+
+
+        and (d.owner_user_id=${title.owner_user_id} or exists (
+          select 1 from bridge_titles t where t.id=${data.titleId}
+            and t.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id))
+      `;
+    const agreementDocument = docs.find((doc) =>
+      doc.id === agreementEvidence.documentId &&
+      ["FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(doc.document_type) &&
+      ["FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(doc.evidence_type));
+    const ownershipDocument = docs.find((doc) =>
+      doc.id === ownershipEvidence.documentId &&
+      doc.document_type === "OWNERSHIP_CHAIN_OF_TITLE" &&
+      doc.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
+    if (!agreementDocument?.checksum_sha256 || !ownershipDocument?.checksum_sha256 ||
+        !agreementDocument.verified_at || !ownershipDocument.verified_at)
+      throw new Error("The executed agreement and ownership chain must remain verified and title-linked");
+
+    const agreementSnapshot = {
+      titleId: data.titleId,
+      licenseId: license.id,
+      agreementVersion: license.agreement_version,
+      territories: grantTerms.territories,
+      languages: grantTerms.languages,
+      media: grantTerms.media,
+      effectiveAt: license.effective_at,
+      expiresAt: license.expires_at,
+      rightsOwnerSharePct: terms.rightsOwnerSharePct,
+      distributorSharePct: terms.distributorSharePct,
+      exploitationModel: terms.exploitationModel,
+      documents: {
+        executedAgreement: { documentId: agreementDocument.id, checksumSha256: agreementDocument.checksum_sha256 },
+        ownershipChain: { documentId: ownershipDocument.id, checksumSha256: ownershipDocument.checksum_sha256 },
+      },
+    };
+    const digest = await globalThis.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify(agreementSnapshot)),
+    );
+    const currentAcceptanceHash = Array.from(new Uint8Array(digest),
+      (byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (currentAcceptanceHash !== acceptance.agreement_sha256)
+      throw new Error("The title licence or documents changed after owner acceptance; obtain fresh acceptance");
+  }
+
+    if (data.decision === "APPROVE")
+    await tx`insert into bridge_founder_rights_approvals(title_id,grant_id,approval_gate,scope_snapshot,note,approved_by,approved_at)
+      values (${data.titleId},${data.grantId},'LEGAL_SCOPE',
+        ${JSON.stringify({ territories: grant.territories, languages: grant.languages, media: grant.media, evidence: grant.evidence })}::jsonb,
+        ${data.note},${actor.userId},now())`;
+  await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
+    values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+      ${JSON.stringify([{ grantId: data.grantId, legalReviewerUserId: legalReview?.reviewer_user_id ?? null,
+        superAdminFinalApproval: true, note: data.note }])}::jsonb,${actor.userId},now())`;
+  if (data.decision === "APPROVE")
+    await tx`update bridge_rights_grants set status='VALID' where id=${data.grantId}`;
+  else
+    await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId}`;
+  if (data.decision === "APPROVE")
+    await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now()
+      where rights_grant_id=${data.grantId} and status='OWNER_ACCEPTED'`;
+  const next = data.decision === "APPROVE" ? "LICENSING_READY" : "PREPARING";
+  await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
+  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+    values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
+  await audit(tx,actor.userId,data.titleId,`workflow.super_admin.${data.decision.toLowerCase()}`,
+    { grantId: data.grantId, legalReviewerUserId: legalReview?.reviewer_user_id ?? null });
   return { status: next };
 }
 
