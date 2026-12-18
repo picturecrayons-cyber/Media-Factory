@@ -205,14 +205,15 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const rightsShare = Number(commercialTerms?.rightsOwnerSharePct);
+  const distributorShare = Number(commercialTerms?.distributorSharePct);
   if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
+    !Number.isFinite(rightsShare) || !Number.isFinite(distributorShare) ||
+    rightsShare < 0 || distributorShare < 0 || rightsShare + distributorShare !== 100 ||
+    commercialTerms?.exploitationModel !== "TVOD" ||
+    typeof commercialTerms?.agreementVersion !== "string" || commercialTerms.agreementVersion.trim().length < 8
   )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+    reasons.push("Title-specific approved TVOD commercial terms must be recorded and total 100%.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -491,10 +492,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.publish");
 
-    if (!data.windowStart || !data.windowEnd) {
-      throw new Error("An explicit, owner-approved distribution term is mandatory.");
+    if (!data.windowStart) {
+      throw new Error("An owner-approved effective date is mandatory.");
     }
-    if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
+    if (data.windowEnd && new Date(data.windowEnd) <= new Date(data.windowStart)) {
       throw new Error("Distribution window end date must be strictly after window start date.");
     }
     if (data.accessTier !== "TVOD" || data.exploitationModels.length !== 1 || data.exploitationModels[0] !== "TVOD") {
@@ -504,7 +505,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
-        expires_at: string | Date; owner_user_id: string; exclusivity: string;
+        expires_at: string | Date | null; owner_user_id: string; exclusivity: string;
         rights_owner_share_percent: number | string | null;
         distributor_share_percent: number | string | null;
         approved_rights_model: string; approved_term_type: string;
@@ -517,10 +518,14 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
           and agreement_document_id is not null
           and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
-          and approved_term_type='FIXED_TERM'
+          and approved_term_type in ('FIXED_TERM','PERPETUAL')
           and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
           and exclusivity='NON_EXCLUSIVE'
-          and effective_at <= now() and expires_at > now()
+          and effective_at <= now()
+          and (
+            (approved_term_type='FIXED_TERM' and expires_at is not null and expires_at > now())
+            or (approved_term_type='PERPETUAL' and expires_at is null)
+          )
           and exists (
             select 1 from bridge_legal_evidence_reviews r
             where r.title_id=bridge_title_licenses.title_id
@@ -539,9 +544,13 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           )
         order by approved_at desc limit 1 for update`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
-      if (!data.windowStart || !data.windowEnd ||
-          new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-          new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
+      if (
+        new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+        (activeLicense.approved_term_type === "PERPETUAL"
+          ? data.windowEnd !== null && data.windowEnd !== undefined
+          : !data.windowEnd || !activeLicense.expires_at ||
+            new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString())
+      ) {
         throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
       }
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
@@ -550,7 +559,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         languages: data.languages,
         exploitationModels: data.exploitationModels,
         windowStart: data.windowStart,
-        windowEnd: data.windowEnd,
+        windowEnd: data.windowEnd ?? null,
+        termType: activeLicense.approved_term_type as "FIXED_TERM" | "PERPETUAL",
       });
       if (!preflight.eligible || !preflight.title) {
         throw new Error(`Distribution Authorization Blocked: ${preflight.reasons.join(" · ")}`);
@@ -559,19 +569,24 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("Publication rights grant does not match the approved title licence.");
       }
       if (
-        !data.windowStart || !data.windowEnd ||
         new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-        new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()
+        (activeLicense.approved_term_type === "PERPETUAL"
+          ? data.windowEnd !== null && data.windowEnd !== undefined
+          : !data.windowEnd || !activeLicense.expires_at ||
+            new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString())
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const rightsShare = Number(activeLicense.rights_owner_share_percent);
+      const distributorShare = Number(activeLicense.distributor_share_percent);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isFinite(rightsShare) || !Number.isFinite(distributorShare) ||
+        rightsShare < 0 || distributorShare < 0 || rightsShare + distributorShare !== 100 ||
+        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== rightsShare ||
+        Number(preflight.commercialTerms?.distributorSharePct) !== distributorShare ||
+        preflight.commercialTerms?.exploitationModel !== "TVOD"
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant must match the title-specific TVOD commercial terms.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
