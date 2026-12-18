@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -6,19 +6,13 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
+import { listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: AdminControlPlane,
 });
-
-const PRODUCTION_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
 
 function AdminControlPlane() {
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
@@ -27,8 +21,8 @@ function AdminControlPlane() {
 function AdminBody({ actor }: { actor: any }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
-  const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
+  const titles = (titlesQ.data?.titles ?? []);
+  const publications = (publicationsQ.data?.titles ?? []);
   const qcCount = titles.filter((title) => ["PREPARING", "QC_REVIEW"].includes(title.status)).length;
   const rightsCount = titles.filter((title) => title.status === "RIGHTS_REVIEW").length;
   const liveCount = publications.filter((item) => item.publication?.published).length;
@@ -53,7 +47,7 @@ function AdminBody({ actor }: { actor: any }) {
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Commands</h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
-            <Command href="/workspace" title="Production Titles" detail="Three production records" />
+            <Command href="/workspace" title="Production Titles" detail="All title records · film-wise release review" />
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />
             <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" />
@@ -84,19 +78,14 @@ function AdminBody({ actor }: { actor: any }) {
 
 
 function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
-  const releaseTitleIds = new Set([
-    "f15e0a5385aaf8365f6ad730de747da0",
-    "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
-  ]);
-  const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
+  const releaseTitles = titles;
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
     request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
-    authorized?: boolean;
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
+  const [selectedTitles, setSelectedTitles] = useState<Record<string, boolean>>({});
   const [requestError, setRequestError] = useState<string | null>(null);
 
   async function run(titleId: string) {
@@ -125,34 +114,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     }
   }
 
-  async function authorize(titleId: string) {
-    const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    try {
-      await authorizeLoopPublication({
-        data: {
-          bridgeTitleId: titleId,
-          destination: "CRAYONS_LOOP",
-          territories: result.request.territories,
-          languages: result.request.languages,
-          exploitationModels: result.request.exploitationModels as ("SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL")[],
-          windowStart: result.request.windowStart,
-          windowEnd: result.request.windowEnd,
-          accessTier: "TVOD",
-        },
-      });
-      setResults((current) => ({
-        ...current,
-        [titleId]: { ...current[titleId], authorized: true },
-      }));
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop authorization failed");
-    } finally {
-      setRunningId(null);
-    }
-  }
+
 
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
@@ -166,23 +128,23 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-semibold">{title.name}</p>
+                <p className="text-sm font-semibold"><a className="underline decoration-dotted underline-offset-2" href={`/title/${title.id}?tab=licensing`}>{title.name}</a></p>
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
               </div>
               <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-muted">
+                  <input type="checkbox" checked={Boolean(selectedTitles[title.id])}
+                    onChange={(event) => setSelectedTitles((current) => ({ ...current, [title.id]: event.target.checked }))} />
+                  Select for preflight
+                </label>
                 {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
-                    {result.authorized ? "AUTHORIZED" : result.eligible ? "PASS" : "BLOCKED"}
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                    {result.eligible ? "PREFLIGHT PASS" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
                 <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                   {runningId === title.id ? "Checking…" : "Run preflight"}
                 </Button>
-                {result?.eligible && result.request && !result.authorized ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
-                  </Button>
-                ) : null}
               </div>
             </div>
             {result && !result.eligible ? (
@@ -193,6 +155,18 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
           </div>
         );
       })}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <p className="text-xs text-muted">{Object.values(selectedTitles).filter(Boolean).length} selected · Selection only; no approval or publication is performed.</p>
+        <Button type="button" size="sm" variant="outline" disabled={runningId !== null || !Object.values(selectedTitles).some(Boolean)}
+          onClick={() => {
+            const selected = releaseTitles.filter((title) => selectedTitles[title.id]);
+            void (async () => {
+              for (const title of selected) await run(title.id);
+            })();
+          }}>
+          Run selected preflights
+        </Button>
+      </div>
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );

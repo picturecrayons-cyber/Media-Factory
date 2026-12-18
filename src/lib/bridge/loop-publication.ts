@@ -198,15 +198,86 @@ export async function verifyDistributionPreflight(
     select evidence from bridge_rights_grants where id=${rightsGrantId}
   `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const commercialTerms = licenses[0]?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  const sharesAreValid =
+    typeof commercialTerms?.rightsOwnerSharePct === "number" &&
+    typeof commercialTerms?.distributorSharePct === "number" &&
+    Number.isFinite(commercialTerms.rightsOwnerSharePct) &&
+    Number.isFinite(commercialTerms.distributorSharePct) &&
+    commercialTerms.rightsOwnerSharePct >= 0 &&
+    commercialTerms.rightsOwnerSharePct <= 100 &&
+    commercialTerms.distributorSharePct >= 0 &&
+    commercialTerms.distributorSharePct <= 100 &&
+    Math.round((commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct) * 100) === 10000;
+  if (!sharesAreValid)
+    reasons.push("Title-specific signed TVOD agreement and a verified revenue-share allocation totaling 100% are required.");
+
+  const approvedLicenses = rightsGrantId
+    ? await sql<{
+        id: string;
+        status: string;
+        owner_accepted_at: string | Date | null;
+        approved_at: string | Date | null;
+        approved_by: string | null;
+        rights_owner_share_percent: number | string | null;
+        distributor_share_percent: number | string | null;
+        approved_rights_model: string;
+        approved_term_type: string;
+        approved_third_party_distribution_policy: string;
+        agreement_version: string;
+        effective_at: string | Date;
+        expires_at: string | Date;
+      }>`
+        select l.id,l.status,l.owner_accepted_at,l.approved_at,l.approved_by,
+          l.rights_owner_share_percent,l.distributor_share_percent,l.approved_rights_model,
+          l.approved_term_type,l.approved_third_party_distribution_policy,l.agreement_version,
+          l.effective_at,l.expires_at
+        from bridge_title_licenses l
+        where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+          and l.status in ('APPROVED','AUTHORIZED')
+          and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
+          and l.agreement_document_id is not null
+          and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and l.approved_term_type='FIXED_TERM'
+          and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and l.exclusivity='NON_EXCLUSIVE'
+          and l.effective_at <= now() and l.expires_at > now()
+          and exists (
+            select 1 from bridge_title_license_acceptances a
+            where a.license_id=l.id and a.title_id=l.title_id
+              and a.owner_user_id=l.owner_user_id and a.agreement_version=l.agreement_version
+              and a.authority_confirmed=true and a.agreement_accepted=true
+          )
+          and exists (
+            select 1 from bridge_legal_evidence_reviews r
+            where r.title_id=l.title_id and r.source_kind='creator_document'
+              and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+          and exists (
+            select 1 from bridge_title_document_links dl
+            join bridge_legal_evidence_reviews r
+              on r.title_id=dl.title_id and r.document_id=dl.document_id
+            where dl.title_id=l.title_id
+              and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+              and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+        order by l.approved_at desc limit 1
+      `
+    : [];
+  const approvedLicense = approvedLicenses[0];
+  if (!approvedLicense) {
+    reasons.push("An immutable owner-accepted title licence with independent Legal approval and verified agreement/ownership documents is required.");
+  } else if (
+    Number(approvedLicense.rights_owner_share_percent) !== Number(commercialTerms?.rightsOwnerSharePct) ||
+    Number(approvedLicense.distributor_share_percent) !== Number(commercialTerms?.distributorSharePct) ||
+    approvedLicense.agreement_version !== commercialTerms?.agreementVersion ||
+    commercialTerms?.exploitationModel !== "TVOD" ||
+    !rightsRequest?.windowStart || !rightsRequest?.windowEnd ||
+    new Date(approvedLicense.effective_at).toISOString() !== new Date(rightsRequest.windowStart).toISOString() ||
+    new Date(approvedLicense.expires_at).toISOString() !== new Date(rightsRequest.windowEnd).toISOString()
+  ) {
+    reasons.push("The owner-accepted and independently approved title licence must match this grant's TVOD agreement version, revenue split and exact distribution window.");
+  }
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -366,11 +437,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+        const commercialTermsValid =
+          typeof commercialTerms?.rightsOwnerSharePct === "number" &&
+          typeof commercialTerms?.distributorSharePct === "number" &&
+          Number.isFinite(commercialTerms.rightsOwnerSharePct) &&
+          Number.isFinite(commercialTerms.distributorSharePct) &&
+          commercialTerms.rightsOwnerSharePct >= 0 &&
+          commercialTerms.distributorSharePct >= 0 &&
+          commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct === 100;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +487,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("A title-specific signed TVOD agreement and verified revenue-share allocation totaling 100% are required");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -487,10 +562,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         rights_owner_share_percent: number | string | null;
         distributor_share_percent: number | string | null;
         approved_rights_model: string; approved_term_type: string;
-        approved_third_party_distribution_policy: string; agreement_document_id: string;
+        approved_third_party_distribution_policy: string; agreement_document_id: string; agreement_version: string;
       }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
           rights_owner_share_percent,distributor_share_percent,approved_rights_model,
-          approved_term_type,approved_third_party_distribution_policy,agreement_document_id
+          approved_term_type,approved_third_party_distribution_policy,agreement_document_id,agreement_version
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
@@ -544,13 +619,17 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const ownerShare = Number(activeLicense.rights_owner_share_percent);
+      const distributorShare = Number(activeLicense.distributor_share_percent);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isFinite(ownerShare) || !Number.isFinite(distributorShare) ||
+        Math.round((ownerShare + distributorShare) * 100) !== 10000 ||
+        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== ownerShare ||
+        Number(preflight.commercialTerms?.distributorSharePct) !== distributorShare ||
+        preflight.commercialTerms?.exploitationModel !== "TVOD" ||
+        preflight.commercialTerms?.agreementVersion !== activeLicense.agreement_version
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
@@ -673,7 +752,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${Number(preflight.commercialTerms?.distributorSharePct)}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
@@ -683,7 +762,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${Number(preflight.commercialTerms?.rightsOwnerSharePct)}% rights-holder share / ${Number(preflight.commercialTerms?.distributorSharePct)}% Loop commission, ${data.territories.join(", ")}, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
