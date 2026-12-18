@@ -92,9 +92,11 @@ No Production data, roles, permissions, title records, rights, QC, legal, paymen
 
 ### Dependency inventory
 
-- Direct import searches found no application-source imports for the following direct dependencies: `@hookform/resolvers`, `@radix-ui/react-accordion`, `@radix-ui/react-scroll-area`, `@radix-ui/react-toggle-group`, `@tanstack/react-table`, `cmdk`, `date-fns`, `react-day-picker`, `react-resizable-panels`, `recharts`, and `zustand`.
+- Direct import searches found no application-source imports for 33 direct dependencies, including unused Radix primitives, form/table/chart/date packages, `better-auth`, `vaul`, and `class-variance-authority`.
+- Removed those 33 direct dependencies from `package.json` and pruned the lockfile using the remaining production, development, optional and installed peer dependency graph.
+- Pruned 132 unreachable package entries from `package-lock.json`; the lockfile shrank from 286,312 to 199,190 bytes.
+- The lockfile graph traversal found no unresolved required dependencies and no missing installed non-optional peers. Exact-head `npm ci`, build and tests remain the final proof.
 - `@electric-sql/pglite` remains used by database/test helpers and must stay.
-- Candidate packages are not removed in this phase: package-lock pruning and a clean install/build are required before deletion, and dependency transitive/peer requirements must be verified. No package was removed without a reproducible lockfile regeneration.
 
 ### Production database security review (read-only)
 
