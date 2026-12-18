@@ -347,6 +347,7 @@ export const listTitles = createServerFn({ method: "GET" })
           and upper(trim(a.assignment_role)) = 'QC_REVIEWER'
           and upper(trim(a.status)) = 'ACTIVE'
           and a.revoked_at is null
+          and t.status = 'QC_REVIEW'
         order by t.updated_at desc limit 200`;
     } else if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
       rows = await listCatalog(sql);
