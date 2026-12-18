@@ -680,11 +680,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           Number(schedule.rights_holder_share_percent) !== Number(activeLicense.rights_owner_share_percent) ||
           Number(schedule.loop_share_percent) !== Number(activeLicense.distributor_share_percent) ||
           new Date(schedule.effective_at).getTime() !== new Date(activeLicense.effective_at).getTime() ||
+          !activeLicense.expires_at ||
           new Date(schedule.expires_at).getTime() !== new Date(activeLicense.expires_at).getTime() ||
           new Date(schedule.effective_at).getTime() < new Date(schedule.master_effective_at).getTime() ||
           (schedule.master_expires_at && new Date(schedule.expires_at).getTime() > new Date(schedule.master_expires_at).getTime()) ||
-          JSON.stringify([...schedule.territories].sort()) !== JSON.stringify([...approvedGrant.territories].sort()) ||
-          JSON.stringify([...schedule.languages].sort()) !== JSON.stringify([...approvedGrant.languages].sort()) ||
+          JSON.stringify([...schedule.territories].sort()) !== JSON.stringify([...(approvedGrant.territories ?? [])].sort()) ||
+          JSON.stringify([...schedule.languages].sort()) !== JSON.stringify([...(approvedGrant.languages ?? [])].sort()) ||
           !(approvedGrant.evidence || []).some((entry) =>
             entry.agreementReference === schedule.schedule_reference &&
             entry.ownershipReference === schedule.ownership_evidence_document_id
