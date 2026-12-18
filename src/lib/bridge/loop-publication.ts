@@ -613,17 +613,61 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("Approved title licence and Bridge grant must match the title-specific TVOD commercial terms.");
       }
       const title = preflight.title;
-      if (activeLicense.master_agreement_id && activeLicense.agreement_schedule_id && !isStandardDigitalTvodSchedule({
-        territories: approvedGrant.territories ?? [],
-        languages: approvedGrant.languages ?? [],
-        media: approvedGrant.media ?? [],
-        exclusivity: activeLicense.exclusivity,
-        rights_holder_share_percent: activeLicense.rights_owner_share_percent ?? 0,
-        loop_share_percent: activeLicense.distributor_share_percent ?? 0,
-        effective_at: activeLicense.effective_at,
-        expires_at: activeLicense.expires_at || "",
-      }, title.language)) {
-        throw new Error("The schedule-backed title licence no longer matches the standard 50:50 five-year original-language TVOD terms.");
+      if (activeLicense.master_agreement_id && activeLicense.agreement_schedule_id) {
+        const [schedule] = await sql<{
+          master_agreement_id: string;
+          title_id: string;
+          owner_user_id: string;
+          schedule_version: string;
+          executed_document_id: string;
+          rights_holder_share_percent: number | string;
+          loop_share_percent: number | string;
+          territories: string[];
+          languages: string[];
+          media: string[];
+          exclusivity: string;
+          effective_at: string | Date;
+          expires_at: string | Date;
+          status: string;
+          owner_accepted_at: string | Date | null;
+          legal_reviewed_at: string | Date | null;
+          master_status: string;
+          master_legal_reviewed_at: string | Date | null;
+          master_effective_at: string | Date;
+          master_expires_at: string | Date | null;
+        }>`select s.master_agreement_id,s.title_id,s.owner_user_id,s.schedule_version,s.executed_document_id,
+            s.rights_holder_share_percent,s.loop_share_percent,s.territories,s.languages,s.media,s.exclusivity,
+            s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
+            ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at,
+            ma.effective_at as master_effective_at,ma.expires_at as master_expires_at
+          from bridge_master_agreement_schedules s
+          join bridge_master_agreements ma on ma.id=s.master_agreement_id
+          where s.id=${activeLicense.agreement_schedule_id}
+            and s.master_agreement_id=${activeLicense.master_agreement_id}
+            and s.title_id=${data.bridgeTitleId}
+            and s.owner_user_id=${activeLicense.owner_user_id}
+            and s.status='ACTIVE'
+            and s.owner_accepted_at is not null
+            and s.legal_reviewed_at is not null
+            and ma.status='EXECUTED'
+            and ma.legal_reviewed_at is not null
+          limit 1 for update of s,ma`;
+        if (
+          !schedule ||
+          schedule.schedule_version !== activeLicense.agreement_version ||
+          schedule.executed_document_id !== activeLicense.agreement_document_id ||
+          Number(schedule.rights_holder_share_percent) !== Number(activeLicense.rights_owner_share_percent) ||
+          Number(schedule.loop_share_percent) !== Number(activeLicense.distributor_share_percent) ||
+          new Date(schedule.effective_at).getTime() !== new Date(activeLicense.effective_at).getTime() ||
+          new Date(schedule.expires_at).getTime() !== new Date(activeLicense.expires_at).getTime() ||
+          new Date(schedule.effective_at).getTime() < new Date(schedule.master_effective_at).getTime() ||
+          (schedule.master_expires_at && new Date(schedule.expires_at).getTime() > new Date(schedule.master_expires_at).getTime()) ||
+          JSON.stringify([...schedule.territories].sort()) !== JSON.stringify([...approvedGrant.territories].sort()) ||
+          JSON.stringify([...schedule.languages].sort()) !== JSON.stringify([...approvedGrant.languages].sort()) ||
+          !isStandardDigitalTvodSchedule(schedule, title.language)
+        ) {
+          throw new Error("The executed master agreement and accepted title schedule must still match the approved 50:50 five-year original-language TVOD licence.");
+        }
       }
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
         where title_id=${title.id} and status='PASSED'
