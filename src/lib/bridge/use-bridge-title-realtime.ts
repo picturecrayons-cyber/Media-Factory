@@ -3,15 +3,54 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 
 /**
- * Subscribe only to title rows the current Supabase Auth session is allowed to
- * read. Sensitive rights, agreement and legal-evidence tables remain server-only;
- * their workflows touch bridge_titles.updated_at to publish an invalidation event.
+ * Subscribe to Bridge title changes through Supabase Realtime.
+ *
+ * With no IDs, the subscription is table-wide; Postgres RLS determines which
+ * rows the authenticated session may observe. Events are invalidation signals
+ * only. Sensitive evidence and authorization data are never sent to clients.
  */
-export function useBridgeTitleRealtime(titleIds: readonly string[]) {
+export function useBridgeTitleRealtime(titleIds?: readonly string[]) {
   const queryClient = useQueryClient();
-  const titleKey = [...new Set(titleIds.filter(Boolean))].sort().join(",");
+  const titleKey = titleIds
+    ? [...new Set(titleIds.filter(Boolean))].sort().join(",")
+    : "*";
 
   useEffect(() => {
+    const invalidate = (titleId?: string) => {
+      void queryClient.invalidateQueries({ queryKey: ["bridge-titles"] });
+      void queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin-workstations"] });
+      void queryClient.invalidateQueries({ queryKey: ["bridge-audit"] });
+      void queryClient.invalidateQueries({ queryKey: ["bridge-owner-notifications"] });
+
+      if (!titleId) return;
+      void queryClient.invalidateQueries({ queryKey: ["title-workflow", titleId] });
+      void queryClient.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId] });
+      void queryClient.invalidateQueries({ queryKey: ["bridge-title", titleId] });
+      void queryClient.invalidateQueries({ queryKey: ["bridge-assets", titleId] });
+      void queryClient.invalidateQueries({ queryKey: ["bridge-production-assets", titleId] });
+      void queryClient.invalidateQueries({ queryKey: ["loop-pub", titleId] });
+    };
+
+    if (titleKey === "*") {
+      const channel = supabase
+        .channel("bridge-title-updates:authorized-session")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "bridge_titles" },
+          (payload) => {
+            const row = payload.new as { id?: string } | null;
+            const oldRow = payload.old as { id?: string } | null;
+            invalidate(row?.id || oldRow?.id);
+          },
+        )
+        .subscribe();
+
+      return () => {
+        void supabase.removeChannel(channel);
+      };
+    }
+
     if (!titleKey) return;
 
     const channels = titleKey.split(",").map((titleId) =>
@@ -25,13 +64,7 @@ export function useBridgeTitleRealtime(titleIds: readonly string[]) {
             table: "bridge_titles",
             filter: `id=eq.${titleId}`,
           },
-          () => {
-            void queryClient.invalidateQueries({ queryKey: ["bridge-titles"] });
-            void queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] });
-            void queryClient.invalidateQueries({ queryKey: ["title-workflow", titleId] });
-            void queryClient.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId] });
-            void queryClient.invalidateQueries({ queryKey: ["bridge-owner-notifications"] });
-          },
+          () => invalidate(titleId),
         )
         .subscribe(),
     );
