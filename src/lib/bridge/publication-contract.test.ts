@@ -216,7 +216,7 @@ test("publication requires all four release certifications", async () => {
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split/);
     assert.equal(h.writes.length, 0);
   }
 });
