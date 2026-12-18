@@ -1,0 +1,43 @@
+name: Pranayam Production OCI Candidate Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_manifest:
+        description: "JSON array of candidate assetId, kind, objectKey, expectedBytes, expectedSha256 entries"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pranayam-production-oci-head-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-production-objects:
+    environment: bridge-production-storage-readonly
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify candidate objects using OCI HEAD only
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          OCI_CANDIDATE_MANIFEST_JSON: ${{ inputs.candidate_manifest }}
+        run: node scripts/pranayam-oci-head-verify.mjs
+      - name: Upload sanitized verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pranayam-production-oci-head-report
+          path: pranayam-oci-head-report.json
+          if-no-files-found: warn
