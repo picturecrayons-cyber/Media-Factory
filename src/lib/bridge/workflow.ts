@@ -5,7 +5,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+import { producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
@@ -13,60 +13,6 @@ async function audit(tx: Sql, user: string, title: string, action: string, metad
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
     values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
 }
-
-// Business drafts are immutable. Approval/rejection is a separate reviewer action.
-export async function saveLoopLicense(
-  tx: Sql,
-  actor: Actor,
-  data: z.infer<typeof loopLicenseInput>,
-) {
-  data = loopLicenseInput.parse(data);
-  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
-  // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
-  assertPermission(actor, "title.license");
-  const [title] = await tx<{
-    owner_user_id: string;
-    owner_account_type: string;
-    owner_organization_id: string | null;
-    status: string;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=${data.titleId} for update`;
-  if (
-    !title ||
-    !canOperateOnTitle(
-      actor,
-      { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
-      "title.license",
-    )
-  )
-    throw new Error("Forbidden");
-  if (data.windowEnd && new Date(data.windowEnd) <= new Date()) throw new Error("License window has expired");
-  const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
-    (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
-    values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},${data.exclusivity},
-      ${JSON.stringify([
-        {
-          agreementReference: data.agreementReference,
-          ownershipReference: data.ownershipReference,
-          commercialTerms: {
-            rightsOwnerSharePct: data.rightsOwnerSharePct,
-            distributorSharePct: data.distributorSharePct,
-          },
-        },
-      ])}::jsonb,'DRAFT',${actor.userId}) returning id`;
-  await audit(tx, actor.userId, data.titleId, "license.loop_draft", { grantId: grant.id });
-  return { grantId: grant.id };
-}
-
-export const submitLoopLicense = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(loopLicenseInput)
-  .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
-  });
 
 const reviewInput = z.object({
   titleId: z.string().min(8),
