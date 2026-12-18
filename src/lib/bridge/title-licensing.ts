@@ -78,9 +78,14 @@ export async function saveLoopLicense(
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
     throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
   const start = new Date(data.windowStart);
-  const end = new Date(data.windowEnd);
-  const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
-  if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
+  const end = data.windowEnd ? new Date(data.windowEnd) : null;
+  const termYears = data.termType === "PERPETUAL"
+    ? null
+    : end ? (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000) : null;
+  if (data.termType === "FIXED_TERM" && (!end || !Number.isFinite(termYears) || Number(termYears) <= 0))
+    throw new Error("A valid fixed agreement term is required");
+  if (data.termType === "PERPETUAL" && data.windowEnd)
+    throw new Error("A perpetual licence must not have a fixed expiry date");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
@@ -97,7 +102,7 @@ export async function saveLoopLicense(
     effective_at,expires_at,agreement_version,created_by
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
+    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${data.termType},${termYears},${data.windowStart},${data.windowEnd ?? null},
     ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
   ) returning id`;
   await notifyTitleOwner(tx, {
@@ -278,7 +283,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
-  if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
+  if (lic.term_type === "FIXED_TERM" && (!lic.expires_at || new Date(lic.expires_at) <= new Date())) throw new Error("Licence term has expired");
   const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
