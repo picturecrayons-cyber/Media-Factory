@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { isExactFiveYearTerm, isOriginalLanguageOnly, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -223,24 +223,30 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("title-specific licence accepts the executed non-exclusive TVOD allocation", () => {
+test("new title-specific TVOD proposals require the standard 50:50 five-year terms", () => {
   const valid = {
-    titleId: "cb8c141dc72d727a53a4f35d8851e100",
+    titleId: "title-id-for-any-eligible-film",
     territories: ["WORLDWIDE"],
     languages: ["Malayalam"],
     windowStart: "2026-12-08T00:00:00.000Z",
-    windowEnd: "2027-12-08T00:00:00.000Z",
+    windowEnd: "2031-12-08T00:00:00.000Z",
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "executed-agreement-reference",
     ownershipReference: "verified-ownership-evidence",
-    rightsOwnerSharePct: 80,
-    distributorSharePct: 20,
+    rightsOwnerSharePct: 50,
+    distributorSharePct: 50,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
-  assert.equal(producerSharePaise(10000, 80), 8000);
-  assert.equal(producerSharePaise(10000, 20), 2000);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 80, distributorSharePct: 20 }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, windowEnd: "2027-12-08T00:00:00.000Z" }).success, false);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, termType: "PERPETUAL", windowEnd: null }).success, false);
+  assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-08T00:00:00.000Z"), true);
+  assert.equal(isExactFiveYearTerm("2024-02-29T00:00:00.000Z", "2029-02-28T00:00:00.000Z"), true);
+  assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-07T00:00:00.000Z"), false);
+  assert.equal(isOriginalLanguageOnly("Malayalam", ["Malayalam"]), true);
+  assert.equal(isOriginalLanguageOnly("Malayalam", ["Malayalam", "English"]), false);
+  assert.equal(isOriginalLanguageOnly("Telugu", ["Malayalam"]), false);
+  assert.equal(producerSharePaise(10000, 50), 5000);
 });
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
