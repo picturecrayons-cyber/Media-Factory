@@ -252,7 +252,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       order by reviewed_at desc limit 50` : [];
 
     const acceptanceRecords = canReadLegal ? await sql<{
-      id:string;license_id:string;owner_user_id:string;agreement_version:string;agreement_sha256:string;agreement_snapshot:Record<string,unknown>;authority_confirmed:boolean;agreement_accepted:boolean;accepted_at:string|Date;
+      id:string;license_id:string;owner_user_id:string;agreement_version:string;agreement_sha256:string;agreement_snapshot:{titleId?:string;licenseId?:string;agreementVersion?:string;scope?:string;exclusivity?:string;territories?:string[];languages?:string[];media?:string[];rightsOwnerSharePct?:number;distributorSharePct?:number;exploitationModel?:string;documents?:{executedAgreement?:{documentId?:string;checksumSha256?:string};ownershipChain?:{documentId?:string;checksumSha256?:string}}};authority_confirmed:boolean;agreement_accepted:boolean;accepted_at:string|Date;
     }>`select id,license_id,owner_user_id,agreement_version,agreement_sha256,agreement_snapshot,authority_confirmed,agreement_accepted,accepted_at
       from bridge_title_license_acceptances
       where title_id=${data.titleId}
