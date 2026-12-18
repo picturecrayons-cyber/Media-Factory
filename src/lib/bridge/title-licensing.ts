@@ -528,12 +528,12 @@ export const listEligibleLegalReviewers = createServerFn({method:"GET"})
       throw new Error("Only a verified Super Admin may view eligible Legal Reviewers");
     }
     const sql=await getSql();
-    const rows=await sql<{user_id:string;display_name:string;email:string;organization_name:string|null}>\`
+    const rows=await sql<{user_id:string;display_name:string;email:string;organization_name:string|null}>`
       select user_id,display_name,email,organization_name
       from bridge_profiles
       where internal_role='legal_reviewer' and email_verified=true
       order by display_name,email
-    \`;
+    `;
     return {reviewers:rows};
   });
 
