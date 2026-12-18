@@ -607,9 +607,8 @@ try {
   // "bridge_private". Restore their exact Testing definitions only in this
   // disposable local replay DB; never apply this fixture to a hosted project.
   await client.query("create schema if not exists private; revoke all on schema private from public, anon; grant usage on schema private to authenticated, service_role;");
-  // bridge_verified_title_owners is a pre-ledger Testing baseline object, not present in the recovered 106-file migration ledger.
-  // Recreate only the empty relation shape needed to compile the verified authorization helper in this disposable replay DB.
-  // No owner claims or Production/Testing rows are copied into this local fixture.
+  // These two pre-ledger Testing baseline relations are absent from the recovered migration ledger.
+  // Recreate empty, server-only fixture shapes locally; no owner claims or Testing/Production rows are copied.
   await client.query(`
     create table if not exists public.bridge_title_operational_assignments (
       id uuid primary key default gen_random_uuid(),
@@ -639,6 +638,11 @@ try {
       revoked_at timestamptz
     );
   `);
+  await client.query("alter table public.bridge_title_operational_assignments enable row level security; alter table public.bridge_verified_title_owners enable row level security;");
+  await client.query("create policy bridge_title_operational_assignments_client_deny on public.bridge_title_operational_assignments for all to authenticated using (false) with check (false);");
+  await client.query("create policy deny_browser_access on public.bridge_verified_title_owners for all to anon, authenticated using (false) with check (false);");
+  await client.query("revoke all on table public.bridge_title_operational_assignments, public.bridge_verified_title_owners from public, anon, authenticated;");
+  await client.query("grant all privileges on table public.bridge_title_operational_assignments to service_role; grant select on table public.bridge_verified_title_owners to service_role;");
   await client.query(`
     create or replace function private.bridge_has_verified_title_claim(p_title_id text)
     returns boolean
