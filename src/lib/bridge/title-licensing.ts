@@ -27,8 +27,8 @@ export async function saveLoopLicense(
     owner_organization_id: string | null;
     status: string;
     submission_type: string | null;
-  }>\`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type
-    from bridge_titles where id=\${data.titleId} for update\`;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type
+    from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
@@ -69,20 +69,20 @@ export async function saveLoopLicense(
     exclusivity: string;
     effective_at: string | Date;
     expires_at: string | Date;
-  }>\`select s.id,s.master_agreement_id,s.schedule_reference,s.schedule_version,
+  }>`select s.id,s.master_agreement_id,s.schedule_reference,s.schedule_version,
       s.executed_document_id,s.ownership_evidence_document_id,
       s.rights_holder_share_percent,s.loop_share_percent,s.territories,s.languages,s.media,
       s.exclusivity,s.effective_at,s.expires_at
     from bridge_master_agreement_schedules s
     join bridge_master_agreements ma on ma.id=s.master_agreement_id
-    where s.title_id=\${data.titleId}
-      and s.owner_user_id=\${title.owner_user_id}
-      and s.owner_organization_id is not distinct from \${title.owner_organization_id}
+    where s.title_id=${data.titleId}
+      and s.owner_user_id=${title.owner_user_id}
+      and s.owner_organization_id is not distinct from ${title.owner_organization_id}
       and s.status='ACTIVE'
       and s.owner_accepted_at is not null
       and s.legal_reviewed_at is not null
-      and ma.owner_user_id=\${title.owner_user_id}
-      and ma.owner_organization_id is not distinct from \${title.owner_organization_id}
+      and ma.owner_user_id=${title.owner_user_id}
+      and ma.owner_organization_id is not distinct from ${title.owner_organization_id}
       and ma.status='EXECUTED'
       and ma.legal_reviewed_at is not null
       and exists (
@@ -105,7 +105,7 @@ export async function saveLoopLicense(
       )
     order by s.updated_at desc
     limit 1
-    for update of s,ma\`;
+    for update of s,ma`;
   if (!schedule)
     throw new Error("An executed, owner-accepted and legally reviewed master-agreement schedule for this exact title is required before creating a licence");
   const sameValues = (left: string[], right: string[]) =>
@@ -129,11 +129,11 @@ export async function saveLoopLicense(
   if (!Number.isFinite(termYears) || termYears <= 0)
     throw new Error("The executed agreement schedule has an invalid fixed term");
 
-  const [grant] = await tx<{ id: string }>\`insert into bridge_rights_grants
+  const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
-    values (\${data.titleId},'DISTRIBUTION',\${JSON.stringify(schedule.territories)}::jsonb,\${JSON.stringify(schedule.languages)}::jsonb,
-      '\["DIGITAL","CRAYONS_LOOP","TVOD"\]'::jsonb,\${schedule.effective_at},\${schedule.expires_at},'NON_EXCLUSIVE',
-      \${JSON.stringify([{
+    values (${data.titleId},'DISTRIBUTION',${JSON.stringify(schedule.territories)}::jsonb,${JSON.stringify(schedule.languages)}::jsonb,
+      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${schedule.effective_at},${schedule.expires_at},'NON_EXCLUSIVE',
+      ${JSON.stringify([{
         agreementReference: schedule.schedule_reference,
         ownershipReference: schedule.ownership_evidence_document_id,
         masterAgreementId: schedule.master_agreement_id,
@@ -142,26 +142,26 @@ export async function saveLoopLicense(
         template: DEFAULT_DIGITAL_LICENSE,
         commercialTerms: { rightsOwnerSharePct: data.rightsOwnerSharePct, distributorSharePct: data.distributorSharePct, exploitationModel: "TVOD", agreementVersion },
         ownerAcceptanceRequired: true,
-      }])}::jsonb,'DRAFT',\${actor.userId}) returning id\`;
-  const [license] = await tx<{ id: string }>\`insert into bridge_title_licenses(
+      }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
+  const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
     effective_at,expires_at,agreement_version,created_by,requested_rights_model,requested_term_type,
     rights_owner_share_percent,distributor_share_percent,requested_third_party_distribution_policy,
     master_agreement_id,agreement_schedule_id,agreement_document_id
   ) values (
-    \${data.titleId},\${grant.id},\${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',\${data.rightsOwnerSharePct},\${termYears},\${schedule.effective_at},\${schedule.expires_at},
-    \${agreementVersion},\${actor.userId},'DIGITAL_NON_EXCLUSIVE','FIXED_TERM',
-    \${data.rightsOwnerSharePct},\${data.distributorSharePct},'BRIDGE_APPROVAL_REQUIRED',
-    \${schedule.master_agreement_id},\${schedule.id},\${schedule.executed_document_id}
-  ) returning id\`;
+    ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
+    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',${data.rightsOwnerSharePct},${termYears},${schedule.effective_at},${schedule.expires_at},
+    ${agreementVersion},${actor.userId},'DIGITAL_NON_EXCLUSIVE','FIXED_TERM',
+    ${data.rightsOwnerSharePct},${data.distributorSharePct},'BRIDGE_APPROVAL_REQUIRED',
+    ${schedule.master_agreement_id},${schedule.id},${schedule.executed_document_id}
+  ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
-    eventKey: \`title-license:\${license.id}:owner-acceptance\`,
+    eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: \`Bridge has prepared a title-specific non-exclusive digital TVOD proposal from executed schedule \${schedule.schedule_reference} with \${data.rightsOwnerSharePct}% rights-holder share and \${data.distributorSharePct}% Crayons Loop share. Review the exact agreement, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.\`,
-    targetPath: \`/title/\${data.titleId}?tab=licensing\`,
+    message: `Bridge has prepared a title-specific non-exclusive digital TVOD proposal from executed schedule ${schedule.schedule_reference} with ${data.rightsOwnerSharePct}% rights-holder share and ${data.distributorSharePct}% Crayons Loop share. Review the exact agreement, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.`,
+    targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
     grantId: grant.id, licenseId: license.id, masterAgreementId: schedule.master_agreement_id,
