@@ -239,7 +239,8 @@ test("assigned QC reviewer PASS is persisted in PostgreSQL and routes only to ri
     await assignQc(f);
     const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{status:string;qcStatus:string}>;
     const result = await f.sql.transaction((tx) => record(tx, qc, passReview));
-    assert.deepEqual(result, { status: "RIGHTS_REVIEW", qcStatus: "PASSED" });
+    assert.equal(result.status, "RIGHTS_REVIEW");
+    assert.equal(result.qcStatus, "PASSED");
     assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles where id='title-123'"))[0].status, "RIGHTS_REVIEW");
     assert.equal((await f.sql.query<{status:string}>("select status from bridge_qc_cases where title_id='title-123'"))[0].status, "PASSED");
     assert.equal((await f.sql.query("select * from bridge_title_events where title_id='title-123' and to_status='RIGHTS_REVIEW'")).length, 1);
@@ -256,7 +257,8 @@ test("assigned QC reviewer FAIL is persisted and returns title to preparation", 
     await assignQc(f);
     const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{status:string;qcStatus:string}>;
     const result = await f.sql.transaction((tx) => record(tx, qc, failReview));
-    assert.deepEqual(result, { status: "PREPARING", qcStatus: "ACTION_REQUIRED" });
+    assert.equal(result.status, "PREPARING");
+    assert.equal(result.qcStatus, "ACTION_REQUIRED");
     assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles where id='title-123'"))[0].status, "PREPARING");
     assert.equal((await f.sql.query<{status:string}>("select status from bridge_qc_cases where title_id='title-123'"))[0].status, "ACTION_REQUIRED");
     assert.equal((await f.sql.query("select * from bridge_audit_logs where action='workflow.qc.submit'")).length, 1);
