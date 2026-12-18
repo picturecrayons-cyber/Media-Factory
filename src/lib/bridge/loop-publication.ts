@@ -89,6 +89,7 @@ export async function verifyDistributionPreflight(
     exploitationModels: string[];
     windowStart?: string | null;
     windowEnd?: string | null;
+    termType?: "FIXED_TERM" | "PERPETUAL" | null;
   },
 ) {
   const titles = await sql<{
@@ -115,10 +116,11 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
-  if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
+  if (!rightsRequest || !rightsRequest.windowStart ||
+      (rightsRequest.termType !== "PERPETUAL" && !rightsRequest.windowEnd) ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
       rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
-    reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
+    reasons.push("Loop requires WORLDWIDE TVOD and a term matching the approved title licence.");
 
 
   // 1. QC & Master verification
@@ -145,11 +147,15 @@ export async function verifyDistributionPreflight(
     reasons.push("Publication rights dimensions are required for distribution preflight.");
   if (rightsRequest) {
     const grants = await sql<BridgeRightsGrant>`
-      select id, status, territories, languages, media, window_start, window_end, exclusivity
-      from bridge_rights_grants
-      where title_id = ${titleId}
-        and status = 'VALID'
-      order by created_at desc
+      select g.id, g.status, g.territories, g.languages, g.media, g.window_start, g.window_end, g.exclusivity,
+        (select l.approved_term_type from bridge_title_licenses l
+          where l.rights_grant_id=g.id and l.status in ('APPROVED','AUTHORIZED')
+            and l.approved_term_type in ('FIXED_TERM','PERPETUAL')
+          order by l.approved_at desc limit 1) as term_type
+      from bridge_rights_grants g
+      where g.title_id = ${titleId}
+        and g.status = 'VALID'
+      order by g.created_at desc
     `;
 
     const coveringGrant = findCoveringRightsGrant(grants, rightsRequest);
@@ -260,8 +266,9 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
         territories: ["WORLDWIDE"],
         languages: [title.language],
         exploitationModels: ["TVOD"],
-        windowStart: iso(grant.window_start)!,
-        windowEnd: iso(grant.window_end)!,
+        windowStart: iso(grant.window_start),
+        windowEnd: iso(grant.window_end),
+        termType: grant.term_type ?? null,
       };
       if (findCoveringRightsGrant([grant], candidate)) {
         request = candidate;
@@ -314,6 +321,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       playback_path: string | null;
       qc_approved: boolean;
       legal_grant_ids: string[] | null;
+      publication_term_type: "FIXED_TERM" | "PERPETUAL" | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
       curation_status: string | null;
@@ -323,6 +331,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              b.synopsis, b.year, b.runtime_minutes,
              p.loop_title_id, p.authorization_status, p.window_start, p.window_end,
              p.territories, p.languages, p.exploitation_models,
+             tl.approved_term_type as publication_term_type,
              l.status as loop_status, l.listed, l.published, l.playback_path,
              exists(
                select 1 from bridge_qc_cases q
@@ -338,6 +347,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
              g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status
       from bridge_titles b
       left join bridge_loop_publications p on p.bridge_title_id = b.id
+      left join bridge_title_licenses tl on tl.id = p.title_license_id
       left join loop_titles l on l.id = p.loop_title_id
       left join bridge_title_gate_certifications g on g.title_id = b.id
       order by b.updated_at desc
@@ -345,8 +355,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
     `;
 
     const grants = await sql<BridgeRightsGrant & { title_id: string; evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null }>`
-      select id, title_id, status, territories, languages, media, window_start, window_end, exclusivity, evidence
-      from bridge_rights_grants where status = 'VALID'
+      select g.id, g.title_id, g.status, g.territories, g.languages, g.media, g.window_start, g.window_end, g.exclusivity, g.evidence,
+        (select l.approved_term_type from bridge_title_licenses l
+          where l.rights_grant_id=g.id and l.status in ('APPROVED','AUTHORIZED')
+            and l.approved_term_type in ('FIXED_TERM','PERPETUAL')
+          order by l.approved_at desc limit 1) as term_type
+      from bridge_rights_grants g where g.status = 'VALID'
     `;
 
     return {
@@ -361,6 +375,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 exploitationModels: r.exploitation_models || [],
                 windowStart: iso(r.window_start),
                 windowEnd: iso(r.window_end),
+                termType: r.publication_term_type,
               },
             )
           : null;
@@ -384,9 +399,11 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           r.window_end && new Date(r.window_end).getTime() <= Date.now(),
         );
         const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
+          r.window_start && new Date(r.window_start).getTime() <= Date.now() &&
+          (r.publication_term_type === "PERPETUAL"
+            ? r.window_end === null
+            : r.publication_term_type === "FIXED_TERM" && r.window_end !== null &&
+              new Date(r.window_end).getTime() > Date.now()),
         );
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
