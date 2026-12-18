@@ -10,13 +10,13 @@ export const loopLicenseInput = z
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
-    rightsOwnerSharePct: z.number().finite().min(0.01).max(99.99).refine((v) => Number.isInteger(v * 100)),
+    rightsOwnerSharePct: z.number().finite().min(0.01).max(99.99).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-7),
     distributorSharePct: z.number().finite().min(0.01).max(99.99).refine((v) => Number.isInteger(v * 100)),
   })
   .superRefine((v, ctx) => {
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
-    if (Math.round((v.rightsOwnerSharePct + v.distributorSharePct) * 100) !== 10000)
+    if (Math.round(v.rightsOwnerSharePct * 100) + Math.round(v.distributorSharePct * 100) !== 10000)
       ctx.addIssue({ code: "custom", message: "Title-specific revenue shares must total exactly 100%" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
