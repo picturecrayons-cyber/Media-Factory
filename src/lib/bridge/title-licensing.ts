@@ -121,6 +121,27 @@ export async function saveLoopLicense(
     throw new Error("An executed, owner-accepted and legally reviewed master-agreement schedule for this exact title is required before creating a licence");
   if (!isStandardDigitalTvodSchedule(schedule, title.language))
     throw new Error("The executed schedule must be WORLDWIDE, original-language-only, non-exclusive TVOD with a 50:50 split and an exact five-year term");
+
+  // Repeated clicks/retries must reuse the same schedule-backed licence, never create duplicate grants.
+  const [existingLicense] = await tx<{
+    id: string;
+    rights_grant_id: string;
+    status: string;
+  }>`select id,rights_grant_id,status
+    from bridge_title_licenses
+    where title_id=${data.titleId} and agreement_schedule_id=${schedule.id}
+    order by created_at desc
+    limit 1
+    for update`;
+  if (existingLicense) {
+    return {
+      grantId: existingLicense.rights_grant_id,
+      licenseId: existingLicense.id,
+      status: existingLicense.status,
+      alreadyExists: true,
+    };
+  }
+
   const agreementVersion = schedule.schedule_version;
   const termYears = 5;
 
