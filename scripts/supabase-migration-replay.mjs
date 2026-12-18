@@ -21,6 +21,7 @@ const EXPECTED_MIGRATIONS = 106;
 // Explicit Preview/Testing-only migrations are not part of the recovered Production ledger.
 const PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261218050318_bridge_safe_title_realtime_state_20261218.sql",
+  "20261218070000_bridge_title_agreement_schema_reconciliation.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
@@ -588,6 +589,21 @@ try {
     end
     $bridge_core_policies$;
   `);
+
+  // Exercise the isolated feature migrations after the recovered Production baseline.
+  // These run only against the disposable local replay database, never a hosted project.
+  for (const name of [...PREVIEW_ONLY_MIGRATIONS].sort()) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+      console.log(`[migration-replay] applied isolated feature migration ${name}`);
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Isolated feature migration failed: ${name}: ${String(error)}`);
+    }
+  }
 
   const bridgeRls = await client.query(`
     select
