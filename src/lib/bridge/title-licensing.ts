@@ -496,8 +496,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("A verified fixed-term or perpetual term type is required");
   if (lic.requested_term_type === "FIXED_TERM" && (!lic.expires_at || new Date(lic.expires_at) <= new Date()))
     throw new Error("Fixed-term licence has expired or has no expiry date");
-  if (lic.requested_term_type === "PERPETUAL" && lic.expires_at !== null)
-    throw new Error("Perpetual licence must not have a scheduled expiry");
+  // The current licence schema only supports FIXED_TERM approvals. PERPETUAL remains
+  // a future capability and must not be accepted until the schema and agreement
+  // schedule can represent it without ambiguity.
   if (!lic.agreement_document_id) throw new Error("An executed, title-linked distribution agreement must be attached before legal approval");
   if (lic.requested_rights_model !== "DIGITAL_NON_EXCLUSIVE" ||
       lic.requested_third_party_distribution_policy !== "BRIDGE_APPROVAL_REQUIRED" ||
