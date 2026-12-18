@@ -2,7 +2,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { getBridgeSession } from "@/lib/bridge/session";
 import { getDitWorkspace } from "@/lib/bridge/dit-agent";
 
 export const Route = createFileRoute("/media-storage/workspace")({ component: MediaStorageWorkspace });
@@ -18,7 +17,6 @@ function MediaStorageWorkspace() {
 }
 
 function StorageBody({ actor }: { actor: { userId: string; accountType: string; internalRole: string | null } }) {
-  const session = useQuery({ queryKey: ["bridge-session"], queryFn: () => getBridgeSession() });
   const dit = useQuery({
     queryKey: ["bridge-storage-dit-scope", actor.userId],
     queryFn: () => getDitWorkspace(),
