@@ -237,6 +237,68 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
     }
   });
 
+
+export const getStoryConceptDetail = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const rows = await sql<ConceptRow & {
+      title_name: string;
+      language: string;
+      owner_user_id: string;
+      owner_account_type: string;
+      owner_organization_id: string | null;
+    }>`
+      select c.*, t.name as title_name, t.language,
+        t.owner_user_id, t.owner_account_type, t.owner_organization_id
+      from bridge_story_concept_submissions c
+      join bridge_titles t on t.id = c.title_id
+      where c.id = ${data.id} and t.submission_type = 'story_concept'
+      limit 1
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Not found");
+
+    const internalCanRead = Boolean(
+      actor.internalRole &&
+      (hasPermission(actor, "title.rights_review") || actor.internalRole === "admin" || actor.internalRole === "super_admin")
+    );
+    const isStudioOwner = !actor.internalRole &&
+      actor.accountType === "studio" &&
+      row.owner_user_id === actor.userId;
+    const isActiveStudioMember = !actor.internalRole &&
+      actor.accountType === "studio" &&
+      Boolean(actor.organizationId && row.owner_account_type === "studio" &&
+        row.owner_organization_id === actor.organizationId);
+    if (!internalCanRead && !isStudioOwner && !isActiveStudioMember) {
+      throw new Error("Not found");
+    }
+
+    return {
+      concept: {
+        id: row.id,
+        titleId: row.title_id,
+        titleName: row.title_name,
+        language: row.language,
+        synopsis: row.synopsis ?? "",
+        logline: row.logline,
+        genre: row.genre ?? [],
+        targetPlatforms: row.target_platforms ?? [],
+        estimatedBudgetRange: row.estimated_budget_range,
+        treatmentUrl: row.treatment_url,
+        screenplayUrl: row.screenplay_url,
+        curationStatus: row.curation_status,
+        adminNotes: internalCanRead ? row.admin_notes : null,
+        createdAt: asIso(row.created_at) ?? "",
+        updatedAt: asIso(row.updated_at) ?? "",
+        introducedToBuyersAt: asIso(row.introduced_to_buyers_at),
+      },
+    };
+  });
+
 export const updateStoryConceptCuration = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
