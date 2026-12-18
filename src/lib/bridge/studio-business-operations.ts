@@ -100,13 +100,18 @@ export const getStudioStatements = createServerFn({ method: "GET" })
            from public.bridge_channel_settlements s
           where s.verification_status='VERIFIED'
             and exists (
-              select 1 from public.bridge_channel_statements h
-              where h.channel_key=s.channel_key
-                and h.imported_by=$1
+              select 1
+                from public.bridge_channel_statements h
+                join public.bridge_channel_statement_lines l
+                  on l.statement_reference=h.statement_reference
+                join public.bridge_titles t on t.id=l.title_id
+               where h.channel_key=s.channel_key
+                 and h.imported_by=$1
+                 and t.owner_organization_id=$2
             )
           order by s.received_at desc nulls last
           limit 100`,
-        [actor.userId],
+        [actor.userId, organizationId],
       ),
     ]);
     return {
