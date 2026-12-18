@@ -1,14 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { getDitWorkspace } from "@/lib/bridge/dit-agent";
 
 export const Route = createFileRoute("/media-storage/workspace")({ component: MediaStorageWorkspace });
 
 function MediaStorageWorkspace() {
   return (
-    <RequireBridge allow="workspace">
+    <RequireBridge allow="media_storage">
       {(actor) => <BridgeShell actor={actor} title="Media Cloud Storage">
         <StorageBody actor={actor} />
       </BridgeShell>}
@@ -17,13 +15,7 @@ function MediaStorageWorkspace() {
 }
 
 function StorageBody({ actor }: { actor: { userId: string; accountType: string; internalRole: string | null } }) {
-  const dit = useQuery({
-    queryKey: ["bridge-storage-dit-scope", actor.userId],
-    queryFn: () => getDitWorkspace(),
-    enabled: actor.accountType === "studio" && !actor.internalRole,
-    retry: false,
-  });
-  const canSeeDit = actor.accountType === "studio" && !actor.internalRole && Boolean(dit.data?.organizationId);
+  const canSeeStudioStorage = actor.accountType === "studio" && !actor.internalRole;
 
   return (
     <main className="mx-auto max-w-6xl space-y-5">
@@ -41,9 +33,9 @@ function StorageBody({ actor }: { actor: { userId: string; accountType: string; 
           <h3 className="font-semibold">My Storage</h3>
           <p className="mt-1 text-sm text-muted">Your title-owned assets and storage access.</p>
         </article>
-        {canSeeDit ? <article className="rounded-xl border border-line bg-surface p-4">
+        {canSeeStudioStorage ? <article className="rounded-xl border border-line bg-surface p-4">
           <h3 className="font-semibold">Studio Storage</h3>
-          <p className="mt-1 text-sm text-muted">Studio organization scope resolved by the DIT service.</p>
+          <p className="mt-1 text-sm text-muted">Studio-owned media remains scoped to the verified organization.</p>
         </article> : null}
         <article className="rounded-xl border border-line bg-surface p-4">
           <h3 className="font-semibold">Uploads</h3>
