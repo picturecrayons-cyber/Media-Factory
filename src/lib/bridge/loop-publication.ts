@@ -554,20 +554,26 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("The title-specific rights grant must remain VALID.");
       const publicationStart = iso(activeLicense.effective_at);
       const publicationEnd = iso(activeLicense.expires_at);
-      const territories = approvedGrant.territories || [];
-      const languages = approvedGrant.languages || [];
+      const [titleScope] = await sql`select language from bridge_titles where id=${data.bridgeTitleId}`;
+      if (!titleScope?.language) throw new Error("The title's recorded original language is required.");
+      const territories = ["WORLDWIDE"];
+      const languages = [titleScope.language];
       const exploitationModels = ["TVOD"];
       const accessTier = "TVOD" as const;
       if (!publicationStart || (activeLicense.approved_term_type === "FIXED_TERM" && !publicationEnd))
         throw new Error("The approved Bridge licence has no valid destination term.");
-      const sameInstant = (left: string | Date | null, right: string | null) =>
-        Boolean(left && right && new Date(left).getTime() === new Date(right).getTime());
+      const sameInstant = (left: string | Date | null, right: string | null) => {
+        if (!left && !right) return true;
+        return Boolean(left && right && new Date(left).getTime() === new Date(right).getTime());
+      };
       if (
         !sameInstant(approvedGrant.window_start, publicationStart) ||
         !sameInstant(approvedGrant.window_end, publicationEnd) ||
-        !["DIGITAL", "CRAYONS_LOOP", "TVOD"].every((media) => approvedGrant.media.includes(media))
+        !approvedGrant.territories.includes("WORLDWIDE") ||
+        !approvedGrant.languages.includes(titleScope.language) ||
+        !approvedGrant.media.includes("TVOD")
       )
-        throw new Error("The approved rights grant must match the Bridge licence term and digital TVOD scope.");
+        throw new Error("The approved rights grant must cover the title's original language, worldwide territory, TVOD and the exact Bridge licence term.");
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
         destination: data.destination,
         territories,
@@ -607,8 +613,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       const title = preflight.title;
       if (activeLicense.master_agreement_id && activeLicense.agreement_schedule_id && !isStandardDigitalTvodSchedule({
-        territories,
-        languages,
+        territories: approvedGrant.territories,
+        languages: approvedGrant.languages,
         media: approvedGrant.media,
         exclusivity: activeLicense.exclusivity,
         rights_holder_share_percent: activeLicense.rights_owner_share_percent ?? 0,
@@ -737,7 +743,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
-          ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
+          ${JSON.stringify({accessTier:accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
           'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${distributorShare}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
@@ -748,15 +754,15 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${rightsShare}% rights-holder share / ${distributorShare}% Loop commission, worldwide, ${languages.join(", ")}; effective ${publicationStart}${data.windowEnd ? ` to ${publicationEnd}` : " with no scheduled expiry (perpetual term)"}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${rightsShare}% rights-holder share / ${distributorShare}% Loop commission, worldwide, ${languages.join(", ")}; effective ${publicationStart}${publicationEnd ? ` to ${publicationEnd}` : " with no scheduled expiry (perpetual term)"}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
         actorUserId: actor.userId, action: "distribution.authorize_loop",
         entityType: "bridge_title", entityId: title.id,
         metadata: { destination:"CRAYONS_LOOP",loopTitleId,rightsGrantId:preflight.rightsGrantId,
-          titleLicenseId:activeLicense.id,territories:data.territories,languages:data.languages,
-          exploitationModels:data.exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
+          titleLicenseId:activeLicense.id,territories,languages,
+          exploitationModels,windowStart:publicationStart,windowEnd:publicationEnd },
       },sql);
       return {ok:true,loopTitleId,titleLicenseId:activeLicense.id,destinationPackageId:destinationPackage.id,status:"AUTHORIZED" as const};
     });
