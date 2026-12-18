@@ -16,11 +16,15 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
     enabled,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
   const inbox = useQuery({
     queryKey: ["bridge-owner-notifications", actor.userId],
     queryFn: () => listOwnTitleNotifications(),
     enabled,
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
   });
   const accept = useMutation({
     mutationFn: ({ licenseId, agreementVersion }: { licenseId: string; agreementVersion: string }) => acceptBridgeDigitalLicense({
