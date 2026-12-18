@@ -155,6 +155,7 @@ export async function saveLoopLicense(
     ${data.rightsOwnerSharePct},${data.distributorSharePct},'BRIDGE_APPROVAL_REQUIRED',
     ${schedule.master_agreement_id},${schedule.id},${schedule.executed_document_id}
   ) returning id`;
+  await tx`update bridge_titles set updated_at=now() where id=${data.titleId}`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
     eventKey: `title-license:${license.id}:owner-acceptance`,
@@ -253,6 +254,7 @@ export async function attachEvidenceToExistingDraft(
   await tx`update bridge_rights_grants
     set evidence=coalesce(evidence,'[]'::jsonb) || ${JSON.stringify([entry])}::jsonb
     where id=${grant.id} and status='DRAFT'`;
+  await tx`update bridge_titles set updated_at=now() where id=${grant.title_id}`;
   if (data.evidenceType === "EXECUTED_DISTRIBUTION_AGREEMENT") {
     await tx`update bridge_title_licenses set agreement_document_id=${document.id},updated_at=now()
       where rights_grant_id=${grant.id} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED')`;
@@ -354,6 +356,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
       ${agreementSnapshotJson}::jsonb,${data.authorityConfirmed},${data.agreementAccepted}
     )`;
   await tx`update bridge_title_licenses set status='OWNER_ACCEPTED',owner_accepted_at=now(),owner_accepted_by=${actor.userId},updated_at=now() where id=${lic.id}`;
+  await tx`update bridge_titles set updated_at=now() where id=${lic.title_id}`;
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
     eventKey: `title-license:${lic.id}:owner-accepted`,
