@@ -42,7 +42,20 @@ describe("PRD authorization matrix", () => {
     }
   });
 
-  it("buyer sees buyer-visible catalog but cannot create, upload, QC, license, or administer", () => {
+  it("grants Creator and Studio access to their own finance insights only", () => {
+    for (const owner of [creator(), studio()]) {
+      assert.equal(hasPermission(owner, "finance.read_own"), true);
+      assert.equal(hasPermission(owner, "finance.read"), false);
+      assert.equal(hasPermission(owner, "finance.configure"), false);
+      assert.equal(hasPermission(owner, "finance.record_settlement"), false);
+    }
+    assert.equal(hasPermission(buyer(), "finance.read_own"), false);
+    assert.equal(hasPermission(investor(), "finance.read_own"), false);
+    assert.equal(hasPermission(creator(false), "finance.read_own"), false);
+    assert.equal(hasPermission(finance, "finance.read_own"), false);
+  });
+
+  it("buyer sees buyer-visible catalog but cannot create, upload, QC, license, or administer", ()
     const b = buyer();
     assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "DRAFT" }), false);
     assert.equal(canReadTitle(b, { ownerUserId: "creator-a", status: "LIVE_FOR_BUYERS" }), true);
