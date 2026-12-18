@@ -168,7 +168,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const title = await loadTitle(data.titleId);
     if (
       !title ||
-      !canReadTitle(actor, title) ||
+      (actor.internalRole !== "qc_reviewer" && !canReadTitle(actor, title)) ||
       (!actor.internalRole && actor.accountType === "buyer")
     )
       throw new Error("Not found");
