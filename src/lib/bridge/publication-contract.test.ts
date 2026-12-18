@@ -37,7 +37,7 @@ function harness(
     rights_grant_id: "grant-1",
     owner_user_id: "owner-1",
     status: "APPROVED",
-    effective_at: data.windowStart,
+    effective_at: "2026-01-01T00:00:00.000Z",
     expires_at: null,
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
     approved_at: "2026-01-01T00:00:00.000Z",
@@ -50,6 +50,8 @@ function harness(
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
     agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
+    master_agreement_id: null,
+    agreement_schedule_id: null,
   };
   const verifiedAssets = [
     {
@@ -109,6 +111,7 @@ function harness(
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
+    "./workflow-policy": { isStandardDigitalTvodSchedule },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -135,7 +138,7 @@ const grant = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
-  window_start: "2025-01-01T00:00:00.000Z",
+  window_start: "2026-01-01T00:00:00.000Z",
   window_end: null,
   term_type: "PERPETUAL",
   exclusivity: "NON_EXCLUSIVE",
@@ -143,12 +146,6 @@ const grant = {
 const data = {
   bridgeTitleId: "title-1",
   destination: "CRAYONS_LOOP",
-  territories: ["WORLDWIDE"],
-  languages: ["Malayalam"],
-  exploitationModels: ["TVOD"],
-  accessTier: "TVOD",
-  windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: null,
 };
 const context = { userId: "operator" };
 
@@ -178,7 +175,8 @@ test("new and existing publications emit the status accepted by the Loop catalog
     assert.match(destinationPackage.query, /'AUTHORIZED'/);
     assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-master-version")));
     assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-poster-version")));
-    assert.ok(publication.values.includes(data.territories));
+    assert.ok(publication.values.some((value) => Array.isArray(value) && value.length === 1 && value[0] === "WORLDWIDE"));
+    assert.ok(publication.values.some((value) => Array.isArray(value) && value.length === 1 && value[0] === "Malayalam"));
     assert.ok(publication.values.includes(null));
   }
 });
@@ -198,9 +196,9 @@ test("status alignment never bypasses operator, rights or commercial coverage", 
     { grants: [], allowed: true, data },
     { grants: [{ ...grant, status: "REVOKED" }], allowed: true, data },
     { grants: [{ ...grant, territories: ["US"] }], allowed: true, data },
+    { grants: [{ ...grant, languages: ["English"] }], allowed: true, data },
+    { grants: [{ ...grant, media: ["OTT"] }], allowed: true, data },
     { grants: [grant], allowed: false, data },
-    { grants: [grant], allowed: true, data: { ...data, languages: ["English"] } },
-    { grants: [grant], allowed: true, data: { ...data, accessTier: "SVOD" } },
   ]) {
     const h = harness(scenario.grants, scenario.allowed);
     await assert.rejects(h.authorize({ context, data: scenario.data }));
