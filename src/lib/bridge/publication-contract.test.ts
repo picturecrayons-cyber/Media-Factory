@@ -20,7 +20,7 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "bridge-digital-nonexclusive-tvod-v1" },
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
