@@ -370,6 +370,8 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     },
   };
   const agreementSha256 = await sha256Hex(JSON.stringify(agreementSnapshot));
+  const existingAcceptances=await tx<{id:string}>`select id from bridge_title_license_acceptances where license_id=${lic.id} for update`;
+  if(existingAcceptances.length) throw new Error("An immutable owner-acceptance record already exists; a changed proposal requires a new version and separate acceptance");
   await tx`insert into bridge_title_license_acceptances(
     license_id,title_id,owner_user_id,agreement_version,agreement_sha256,agreement_snapshot,
     authority_confirmed,agreement_accepted,accepted_at
@@ -422,6 +424,323 @@ export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
+  });
+const approvalInput = z.object({
+  licenseId: z.string().uuid(),
+  note: z.string().trim().min(8).max(2000),
+});
+
+export async function reviewLicenseEvidence(
+  tx: Sql,
+  actor: Actor,
+  input: {
+    titleId: string;
+    licenseId: string;
+    documentId: string;
+    decision: "APPROVE" | "REJECT";
+    reason: string;
+  },
+) {
+  if (actor.internalRole !== "legal_reviewer" || !actor.emailVerified) {
+    throw new Error("Only an assigned, verified Legal Reviewer may review title evidence");
+  }
+  const reason = input.reason.trim();
+  if (reason.length < 8) throw new Error("A specific Legal review reason is required");
+
+  const [license] = await tx<{
+    id: string; title_id: string; status: string; owner_user_id: string; rights_grant_id: string;
+  }>`select id,title_id,status,owner_user_id,rights_grant_id
+    from bridge_title_licenses where id=${input.licenseId} and title_id=${input.titleId} for update`;
+  if (!license || license.status !== "OWNER_ACCEPTED") {
+    throw new Error("The exact owner-accepted title licence is required before Legal review");
+  }
+  if (license.owner_user_id === actor.userId) {
+    throw new Error("The title owner cannot act as its independent Legal Reviewer");
+  }
+
+  const [assignment] = await tx<{ id: string }>`select id
+    from bridge_title_legal_reviewer_assignments
+    where title_id=${input.titleId}
+      and reviewer_user_id=${actor.userId}
+      and reviewer_role='LEGAL_REVIEWER'
+      and status='ACTIVE'
+      and revoked_at is null
+    order by assigned_at desc limit 1 for update`;
+  if (!assignment) throw new Error("No active independent Legal Reviewer assignment exists for this title");
+
+  const [grant] = await tx<{
+    id: string; status: string; languages: string[]; territories: string[];
+    media: string[]; window_start: string | Date | null; window_end: string | Date | null;
+    evidence: Array<Record<string, unknown>>;
+  }>`select id,status,languages,territories,media,window_start,window_end,evidence
+    from bridge_rights_grants where id=${license.rights_grant_id} and title_id=${input.titleId} for update`;
+  if (!grant || grant.status !== "DRAFT") {
+    throw new Error("The licence must reference its unchanged DRAFT rights grant");
+  }
+
+  const [title] = await tx<{ language: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null }>`select language,owner_user_id,owner_account_type,owner_organization_id
+    from bridge_titles where id=${input.titleId} for update`;
+  if (!title) throw new Error("Title not found");
+
+  const [document] = await tx<{
+    id: string; document_type: string; status: string; revoked_at: string | Date | null;
+    checksum_sha256: string | null; verified_at: string | Date | null; owner_user_id: string;
+    owner_organization_id: string | null;
+  }>`select d.id,d.document_type,d.status,d.revoked_at,d.checksum_sha256,d.verified_at,d.owner_user_id,d.owner_organization_id
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id
+    where dl.title_id=${input.titleId} and d.id=${input.documentId}
+    limit 1`;
+  if (!document || document.status !== "VERIFIED" || document.revoked_at ||
+      !document.verified_at || !document.checksum_sha256 ||
+      !/^[0-9a-f]{64}$/.test(document.checksum_sha256)) {
+    throw new Error("The title-linked document must be verified, unrevoked and have a SHA-256 checksum");
+  }
+  if (document.owner_user_id !== title.owner_user_id &&
+      !(title.owner_account_type === "studio" && document.owner_organization_id === title.owner_organization_id)) {
+    throw new Error("Evidence document is not owned by the title owner");
+  }
+
+  const validType = document.document_type === "OWNERSHIP_CHAIN_OF_TITLE" ||
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type);
+  if (!validType) throw new Error("This document type is not accepted as rights evidence");
+
+  const prior = await tx<{ id: string; reviewer_user_id: string }>`select id,reviewer_user_id
+    from bridge_legal_evidence_reviews
+    where title_id=${input.titleId} and document_id=${input.documentId}
+    order by reviewed_at desc limit 1`;
+  if (prior[0]?.reviewer_user_id === actor.userId) {
+    throw new Error("This reviewer has already recorded a decision for this document");
+  }
+
+  await tx`insert into bridge_legal_evidence_reviews(
+      title_id,source_kind,document_id,decision,reason,reviewer_user_id,reviewer_role,reviewed_at
+    ) values (
+      ${input.titleId},'CREATOR_DOCUMENT',${input.documentId},
+      ${input.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+      ${reason},${actor.userId},'LEGAL_REVIEWER',now()
+    )`;
+  await audit(tx,actor.userId,input.titleId,"legal.evidence_reviewed",{
+    licenseId:license.id,grantId:grant.id,documentId:document.id,
+    decision:input.decision,documentChecksumSha256:document.checksum_sha256,
+  });
+  return {documentId:document.id,decision:input.decision};
+}
+
+export const reviewLicenseEvidenceAction = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    titleId:z.string().min(8),licenseId:z.string().uuid(),documentId:z.string().min(8),
+    decision:z.enum(["APPROVE","REJECT"]),reason:z.string().trim().min(8).max(2000),
+  }))
+  .handler(async ({context,data})=>{
+    const actor=await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx)=>reviewLicenseEvidence(tx,actor,data));
+  });
+
+export async function assignLegalReviewer(
+  tx: Sql,
+  actor: Actor,
+  input: {titleId:string; reviewerUserId:string; reason:string},
+) {
+  if (actor.internalRole !== "super_admin" || !actor.emailVerified) {
+    throw new Error("Only a verified Super Admin may assign an independent Legal Reviewer");
+  }
+  const reason=input.reason.trim();
+  if (reason.length<8) throw new Error("An assignment reason is required");
+  const [title]=await tx<{owner_user_id:string;status:string}>`select owner_user_id,status from bridge_titles where id=${input.titleId} for update`;
+  if (!title) throw new Error("Title not found");
+  if (title.owner_user_id===input.reviewerUserId || actor.userId===input.reviewerUserId) {
+    throw new Error("The owner and assigning Super Admin cannot be the independent Legal Reviewer");
+  }
+  const [reviewer]=await tx<{user_id:string;internal_role:string;email_verified:boolean}>`select user_id,internal_role,email_verified from bridge_profiles where user_id=${input.reviewerUserId} limit 1`;
+  if (!reviewer || reviewer.internal_role!=="legal_reviewer" || !reviewer.email_verified) {
+    throw new Error("Select a separate, verified Legal Reviewer account");
+  }
+  await tx`update bridge_title_legal_reviewer_assignments
+    set status='REVOKED',revoked_at=now(),revoked_by=${actor.userId},revoke_reason='Superseded by a new assignment'
+    where title_id=${input.titleId} and status='ACTIVE' and revoked_at is null`;
+  const [assignment]=await tx<{id:string}>`insert into bridge_title_legal_reviewer_assignments(
+    title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role,assigned_at
+  ) values (${input.titleId},${input.reviewerUserId},${actor.userId},${reason},'ACTIVE','LEGAL_REVIEWER',now())
+  returning id`;
+  await audit(tx,actor.userId,input.titleId,"legal.reviewer_assigned",{
+    assignmentId:assignment.id,reviewerUserId:input.reviewerUserId,
+  });
+  return {assignmentId:assignment.id};
+}
+
+export const assignLegalReviewerAction=createServerFn({method:"POST"})
+  .middleware([authMiddleware])
+  .validator(z.object({titleId:z.string().min(8),reviewerUserId:z.string().min(8),reason:z.string().trim().min(8).max(2000)}))
+  .handler(async({context,data})=>{
+    const actor=await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction(tx=>assignLegalReviewer(tx,actor,data));
+  });
+
+async function sha256OfAcceptanceSnapshot(value: unknown): Promise<string> {
+  return sha256Hex(JSON.stringify(value));
+}
+
+export async function approveDigitalLicense(
+  tx: Sql,
+  actor: Actor,
+  data: z.infer<typeof approvalInput>,
+) {
+  data=approvalInput.parse(data);
+  if(actor.internalRole!=="super_admin" || !actor.emailVerified) {
+    throw new Error("Only a verified Super Admin may give final title-licence approval");
+  }
+  const [license]=await tx<{
+    id:string;title_id:string;owner_user_id:string;rights_grant_id:string;status:string;
+    agreement_version:string;scope:string;exclusivity:string;revenue_share_percent:number;
+    rights_owner_share_percent:number;distributor_share_percent:number;effective_at:string|Date;expires_at:string|Date;
+  }>`select id,title_id,owner_user_id,rights_grant_id,status,agreement_version,scope,exclusivity,
+      revenue_share_percent,rights_owner_share_percent,distributor_share_percent,effective_at,expires_at
+    from bridge_title_licenses where id=${data.licenseId} for update`;
+  if(!license || license.status!=="OWNER_ACCEPTED") throw new Error("Only an owner-accepted licence can receive final approval");
+  if(license.owner_user_id===actor.userId) throw new Error("The title owner cannot give final Super Admin approval");
+  const [assignment]=await tx<{id:string;reviewer_user_id:string}>`select id,reviewer_user_id
+    from bridge_title_legal_reviewer_assignments
+    where title_id=${license.title_id} and status='ACTIVE' and revoked_at is null
+      and reviewer_role='LEGAL_REVIEWER'
+    order by assigned_at desc limit 1 for update`;
+  if(!assignment) throw new Error("An active independent Legal Reviewer assignment is required");
+  if(assignment.reviewer_user_id===actor.userId || assignment.reviewer_user_id===license.owner_user_id) {
+    throw new Error("The final Super Admin must be separate from the owner and independent Legal Reviewer");
+  }
+  const [grant]=await tx<{
+    id:string;status:string;territories:string[];languages:string[];media:string[];
+    window_start:string|Date|null;window_end:string|Date|null;
+    evidence:Array<Record<string,unknown>>;
+  }>`select id,status,territories,languages,media,window_start,window_end,evidence
+    from bridge_rights_grants where id=${license.rights_grant_id} and title_id=${license.title_id} for update`;
+  if(!grant || grant.status!=="DRAFT") throw new Error("Rights grant must remain DRAFT until this approval is complete");
+  if(!grant.window_start || !grant.window_end ||
+     new Date(grant.window_start).getTime()<=0 ||
+     new Date(grant.window_start).getTime()>Date.now() ||
+     new Date(grant.window_end).getTime()<=Date.now()) {
+    throw new Error("Rights grant must have an active, explicit rights window");
+  }
+  const [title]=await tx<{language:string;status:string;owner_user_id:string;owner_account_type:string;owner_organization_id:string|null}>`select language,status,owner_user_id,owner_account_type,owner_organization_id from bridge_titles where id=${license.title_id} for update`;
+  if(!title || title.status!=="RIGHTS_REVIEW" || title.owner_user_id!==license.owner_user_id) {
+    throw new Error("Title identity and RIGHTS_REVIEW lifecycle must remain consistent");
+  }
+  if(!grant.languages.includes(title.language)) throw new Error("Approved rights language must match the canonical title language");
+  if(grant.media.length===0 || !grant.media.includes("CRAYONS_LOOP") || !grant.media.includes("TVOD")) {
+    throw new Error("Grant must explicitly include Crayons Loop TVOD exploitation");
+  }
+  if(license.scope!=="DIGITAL_DISTRIBUTION" || license.exclusivity!=="NON_EXCLUSIVE" ||
+     !Number.isInteger(Number(license.rights_owner_share_percent)) ||
+     !Number.isInteger(Number(license.distributor_share_percent)) ||
+     Number(license.rights_owner_share_percent)+Number(license.distributor_share_percent)!==100 ||
+     Number(license.revenue_share_percent)!==Number(license.rights_owner_share_percent)) {
+    throw new Error("Recorded negotiated TVOD terms are inconsistent or do not total 100%");
+  }
+  if(new Date(license.expires_at).getTime()<=Date.now() ||
+     new Date(license.effective_at).getTime()>Date.now()) {
+    throw new Error("Licence must be currently effective and not expired");
+  }
+
+  const [acceptance]=await tx<{
+    agreement_version:string;agreement_sha256:string;agreement_snapshot:Record<string,unknown>;
+    authority_confirmed:boolean;agreement_accepted:boolean;
+  }>`select agreement_version,agreement_sha256,agreement_snapshot,authority_confirmed,agreement_accepted
+    from bridge_title_license_acceptances
+    where license_id=${license.id} and title_id=${license.title_id} and owner_user_id=${license.owner_user_id}
+    order by accepted_at desc limit 1 for update`;
+  if(!acceptance || !acceptance.authority_confirmed || !acceptance.agreement_accepted ||
+     acceptance.agreement_version!==license.agreement_version ||
+     !/^[0-9a-f]{64}$/.test(acceptance.agreement_sha256)) {
+    throw new Error("A verified owner acceptance of the exact agreement version is required");
+  }
+
+  const snapshot=(acceptance.agreement_snapshot ?? {}) as Record<string,any>;
+  if(snapshot.titleId!==license.title_id || snapshot.licenseId!==license.id ||
+     snapshot.agreementVersion!==license.agreement_version ||
+     snapshot.scope!==license.scope || snapshot.exclusivity!==license.exclusivity ||
+     JSON.stringify(snapshot.territories)!==JSON.stringify(grant.territories) ||
+     JSON.stringify(snapshot.languages)!==JSON.stringify(grant.languages) ||
+     JSON.stringify(snapshot.media)!==JSON.stringify(grant.media) ||
+     Number(snapshot.rightsOwnerSharePct)!==Number(license.rights_owner_share_percent) ||
+     Number(snapshot.distributorSharePct)!==Number(license.distributor_share_percent) ||
+     snapshot.exploitationModel!=="TVOD") {
+    throw new Error("The saved owner-acceptance snapshot no longer matches the current licence and rights grant");
+  }
+
+  const agreementDocumentId=(snapshot.documents as any)?.executedAgreement?.documentId;
+  const ownershipDocumentId=(snapshot.documents as any)?.ownershipChain?.documentId;
+  const documentIds=[agreementDocumentId,ownershipDocumentId].filter((v)=>typeof v==="string");
+  if(documentIds.length!==2) throw new Error("Both executed-agreement and ownership documents are required");
+
+  const currentDocuments=await tx<{
+    id:string;document_type:string;status:string;revoked_at:string|Date|null;
+    checksum_sha256:string|null;verified_at:string|Date|null;
+    owner_user_id:string;owner_organization_id:string|null;
+  }>`select d.id,d.document_type,d.status,d.revoked_at,d.checksum_sha256,d.verified_at,d.owner_user_id,d.owner_organization_id
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id
+    join bridge_titles t on t.id=dl.title_id
+    where dl.title_id=${license.title_id} and d.id=any(${documentIds}::text[])`;
+  for(const id of documentIds) {
+    const doc=currentDocuments.find(x=>x.id===id);
+    if(!doc || doc.status!=="VERIFIED" || doc.revoked_at || !doc.verified_at ||
+       !doc.checksum_sha256 || !/^[0-9a-f]{64}$/.test(doc.checksum_sha256) ||
+       (doc.owner_user_id!==title.owner_user_id &&
+        !(title.owner_account_type==="studio" && doc.owner_organization_id===title.owner_organization_id))) {
+      throw new Error("Executed agreement or ownership document is no longer verified, owned or title-linked");
+    }
+  }
+  const signedAgreement=(snapshot.documents as any)?.executedAgreement?.checksumSha256;
+  const signedOwnership=(snapshot.documents as any)?.ownershipChain?.checksumSha256;
+  if(currentDocuments.find(x=>x.id===agreementDocumentId)?.checksum_sha256!==signedAgreement ||
+     currentDocuments.find(x=>x.id===ownershipDocumentId)?.checksum_sha256!==signedOwnership) {
+    throw new Error("Owner acceptance document checksums changed after acceptance; new acceptance is required");
+  }
+  const recomputed=await sha256OfAcceptanceSnapshot(snapshot);
+  if(recomputed!==acceptance.agreement_sha256) {
+    throw new Error("Owner acceptance SHA-256 does not match the stored agreement snapshot");
+  }
+
+  const approvals=await tx<{document_id:string;decision:string;reviewer_user_id:string;reviewer_role:string}>`select distinct on(document_id) document_id,decision,reviewer_user_id,reviewer_role
+    from bridge_legal_evidence_reviews
+    where title_id=${license.title_id}
+    order by document_id,reviewed_at desc`;
+  for(const id of documentIds) {
+    const review=approvals.find(r=>r.document_id===id);
+    if(!review || review.decision!=="APPROVED" || review.reviewer_role!=="LEGAL_REVIEWER" ||
+       review.reviewer_user_id!==assignment.reviewer_user_id ||
+       review.reviewer_user_id===actor.userId || review.reviewer_user_id===license.owner_user_id) {
+      throw new Error("Both title-specific evidence documents require approval by the currently assigned independent Legal Reviewer");
+    }
+  }
+
+  const [superProfile]=await tx<{internal_role:string;email_verified:boolean}>`select internal_role,email_verified from bridge_profiles where user_id=${actor.userId} limit 1`;
+  if(!superProfile || superProfile.internal_role!=="super_admin" || !superProfile.email_verified) {
+    throw new Error("Super Admin authority could not be re-verified from the canonical Bridge profile");
+  }
+
+  await tx`update bridge_rights_grants set status='VALID'
+    where id=${grant.id} and title_id=${license.title_id} and status='DRAFT'`;
+  await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now()
+    where id=${license.id} and status='OWNER_ACCEPTED'`;
+  await tx`update bridge_titles set status='LICENSING_READY',updated_at=now()
+    where id=${license.title_id} and status='RIGHTS_REVIEW'`;
+  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+    values (${license.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
+  await audit(tx,actor.userId,license.title_id,"license.super_admin_approved",{
+    licenseId:license.id,grantId:grant.id,reviewerUserId:assignment.reviewer_user_id,
+    agreementVersion:license.agreement_version,acceptanceSha256:acceptance.agreement_sha256,
+  });
+  return {status:"APPROVED" as const};
+}
+
+export const approveBridgeDigitalLicense = createServerFn({method:"POST"})
+  .middleware([authMiddleware])
+  .validator(approvalInput)
+  .handler(async({context,data})=>{
+    const actor=await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction(tx=>approveDigitalLicense(tx,actor,data));
   });
 
 export const getOwnTitleLicenses = createServerFn({ method: "GET" })
