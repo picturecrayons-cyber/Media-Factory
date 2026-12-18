@@ -121,6 +121,11 @@ export async function verifyDistributionPreflight(
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
       rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
     reasons.push("Loop requires WORLDWIDE TVOD and a term matching the approved title licence.");
+  if (rightsRequest && (
+    rightsRequest.languages.length !== 1 ||
+    rightsRequest.languages[0].trim().toLocaleLowerCase("en") !== title.language.trim().toLocaleLowerCase("en")
+  ))
+    reasons.push("Loop authorization language must be exactly the title's recorded original language.");
 
 
   // 1. QC & Master verification
