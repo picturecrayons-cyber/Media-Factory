@@ -220,7 +220,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const canReadOwnerEvidence =
       !actor.internalRole &&
       (actor.accountType === "studio" || actor.accountType === "independent_creator") &&
-      title.ownerUserId === actor.userId;
+      canReadTitle(actor, title);
     const documents = canReadLegal || canReadOwnerEvidence ? await sql<{
       document_id: string;
       evidence_type: string;
