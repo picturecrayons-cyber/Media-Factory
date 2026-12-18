@@ -135,8 +135,8 @@ const grant = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
-  window_start: data.windowStart,
-  window_end: data.windowEnd,
+  window_start: "2026-01-01T00:00:00.000Z",
+  window_end: "2099-01-01T00:00:00.000Z",
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
