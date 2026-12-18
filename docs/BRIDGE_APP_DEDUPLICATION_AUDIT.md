@@ -1,0 +1,40 @@
+# Crayons Bridge App Deduplication Audit
+
+Audit scope: canonical `main` snapshot `491c2e473f74c52be867e57d5ecc06df0298be21`, with Phase 1 cleanup on `chore/bridge-app-deduplication-20261218`.
+
+## Confirmed duplicate navigation
+
+- `/dashboard` rendered a Super Admin card directory, while its first card linked to `/admin`, which already renders the Super Admin operational overview and command center.
+- `/app` redirected to `/dashboard`, creating an unnecessary redirect hop for a legacy entry point.
+- The Super Admin shell's Home link targeted `/dashboard`, not the actual canonical control plane.
+
+### Phase 1 resolution
+
+- `/admin` is the single canonical Super Admin home.
+- `/dashboard` remains as a compatibility route and redirects directly to `/admin`.
+- `/app` remains as a compatibility route and redirects directly to `/admin`.
+- Super Admin shell Home now links directly to `/admin`.
+
+No Production data, roles, permissions, title records, rights, QC, legal, payments, publication records, or environment variables are changed.
+
+## Similar surfaces reviewed; not safe to delete as duplicates
+
+- `/internal` includes internal-role operations, invitation controls, audit history, and a distribution desk.
+- `/cms` is the Super Admin control plane for ingest, licensing and Loop publication.
+- These surfaces overlap in distribution information, but have different authorization and operational scope. Consolidation requires a permission-by-permission review before removing any action.
+- `/workspace` is the canonical title library; `/title/:id` is a title-scoped record. They are related, not duplicates.
+- `/creator` and `/studio` share dashboard patterns but have distinct role-scoped capabilities. Keep separate authorization and data scope; extract shared presentation only where behavior is identical.
+- `/loop-cms` redirects to `/cms`; retain this legacy compatibility route to avoid breaking existing bookmarks and inbound links.
+- Public landing pages reuse `SeoLandingPage`; this is shared component reuse, not duplicate implementations.
+
+## Remaining app-wide audit
+
+1. Compare all route destinations and primary navigation entries for duplicate destinations and dead ends.
+2. Compare repeated page sections and forms; extract shared components only when behavior and authorization match.
+3. Compare server functions and data access paths for duplicate business logic; preserve one canonical server-side authorization boundary.
+4. Review migrations and database objects for genuinely redundant schema only after checking dependencies, RLS, triggers, RPCs, and production data.
+5. Run route, type, lint, unit, migration replay, and authenticated role-isolation tests on the exact PR commit.
+
+## Safety rule
+
+Do not delete compatibility routes, database objects, permissions, or workflows solely because their names or screens look similar. No Production cleanup or data mutation is included in this PR.
