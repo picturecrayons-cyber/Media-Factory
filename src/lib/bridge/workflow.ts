@@ -79,6 +79,9 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && actor.internalRole !== "legal_reviewer") {
+    throw new Error("Independent Legal Reviewer authorization is required");
+  }
   const [title] = await tx<{
     status: string;
     master_key: string | null;
