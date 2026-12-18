@@ -35,6 +35,10 @@ $$;
 
 revoke all on function private.bridge_reject_title_license_acceptance_mutation() from public, anon, authenticated;
 drop trigger if exists bridge_title_license_acceptances_immutable on public.bridge_title_license_acceptances;
-create trigger bridge_title_license_acceptances_immutable
-before update or delete or truncate on public.bridge_title_license_acceptances
+create trigger bridge_title_license_acceptances_immutable_rows
+before update or delete on public.bridge_title_license_acceptances
 for each row execute function private.bridge_reject_title_license_acceptance_mutation();
+
+create trigger bridge_title_license_acceptances_immutable_truncate
+before truncate on public.bridge_title_license_acceptances
+for each statement execute function private.bridge_reject_title_license_acceptance_mutation();
