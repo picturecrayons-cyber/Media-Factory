@@ -327,22 +327,3 @@ describe("Media Storage workspace authorization", () => {
     assert.equal(canAccessMediaStorageWorkspace(superAdmin()), false);
   });
 });
-
-
-describe("Media Storage workspace authorization", () => {
-  it("allows verified Creator and Studio accounts with asset download permission", () => {
-    assert.equal(canAccessMediaStorageWorkspace(creator()), true);
-    assert.equal(canAccessMediaStorageWorkspace(studio()), true);
-  });
-
-  it("denies unverified Creator and Studio accounts", () => {
-    assert.equal(canAccessMediaStorageWorkspace(creator(false)), false);
-    assert.equal(canAccessMediaStorageWorkspace(actor("unverified-studio", "studio", null, false)), false);
-  });
-
-  it("denies Buyer, Investor, and internal staff from the general Media Storage workspace", () => {
-    for (const denied of [buyer(), investor(), admin(), superAdmin(), viewer(), qc, legal, finance]) {
-      assert.equal(canAccessMediaStorageWorkspace(denied), false);
-    }
-  });
-});
