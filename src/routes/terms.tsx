@@ -62,6 +62,33 @@ function Terms() {
               distribution right must be documented in the applicable written
               agreement and authorized by the relevant rights holder.
             </p>
+            <div>
+              <h3 className="font-semibold text-fg">3.1 Default digital licensing model</h3>
+              <p>
+                Unless a title owner expressly selects another model and the
+                parties record that choice in a signed, title-specific written
+                agreement, the default model presented by Crayons Bridge for
+                digital distribution licensing is Digital Non-Exclusive.
+                Under this model, the rights holder may retain the ability to
+                grant compatible digital rights to other parties, subject to
+                the exact scope, territory, language, media, term, restrictions
+                and holdbacks stated in the applicable agreement.
+              </p>
+              <p>
+                This default is a platform contracting preference only. It does
+                not create or presume a rights grant, establish ownership,
+                authorize distribution, constitute owner acceptance or legal
+                approval, or make any title eligible for publication. No
+                digital licence takes effect until the relevant rights holder
+                has authority to grant the rights, the title-specific signed
+                agreement and supporting evidence have been received and
+                verified, and all required Bridge review and authorization
+                steps are complete. Any exclusive arrangement must be
+                expressly stated in a separate signed title-specific agreement;
+                exclusivity is never inferred from silence, upload, listing,
+                negotiation, or a default setting.
+              </p>
+            </div>
           </div>
 
           <div>
@@ -179,7 +206,7 @@ function Terms() {
         </section>
 
         <p className="border-t border-line pt-5 text-xs text-muted">
-          Last updated: 27 November 2026.
+          Last updated: 18 December 2026.
         </p>
       </article>
     </main>
