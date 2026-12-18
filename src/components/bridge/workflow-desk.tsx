@@ -464,6 +464,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     {linkedDocuments.filter((document) => ["OWNERSHIP_CHAIN_OF_TITLE","FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(document.document_type)).map((document) => {
                       const latestDecision = legalEvidenceReviews.find((review) => review.document_id === document.document_id);
                       const licence = titleLicenses.find((item) => item.status === "OWNER_ACCEPTED");
+                      if (!licence) return (
+                        <article key={document.document_id} className="border-t border-line pt-3 text-xs text-muted">
+                          {document.file_name} · Owner acceptance of a title-specific licence is required before Legal review.
+                        </article>
+                      );
                       return (
                         <article key={document.document_id} className="space-y-2 border-t border-line pt-3">
                           <p className="text-sm font-medium">{document.file_name}</p>
@@ -471,8 +476,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           <p className="text-xs text-muted">Document: {document.status} · Checksum: {document.checksum_sha256 ? "recorded" : "missing"} · Latest Legal decision: {latestDecision?.decision ?? "PENDING"}</p>
                           {input("Legal review reason", legalReviewReason, setLegalReviewReason)}
                           <div className="flex flex-wrap gap-2">
-                            <button type="button" disabled={action.isPending || !licence || document.status !== "VERIFIED" || !document.checksum_sha256 || legalReviewReason.trim().length < 8} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => reviewLicenseEvidenceAction({data:{titleId:title.id,licenseId:licence.id,documentId:document.document_id,decision:"APPROVE",reason:legalReviewReason}}))}>Accept evidence</button>
-                            <button type="button" disabled={action.isPending || !licence || document.status !== "VERIFIED" || !document.checksum_sha256 || legalReviewReason.trim().length < 8} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => reviewLicenseEvidenceAction({data:{titleId:title.id,licenseId:licence.id,documentId:document.document_id,decision:"REJECT",reason:legalReviewReason}}))}>Reject evidence</button>
+                            <button type="button" disabled={action.isPending || document.status !== "VERIFIED" || !document.checksum_sha256 || legalReviewReason.trim().length < 8} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => reviewLicenseEvidenceAction({data:{titleId:title.id,licenseId:licence.id,documentId:document.document_id,decision:"APPROVE",reason:legalReviewReason}}))}>Accept evidence</button>
+                            <button type="button" disabled={action.isPending || document.status !== "VERIFIED" || !document.checksum_sha256 || legalReviewReason.trim().length < 8} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => reviewLicenseEvidenceAction({data:{titleId:title.id,licenseId:licence.id,documentId:document.document_id,decision:"REJECT",reason:legalReviewReason}}))}>Reject evidence</button>
                           </div>
                         </article>
                       );
