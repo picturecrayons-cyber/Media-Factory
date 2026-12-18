@@ -538,20 +538,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "PASS",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                            {button(
                               "FAIL",
                               () =>
                                 reviewTitleWorkflow({
