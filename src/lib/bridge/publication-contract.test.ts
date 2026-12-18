@@ -134,7 +134,6 @@ const grant = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
-  window_start: null,
   window_start: "2025-01-01T00:00:00.000Z",
   window_end: null,
   term_type: "PERPETUAL",
