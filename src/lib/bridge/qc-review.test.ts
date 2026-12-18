@@ -112,6 +112,16 @@ test("unassigned reviewer is denied before title or QC data is read", async () =
   assert.equal(f.writes.length, 0);
 });
 
+test("QC reviewer title and asset reads are assignment-scoped", () => {
+  const titlesSource = readFileSync(new URL("./titles.ts", import.meta.url), "utf8");
+  const assetsSource = readFileSync(new URL("./assets.ts", import.meta.url), "utf8");
+  const workflowSource = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
+  assert.match(titlesSource, /actor\.internalRole === "qc_reviewer"[\s\S]*?bridge_title_operational_assignments/);
+  assert.match(titlesSource, /hasActiveQcTitleAssignment\(sql, actor\.userId, title\.id\)/);
+  assert.match(assetsSource, /hasActiveQcTitleAssignment\(await getSql\(\), actor\.userId, title\.id\)/);
+  assert.match(workflowSource, /hasActiveQcTitleAssignment\(sql, actor\.userId, title\.id\)/);
+});
+
 test("non-QC roles cannot submit QC even when an assignment exists", async () => {
   const f = loadHandler(true);
   const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<unknown>;
