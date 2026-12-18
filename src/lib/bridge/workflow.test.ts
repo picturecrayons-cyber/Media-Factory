@@ -81,6 +81,7 @@ async function fixture() {
       status text,
       master_key text,
       poster_key text,
+      language text not null default 'Malayalam',
       updated_at timestamptz
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
