@@ -48,6 +48,7 @@ export function useBridgeTitleRealtime(titleIds?: readonly string[]) {
           },
         )
         .subscribe((status) => {
+          if (status === "SUBSCRIBED") invalidate();
           setConnectionState(status === "SUBSCRIBED" ? "connected" : "degraded");
         });
 
@@ -72,6 +73,7 @@ export function useBridgeTitleRealtime(titleIds?: readonly string[]) {
           () => invalidate(titleId),
         )
         .subscribe((status) => {
+          if (status === "SUBSCRIBED") invalidate(titleId);
           setConnectionState(status === "SUBSCRIBED" ? "connected" : "degraded");
         }),
     );
