@@ -85,11 +85,15 @@ export async function saveLoopLicense(
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,created_by
+    effective_at,expires_at,agreement_version,created_by,
+    requested_rights_model,requested_term_type,requested_third_party_distribution_policy,
+    rights_owner_share_percent,distributor_share_percent
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
     'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',${data.rightsOwnerSharePct},${termYears},${data.windowStart},${data.windowEnd},
-    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
+    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId},
+    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',
+    ${data.rightsOwnerSharePct},${data.distributorSharePct}
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
@@ -331,11 +335,12 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       revenue_share_percent: number; term_years: number;
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
-      rights_grant_id: string; territories: string[]; languages: string[]; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string } }>;
+      rights_grant_id: string; territories: string[]; languages: string[]; media: string[]; title_name: string; evidence: Array<{ commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string } }>;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages,g.evidence
+      g.territories,g.languages,g.media,g.evidence,t.name as title_name
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+      join bridge_titles t on t.id=l.title_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
