@@ -7,6 +7,8 @@ import { BusinessInsightsPanel } from "@/components/bridge/business-insights-pan
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { StudioSchedule } from "@/components/bridge/studio-schedule";
+import { StudioStatements } from "@/components/bridge/studio-statements";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
