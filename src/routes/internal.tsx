@@ -18,6 +18,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { listApprovedLegalRecordsReadOnly, listLegalCasesReadOnly, listOwnershipEvidenceReadOnly } from "@/lib/bridge/legal-reviewer";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -48,11 +49,11 @@ function Internal() {
 
 function LegalHome() {
   const cards = [
-    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
-    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
-    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
-    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
-    { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },
+    { title: "Pending Reviews", description: "Open title-scoped review records.", to: "/legal/cases" },
+    { title: "Rights & Agreements", description: "Open legal case evidence and rights review.", to: "/legal/cases" },
+    { title: "Ownership Evidence", description: "Inspect owner-provided submission evidence.", to: "/legal/ownership-evidence" },
+    { title: "Legal Cases", description: "Read persisted legal case decisions and restrictions.", to: "/legal/cases" },
+    { title: "Approved Records", description: "View records with an explicit APPROVED legal case.", to: "/legal/approved" },
     { title: "Account", description: "Manage your account.", to: "/account" },
   ];
   return (
