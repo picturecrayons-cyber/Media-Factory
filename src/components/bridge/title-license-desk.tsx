@@ -7,9 +7,11 @@ import {
   markOwnTitleNotificationRead,
 } from "@/lib/bridge/title-licensing";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { useBridgeTitleRealtime } from "@/lib/bridge/use-bridge-title-realtime";
 
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
   const qc = useQueryClient();
+  useBridgeTitleRealtime([titleId]);
   const [error, setError] = useState("");
   const [confirmations, setConfirmations] = useState<Record<string, { authority: boolean; agreement: boolean }>>({});
   const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
