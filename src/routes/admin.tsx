@@ -6,7 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
+import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
@@ -27,6 +27,7 @@ function AdminControlPlane() {
 function AdminBody({ actor }: { actor: any }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
+  const requestsQ = useQuery({ queryKey: ["loop-publish-requests"], queryFn: () => listLoopPublishRequests(), retry: 1 });
   const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
   const qcCount = titles.filter((title) => ["PREPARING", "QC_REVIEW"].includes(title.status)).length;
@@ -64,7 +65,7 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
-        <ReleasePreflight titles={titles} publications={publications} />
+        <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -95,7 +96,9 @@ type PublicationReadinessItem = {
   } | null;
 };
 
-function ReleasePreflight({ titles, publications }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[] }) {
+type PublishRequestItem = { titleId: string; titleName: string; requestedAt: string | null; note: string | null };
+
+function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[] }) {
   const queryClient = useQueryClient();
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
@@ -112,6 +115,7 @@ function ReleasePreflight({ titles, publications }: { titles: BridgeTitle[]; pub
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
       queryClient.invalidateQueries({ queryKey: ["bridge-titles"] }),
+      queryClient.invalidateQueries({ queryKey: ["loop-publish-requests"] }),
     ]);
   }
 
@@ -191,6 +195,21 @@ function ReleasePreflight({ titles, publications }: { titles: BridgeTitle[]; pub
     }
   }
 
+  async function rejectRequest(titleId: string) {
+    const reason = window.prompt("Reason to send the cinema owner (what must change before publishing):");
+    if (!reason || reason.trim().length < 4) return;
+    setRunningId(titleId);
+    setRequestError(null);
+    try {
+      await rejectLoopPublishRequest({ data: { titleId, reason: reason.trim() } });
+      await refreshPublicationState();
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Reject failed");
+    } finally {
+      setRunningId(null);
+    }
+  }
+
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -213,6 +232,9 @@ function ReleasePreflight({ titles, publications }: { titles: BridgeTitle[]; pub
                 <span className={published ? "text-xs font-semibold text-emerald-500" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
                   {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
                 </span>
+                {requests.some((request) => request.titleId === title.id) && !published ? (
+                  <span className="text-xs font-semibold text-accent">OWNER REQUESTED PUBLISH</span>
+                ) : null}
                 {published ? (
                   <>
                     <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
@@ -236,6 +258,11 @@ function ReleasePreflight({ titles, publications }: { titles: BridgeTitle[]; pub
                 {blocked ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                     Re-check gates
+                  </Button>
+                ) : null}
+                {requests.some((request) => request.titleId === title.id) && !published ? (
+                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)}>
+                    Reject request
                   </Button>
                 ) : null}
               </div>
