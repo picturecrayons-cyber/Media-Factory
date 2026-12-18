@@ -199,14 +199,13 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const hasApprovedJananamCommercialTemplate =
+    commercialTerms?.rightsOwnerSharePct === 80 &&
+    commercialTerms?.distributorSharePct === 20 &&
+    commercialTerms?.exploitationModel === "TVOD" &&
+    commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+  if (!hasApprovedJananamCommercialTemplate)
+    reasons.push("Commercial terms do not match the configured 80:20 non-exclusive TVOD template. Verify the executed title-specific agreement; do not infer or substitute a split.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
