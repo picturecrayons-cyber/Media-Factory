@@ -27,7 +27,7 @@ export function RequireBridge({
   allow,
 }: {
   children: (actor: BridgeActor) => ReactNode;
-  allow?: "creator" | "studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace";
+  allow?: "creator" | "studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace" | "media_storage";
 }) {
   const qc = useQueryClient();
   const [retrying, setRetrying] = useState(false);
@@ -103,6 +103,15 @@ export function RequireBridge({
   // The generic title workspace is not a public catalog. Only Creator/Studio
   // accounts and internal roles with explicit catalog-read permission may enter.
   if (allow === "workspace" && !canAccessTitleWorkspace(profile)) {
+    return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  }
+  // Media Storage is currently available only to verified Creator and Studio
+  // accounts. Buyer delivery access is title-scoped; Investor access is
+  // portfolio-scoped. Neither grants a general storage workspace.
+  if (allow === "media_storage" && (
+    profile.internalRole ||
+    (profile.accountType !== "independent_creator" && profile.accountType !== "studio")
+  )) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
 
