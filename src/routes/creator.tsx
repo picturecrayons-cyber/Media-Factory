@@ -24,9 +24,10 @@ function Creator() {
 
 function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
-  const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/deliveries" | "/account"; action?: () => void; disabled?: boolean }> = [
+  const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/deliveries" | "/account" | "/media-storage/workspace"; action?: () => void; disabled?: boolean }> = [
     { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
     { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
+    { title: "Media Cloud Storage", description: "Open your authorized media storage workspace.", to: "/media-storage/workspace" as const },
     { title: "Story / Concept", description: "Story submissions are currently available to Studio accounts only.", disabled: true },
     { title: "My Submissions", description: "Review titles submitted by your account.", action: () => setSection("submissions") },
     { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
