@@ -103,14 +103,9 @@ export function BusinessInsightsPanel({
           <p className="mt-1 text-[11px] text-muted">Title settlements marked settled</p>
         </article>
         <article className="rounded-xl border border-line bg-bg p-4">
-          <p className="text-xs text-muted">Paid service share</p>
-          <p className="mt-2 text-xl font-semibold tabular-nums">{money(data.serviceShare.paidPaise)}</p>
-          <p className="mt-1 text-[11px] text-muted">Paid service settlement lines</p>
-        </article>
-        <article className="rounded-xl border border-line bg-bg p-4">
-          <p className="text-xs text-muted">Pending allocations</p>
+          <p className="text-xs text-muted">Pending Creator payable</p>
           <p className="mt-2 text-xl font-semibold tabular-nums">{money(pending)}</p>
-          <p className="mt-1 text-[11px] text-muted">Not yet paid; not counted as income</p>
+          <p className="mt-1 text-[11px] text-muted">Pending/on-hold title settlement allocation; not received income</p>
         </article>
       </div>
 
@@ -148,15 +143,8 @@ export function BusinessInsightsPanel({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-        <div>
-          <p className="text-sm font-medium">Payouts received</p>
-          <p className="text-xs text-muted">Payout requests marked paid</p>
-        </div>
-        <p className="text-lg font-semibold tabular-nums">{money(data.payouts.paidPaise)}</p>
-      </div>
       <p className="text-xs leading-5 text-muted">
-        Contract values, draft quotes, estimates and unverified statements are excluded. Pending allocations are shown separately and are not income. Payouts and revenue are separate accounting measures; do not add them together.
+        Contract values, draft quotes, estimates and unverified statements are excluded. Pending Creator payable is an allocation status, not received cash. Verified receipts and title settlement records are shown as separate ledgers and must not be added together.
       </p>
     </section>
   );
