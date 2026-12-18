@@ -85,7 +85,15 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_creator_documents(
+      id text primary key, document_type text not null, file_name text not null,
+      status text not null, revoked_at timestamptz, owner_user_id text,
+      owner_organization_id uuid
+    );
+    create table bridge_title_document_links(
+      document_id text not null, title_id text not null, evidence_type text not null
+    );`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -97,7 +105,13 @@ async function fixture() {
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
-      ('poster-vertical','title-123','poster_vertical','sealed/poster',100);`);
+      ('poster-vertical','title-123','poster_vertical','sealed/poster',100);
+    insert into bridge_creator_documents(id,document_type,file_name,status,owner_user_id) values
+      ('agreement-123','DISTRIBUTION_AGREEMENT','executed-agreement.pdf','VERIFIED','owner'),
+      ('ownership-123','OWNERSHIP_CHAIN_OF_TITLE','chain-of-title.pdf','VERIFIED','owner');
+    insert into bridge_title_document_links(document_id,title_id,evidence_type) values
+      ('agreement-123','title-123','DISTRIBUTION_AGREEMENT'),
+      ('ownership-123','title-123','OWNERSHIP_CHAIN_OF_TITLE');`);
     function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
       const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
         let text = strings[0];
