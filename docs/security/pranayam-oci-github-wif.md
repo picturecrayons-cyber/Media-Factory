@@ -46,7 +46,7 @@ Add only these three values to `bridge-production-storage-readonly`:
 - `OCI_WIF_CLIENT_ID` — confidential OAuth application's client ID
 - `OCI_WIF_CLIENT_SECRET` — confidential OAuth application's client secret
 
-The workflow reuses the existing `PRODUCTION_OCI_NAMESPACE` secret for the namespace. The legacy `PRODUCTION_OCI_TENANCY_OCID`, `PRODUCTION_OCI_USER_OCID`, `PRODUCTION_OCI_FINGERPRINT`, and `PRODUCTION_OCI_PRIVATE_KEY` are not read by this workflow.
+Also ensure `PRODUCTION_OCI_NAMESPACE` exists in the same GitHub Environment and contains the verified OCI namespace; the previous failed runs showed the namespace secret was not reaching the legacy workflow. The legacy `PRODUCTION_OCI_TENANCY_OCID`, `PRODUCTION_OCI_USER_OCID`, `PRODUCTION_OCI_FINGERPRINT`, and `PRODUCTION_OCI_PRIVATE_KEY` are not read by this workflow.
 
 ## Execution and safety
 
