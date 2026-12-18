@@ -46,7 +46,25 @@ function Internal() {
   );
 }
 
-function LegalHome() {\n  const cards = [\n    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },\n    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },\n    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },\n    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },\n    { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },\n    { title: "Account", description: "Manage your account.", to: "/account" },\n  ];\n  return <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">{cards.map((card) => <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent"><strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p></Link>)}</section>;\n}\n\nfunction InternalBody({
+function LegalHome() {
+  const cards = [
+    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
+    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
+    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
+    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
+    { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },
+    { title: "Account", description: "Manage your account.", to: "/account" },
+  ];
+  return (
+    <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {cards.map((card) => (
+        <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+          <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+        </Link>
+      ))}
+    </section>
+  );
+}\n\nfunction InternalBody({
   canInvite,
   canPublish,
   canRevoke,
