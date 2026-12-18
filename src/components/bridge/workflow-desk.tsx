@@ -88,7 +88,7 @@ function safeDateLabel(value: string | null | undefined) {
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+  const [stage, setStage] = useState<(typeof stages)[number]>(actor.internalRole === "legal_reviewer" ? "Business" : actor.internalRole === "super_admin" ? "Distribution" : actor.internalRole === "finance" ? "Revenue" : "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
