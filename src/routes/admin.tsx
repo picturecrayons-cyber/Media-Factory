@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -128,7 +128,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-sm font-semibold">{title.name}</p>
+                <p className="text-sm font-semibold"><a className="underline decoration-dotted underline-offset-2" href={`/title/${title.id}?tab=licensing`}>{title.name}</a></p>
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
               </div>
               <div className="flex items-center gap-3">
