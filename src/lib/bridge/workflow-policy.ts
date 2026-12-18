@@ -11,23 +11,22 @@ export const loopLicenseInput = z
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
-    rightsOwnerSharePct: z.literal(80),
-    distributorSharePct: z.literal(20),
+    rightsOwnerSharePct: z.number().finite().min(0).max(100),
+    distributorSharePct: z.number().finite().min(0).max(100),
   })
   .superRefine((v, ctx) => {
     if (v.territories[0] !== "WORLDWIDE")
-      ctx.addIssue({ code: "custom", message: "The default Loop distribution package currently requires WORLDWIDE territory" });
+      ctx.addIssue({ code: "custom", message: "The controlled Loop distribution flow requires WORLDWIDE territory" });
     if (v.exclusivity !== "NON_EXCLUSIVE")
-      ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
-    if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
-      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
+      ctx.addIssue({ code: "custom", message: "The controlled digital licence flow is non-exclusive only" });
+    if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
+      ctx.addIssue({ code: "custom", message: "Title-specific rights-holder and distributor shares must total exactly 100%" });
     if (v.termType === "FIXED_TERM" && !v.windowEnd)
       ctx.addIssue({ code: "custom", message: "A fixed-term licence requires an expiry date" });
     if (v.termType === "PERPETUAL" && v.windowEnd)
       ctx.addIssue({ code: "custom", message: "A perpetual licence must not have a scheduled expiry date" });
     if (v.termType === "FIXED_TERM" && v.windowEnd && new Date(v.windowEnd) <= new Date(v.windowStart))
-      ctx.addIssue({ code: "custom", message: "License end must follow start" });
-    
+      ctx.addIssue({ code: "custom", message: "Licence end must follow start" });
   });
 
 export function publicationIsActive(

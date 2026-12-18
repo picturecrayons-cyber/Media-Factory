@@ -156,6 +156,9 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
             {result?.eligible && result.request ? (
               <p className="mt-2 text-xs text-muted">Rights coverage passed · {result.request.territories.join(", ")} · {result.request.languages.join(", ")} · {result.request.exploitationModels.join(", ")} · {result.request.termType === "PERPETUAL" ? "Perpetual — no scheduled expiry" : `Fixed term to ${result.request.windowEnd ?? "expiry not supplied"}`}</p>
             ) : null}
+            {result?.eligible ? (
+              <p className="mt-1 text-xs font-medium text-amber-500">Preflight only. Separate owner acceptance, legal approval, publication authorization and media certification are still required.</p>
+            ) : null}
             {result && !result.eligible ? (
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
                 {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
