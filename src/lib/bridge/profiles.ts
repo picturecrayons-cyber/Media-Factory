@@ -265,7 +265,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
               account_approval_status = 'PENDING',
               updated_at = now()
           `;
-        } else if (inviteId) {
+        } else if (inviteId && data.accountType !== "buyer" && data.accountType !== "investor") {
           // Consume the invite and create the profile in one transaction. If any
           // part fails, PostgreSQL rolls the invite, profile, and identity link back.
           const inserted = await tx<{ user_id: string }>`
@@ -293,7 +293,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           if (inserted.length === 0) {
             throw new Error("Invite is invalid or expired");
           }
-        } else {
+        } else if (data.accountType !== "buyer" && data.accountType !== "investor") {
           await tx`
             insert into bridge_profiles (
               user_id, email, display_name, account_type, organization_name, internal_role, email_verified, invited_by
