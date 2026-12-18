@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { canAccessAdminWorkstations } from "./rbac";
+import { canAccessAdminWorkstations, hasPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
@@ -24,7 +24,25 @@ const enquirySchema = z.object({
 
 const enquiryStatus = z.enum(["NEW", "IN_REVIEW", "QUALIFIED", "CLOSED"]);
 
-async function requireEnquiryAdmin(userId: string) {
+async function requireEnquiryReader(userId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  if (!canAccessAdminWorkstations(actor) && !hasPermission(actor, "sales.leads.read")) {
+    throw new Error("Sales enquiry access required");
+  }
+  return actor;
+}
+
+async function requireEnquiryManager(userId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  if (!canAccessAdminWorkstations(actor) && !hasPermission(actor, "sales.leads.manage")) {
+    throw new Error("Sales enquiry management access required");
+  }
+  return actor;
+}
+
+async function requireServiceAdmin(userId: string) {
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
   if (!canAccessAdminWorkstations(actor)) throw new Error("Admin access required");
@@ -72,7 +90,7 @@ export const submitBusinessEnquiry = createServerFn({ method: "POST" })
 export const listBusinessEnquiries = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    const actor = await requireEnquiryAdmin(context.userId);
+    const actor = await requireEnquiryReader(context.userId);
     const sql = await getSql();
     const [enquiries, assignees] = await Promise.all([
       sql`
@@ -88,6 +106,7 @@ export const listBusinessEnquiries = createServerFn({ method: "GET" })
         select user_id, display_name, email, internal_role
         from bridge_profiles
         where internal_role is not null and email_verified = true
+          and (${actor.internalRole === "sales"} = false or internal_role = 'sales')
         order by display_name asc
       `,
     ]);
@@ -105,7 +124,7 @@ export const updateBusinessEnquiry = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(updateEnquirySchema)
   .handler(async ({ context, data }) => {
-    const actor = await requireEnquiryAdmin(context.userId);
+    const actor = await requireEnquiryManager(context.userId);
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const current = await tx<{ id: string; status: string }>`
@@ -113,12 +132,15 @@ export const updateBusinessEnquiry = createServerFn({ method: "POST" })
       `;
       if (!current[0]) throw new Error("Enquiry not found");
       if (data.assignedTo) {
-        const assignee = await tx<{ user_id: string }>`
-          select user_id from bridge_profiles
+        const assignee = await tx<{ user_id: string; internal_role: string }>`
+          select user_id, internal_role from bridge_profiles
           where user_id = ${data.assignedTo}
             and internal_role is not null and email_verified = true limit 1
         `;
         if (!assignee[0]) throw new Error("Assignee must be a verified internal Bridge user");
+        if (actor.internalRole === "sales" && assignee[0].internal_role !== "sales") {
+          throw new Error("Sales users may assign leads only to verified Sales colleagues");
+        }
       }
       const updated = await tx`
         update bridge_business_enquiries
@@ -145,7 +167,7 @@ export const updateBusinessEnquiry = createServerFn({ method: "POST" })
 export const listServiceReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    await requireEnquiryAdmin(context.userId);
+    await requireEnquiryReader(context.userId);
     const sql = await getSql();
     const services = await sql`
       select c.code, c.name, c.category, c.classification, c.pricing_method,
@@ -178,7 +200,7 @@ export const updateServiceAvailability = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(availabilitySchema)
   .handler(async ({ context, data }) => {
-    const actor = await requireEnquiryAdmin(context.userId);
+    const actor = await requireServiceAdmin(context.userId);
     if (data.status !== "UNVERIFIED" && data.note.length < 10) {
       throw new Error("Add a verification note of at least 10 characters.");
     }

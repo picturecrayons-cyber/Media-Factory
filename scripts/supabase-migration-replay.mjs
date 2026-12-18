@@ -82,21 +82,27 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-// This workflow replays the reconciled Production ledger, not new feature
-// migrations introduced by the Preview branch. Only manifest-listed files
-// belong to that historical ledger; newer Preview-only migrations are tested
-// by their own isolated Testing DB migration workflow.
+// Manifest-listed files form the reconciled historical Production ledger.
+// A small explicit allowlist of Preview-only feature migrations is replayed
+// afterward in this same disposable local Supabase database; these files are
+// never counted as historical Production migrations.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
 if (
   previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
+    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql" &&
+    name !== "20261216100000_bridge_sales_role.sql" &&
+    name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql" &&
+    name !== "20261216104500_bridge_hostinger_mail_to_sales_crm.sql",
   )
 ) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
       previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
+        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql" &&
+        name !== "20261216100000_bridge_sales_role.sql" &&
+        name !== "20261216103000_bridge_loop_tvod_revenue_ledger.sql" &&
+        name !== "20261216104500_bridge_hostinger_mail_to_sales_crm.sql",
       ).join(", "),
   );
 }
@@ -462,6 +468,22 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Replay the explicitly allowlisted Preview-only migrations after the
+  // reconciled Production ledger in this same disposable local database.
+  // This validates feature migrations without changing the Production ledger.
+  for (const name of previewOnlyNames) {
+    const sql = await readFile(join(MIGRATIONS_DIR, name), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(sql);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(`Preview migration failed: ${name}: ${error?.message || error}`);
+    }
+    console.log(`[migration-replay] applied preview migration ${name}`);
   }
 
   // These objects are created by the recovered Production migration ledger.

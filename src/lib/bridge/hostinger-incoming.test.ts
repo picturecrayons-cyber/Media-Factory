@@ -4,6 +4,7 @@ import {
   isValidHostingerBearer,
   parseHostingerIncomingPayload,
   readLimitedRequestBody,
+  toBridgeBusinessEnquiry,
 } from "./hostinger-incoming.ts";
 
 const mailbox = "abijithasokan@crayonspictures.com";
@@ -44,6 +45,7 @@ describe("Hostinger incoming mail webhook", () => {
         from: "Producer <producer@example.com>",
         subject: "Production delivery enquiry",
         thread_id: "thr_123",
+        message_id: "msg_123",
         snippet: "A short message preview",
         timestamp: "2026-11-14T09:30:00Z",
       },
@@ -51,6 +53,7 @@ describe("Hostinger incoming mail webhook", () => {
 
     assert.deepEqual(result, {
       eventName: "message.received",
+      providerMessageId: "msg_123",
       mailbox,
       sender: "Producer <producer@example.com>",
       subject: "Production delivery enquiry",
@@ -93,6 +96,7 @@ describe("Hostinger incoming mail webhook", () => {
 
     assert.equal(result.subject.length, 998);
     assert.equal(result.preview?.length, 1500);
+    assert.equal(result.providerMessageId, null);
     assert.equal(result.threadId, null);
     assert.equal(result.messageReceivedAt, null);
   });
@@ -131,5 +135,60 @@ describe("bounded Hostinger webhook body reader", () => {
 
     assert.equal(await readLimitedRequestBody(request, 16), null);
     assert.equal(cancelled, true);
+  });
+});
+
+
+describe("Hostinger-to-Sales CRM mapping", () => {
+  it("creates a bounded lead from sender, subject and preview without storing a full message body", () => {
+    const mail = parseHostingerIncomingPayload({
+      event: "message.received",
+      mailbox,
+      message: {
+        from: "Producer Name <Producer@Example.com>",
+        subject: "Film licensing enquiry",
+        message_id: "mail_123",
+        snippet: "Please share the licensing information for our title.",
+        thread_id: "thread_123",
+      },
+    }, mailbox);
+    const lead = toBridgeBusinessEnquiry(mail);
+
+    assert.deepEqual(lead, {
+      category: "OTHER",
+      enquiryType: "OTHER",
+      contactName: "Producer Name",
+      email: "producer@example.com",
+      companyName: "",
+      phone: null,
+      country: "Unknown",
+      message: "Subject: Film licensing enquiry\nPreview: Please share the licensing information for our title.\nHostinger thread: thread_123",
+      source: "hostinger_inbound_email",
+      status: "NEW",
+    });
+    assert.equal(lead.message.includes("full email body"), false);
+  });
+});
+
+
+describe("nested Hostinger webhook envelopes", () => {
+  it("normalizes data.message and data.mailbox payloads", () => {
+    const result = parseHostingerIncomingPayload({
+      event: "message.received",
+      data: {
+        mailbox: { address: mailbox },
+        message: {
+          id: "hostinger_msg_nested",
+          from: "Buyer <buyer@example.com>",
+          subject: "Loop TVOD enquiry",
+          preview: "Please help with a rental checkout.",
+          received_at: "2026-12-16T04:00:00Z",
+        },
+      },
+    }, mailbox);
+    assert.equal(result.providerMessageId, "hostinger_msg_nested");
+    assert.equal(result.mailbox, mailbox);
+    assert.equal(result.sender, "Buyer <buyer@example.com>");
+    assert.equal(result.messageReceivedAt, "2026-12-16T04:00:00.000Z");
   });
 });

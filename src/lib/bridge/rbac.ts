@@ -9,6 +9,13 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
     "asset.sign_download",
     "audit.read",
   ],
+  sales: [
+    "title.read_catalog",
+    "sales.leads.read",
+    "sales.leads.manage",
+    "sales.pipeline.read",
+    "sales.revenue.read",
+  ],
   finance: [
     "title.read_catalog",
     "finance.read",
@@ -171,11 +178,12 @@ function sharesStudioOrganization(
 
 const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   viewer: [],
+  sales: [],
   qc_reviewer: [],
   legal_reviewer: [],
   finance: [],
-  admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
-  super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
+  admin: ["viewer", "sales", "qc_reviewer", "legal_reviewer", "finance", "admin"],
+  super_admin: ["viewer", "sales", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
 };
 
 export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean {
@@ -253,6 +261,7 @@ export function workspaceHome(actor: Actor): string {
   // Signup query parameters are intent only and never grant privileges.
   if (canAccessDashboard(actor)) return "/dashboard";
   if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
+  if (actor.internalRole === "sales") return "/sales";
   if (actor.internalRole) return "/internal";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";

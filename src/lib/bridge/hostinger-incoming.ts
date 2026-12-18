@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 export type HostingerIncomingMailRecord = {
   eventName: "message.received";
+  providerMessageId: string | null;
   mailbox: string;
   sender: string;
   subject: string;
@@ -58,16 +59,18 @@ export function parseHostingerIncomingPayload(
   expectedMailbox: string,
 ): HostingerIncomingMailRecord {
   const payload = asRecord(value);
-  if (!payload || payload.event !== "message.received") {
-    throw new Error("Unsupported Hostinger event");
-  }
+  if (!payload) throw new Error("Unsupported Hostinger event");
+  const data = asRecord(payload.data);
+  const eventName = firstString(payload, ["event"]) ?? (data ? firstString(data, ["event"]) : null);
+  if (eventName !== "message.received") throw new Error("Unsupported Hostinger event");
 
-  const message = asRecord(payload.message);
+  const message = asRecord(payload.message) ?? (data ? asRecord(data.message) : null);
   if (!message) throw new Error("Missing message metadata");
 
-  const mailboxValue = typeof payload.mailbox === "string"
-    ? payload.mailbox
-    : asRecord(payload.mailbox)?.address;
+  const mailboxSource = payload.mailbox ?? data?.mailbox;
+  const mailboxValue = typeof mailboxSource === "string"
+    ? mailboxSource
+    : asRecord(mailboxSource)?.address;
   if (typeof mailboxValue !== "string" || !expectedMailbox.trim()) {
     throw new Error("Missing mailbox");
   }
@@ -81,6 +84,9 @@ export function parseHostingerIncomingPayload(
   if (!rawSender) throw new Error("Missing sender");
   const sender = normalizeSender(rawSender);
 
+  const providerMessageId = firstString(message, ["message_id", "messageId", "id"]) ??
+    (data ? firstString(data, ["message_id", "messageId", "id"]) : null) ??
+    firstString(payload, ["message_id", "messageId", "id"]);
   const subject = (firstString(message, ["subject"]) ?? "").slice(0, 998);
   const threadId = firstString(message, ["thread_id", "threadId"]);
   const rawPreview = firstString(message, [
@@ -97,7 +103,8 @@ export function parseHostingerIncomingPayload(
     "received_at",
     "receivedAt",
     "date",
-  ]) ?? firstString(payload, ["timestamp", "received_at", "receivedAt"]);
+  ]) ?? (data ? firstString(data, ["timestamp", "received_at", "receivedAt"]) : null) ??
+    firstString(payload, ["timestamp", "received_at", "receivedAt"]);
   const timestamp = rawTimestamp ? new Date(rawTimestamp) : null;
   const messageReceivedAt = timestamp && Number.isFinite(timestamp.getTime())
     ? timestamp.toISOString()
@@ -105,6 +112,7 @@ export function parseHostingerIncomingPayload(
 
   return {
     eventName: "message.received",
+    providerMessageId: providerMessageId ? providerMessageId.slice(0, 256) : null,
     mailbox,
     sender,
     subject,
@@ -114,6 +122,34 @@ export function parseHostingerIncomingPayload(
   };
 }
 
+
+export function toBridgeBusinessEnquiry(message: HostingerIncomingMailRecord) {
+  const match = message.sender.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+  const email = (match?.[2] ?? message.sender).trim().toLowerCase();
+  const displayName = (match?.[1] ?? "").replace(/^["']|["']$/g, "").trim();
+  const candidateName = displayName || email.split("@")[0] || "Email contact";
+  const contactName = (candidateName.length >= 2 ? candidateName : "Email contact").slice(0, 120);
+  const leadMessage = [
+    `Subject: ${message.subject || "(no subject)"}`,
+    message.preview
+      ? `Preview: ${message.preview}`
+      : "No preview is available; open the original message in Hostinger.",
+    message.threadId ? `Hostinger thread: ${message.threadId}` : "",
+  ].filter(Boolean).join("\n").slice(0, 3000);
+
+  return {
+    category: "OTHER" as const,
+    enquiryType: "OTHER" as const,
+    contactName,
+    email,
+    companyName: "",
+    phone: null,
+    country: "Unknown",
+    message: leadMessage,
+    source: "hostinger_inbound_email",
+    status: "NEW" as const,
+  };
+}
 
 /**
  * Read a request body without buffering beyond maxBytes. Returns null when

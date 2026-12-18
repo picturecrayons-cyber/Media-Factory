@@ -1,10 +1,11 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import {
   isValidHostingerBearer,
   parseHostingerIncomingPayload,
   readLimitedRequestBody,
   type HostingerIncomingMailRecord,
+  toBridgeBusinessEnquiry,
 } from "@/lib/bridge/hostinger-incoming";
 import { bridgeEnv } from "@/lib/bridge/env";
 
@@ -58,6 +59,7 @@ function safePayloadShape(value: unknown): Record<string, unknown> {
     messageKeys: safeKeys(message),
   };
 }
+
 
 export const Route = createFileRoute("/api/hostinger-incoming")({
   server: {
@@ -127,25 +129,51 @@ export const Route = createFileRoute("/api/hostinger-incoming")({
           // acknowledged above and do not need a Postgres connection.
           const { getSql } = await import("@/lib/db");
           const sql = await getSql();
-          const inserted = await sql<{ id: string }>`
-            insert into private.bridge_inbound_mail_events (
-              payload_sha256, event_name, mailbox, sender, subject,
-              thread_id, preview, message_received_at
-            ) values (
-              ${payloadHash}, ${message.eventName}, ${message.mailbox}, ${message.sender},
-              ${message.subject}, ${message.threadId}, ${message.preview},
-              ${message.messageReceivedAt}::timestamptz
-            )
-            on conflict (payload_sha256) do nothing
-            returning id
-          `;
+          const result = await sql.transaction(async (tx) => {
+            const inserted = await tx<{ id: string }>`
+              insert into private.bridge_inbound_mail_events (
+                payload_sha256, provider_message_id, event_name, mailbox, sender, subject,
+                thread_id, preview, message_received_at, processing_status
+              ) values (
+                ${payloadHash}, ${message.providerMessageId}, ${message.eventName}, ${message.mailbox}, ${message.sender},
+                ${message.subject}, ${message.threadId}, ${message.preview},
+                ${message.messageReceivedAt}::timestamptz, 'PENDING'
+              )
+              on conflict do nothing
+              returning id
+            `;
 
-          return Response.json({
-            ok: true,
-            duplicate: inserted.length === 0,
+            if (!inserted[0]) return { ok: true, duplicate: true, enquiryId: null };
+
+            const lead = toBridgeBusinessEnquiry(message);
+            const enquiryId = randomUUID();
+
+            await tx`
+              insert into public.bridge_business_enquiries (
+                id, category, enquiry_type, contact_name, email, company_name,
+                phone, country, message, source, status, submitter_user_id,
+                created_at, updated_at
+              ) values (
+                ${enquiryId}, ${lead.category}, ${lead.enquiryType}, ${lead.contactName}, ${lead.email},
+                ${lead.companyName}, ${lead.phone}, ${lead.country}, ${lead.message}, ${lead.source},
+                ${lead.status}, null, now(), now()
+              )
+            `;
+
+            await tx`
+              update private.bridge_inbound_mail_events
+              set enquiry_id = ${enquiryId},
+                  processing_status = 'PROCESSED',
+                  processed_at = now()
+              where id = ${inserted[0].id}
+            `;
+
+            return { ok: true, duplicate: false, enquiryId };
           });
+
+          return Response.json(result);
         } catch {
-          console.error("[hostinger-incoming] event persistence failed");
+          console.error("[hostinger-incoming] CRM event transaction failed");
           return Response.json({ error: "Incoming event could not be stored" }, { status: 503 });
         }
       },
