@@ -465,7 +465,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const validSplit = typeof ownerShare === "number" && Number.isFinite(ownerShare) && typeof distributorShare === "number" && Number.isFinite(distributorShare) && ownerShare >= 0 && distributorShare >= 0 && ownerShare + distributorShare === 100 && terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -477,9 +477,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              ["Title-specific revenue split totals 100% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Independent Legal Reviewer approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
                             return (
                               <>
@@ -502,7 +502,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
                                     ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                    : "PENDING — do not mark READY until every required item is verified and the independent Legal Reviewer approves."}
                                 </p>
                               </>
                             );
