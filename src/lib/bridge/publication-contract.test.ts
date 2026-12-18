@@ -221,7 +221,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
+test("legacy Jananam licence contract preserves non-exclusive 80:20 TVOD terms", () => {
   const valid = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
@@ -235,8 +235,10 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     distributorSharePct: 20,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  // Agreement-backed two-party splits remain variable, provided they total 100%.
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 40 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
@@ -253,4 +255,23 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+
+test("agreement-driven allocation accepts a three-party split and rejects totals other than 100", () => {
+  const valid = {
+    titleId: "film-three-party",
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    windowStart: "2026-12-08T00:00:00.000Z",
+    windowEnd: "2027-12-08T00:00:00.000Z",
+    exclusivity: "NON_EXCLUSIVE",
+    agreementReference: "executed-agreement-reference",
+    ownershipReference: "verified-ownership-evidence",
+    rightsOwnerSharePct: 70,
+    bridgeSharePct: 10,
+    distributorSharePct: 20,
+  };
+  assert.equal(loopLicenseInput.safeParse(valid).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, bridgeSharePct: 11 }).success, false);
 });

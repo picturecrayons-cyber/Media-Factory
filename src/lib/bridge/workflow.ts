@@ -379,7 +379,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       window_start: string | Date | null;
       window_end: string | Date | null;
       reviewed_at: string | Date;
-      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
+      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; bridgeSharePct?: number; distributorSharePct: number } }>;
     }>`
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
@@ -399,7 +399,9 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           ? candidates[0].evidence?.find((entry) => entry.commercialTerms)?.commercialTerms
           : null;
         const ownerShare = terms?.rightsOwnerSharePct;
+        const bridgeShare = terms?.bridgeSharePct;
         const loopShare = terms?.distributorSharePct;
+        const hasBridgeShare = typeof bridgeShare === "number";
         const validSplit =
           typeof ownerShare === "number" &&
           typeof loopShare === "number" &&
@@ -407,17 +409,28 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           Number.isInteger(loopShare) &&
           ownerShare >= 0 &&
           loopShare >= 0 &&
-          ownerShare + loopShare === 100;
+          (hasBridgeShare
+            ? Number.isInteger(bridgeShare) && bridgeShare >= 0 &&
+              ownerShare + bridgeShare + loopShare === 100
+            : ownerShare + loopShare === 100);
         return {
           ...receipt,
           grossProducerSharePaise:
             receipt.amountPaise !== null && validSplit
               ? producerSharePaise(receipt.amountPaise, ownerShare)
               : null,
+          grossBridgeSharePaise:
+            hasBridgeShare
+              ? receipt.amountPaise !== null && validSplit
+                ? producerSharePaise(receipt.amountPaise, bridgeShare)
+                : null
+              : 0,
           grossLoopCommissionPaise:
             receipt.amountPaise !== null && validSplit
               ? producerSharePaise(receipt.amountPaise, loopShare)
               : null,
+          allocationModel: hasBridgeShare ? "THREE_PARTY" : "LEGACY_TWO_PARTY",
+          splitStatus: validSplit ? "VERIFIED" : "RECONCILIATION_REQUIRED",
         };
       }),
       settlementEvidence: settlementEvidence.map((r) => ({
