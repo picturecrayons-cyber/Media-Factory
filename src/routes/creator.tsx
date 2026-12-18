@@ -26,7 +26,7 @@ function CreatorHome() {
   const cards = [
     { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
     { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
-    { title: "Story / Concept", description: "Submit a story or concept.", to: "/submit-concept" as const },
+    { title: "Story / Concept", description: "Story submissions are currently available to Studio accounts only.", disabled: true },
     { title: "My Submissions", description: "Review titles submitted by your account.", action: () => setSection("submissions") },
     { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
     { title: "Account", description: "Manage your creator account.", to: "/account" as const },
@@ -38,6 +38,10 @@ function CreatorHome() {
           <Link key={card.title} to={card.to} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
             <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
           </Link>
+        ) : card.disabled ? (
+          <article key={card.title} aria-disabled="true" className="min-h-28 rounded-xl border border-dashed border-line bg-surface p-4 opacity-75">
+            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+          </article>
         ) : (
           <button key={card.title} type="button" onClick={card.action} className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
             <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
