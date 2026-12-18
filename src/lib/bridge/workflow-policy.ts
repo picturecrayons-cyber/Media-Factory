@@ -1,31 +1,31 @@
-import { z } from "zod";
+export type StandardDigitalTvodSchedule = {
+  territories: string[];
+  languages: string[];
+  media: string[];
+  exclusivity: string;
+  rights_holder_share_percent: number | string;
+  loop_share_percent: number | string;
+  effective_at: string | Date;
+  expires_at: string | Date;
+};
 
-export const loopLicenseInput = z
-  .object({
-    titleId: z.string().min(8),
-    territories: z.array(z.string().trim().min(2).max(32)).length(1),
-    languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
-    windowStart: z.string().datetime(),
-    termType: z.enum(["FIXED_TERM", "PERPETUAL"]).default("FIXED_TERM"),
-    windowEnd: z.string().datetime().nullable(),
-    exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
-    agreementReference: z.string().trim().min(8).max(500),
-    ownershipReference: z.string().trim().min(8).max(500),
-    rightsOwnerSharePct: z.number().finite().gt(0).max(100),
-    distributorSharePct: z.number().finite().min(0).max(100),
-  })
-  .superRefine((v, ctx) => {
-    if (v.territories[0] !== "WORLDWIDE")
-      ctx.addIssue({ code: "custom", message: "The controlled Loop distribution flow requires WORLDWIDE territory" });
-    if (v.exclusivity !== "NON_EXCLUSIVE")
-      ctx.addIssue({ code: "custom", message: "The controlled digital licence flow is non-exclusive only" });
-    if (v.rightsOwnerSharePct !== 50 || v.distributorSharePct !== 50)
-      ctx.addIssue({ code: "custom", message: "The standard digital TVOD proposal is 50% rights-holder / 50% Crayons Loop" });
-    if (v.termType !== "FIXED_TERM" || !v.windowEnd)
-      ctx.addIssue({ code: "custom", message: "The standard digital TVOD proposal requires a fixed five-year term" });
-    else if (!isExactFiveYearTerm(v.windowStart, v.windowEnd))
-      ctx.addIssue({ code: "custom", message: "The standard digital TVOD proposal must run for exactly five calendar years" });
-  });
+/** A new Loop TVOD proposal may be created only from an exact title-specific executed schedule. */
+export function isStandardDigitalTvodSchedule(
+  schedule: StandardDigitalTvodSchedule,
+  titleLanguage: string | null | undefined,
+): boolean {
+  return Boolean(
+    schedule.exclusivity === "NON_EXCLUSIVE" &&
+    Number(schedule.rights_holder_share_percent) === 50 &&
+    Number(schedule.loop_share_percent) === 50 &&
+    schedule.territories.length === 1 &&
+    schedule.territories[0] === "WORLDWIDE" &&
+    isOriginalLanguageOnly(titleLanguage, schedule.languages) &&
+    ["DIGITAL", "CRAYONS_LOOP", "TVOD"].every((media) => schedule.media.includes(media)) &&
+    new Date(schedule.expires_at).getTime() > Date.now() &&
+    isExactFiveYearTerm(schedule.effective_at, schedule.expires_at)
+  );
+}
 
 export function publicationIsActive(
   status: string | undefined,
