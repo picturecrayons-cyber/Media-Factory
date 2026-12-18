@@ -165,7 +165,28 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  const valid = grants.find((g) => {
+    const coversTitleLanguage = g.languages?.some((language) =>
+      ["ALL", "*"].includes(language.trim().toUpperCase()) ||
+      language.trim().toUpperCase() === title.language.trim().toUpperCase(),
+    );
+    const activeWindow = Boolean(g.window_start && g.window_end) &&
+      Number.isFinite(new Date(g.window_start).getTime()) &&
+      Number.isFinite(new Date(g.window_end).getTime()) &&
+      new Date(g.window_start) <= new Date() &&
+      new Date(g.window_end) > new Date();
+    const evidence = summarizeGrantEvidence(g.evidence, linkedDocuments);
+    const hasExecutedEvidence =
+      Boolean(evidence.agreementDocument) && Boolean(evidence.ownershipDocument);
+    const terms = evidence.commercialTerms;
+    const splitValid =
+      terms?.rightsOwnerSharePct === 80 &&
+      terms?.distributorSharePct === 20 &&
+      terms?.exploitationModel === "TVOD" &&
+      terms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+    return g.status === "VALID" && coversTitleLanguage && activeWindow &&
+      hasExecutedEvidence && splitValid;
+  });
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
