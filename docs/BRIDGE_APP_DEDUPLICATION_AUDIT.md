@@ -41,6 +41,37 @@ No Production data, roles, permissions, title records, rights, QC, legal, paymen
 4. Review migrations and database objects for genuinely redundant schema only after checking dependencies, RLS, triggers, RPCs, and production data.
 5. Run route, type, lint, unit, migration replay, and authenticated role-isolation tests on the exact PR commit.
 
+## Phase 2 findings and implementation
+
+### Route and page inventory
+
+- `/admin` is the canonical Super Admin home; `/dashboard` and `/app` are compatibility redirects.
+- `/cms` is the operational ingest, licensing and Loop publication control plane.
+- `/admin-cms` is a separate, role-protected editor for public homepage copy. It is not a duplicate of operational CMS.
+- `/loop-cms` is a legacy redirect to `/cms`.
+- `/media-storage` is a public enquiry/marketing page, not an authenticated storage workspace.
+- `/workspace` is the title library; `/title/:id` is the title-scoped workspace.
+- `/onboarding`, `/submit-film`, and `/submit-concept` have different account, rights-evidence, and concept-curation requirements. Their forms must not be collapsed into one generic submission path.
+- `CreateTitleForm` and `StoryConceptForm` are already shared components used by their applicable submission surfaces.
+
+### Server-function and form review
+
+- The standard title-create handler, rights-ready intake handler, and story/concept intake handler all create a title record, but their validation, evidence, legal-case, and workflow contracts differ. They are not interchangeable; authorization and evidence boundaries remain separate.
+- A genuine duplicate was found in title-slug generation across `titles.ts`, `submissions.ts`, and `story-concept-api.ts`. These now call one shared `buildBridgeTitleSlug` helper, with a caller-specific fallback preserved for concept-only names.
+- Added unit coverage for normalization, fallback behavior, truncation, and stable ID suffixes. The new test is included in the existing `npm test` command.
+- No duplicate server-side authorization boundary or database mutation path was merged as part of this phase.
+
+### Legacy storage dependency review
+
+- Active Bridge upload, verification, sealing and DIT paths import the OCI adapter `oci-object-storage.server.ts`.
+- The AWS/S3 adapter is not referenced by the active application call paths found in this review; it remains isolated to its legacy compatibility test and documentation.
+- The AWS packages have not been removed in this phase because the adapter is explicitly retained for legacy compatibility and the lockfile must be regenerated and validated as a separate dependency cleanup. Do not treat the presence of this legacy adapter as proof that Production media is using AWS.
+
+### Current validation state
+
+- Exact-head GitHub Actions CI is queued/in progress; Vercel Preview checks were pending at the time of this update.
+- No build, typecheck, lint, unit-test, migration replay, or role-isolation pass is claimed until the corresponding exact-head job completes successfully.
+
 ## Production database inventory (read-only)
 
 - Supabase Production inventory returned 167 tables across system and application schemas: 114 in `public`, 10 in `legacy_import`, plus Supabase-managed `auth`, `storage`, `realtime`, `vault`, `private`, and migration schemas.
