@@ -58,6 +58,7 @@ function fixture() {
     exclusivity: "NON_EXCLUSIVE",
     owner_account_type: "independent_creator",
     owner_organization_id: null,
+    title_owner_user_id: "owner-001",
   };
   const snapshot = {
     revenue_share_percent: 80,
