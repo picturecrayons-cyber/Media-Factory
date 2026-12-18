@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { isStandardDigitalTvodSchedule } from "./workflow-policy";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -54,23 +55,6 @@ export type PublicationRow = {
 const publishInput = z.object({
   bridgeTitleId: z.string().min(1),
   destination: z.literal("CRAYONS_LOOP").default("CRAYONS_LOOP"),
-  territories: z.array(z.string().min(2).max(32)).min(1).max(50),
-  languages: z.array(z.string().min(2).max(40)).min(1).max(20),
-  exploitationModels: z
-    .array(z.enum(["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"]))
-    .min(1)
-    .max(5),
-  windowStart: z.string().datetime(),
-  windowEnd: z.string().datetime().nullable().optional(),
-  accessTier: z.enum(["FREE", "SVOD", "TVOD"]),
-  commercialTerms: z
-    .object({
-      rightsOwnerSharePct: z.number().min(0).max(100).optional(),
-      distributorSharePct: z.number().min(0).max(100).optional(),
-      feePaise: z.number().nonnegative().optional(),
-      notes: z.string().max(500).optional(),
-    })
-    .optional(),
 });
 
 function iso(v: string | Date | null) {
@@ -507,15 +491,6 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "loop.publish");
 
-    if (!data.windowStart) {
-      throw new Error("An owner-approved effective date is mandatory.");
-    }
-    if (data.windowEnd && new Date(data.windowEnd) <= new Date(data.windowStart)) {
-      throw new Error("Distribution window end date must be strictly after window start date.");
-    }
-    if (data.accessTier !== "TVOD" || data.exploitationModels.length !== 1 || data.exploitationModels[0] !== "TVOD") {
-      throw new Error("Consumer access tier must be covered by the requested exploitation models.");
-    }
     return (await getSql()).transaction(async (sql) => {
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const [activeLicense] = await sql<{
@@ -526,9 +501,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         approved_rights_model: string; approved_term_type: string;
         approved_third_party_distribution_policy: string; agreement_document_id: string;
         agreement_version: string;
+        master_agreement_id: string | null;
+        agreement_schedule_id: string | null;
       }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
           rights_owner_share_percent,distributor_share_percent,approved_rights_model,
-          approved_term_type,approved_third_party_distribution_policy,agreement_document_id,agreement_version
+          approved_term_type,approved_third_party_distribution_policy,agreement_document_id,agreement_version,
+          master_agreement_id,agreement_schedule_id
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
@@ -560,22 +538,43 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           )
         order by approved_at desc limit 1 for update`;
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
+      const [approvedGrant] = await sql<{
+        status: string;
+        territories: string[];
+        languages: string[];
+        media: string[];
+        window_start: string | Date | null;
+        window_end: string | Date | null;
+        evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
+      }>`select status,territories,languages,media,window_start,window_end,evidence
+        from bridge_rights_grants
+        where id=${activeLicense.rights_grant_id} and title_id=${data.bridgeTitleId}
+        for update`;
+      if (!approvedGrant || approvedGrant.status !== "VALID")
+        throw new Error("The title-specific rights grant must remain VALID.");
+      const publicationStart = iso(activeLicense.effective_at);
+      const publicationEnd = iso(activeLicense.expires_at);
+      const territories = approvedGrant.territories || [];
+      const languages = approvedGrant.languages || [];
+      const exploitationModels = ["TVOD"];
+      const accessTier = "TVOD" as const;
+      if (!publicationStart || (activeLicense.approved_term_type === "FIXED_TERM" && !publicationEnd))
+        throw new Error("The approved Bridge licence has no valid destination term.");
+      const sameInstant = (left: string | Date | null, right: string | null) =>
+        Boolean(left && right && new Date(left).getTime() === new Date(right).getTime());
       if (
-        new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-        (activeLicense.approved_term_type === "PERPETUAL"
-          ? data.windowEnd !== null && data.windowEnd !== undefined
-          : !data.windowEnd || !activeLicense.expires_at ||
-            new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString())
-      ) {
-        throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
-      }
+        !sameInstant(approvedGrant.window_start, publicationStart) ||
+        !sameInstant(approvedGrant.window_end, publicationEnd) ||
+        !["DIGITAL", "CRAYONS_LOOP", "TVOD"].every((media) => approvedGrant.media.includes(media))
+      )
+        throw new Error("The approved rights grant must match the Bridge licence term and digital TVOD scope.");
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
         destination: data.destination,
-        territories: data.territories,
-        languages: data.languages,
-        exploitationModels: data.exploitationModels,
-        windowStart: data.windowStart,
-        windowEnd: data.windowEnd ?? null,
+        territories,
+        languages,
+        exploitationModels,
+        windowStart: publicationStart,
+        windowEnd: publicationEnd,
         termType: activeLicense.approved_term_type as "FIXED_TERM" | "PERPETUAL",
       });
       if (!preflight.eligible || !preflight.title) {
@@ -585,11 +584,11 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("Publication rights grant does not match the approved title licence.");
       }
       if (
-        new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+        new Date(activeLicense.effective_at).toISOString() !== new Date(publicationStart).toISOString() ||
         (activeLicense.approved_term_type === "PERPETUAL"
-          ? data.windowEnd !== null && data.windowEnd !== undefined
-          : !data.windowEnd || !activeLicense.expires_at ||
-            new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString())
+          ? publicationEnd !== null
+          : !publicationEnd || !activeLicense.expires_at ||
+            new Date(activeLicense.expires_at).toISOString() !== new Date(publicationEnd).toISOString())
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
@@ -607,6 +606,18 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("Approved title licence and Bridge grant must match the title-specific TVOD commercial terms.");
       }
       const title = preflight.title;
+      if (activeLicense.master_agreement_id && activeLicense.agreement_schedule_id && !isStandardDigitalTvodSchedule({
+        territories,
+        languages,
+        media: approvedGrant.media,
+        exclusivity: activeLicense.exclusivity,
+        rights_holder_share_percent: activeLicense.rights_owner_share_percent ?? 0,
+        loop_share_percent: activeLicense.distributor_share_percent ?? 0,
+        effective_at: activeLicense.effective_at,
+        expires_at: activeLicense.expires_at || "",
+      }, title.language)) {
+        throw new Error("The schedule-backed title licence no longer matches the standard 50:50 five-year original-language TVOD terms.");
+      }
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
         where title_id=${title.id} and status='PASSED'
           and reviewer_findings->0->>'masterKey'=${title.master_key}
@@ -671,7 +682,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             authorizedBy: actor.userId,
             commercialTerms: preflight.commercialTerms || null,
           })}::jsonb,
-          'approved', true, true, false, ${data.accessTier}, now()
+          'approved', true, true, false, ${accessTier}, now()
         )
         on conflict (bridge_title_id) do update set
           slug=excluded.slug,title=excluded.title,synopsis=excluded.synopsis,
@@ -686,8 +697,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           exploitation_models, window_start, window_end, approved_by, approved_at, metadata,
           updated_at, rights_grant_id, title_license_id
         ) values (
-          ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${data.territories}, ${data.languages},
-          ${data.exploitationModels}, ${data.windowStart}, ${data.windowEnd},
+          ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${territories}, ${languages},
+          ${exploitationModels}, ${publicationStart}, ${publicationEnd},
           ${actor.userId}, now(),
           ${JSON.stringify({
             destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
@@ -737,7 +748,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${rightsShare}% rights-holder share / ${distributorShare}% Loop commission, worldwide, ${data.languages.join(", ")}; effective ${data.windowStart}${data.windowEnd ? ` to ${data.windowEnd}` : " with no scheduled expiry (perpetual term)"}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, ${rightsShare}% rights-holder share / ${distributorShare}% Loop commission, worldwide, ${languages.join(", ")}; effective ${publicationStart}${data.windowEnd ? ` to ${publicationEnd}` : " with no scheduled expiry (perpetual term)"}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
