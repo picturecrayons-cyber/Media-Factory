@@ -462,7 +462,7 @@ export async function reviewLicenseEvidence(
     from bridge_title_legal_reviewer_assignments
     where title_id=${input.titleId}
       and reviewer_user_id=${actor.userId}
-      and reviewer_role='LEGAL_REVIEWER'
+      and reviewer_role='LEGAL'
       and status='ACTIVE'
       and revoked_at is null
     order by assigned_at desc limit 1 for update`;
@@ -516,9 +516,9 @@ export async function reviewLicenseEvidence(
   await tx`insert into bridge_legal_evidence_reviews(
       title_id,source_kind,document_id,decision,reason,reviewer_user_id,reviewer_role,reviewed_at
     ) values (
-      ${input.titleId},'CREATOR_DOCUMENT',${input.documentId},
-      ${input.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${reason},${actor.userId},'LEGAL_REVIEWER',now()
+       ${input.titleId},'creator_document',${input.documentId},
+       ${input.decision === "APPROVE" ? "ACCEPTED_AS_EVIDENCE" : "REJECTED_AS_EVIDENCE"},
+      ${reason},${actor.userId},'LEGAL',now()
     )`;
   await audit(tx,actor.userId,input.titleId,"legal.evidence_reviewed",{
     licenseId:license.id,grantId:grant.id,documentId:document.id,
@@ -550,7 +550,7 @@ export async function assignLegalReviewer(
   if (reason.length<8) throw new Error("An assignment reason is required");
   const [title]=await tx<{owner_user_id:string;status:string}>`select owner_user_id,status from bridge_titles where id=${input.titleId} for update`;
   if (!title) throw new Error("Title not found");
-  if (title.owner_user_id===input.reviewerUserId || actor.userId===input.reviewerUserId) {
+  if (title.owner_user_id===input.reviewerUserId || title.owner_user_id===actor.userId || actor.userId===input.reviewerUserId) {
     throw new Error("The owner and assigning Super Admin cannot be the independent Legal Reviewer");
   }
   const [reviewer]=await tx<{user_id:string;internal_role:string;email_verified:boolean}>`select user_id,internal_role,email_verified from bridge_profiles where user_id=${input.reviewerUserId} limit 1`;
@@ -562,7 +562,7 @@ export async function assignLegalReviewer(
     where title_id=${input.titleId} and status='ACTIVE' and revoked_at is null`;
   const [assignment]=await tx<{id:string}>`insert into bridge_title_legal_reviewer_assignments(
     title_id,reviewer_user_id,assigned_by,reason,status,reviewer_role,assigned_at
-  ) values (${input.titleId},${input.reviewerUserId},${actor.userId},${reason},'ACTIVE','LEGAL_REVIEWER',now())
+  ) values (${input.titleId},${input.reviewerUserId},${actor.userId},${reason},'ACTIVE','LEGAL',now())
   returning id`;
   await audit(tx,actor.userId,input.titleId,"legal.reviewer_assigned",{
     assignmentId:assignment.id,reviewerUserId:input.reviewerUserId,
@@ -603,7 +603,7 @@ export async function approveDigitalLicense(
   const [assignment]=await tx<{id:string;reviewer_user_id:string}>`select id,reviewer_user_id
     from bridge_title_legal_reviewer_assignments
     where title_id=${license.title_id} and status='ACTIVE' and revoked_at is null
-      and reviewer_role='LEGAL_REVIEWER'
+      and reviewer_role='LEGAL'
     order by assigned_at desc limit 1 for update`;
   if(!assignment) throw new Error("An active independent Legal Reviewer assignment is required");
   if(assignment.reviewer_user_id===actor.userId || assignment.reviewer_user_id===license.owner_user_id) {
@@ -708,7 +708,7 @@ export async function approveDigitalLicense(
     order by document_id,reviewed_at desc`;
   for(const id of documentIds) {
     const review=approvals.find(r=>r.document_id===id);
-    if(!review || review.decision!=="APPROVED" || review.reviewer_role!=="LEGAL_REVIEWER" ||
+    if(!review || review.decision!=="APPROVED" || review.reviewer_role!=="LEGAL" ||
        review.reviewer_user_id!==assignment.reviewer_user_id ||
        review.reviewer_user_id===actor.userId || review.reviewer_user_id===license.owner_user_id) {
       throw new Error("Both title-specific evidence documents require approval by the currently assigned independent Legal Reviewer");
