@@ -17,6 +17,7 @@ export type RightsCoverageRequest = {
   exploitationModels: string[];
   windowStart?: string | null;
   windowEnd?: string | null;
+  termType?: "FIXED_TERM" | "PERPETUAL" | null;
   now?: Date;
 };
 
