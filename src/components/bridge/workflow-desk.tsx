@@ -9,7 +9,6 @@ import {
 import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
-  authorizeLoopPublication,
   getLoopPublication,
   revokeLoopPublication,
   suspendLoopPublication,
@@ -602,24 +601,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
-                    authorizeLoopPublication({
-                      data: {
-                        bridgeTitleId: title.id,
-                        destination: "CRAYONS_LOOP",
-                        territories: valid.territories,
-                        languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
-                        windowStart: valid.window_start,
-                        windowEnd: valid.window_end,
-                        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                      },
-                    }),
-                  )
-                : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
+              <p className="text-xs text-muted">
+                New Loop authorizations are issued from the central Distribution Desk. The destination
+                scope and term are derived from the approved Bridge licence; they are not re-entered here.
+              </p>
+              {!valid ? <p>Blocked: approved, unexpired Loop licence required.</p> : null}
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>
