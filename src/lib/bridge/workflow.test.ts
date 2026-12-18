@@ -188,19 +188,6 @@ const owner = {
 const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
-const license = {
-  titleId: "title-123",
-  territories: ["WORLDWIDE"],
-  languages: ["Malayalam"],
-  windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: "2031-01-01T00:00:00.000Z",
-  exclusivity: "NON_EXCLUSIVE",
-  agreementReference: "agreement-123",
-  ownershipReference: "ownership-123",
-  rightsOwnerSharePct: 50,
-  distributorSharePct: 50,
-};
-
 test("real SQL services persist QC, non-digital Legal approval, lifecycle and audit", async () => {
   const f = await fixture();
   try {
@@ -302,14 +289,23 @@ test("an audit failure rolls back review records and lifecycle", async () => {
     await f.db.close();
   }
 });
-test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
-  assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
-  for (const data of [
-    { ...license, territories: ["IN"] },
-    { ...license, windowEnd: license.windowStart },
-    { ...license, distributorSharePct: 30 },
-  ])
-    assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
+test("standard TVOD proposal accepts only the exact title-specific executed schedule", () => {
+  const schedule = {
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
+    exclusivity: "NON_EXCLUSIVE",
+    rights_holder_share_percent: 50,
+    loop_share_percent: 50,
+    effective_at: "2026-01-01T00:00:00.000Z",
+    expires_at: "2031-01-01T00:00:00.000Z",
+  };
+  assert.equal(policy.isStandardDigitalTvodSchedule(schedule, "Malayalam"), true);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, territories: ["IN"] }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, languages: ["Malayalam", "English"] }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, loop_share_percent: 20 }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule({ ...schedule, expires_at: "2030-12-31T00:00:00.000Z" }, "Malayalam"), false);
+  assert.equal(policy.isStandardDigitalTvodSchedule(schedule, "Telugu"), false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
   assert.equal(policy.publicationIsActive("AUTHORIZED", null, "2000-01-01"), false);
 });
