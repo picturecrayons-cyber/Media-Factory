@@ -455,6 +455,68 @@ export const confirmEmailVerification = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const listPendingAccountApprovals = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
+      throw new Error("Admin access required");
+    }
+    const sql = await getSql();
+    const rows = await sql<{
+      user_id: string; email: string; display_name: string;
+      account_type: "buyer" | "investor"; organization_name: string | null;
+      account_approval_status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+      created_at: string | Date;
+    }>`
+      select user_id, email, display_name, account_type, organization_name,
+             account_approval_status, created_at
+      from bridge_profiles
+      where account_type in ('buyer', 'investor')
+        and account_approval_status = 'PENDING'
+      order by created_at asc
+      limit 200
+    `;
+    return { approvals: rows.map((row) => ({
+      ...row,
+      created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    })) };
+  });
+
+export const reviewAccountApproval = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    userId: z.string().min(1).max(200),
+    decision: z.enum(["APPROVED", "REJECTED", "SUSPENDED"]),
+    reason: z.string().max(2000).optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
+      throw new Error("Admin access required");
+    }
+    const sql = await getSql();
+    const rows = await sql<{ user_id: string; account_type: string; account_approval_status: string }>`
+      update bridge_profiles
+      set account_approval_status = ${data.decision}, updated_at = now()
+      where user_id = ${data.userId}
+        and account_type in ('buyer', 'investor')
+      returning user_id, account_type, account_approval_status
+    `;
+    const updated = rows[0];
+    if (!updated) throw new Error("Buyer/Investor account not found");
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "account.approval_reviewed",
+      entityType: "bridge_profile",
+      entityId: updated.user_id,
+      metadata: { accountType: updated.account_type, decision: data.decision, reason: data.reason ?? null },
+    });
+    return { approval: updated };
+  });
+
 export const listAdminProfiles = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
