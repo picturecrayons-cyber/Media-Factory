@@ -53,13 +53,47 @@ function Buyer() {
     <RequireBridge allow="buyer">
       {(actor) => (
         <BridgeShell actor={actor} title="Buyer dashboard">
-          <p className="mb-6 max-w-2xl text-sm leading-relaxed text-muted">
-            Discover licensing-ready titles, open a listing, then license only after captured payment.
-          </p>
-          <BuyerBody userId={actor.userId} />
+          <BuyerHome userId={actor.userId} />
         </BridgeShell>
       )}
     </RequireBridge>
+  );
+}
+
+function BuyerHome({ userId }: { userId: string }) {
+  const [workspace, setWorkspace] = useState<"discover" | "listing" | "licenses" | null>(null);
+  const cards = [
+    { title: "Discover Titles", description: "Browse titles currently available to buyers.", tab: "discover" as const },
+    { title: "My Requests", description: "Review your buyer listing workspace.", tab: "listing" as const },
+    { title: "Licensing & Offers", description: "View licensing options and captured entitlements.", tab: "licenses" as const },
+    { title: "Agreements", description: "Open your licensing records.", tab: "licenses" as const },
+  ];
+  return (
+    <div className="mx-auto max-w-6xl">
+      <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map((card) => (
+          <button key={card.title} type="button" onClick={() => setWorkspace(card.tab)}
+            className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+          </button>
+        ))}
+        <Link to="/deliveries" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+          <strong>Deliveries</strong><p className="mt-1 text-sm text-muted">View authorized media deliveries.</p>
+        </Link>
+        <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+          <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
+        </Link>
+      </section>
+      {workspace ? (
+        <section className="mt-6 space-y-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">{workspace === "discover" ? "Discover Titles" : workspace === "listing" ? "My Requests" : "Licensing & Agreements"}</h2>
+            <button type="button" onClick={() => setWorkspace(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+          </div>
+          <BuyerBody userId={userId} initialTab={workspace} />
+        </section>
+      ) : null}
+    </div>
   );
 }
 
@@ -151,9 +185,9 @@ async function withTimeout<T>(operation: Promise<T>, label: string, timeoutMs = 
   }
 }
 
-function BuyerBody({ userId }: { userId: string }) {
+function BuyerBody({ userId, initialTab = "discover" }: { userId: string; initialTab?: "discover" | "listing" | "licenses" }) {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"discover" | "listing" | "licenses">("discover");
+  const [tab, setTab] = useState<"discover" | "listing" | "licenses">(initialTab);
   const [query, setQuery] = useState("");
   const [galleryPage, setGalleryPage] = useState(0);
   // Buyer-sensitive responses must never share a React Query cache entry across accounts.

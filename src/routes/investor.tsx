@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -10,11 +11,46 @@ function Investor() {
   return (
     <RequireBridge allow="investor">
       {(actor) => (
-        <BridgeShell actor={actor} title="Investor desk">
-          <InvestorBody userId={actor.userId} />
+        <BridgeShell actor={actor} title="Investor dashboard">
+          <InvestorHome userId={actor.userId} />
         </BridgeShell>
       )}
     </RequireBridge>
+  );
+}
+
+function InvestorHome({ userId }: { userId: string }) {
+  const [showPortfolio, setShowPortfolio] = useState(false);
+  const cards = [
+    { title: "Portfolio", description: "View investments assigned to this account.", active: true },
+    { title: "Investment Opportunities", description: "Opportunity listings are not connected yet.", active: false },
+    { title: "Financial Reports", description: "Verified financial reports are not connected yet.", active: false },
+    { title: "Performance", description: "Performance analytics are not connected yet.", active: false },
+    { title: "Documents", description: "Investor document workspace is not connected yet.", active: false },
+  ];
+  return (
+    <div className="mx-auto max-w-6xl">
+      <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map((card) => (
+          <button key={card.title} type="button" disabled={!card.active} onClick={() => setShowPortfolio(true)}
+            className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition enabled:hover:border-accent disabled:cursor-not-allowed disabled:opacity-70">
+            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+          </button>
+        ))}
+        <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+          <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
+        </Link>
+      </section>
+      {showPortfolio ? (
+        <section className="mt-6 space-y-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">Portfolio</h2>
+            <button type="button" onClick={() => setShowPortfolio(false)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+          </div>
+          <InvestorBody userId={userId} />
+        </section>
+      ) : null}
+    </div>
   );
 }
 
