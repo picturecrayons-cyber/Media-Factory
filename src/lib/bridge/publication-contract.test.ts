@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { isValidRevenueSplit, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -262,6 +262,9 @@ test("title-specific licence contract accepts non-exclusive TVOD splits totaling
   assert.equal(producerSharePaise(10000, 20), 2000);
   assert.equal(producerSharePaise(10000, 80.1), 8010);
   assert.equal(producerSharePaise(10000, 79.99), 7999);
+  assert.equal(isValidRevenueSplit(80.1, 19.9), true);
+  assert.equal(isValidRevenueSplit(79.99, 20.01), true);
+  assert.equal(isValidRevenueSplit(80.1, 20), false);
 });
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
