@@ -7,7 +7,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, type Actor } from "./rbac";
 
 import { loadTitle } from "./titles";
-import { isStandardDigitalTvodSchedule } from "./workflow-policy";
+import { isOriginalLanguageOnly, isStandardDigitalTvodSchedule } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
