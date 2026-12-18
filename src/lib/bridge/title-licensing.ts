@@ -310,12 +310,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer authorization is required");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    status: string; effective_at: string | Date; expires_at: string | Date; created_by: string; agreement_version: string; title_status: string; title_name: string; scope: string; exclusivity: string;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.scope,l.exclusivity,t.status as title_status,t.name as title_name
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
-  const [acceptance] = await tx<{ id: string; agreement_version: string; owner_user_id: string; agreement_sha256: string }>`select id,agreement_version,owner_user_id,agreement_sha256
+  const [acceptance] = await tx<{ id: string; agreement_version: string; owner_user_id: string; agreement_sha256: string; agreement_snapshot: Record<string, unknown> }>`select id,agreement_version,owner_user_id,agreement_sha256,agreement_snapshot
     from bridge_title_license_acceptances
     where license_id=${lic.id} and title_id=${lic.title_id}
       and owner_user_id=${lic.owner_user_id} and agreement_version=${lic.agreement_version}
@@ -328,7 +328,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string; evidence: Array<{ type?: string; documentId?: string; commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select status,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{ status: string; territories: string[]; languages: string[]; media: string[]; evidence: Array<{ type?: string; documentId?: string; commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select status,territories,languages,media,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   const agreementDocumentId = grant.evidence?.find((entry) => entry.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && entry.documentId)?.documentId;
   const ownershipDocumentId = grant.evidence?.find((entry) => entry.type === "OWNERSHIP_CHAIN_OF_TITLE" && entry.documentId)?.documentId;
@@ -338,6 +338,17 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       Math.round((Number(terms.rightsOwnerSharePct) + Number(terms.distributorSharePct)) * 100) !== 10000 ||
       terms.exploitationModel !== "TVOD" || terms.agreementVersion !== lic.agreement_version)
     throw new Error("Verified title-linked ownership and executed TVOD agreement evidence with matching title-specific terms are required");
+  const currentAgreementSnapshot = {
+    titleId: lic.title_id, titleName: lic.title_name, licenseId: lic.id,
+    agreementVersion: lic.agreement_version, scope: lic.scope, exclusivity: lic.exclusivity,
+    territories: grant.territories, languages: grant.languages, media: grant.media,
+    effectiveAt: lic.effective_at, expiresAt: lic.expires_at,
+    rightsOwnerSharePct: terms.rightsOwnerSharePct, distributorSharePct: terms.distributorSharePct,
+    exploitationModel: terms.exploitationModel,
+  };
+  const currentAgreementSha256 = createHash("sha256").update(JSON.stringify(currentAgreementSnapshot)).digest("hex");
+  if (currentAgreementSha256 !== acceptance.agreement_sha256)
+    throw new Error("Agreement terms changed after owner acceptance; create a new version and obtain fresh acceptance");
   const verifiedDocuments = await tx<{ id: string }>`select d.id
     from bridge_creator_documents d
     join bridge_title_document_links dl on dl.document_id=d.id
