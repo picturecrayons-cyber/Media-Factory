@@ -200,6 +200,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       status: string;
       territories: string[];
       languages: string[];
+      media: string[];
       window_start: string | Date;
       window_end: string | Date;
       exclusivity: string;
@@ -216,7 +217,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         recorded_at?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
+    }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
     const documents = canReadLegal ? await sql<{
       document_id: string;
