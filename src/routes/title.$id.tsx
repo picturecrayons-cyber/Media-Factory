@@ -104,10 +104,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryKey: ["bridge-title", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitle({ data: { id } }),
   });
+  const isStoryConcept = titleQ.data?.title?.submissionType === "story_concept";
   const assetsQ = useQuery({
     queryKey: ["bridge-assets", id, actor.userId],
     queryFn: () => listTitleAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !isStoryConcept,
   });
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-production-assets", id, actor.userId, actor.internalRole ?? actor.accountType],
