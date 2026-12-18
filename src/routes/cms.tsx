@@ -7,6 +7,7 @@ import { CreateTitleForm } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { PRODUCTION_TITLE_IDS } from "@/lib/bridge/production-scope";
 
 export const Route = createFileRoute("/cms")({ component: OperationalCms });
 
@@ -17,11 +18,6 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]["id"];
 
-const ACTIVE_FILM_IDS = new Set([
-  "f15e0a5385aaf8365f6ad730de747da0",
-  "cb8c141dc72d727a53a4f35d8851e100",
-  "858f0ec5a11bc9acd2e9c20266541a3a",
-]);
 
 function OperationalCms() {
   return <RequireBridge allow="super_admin">{(actor) => <CmsBody actor={actor} />}</RequireBridge>;
@@ -43,8 +39,8 @@ function CmsBody({ actor }: { actor: any }) {
     return <BridgeShell actor={actor} title="Bridge CMS"><div role="alert" className="rounded-2xl border border-line bg-surface p-6"><p className="font-semibold">CMS could not load.</p><p className="mt-1 text-sm text-muted">No empty catalog is inferred. Retry the failed request.</p><div className="mt-4 flex gap-2"><Button variant="outline" onClick={() => void titlesQ.refetch()}>Retry titles</Button><Button variant="outline" onClick={() => void pubQ.refetch()}>Retry Loop status</Button></div></div></BridgeShell>;
   }
 
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => ACTIVE_FILM_IDS.has(title.id));
-  const publications = (pubQ.data?.titles ?? []).filter((title) => ACTIVE_FILM_IDS.has(title.id));
+  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const publications = (pubQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const readyCount = publications.filter((item) => item.ready).length;
   const liveCount = publications.filter((item) => item.publication?.published).length;
 
