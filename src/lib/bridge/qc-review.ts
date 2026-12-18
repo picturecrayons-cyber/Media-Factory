@@ -32,14 +32,15 @@ export const qcReviewInput = z.object({
 export type QcReviewInput = z.infer<typeof qcReviewInput>;
 
 export async function hasActiveQcTitleAssignment(db: Sql, userId: string, titleId: string): Promise<boolean> {
-  const [assignment] = await db<{ id: string }>`select id
-    from bridge_title_operational_assignments
-    where title_id=${titleId}
-      and assignee_user_id=${userId}
-      and upper(trim(assignment_role))='QC_REVIEWER'
-      and upper(trim(status))='ACTIVE'
-      and revoked_at is null
-    limit 1 for update`;
+  const [assignment] = await db<{ id: string }>`select a.id
+    from bridge_title_operational_assignments a
+    join bridge_titles t on t.id = a.title_id and t.status = 'QC_REVIEW'
+    where a.title_id=${titleId}
+      and a.assignee_user_id=${userId}
+      and upper(trim(a.assignment_role))='QC_REVIEWER'
+      and upper(trim(a.status))='ACTIVE'
+      and a.revoked_at is null
+    limit 1 for update of a`;
   return Boolean(assignment);
 }
 
