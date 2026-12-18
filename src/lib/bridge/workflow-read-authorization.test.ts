@@ -95,6 +95,7 @@ function buildWorkflowHandler() {
     "./workflow-policy": policy,
     "./env": { bridgeEnv: {} },
     "./asset-roles": assetRoles,
+    "./qc-review": { hasActiveQcTitleAssignment: async () => true, recordAssignedQcReview: async () => ({}) },
   };
   const exports: Record<string, unknown> = {};
   const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
