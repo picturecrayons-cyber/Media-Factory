@@ -71,7 +71,8 @@ export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcRev
     throw new Error("Verified current master and artwork are required");
   }
 
-  const status = data.decision === "PASS" ? "PASSED" : "ACTION_REQUIRED";
+  const qcStatus = data.decision === "PASS" ? "PASSED" : "ACTION_REQUIRED";
+  const nextTitleStatus = data.decision === "PASS" ? "RIGHTS_REVIEW" : "PREPARING";
   const findings = data.checklist.map((item) => ({
     checkId: item.checkId,
     result: item.result,
@@ -81,14 +82,24 @@ export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcRev
   }));
   await tx`insert into bridge_qc_cases
     (title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-    values (${data.titleId},${status},${JSON.stringify(findings)}::jsonb,${actor.userId},now())`;
+    values (${data.titleId},${qcStatus},${JSON.stringify(findings)}::jsonb,${actor.userId},now())`;
+  const [updated] = await tx<{ id: string }>`update bridge_titles
+    set status=${nextTitleStatus},updated_at=now()
+    where id=${data.titleId} and status='QC_REVIEW'
+    returning id`;
+  if (!updated) throw new Error("Title changed; refresh before retrying");
+  const eventNote = data.decision === "PASS"
+    ? "QC passed"
+    : data.checklist.filter((item) => item.result === "FAIL").map((item) => item.note).join("; ").slice(0, 2000);
+  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+    values (${data.titleId},'QC_REVIEW',${nextTitleStatus},${actor.userId},${eventNote})`;
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
     values (${actor.userId},'workflow.qc.submit','bridge_title',${data.titleId},
-      ${JSON.stringify({ decision: data.decision, checklistCount: data.checklist.length })})`;
+      ${JSON.stringify({ decision: data.decision, checklistCount: data.checklist.length, titleStatus: nextTitleStatus })})`;
 
-  // QC records its result only. It does not approve rights, publish, or move
-  // the title into another business lifecycle state.
-  return { status, titleStatus: title.status };
+  // PASS routes the title to the separate rights-review stage; it does not
+  // approve rights or publish. FAIL returns it to preparation for correction.
+  return { status: nextTitleStatus, qcStatus };
 }
 
 export const submitAssignedQcReview = createServerFn({ method: "POST" })
