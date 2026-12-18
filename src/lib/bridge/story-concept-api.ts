@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { assertPermission, hasPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
@@ -159,7 +159,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
           entityType: "bridge_story_concept_submission",
           entityId: created.id,
           metadata: { titleId },
-          sql: tx,
+        }, tx);
         });
 
         return mapConcept(created);
@@ -269,10 +269,18 @@ export const getStoryConceptDetail = createServerFn({ method: "GET" })
     const isStudioOwner = !actor.internalRole &&
       actor.accountType === "studio" &&
       row.owner_user_id === actor.userId;
-    const isActiveStudioMember = !actor.internalRole &&
-      actor.accountType === "studio" &&
-      Boolean(actor.organizationId && row.owner_account_type === "studio" &&
-        row.owner_organization_id === actor.organizationId);
+    const membership = !actor.internalRole && actor.accountType === "studio" &&
+      actor.organizationId && row.owner_account_type === "studio" &&
+      row.owner_organization_id === actor.organizationId
+      ? await sql<{ id: string }>`
+          select id from bridge_organization_memberships
+          where organization_id = ${actor.organizationId}
+            and user_id = ${actor.userId}
+            and status = 'active'
+          limit 1
+        `
+      : [];
+    const isActiveStudioMember = Boolean(membership[0]);
     if (!internalCanRead && !isStudioOwner && !isActiveStudioMember) {
       throw new Error("Not found");
     }
