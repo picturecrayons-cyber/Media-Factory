@@ -4,6 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -12,16 +13,16 @@ type CreatorSection = "titles" | "submissions" | null;
 function Creator() {
   return (
     <RequireBridge allow="creator">
-      {() => (
+      {(actor) => (
         <BridgeShell actor={actor} title="Creator dashboard">
-          <CreatorHome />
+          <CreatorHome actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function CreatorHome() {
+function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
   const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/deliveries" | "/account"; action?: () => void; disabled?: boolean }> = [
     { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
@@ -33,6 +34,7 @@ function CreatorHome() {
   ];
   return (
     <div className="mx-auto max-w-6xl">
+      <p className="mb-4 text-sm text-muted">{actor.displayName}</p>
       <section aria-label="Creator navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => card.to ? (
           <Link key={card.title} to={card.to} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
