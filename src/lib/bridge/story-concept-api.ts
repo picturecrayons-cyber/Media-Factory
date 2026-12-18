@@ -12,6 +12,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { buildBridgeTitleSlug } from "./slug";
 import {
   STORY_CONCEPT_ENABLED,
   CURATION_TRANSITIONS,
@@ -114,7 +115,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
 
     const titleId = randomBytes(16).toString("hex");
-    const slug = slugify(data.titleName, titleId);
+    const slug = buildBridgeTitleSlug(data.titleName, titleId, "concept");
     const sql = await getSql();
 
     try {
