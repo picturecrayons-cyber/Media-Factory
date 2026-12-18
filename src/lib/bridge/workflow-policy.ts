@@ -5,8 +5,9 @@ export const loopLicenseInput = z
     titleId: z.string().min(8),
     territories: z.array(z.string().trim().min(2).max(32)).length(1),
     languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
+    termType: z.enum(["FIXED_TERM", "PERPETUAL"]).default("FIXED_TERM"),
     windowStart: z.string().datetime(),
-    windowEnd: z.string().datetime(),
+    windowEnd: z.string().datetime().nullable().optional(),
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
@@ -20,8 +21,10 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
     if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
       ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
-    if (new Date(v.windowEnd) <= new Date(v.windowStart))
-      ctx.addIssue({ code: "custom", message: "License end must follow start" });
+    if (v.termType === "FIXED_TERM" && (!v.windowEnd || new Date(v.windowEnd) <= new Date(v.windowStart)))
+      ctx.addIssue({ code: "custom", message: "A fixed-term licence must have an end date after its start" });
+    if (v.termType === "PERPETUAL" && v.windowEnd)
+      ctx.addIssue({ code: "custom", message: "A perpetual licence must not have a fixed expiry date" });
     
   });
 
