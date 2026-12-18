@@ -38,7 +38,7 @@ test("rejects omitted or null publication ends under a finite grant", () => {
 
 test("allows an unbounded publication only under an unbounded grant", () => {
   assert.equal(
-    findCoveringRightsGrant([{ ...baseGrant, window_end: null }], { ...request, windowEnd: null })?.id,
+    findCoveringRightsGrant([{ ...baseGrant, window_end: null, term_type: "PERPETUAL" }], { ...request, windowEnd: null, termType: "PERPETUAL" })?.id,
     "grant-1"
   );
 });
