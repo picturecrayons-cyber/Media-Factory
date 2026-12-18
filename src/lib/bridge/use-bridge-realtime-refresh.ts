@@ -5,40 +5,79 @@ import { supabase } from "@/lib/supabase";
 export type BridgeRealtimeStatus = "connecting" | "connected" | "offline" | "error";
 
 type Options = {
-  channelName: string;
-  queryKey: QueryKey;
+  channelName?: string;
+  queryKey?: QueryKey;
 };
 
+const TITLE_QUERY_ROOTS: QueryKey[] = [
+  ["bridge-titles"],
+  ["loop-publication-readiness"],
+  ["admin-workstations"],
+  ["bridge-audit"],
+  ["bridge-owner-notifications"],
+  ["title-workflow"],
+  ["bridge-owner-licenses"],
+  ["bridge-title"],
+  ["bridge-assets"],
+  ["bridge-production-assets"],
+  ["loop-pub"],
+];
+
 /**
- * Invalidates server-backed Bridge queries when an authorized row changes.
- * Supabase Realtime applies the table's SELECT RLS policies; this hook never
- * treats the event payload as trusted application data.
+ * Subscribe only to the opaque, RLS-filtered invalidation projection.
+ * Source tables containing private evidence, asset keys, rights terms and
+ * financial data are never published to Realtime.
  */
-export function useBridgeRealtimeRefresh({ channelName, queryKey }: Options) {
+export function useBridgeRealtimeRefresh(options: Options = {}) {
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<BridgeRealtimeStatus>("connecting");
-  // Query-key arrays are commonly authored inline by dashboard components.
-  // Depend on their stable serialized value to avoid reconnecting the channel
-  // on every render while still updating when the target query changes.
-  const queryKeySignature = JSON.stringify(queryKey);
+  const channelName = options.channelName ?? "bridge-app-title-realtime";
+  const queryKeySignature = JSON.stringify(options.queryKey ?? null);
 
   useEffect(() => {
     let active = true;
+    const invalidate = (titleId?: string) => {
+      for (const queryKey of TITLE_QUERY_ROOTS) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+      if (options.queryKey) {
+        void queryClient.invalidateQueries({ queryKey: options.queryKey });
+      }
+      if (titleId) {
+        void queryClient.invalidateQueries({ queryKey: ["title-workflow", titleId] });
+        void queryClient.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId] });
+        void queryClient.invalidateQueries({ queryKey: ["bridge-title", titleId] });
+        void queryClient.invalidateQueries({ queryKey: ["bridge-assets", titleId] });
+        void queryClient.invalidateQueries({ queryKey: ["bridge-production-assets", titleId] });
+        void queryClient.invalidateQueries({ queryKey: ["loop-pub", titleId] });
+      }
+    };
+
     const channel = supabase
       .channel(channelName)
       .on(
         "postgres_changes",
-        { event: "*", schema: "public", table: "bridge_titles" },
-        () => {
-          void queryClient.invalidateQueries({ queryKey });
+        { event: "*", schema: "public", table: "bridge_title_realtime_state" },
+        (payload) => {
+          const row = payload.new as { title_id?: string } | null;
+          const oldRow = payload.old as { title_id?: string } | null;
+          invalidate(row?.title_id || oldRow?.title_id);
         },
       )
       .subscribe((nextStatus) => {
         if (!active) return;
-        if (nextStatus === "SUBSCRIBED") setStatus("connected");
-        else if (nextStatus === "CHANNEL_ERROR" || nextStatus === "TIMED_OUT") setStatus("error");
-        else if (nextStatus === "CLOSED") setStatus("offline");
-        else setStatus("connecting");
+        if (nextStatus === "SUBSCRIBED") {
+          setStatus("connected");
+          // Re-read committed server state after every connect/reconnect so
+          // missed, duplicated or out-of-order events cannot leave stale UI.
+          invalidate();
+        } else if (nextStatus === "CHANNEL_ERROR" || nextStatus === "TIMED_OUT") {
+          setStatus("error");
+        } else if (nextStatus === "CLOSED") {
+          setStatus("offline");
+        } else {
+          setStatus("connecting");
+        }
       });
 
     return () => {
