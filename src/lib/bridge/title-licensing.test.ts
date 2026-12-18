@@ -44,7 +44,7 @@ function fixture() {
     writes: [],
   };
   const license = {
-    id: "license-001",
+    id: "11111111-1111-4111-8111-111111111111",
     title_id: "title-001",
     owner_user_id: "owner-001",
     rights_grant_id: "grant-001",
@@ -193,7 +193,7 @@ const legal = { userId: "legal-001", emailVerified: true, accountType: "independ
 
 async function accept(f: ReturnType<typeof fixture>) {
   return f.exports.acceptDigitalLicense(f.tx, owner, {
-    licenseId: "license-001",
+    licenseId: "11111111-1111-4111-8111-111111111111",
     agreementVersion: VERSION,
     authorityConfirmed: true,
     agreementAccepted: true,
@@ -201,7 +201,7 @@ async function accept(f: ReturnType<typeof fixture>) {
 }
 async function approve(f: ReturnType<typeof fixture>) {
   return f.exports.approveDigitalLicense(f.tx, legal, {
-    licenseId: "license-001",
+    licenseId: "11111111-1111-4111-8111-111111111111",
     note: "Reviewed the exact title-linked agreement and ownership evidence",
   });
 }
