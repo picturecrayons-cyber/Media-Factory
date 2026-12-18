@@ -540,9 +540,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
       const [approvedGrant] = await sql<{
         status: string;
-        territories: string[];
-        languages: string[];
-        media: string[];
+        territories: string[] | null;
+        languages: string[] | null;
+        media: string[] | null;
         window_start: string | Date | null;
         window_end: string | Date | null;
         evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
@@ -570,9 +570,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (
         !sameInstant(approvedGrant.window_start, publicationStart) ||
         !sameInstant(approvedGrant.window_end, publicationEnd) ||
-        !approvedGrant.territories.includes("WORLDWIDE") ||
-        !approvedGrant.languages.includes(originalLanguage) ||
-        !approvedGrant.media.includes("TVOD")
+        !(approvedGrant.territories || []).includes("WORLDWIDE") ||
+        !(approvedGrant.languages || []).includes(originalLanguage) ||
+        !(approvedGrant.media || []).includes("TVOD")
       )
         throw new Error("The approved rights grant must cover the title's original language, worldwide territory, TVOD and the exact Bridge licence term.");
       const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
