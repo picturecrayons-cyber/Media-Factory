@@ -235,8 +235,10 @@ test("legacy Jananam licence contract preserves non-exclusive 80:20 TVOD terms",
     distributorSharePct: 20,
   };
   assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  // Agreement-backed two-party splits remain variable, provided they total 100%.
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, true);
+  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 40 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
