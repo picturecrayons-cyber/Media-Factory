@@ -197,10 +197,6 @@ export const completeOnboarding = createServerFn({ method: "POST" })
 
     // Investor access is granted only after a reviewed access request. Enforce
     // this at the authenticated server endpoint, not only in the signup UI.
-    if (data.accountType === "investor") {
-      throw new Error("Investor access requires a reviewed access request.");
-    }
-
     const email = context.userEmail;
     if (!email) throw new Error("Account email is required from Supabase session");
     const verified = true;
@@ -252,7 +248,24 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           throw new Error(ONBOARDING_EMAIL_CONFLICT_MESSAGE);
         }
 
-        if (inviteId) {
+        if (data.accountType === "buyer" || data.accountType === "investor") {
+          await tx`
+            insert into bridge_profiles (
+              user_id, email, display_name, account_type, organization_name,
+              internal_role, email_verified, invited_by, account_approval_status
+            ) values (
+              ${bridgeUserId}, ${email}, ${data.displayName}, ${data.accountType},
+              ${org}, null, true, null, 'PENDING'
+            )
+            on conflict (user_id) do update set
+              display_name = excluded.display_name,
+              account_type = excluded.account_type,
+              organization_name = excluded.organization_name,
+              email_verified = true,
+              account_approval_status = 'PENDING',
+              updated_at = now()
+          `;
+        } else if (inviteId) {
           // Consume the invite and create the profile in one transaction. If any
           // part fails, PostgreSQL rolls the invite, profile, and identity link back.
           const inserted = await tx<{ user_id: string }>`
