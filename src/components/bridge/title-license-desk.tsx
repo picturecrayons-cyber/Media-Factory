@@ -35,8 +35,11 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     mutationFn: () => submitLoopLicense({ data: { titleId } }),
     onSuccess: async () => {
       setError("");
-      setSuccess("Proposal created from the executed schedule. The title owner has been notified; this does not approve rights or publish the title.");
-      await qc.invalidateQueries({ queryKey: ["title-workflow", titleId] });
+      setSuccess("The schedule-backed proposal is ready. Any existing proposal for this exact schedule was reused. This does not approve rights or publish the title.");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId, actor.userId] }),
+        qc.invalidateQueries({ queryKey: ["title-workflow", titleId] }),
+      ]);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Proposal creation failed"),
   });
