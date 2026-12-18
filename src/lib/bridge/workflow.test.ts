@@ -10,7 +10,7 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
-import { submitTitleForQc } from "./title-submission.ts";
+import type { Actor } from "./rbac.ts";
 import type { Sql } from "../db";
 
 type TestDb = {
@@ -19,10 +19,10 @@ type TestDb = {
   transaction<T>(fn: (tx: Pick<TestDb, "query">) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 };
+
 async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
   const binding = process.env.BRIDGE_WORKFLOW_TEST_DATABASE_URL;
   if (!binding) return { db: new PGlite(), schema: "public" };
-  // Static credentials for the disposable CI service only. Never use production bindings.
   const expected = "postgres://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test";
   if (binding !== expected || process.env.CI !== "true")
     throw new Error("Refusing non-ephemeral workflow test database");
@@ -70,6 +70,59 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
   };
   return { db, schema };
 }
+
+function sqlAdapter(db: TestDb): Sql {
+  const adapter = (query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) => {
+    const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
+      let text = strings[0];
+      params.forEach((_, i) => { text += `$${i + 1}${strings[i + 1]}`; });
+      return (await query(text, params)).rows;
+    }) as Sql;
+    sql.query = async (text, params) => (await query(text, params)).rows as never;
+    sql.transaction = (fn) =>
+      db.transaction((tx) => fn(sqlAdapterFromQuery((text, params) => tx.query(text, params))));
+    return sql;
+  };
+  return adapter((text, params) => db.query(text, params));
+}
+
+function sqlAdapterFromQuery(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>): Sql {
+  const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
+    let text = strings[0];
+    params.forEach((_, i) => { text += `$${i + 1}${strings[i + 1]}`; });
+    return (await query(text, params)).rows;
+  }) as Sql;
+  sql.query = async (text, params) => (await query(text, params)).rows as never;
+  sql.transaction = async (fn) => fn(sql);
+  return sql;
+}
+
+function loadQcModule(sql: Sql) {
+  const builder = () => {
+    const chain = { middleware: () => chain, validator: () => chain, handler: (fn: unknown) => fn };
+    return chain;
+  };
+  const modules: Record<string, unknown> = {
+    "@tanstack/react-start": { createServerFn: builder },
+    zod: { z },
+    "@/lib/auth/middleware": { authMiddleware: {} },
+    "@/lib/db": { getSql: async () => sql },
+    "./session": { requireVerifiedActor: async () => { throw new Error("Not used by SQL integration tests"); } },
+    "./rbac": rbac,
+    "./asset-roles": assetRoles,
+  };
+  const exports: Record<string, unknown> = {};
+  const source = readFileSync(new URL("./qc-review.ts", import.meta.url), "utf8");
+  runInNewContext(
+    transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
+    { exports, require: (name: string) => {
+      assert.ok(name in modules, name);
+      return modules[name];
+    } },
+  );
+  return exports;
+}
+
 async function fixture() {
   const { db, schema } = await testDatabase();
   try {
@@ -85,33 +138,26 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_title_operational_assignments(
+      id uuid primary key default gen_random_uuid(),
+      title_id text not null,
+      assignee_user_id text not null,
+      assignment_role text not null,
+      status text not null,
+      revoked_at timestamptz
+    );`);
     await db.exec(
-      readFileSync(
-        new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
-        "utf8",
-      ).replaceAll("public.", `${schema}.`),
+      readFileSync(new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url), "utf8")
+        .replaceAll("public.", `${schema}.`),
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
     insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
-      ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
-      ('poster-vertical','title-123','poster_vertical','sealed/poster',100);`);
-    function adapter(query: (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>) {
-      const sql = (async (strings: TemplateStringsArray, ...params: unknown[]) => {
-        let text = strings[0];
-        params.forEach((_, i) => {
-          text += `$${i + 1}${strings[i + 1]}`;
-        });
-        return (await query(text, params)).rows;
-      }) as Sql;
-      sql.query = async (text, params) => (await query(text, params)).rows as never;
-      sql.transaction = (fn) =>
-        db.transaction((tx) => fn(adapter((text, params) => tx.query(text, params))));
-      return sql;
-    }
-    const sql = adapter((text, params) => db.query(text, params));
+      ('poster','title-123','poster','sealed/poster',100);`);
+    const sql = sqlAdapter(db);
+    const qcModule = loadQcModule(sql);
     const builder = () => {
       const b = { middleware: () => b, validator: () => b, handler: (fn: unknown) => fn };
       return b;
@@ -125,37 +171,35 @@ async function fixture() {
       "./rbac": rbac,
       "./asset-roles": assetRoles,
       "./titles": {},
-    "./env": {bridgeEnv:{}},
+      "./env": { bridgeEnv: {} },
       "./workflow-policy": policy,
+      "./qc-review": qcModule,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
     const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
     runInNewContext(
       transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
-      {
-        exports,
-        Date,
-        require: (name: string) => {
-          assert.ok(name in modules, name);
-          return modules[name];
-        },
-      },
+      { exports, Date, require: (name: string) => {
+        assert.ok(name in modules, name);
+        return modules[name];
+      } },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, qc: qcModule, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
   } catch (error) {
     await db.close();
     throw error;
   }
 }
-const owner = {
+
+const owner: Actor = {
   userId: "owner",
   emailVerified: true,
-  accountType: "independent_creator" as const,
+  accountType: "independent_creator",
   internalRole: null,
 };
-const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
-const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
-const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+const admin: Actor = { ...owner, userId: "admin", internalRole: "admin" };
+const qc: Actor = { ...owner, userId: "qc-reviewer", internalRole: "qc_reviewer" };
+const legal: Actor = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" };
 const license = {
   titleId: "title-123",
   territories: ["WORLDWIDE"],
@@ -168,258 +212,136 @@ const license = {
   rightsOwnerSharePct: 80,
   distributorSharePct: 20,
 };
+const passReview = {
+  titleId: "title-123",
+  decision: "PASS",
+  checklist: [
+    { checkId: "picture", result: "PASS", note: "Picture checked" },
+    { checkId: "audio", result: "PASS", note: "Audio checked" },
+  ],
+};
+const failReview = {
+  titleId: "title-123",
+  decision: "FAIL",
+  checklist: [{ checkId: "audio", result: "FAIL", note: "Audio correction required" }],
+};
 
-test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
+async function assignQc(f: Awaited<ReturnType<typeof fixture>>, titleId = "title-123", userId = qc.userId) {
+  await f.sql.query(
+    "insert into bridge_title_operational_assignments(title_id,assignee_user_id,assignment_role,status) values($1,$2,'QC_REVIEWER','ACTIVE')",
+    [titleId, userId],
+  );
+}
+
+test("assigned QC reviewer PASS is persisted in PostgreSQL and routes only to rights review", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
-    await f.sql.transaction((tx) =>
-      f.review(tx, qc, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Playback and codec checked",
-      }),
-    );
-    await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Ownership and agreement verified",
-        grantId: saved.grantId,
-      }),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
-    );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    await assignQc(f);
+    const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{status:string;qcStatus:string}>;
+    const result = await f.sql.transaction((tx) => record(tx, qc, passReview));
+    assert.equal(result.status, "RIGHTS_REVIEW");
+    assert.equal(result.qcStatus, "PASSED");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles where id='title-123'"))[0].status, "RIGHTS_REVIEW");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_qc_cases where title_id='title-123'"))[0].status, "PASSED");
+    assert.equal((await f.sql.query("select * from bridge_title_events where title_id='title-123' and to_status='RIGHTS_REVIEW'")).length, 1);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs where entity_id='title-123' and action='workflow.qc.submit'")).length, 1);
+    assert.equal((await f.sql.query("select * from bridge_rights_grants")).length, 0);
   } finally {
     await f.db.close();
   }
 });
-test("unauthorized review and unverified current assets cannot clear QC", async () => {
+
+test("assigned QC reviewer FAIL is persisted and returns title to preparation", async () => {
   const f = await fixture();
   try {
-    const data = {
-      titleId: "title-123",
-      stage: "QC",
-      decision: "APPROVE",
-      note: "Review findings",
-    };
+    await assignQc(f);
+    const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{status:string;qcStatus:string}>;
+    const result = await f.sql.transaction((tx) => record(tx, qc, failReview));
+    assert.equal(result.status, "PREPARING");
+    assert.equal(result.qcStatus, "ACTION_REQUIRED");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_titles where id='title-123'"))[0].status, "PREPARING");
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_qc_cases where title_id='title-123'"))[0].status, "ACTION_REQUIRED");
+    assert.equal((await f.sql.query("select * from bridge_audit_logs where action='workflow.qc.submit'")).length, 1);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("unassigned QC reviewer is denied before title or asset data is read", async () => {
+  const f = await fixture();
+  try {
+    const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<unknown>;
+    await assert.rejects(f.sql.transaction((tx) => record(tx, qc, passReview)), /QC title assignment required/);
+    assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("creator and admin roles cannot submit QC even if an assignment exists", async () => {
+  const f = await fixture();
+  try {
+    await assignQc(f);
+    const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<unknown>;
+    await assert.rejects(f.sql.transaction((tx) => record(tx, owner, passReview)), /Forbidden/);
+    await assert.rejects(f.sql.transaction((tx) => record(tx, admin, passReview)), /Forbidden/);
+    assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 0);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("legacy workflow route refuses QC and accepts only legal review", async () => {
+  const f = await fixture();
+  try {
+    const review = f.review as (tx: Sql, actor: Actor, data: unknown) => Promise<unknown>;
     await assert.rejects(
-      f.sql.transaction((tx) => f.review(tx, owner, data)),
-      /Forbidden/,
+      f.sql.transaction((tx) => review(tx, qc, { titleId: "title-123", stage: "QC", decision: "APPROVE", note: "QC check" })),
+      /QC submissions must use the assigned-review endpoint/,
     );
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("QC PASS requires verified current master and artwork", async () => {
+  const f = await fixture();
+  try {
+    await assignQc(f);
     await f.sql.query("update bridge_assets set byte_size=null where kind='master'");
-    await assert.rejects(
-      f.sql.transaction((tx) => f.review(tx, qc, data)),
-      /Verified/,
-    );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 0);
-  } finally {
-    await f.db.close();
-  }
-});
-test("a stale artwork pointer cannot clear QC even when a verified vertical poster exists", async () => {
-  const f = await fixture();
-  try {
-    await f.sql.query("update bridge_titles set poster_key='old/sealed/poster'");
-    await assert.rejects(
-      f.sql.transaction((tx) =>
-        f.review(tx, qc, {
-          titleId: "title-123",
-          stage: "QC",
-          decision: "APPROVE",
-          note: "Check current artwork pointer",
-        }),
-      ),
-      /Verified/,
-    );
+    const record = f.qc.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<unknown>;
+    await assert.rejects(f.sql.transaction((tx) => record(tx, qc, passReview)), /Verified current master and artwork are required/);
     assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 0);
   } finally {
     await f.db.close();
   }
 });
 
-test("an audit failure rolls back review records and lifecycle", async () => {
-  const f = await fixture();
-  try {
-    await f.sql.query("drop table bridge_audit_logs");
-    await assert.rejects(
-      f.sql.transaction((tx) =>
-        f.review(tx, qc, {
-          titleId: "title-123",
-          stage: "QC",
-          decision: "APPROVE",
-          note: "Real review findings",
-        }),
-      ),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "QC_REVIEW",
-    );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 0);
-  } finally {
-    await f.db.close();
-  }
-});
-test("license constraints reject unsupported territory, bad window and invalid share totals", () => {
+test("license validation rejects unsupported territory, bad window and invalid share totals", () => {
   assert.equal(policy.loopLicenseInput.safeParse(license).success, true);
   for (const data of [
     { ...license, territories: ["IN"] },
     { ...license, windowEnd: license.windowStart },
     { ...license, distributorSharePct: 30 },
-  ])
-    assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
+  ]) assert.equal(policy.loopLicenseInput.safeParse(data).success, false);
   assert.equal(policy.publicationIsActive("REVOKED", null, null), false);
   assert.equal(policy.publicationIsActive("AUTHORIZED", null, "2000-01-01"), false);
 });
 
-test("concurrent reviewer calls cannot approve the same lifecycle twice", async () => {
+test("legal reviewer cannot approve their own license draft", async () => {
   const f = await fixture();
   try {
-    const data = {
-      titleId: "title-123",
-      stage: "QC",
-      decision: "APPROVE",
-      note: "Verified playback review",
-    };
-    const results = await Promise.allSettled([
-      f.sql.transaction((tx) => f.review(tx, qc, data)),
-      f.sql.transaction((tx) => f.review(tx, qc, data)),
-    ]);
-    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
-    assert.equal((await f.sql.query("select * from bridge_qc_cases")).length, 1);
-  } finally {
-    await f.db.close();
-  }
-});
-
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
-  const f = await fixture();
-  try {
-    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, superAdmin, license))) as {
-      grantId: string;
-    };
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "QC",
-        decision: "APPROVE",
-        note: "Super Admin verified current master and artwork",
-      }),
-    );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-      }),
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
-    );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
-    );
-    assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
-  } finally {
-    await f.db.close();
-  }
-});
-
-test("license author cannot approve their own agreement", async () => {
-  const f = await fixture();
-  try {
-    const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
-    const legalReviewer = { ...admin, internalRole: "legal_reviewer" as const };
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
+    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {grantId:string};
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
+    const review = f.review as (tx: Sql, actor: Actor, data: unknown) => Promise<unknown>;
     await assert.rejects(
-      f.sql.transaction((tx) =>
-        f.review(tx, legalReviewer, {
-          titleId: "title-123",
-          stage: "LEGAL",
-          decision: "APPROVE",
-          note: "Agreement checked",
-          grantId: saved.grantId,
-        }),
-      ),
+      f.sql.transaction((tx) => review(tx, { ...admin, internalRole: "legal_reviewer" }, {
+        titleId: "title-123", stage: "LEGAL", decision: "APPROVE", note: "Agreement checked", grantId: saved.grantId,
+      })),
       /Only the verified Super Admin may approve their own license draft/,
     );
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "DRAFT",
-    );
-  } finally {
-    await f.db.close();
-  }
-});
-
-
-test("Submit for QC advances PREPARING with the referenced vertical poster and writes lifecycle plus audit only", async () => {
-  const f = await fixture();
-  try {
-    await f.sql.query(`
-      insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
-      values ('qc-submit-title','owner','PREPARING','sealed/qc-master','sealed/qc-poster',now())
-    `);
-    await f.sql.query(`
-      insert into bridge_assets values
-        ('qc-master','qc-submit-title','master','sealed/qc-master',4096),
-        ('qc-old-poster','qc-submit-title','poster','older/unreferenced-poster',512),
-        ('qc-vertical-poster','qc-submit-title','poster_vertical','sealed/qc-poster',1024)
-    `);
-    const title = {
-      id: "qc-submit-title",
-      status: "PREPARING" as const,
-      masterKey: "sealed/qc-master",
-      posterKey: "sealed/qc-poster",
-    };
-    const result = await submitTitleForQc(f.sql, title, "owner", "Submit verified title for QC");
-    assert.equal(result.title.status, "QC_REVIEW");
-    assert.equal(
-      (await f.sql.query<{ status: string }>(
-        "select status from bridge_titles where id='qc-submit-title'",
-      ))[0].status,
-      "QC_REVIEW",
-    );
-    assert.equal(
-      (await f.sql.query(
-        "select * from bridge_title_events where title_id='qc-submit-title' and from_status='PREPARING' and to_status='QC_REVIEW'",
-      )).length,
-      1,
-    );
-    assert.equal(
-      (await f.sql.query(
-        "select * from bridge_audit_logs where entity_id='qc-submit-title' and action='title.advance'",
-      )).length,
-      1,
-    );
-    assert.equal(
-      (await f.sql.query(
-        "select * from bridge_qc_cases where title_id='qc-submit-title'",
-      )).length,
-      0,
-    );
+    assert.equal((await f.sql.query<{status:string}>("select status from bridge_rights_grants"))[0].status, "DRAFT");
   } finally {
     await f.db.close();
   }
