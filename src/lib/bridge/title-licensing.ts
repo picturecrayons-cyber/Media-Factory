@@ -7,12 +7,14 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { isExactFiveYearTerm, isOriginalLanguageOnly, loopLicenseInput } from "./workflow-policy";
+import { isStandardDigitalTvodSchedule } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   exclusivity: "NON_EXCLUSIVE",
 } as const;
+
+const titleLicenseProposalInput = z.object({ titleId: z.string().min(8) });
 
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
@@ -37,9 +39,9 @@ async function notifyTitleOwner(
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
-  data: z.infer<typeof loopLicenseInput>,
+  data: z.infer<typeof titleLicenseProposalInput>,
 ) {
-  data = loopLicenseInput.parse(data);
+  data = titleLicenseProposalInput.parse(data);
   assertPermission(actor, "title.license");
   const [title] = await tx<{
     owner_user_id: string;
@@ -63,20 +65,6 @@ export async function saveLoopLicense(
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (title.status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW while its title-specific licence is prepared");
-  if (!isOriginalLanguageOnly(title.language, data.languages))
-    throw new Error("The proposal language must be exactly the title's recorded original language");
-  if (!data.windowStart) throw new Error("An effective date is required");
-  if (data.termType !== "FIXED_TERM")
-    throw new Error("The current executed master-agreement schedule schema supports fixed-term licences only; perpetual schedules are not yet certified");
-  if (!data.windowEnd || new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
-    throw new Error("A fixed-term licence requires a future expiry date after its start");
-  if (!isExactFiveYearTerm(data.windowStart, data.windowEnd))
-    throw new Error("The standard digital TVOD proposal must run for exactly five calendar years");
-  if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
-    throw new Error("The controlled digital licence template is non-exclusive only");
-  if (data.rightsOwnerSharePct !== 50 || data.distributorSharePct !== 50)
-    throw new Error("The standard digital TVOD proposal is 50% rights-holder / 50% Crayons Loop");
-
   const [schedule] = await tx<{
     id: string;
     master_agreement_id: string;
@@ -131,29 +119,10 @@ export async function saveLoopLicense(
     for update of s,ma`;
   if (!schedule)
     throw new Error("An executed, owner-accepted and legally reviewed master-agreement schedule for this exact title is required before creating a licence");
-  const sameValues = (left: string[], right: string[]) =>
-    JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
-  if (
-    schedule.schedule_reference !== data.agreementReference ||
-    schedule.ownership_evidence_document_id !== data.ownershipReference ||
-    Number(schedule.rights_holder_share_percent) !== data.rightsOwnerSharePct ||
-    Number(schedule.loop_share_percent) !== data.distributorSharePct ||
-    schedule.exclusivity !== data.exclusivity ||
-    !sameValues(schedule.territories, ["WORLDWIDE"]) ||
-    !sameValues(schedule.languages, [title.language]) ||
-    !sameValues(data.languages, [title.language]) ||
-    !schedule.media.includes("DIGITAL") ||
-    !schedule.media.includes("CRAYONS_LOOP") ||
-    !schedule.media.includes("TVOD") ||
-    new Date(schedule.effective_at).getTime() !== new Date(data.windowStart).getTime() ||
-    new Date(schedule.expires_at).getTime() !== new Date(data.windowEnd).getTime()
-  ) throw new Error("The requested licence must exactly match the executed title-specific master-agreement schedule");
+  if (!isStandardDigitalTvodSchedule(schedule, title.language))
+    throw new Error("The executed schedule must be WORLDWIDE, original-language-only, non-exclusive TVOD with a 50:50 split and an exact five-year term");
   const agreementVersion = schedule.schedule_version;
-  const startAt = new Date(schedule.effective_at);
-  const endAt = new Date(schedule.expires_at);
   const termYears = 5;
-  if (!isExactFiveYearTerm(startAt, endAt))
-    throw new Error("The executed agreement schedule must have the exact five-year standard term");
 
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
@@ -166,7 +135,7 @@ export async function saveLoopLicense(
         agreementScheduleId: schedule.id,
         executedDocumentId: schedule.executed_document_id,
         template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: data.rightsOwnerSharePct, distributorSharePct: data.distributorSharePct, exploitationModel: "TVOD", agreementVersion },
+        commercialTerms: { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion },
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
@@ -176,9 +145,9 @@ export async function saveLoopLicense(
     master_agreement_id,agreement_schedule_id,agreement_document_id
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',${data.rightsOwnerSharePct},${termYears},${schedule.effective_at},${schedule.expires_at},
+    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',50,${termYears},${schedule.effective_at},${schedule.expires_at},
     ${agreementVersion},${actor.userId},'DIGITAL_NON_EXCLUSIVE','FIXED_TERM',
-    ${data.rightsOwnerSharePct},${data.distributorSharePct},'BRIDGE_APPROVAL_REQUIRED',
+    50,50,'BRIDGE_APPROVAL_REQUIRED',
     ${schedule.master_agreement_id},${schedule.id},${schedule.executed_document_id}
   ) returning id`;
   await tx`update bridge_titles set updated_at=now() where id=${data.titleId}`;
@@ -187,7 +156,7 @@ export async function saveLoopLicense(
     eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: `Bridge has prepared a title-specific non-exclusive digital TVOD proposal from executed schedule ${schedule.schedule_reference} with ${data.rightsOwnerSharePct}% rights-holder share and ${data.distributorSharePct}% Crayons Loop share. Review the exact agreement, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.`,
+    message: `Bridge has prepared a title-specific non-exclusive digital TVOD proposal from executed schedule ${schedule.schedule_reference} with a 50% rights-holder / 50% Crayons Loop share. Review the exact agreement, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.`,
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
@@ -199,7 +168,7 @@ export async function saveLoopLicense(
 
 export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(loopLicenseInput)
+  .validator(titleLicenseProposalInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
