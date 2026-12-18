@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { rewriteHlsManifestToResourceMarkers } from "./hls-manifest";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { rewriteHlsManifestToResourceMarkers } from "./hls-manifest.ts";
 
 const resources = [
   { resource_id: "variant_720", relative_path: "hls/variant/720p.m3u8" },
@@ -21,7 +22,7 @@ describe("Bridge HLS manifest resource mapping", () => {
       "seg-002.ts",
     ].join("\n");
 
-    expect(rewriteHlsManifestToResourceMarkers(input, "hls/variant/720p.m3u8", resources)).toBe([
+    assert.equal(rewriteHlsManifestToResourceMarkers(input, "hls/variant/720p.m3u8", resources), [
       "#EXTM3U",
       '#EXT-X-MAP:URI="bridge-resource://init_720"',
       '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",URI="bridge-resource://en_audio"',
@@ -41,16 +42,16 @@ describe("Bridge HLS manifest resource mapping", () => {
       "segment.ts?token=1",
       "missing.ts",
     ]) {
-      expect(() => rewriteHlsManifestToResourceMarkers(
+      assert.throws(() => rewriteHlsManifestToResourceMarkers(
         "#EXTM3U\n#EXTINF:6,\n" + uri,
         "hls/variant/720p.m3u8",
         resources,
-      )).toThrow();
+      ));
     }
   });
 
   it("rejects malformed and oversized playlists", () => {
-    expect(() => rewriteHlsManifestToResourceMarkers("not a playlist", "hls/a.m3u8", resources)).toThrow();
-    expect(() => rewriteHlsManifestToResourceMarkers("#EXTM3U" + "x".repeat(2_000_001), "hls/a.m3u8", resources)).toThrow();
+    assert.throws(() => rewriteHlsManifestToResourceMarkers("not a playlist", "hls/a.m3u8", resources));
+    assert.throws(() => rewriteHlsManifestToResourceMarkers("#EXTM3U" + "x".repeat(2_000_001), "hls/a.m3u8", resources));
   });
 });
