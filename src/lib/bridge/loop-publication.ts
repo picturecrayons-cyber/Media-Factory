@@ -199,13 +199,16 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  const hasApprovedJananamCommercialTemplate =
-    commercialTerms?.rightsOwnerSharePct === 80 &&
-    commercialTerms?.distributorSharePct === 20 &&
-    commercialTerms?.exploitationModel === "TVOD" &&
-    commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
-  if (!hasApprovedJananamCommercialTemplate)
-    reasons.push("Commercial terms do not match the configured 80:20 non-exclusive TVOD template. Verify the executed title-specific agreement; do not infer or substitute a split.");
+  const rightsHolderShare = commercialTerms?.rightsOwnerSharePct;
+  const distributorShare = commercialTerms?.distributorSharePct;
+  if (
+    !Number.isInteger(rightsHolderShare) || !Number.isInteger(distributorShare) ||
+    (rightsHolderShare ?? 0) < 1 || (distributorShare ?? 0) < 1 ||
+    (rightsHolderShare ?? 0) + (distributorShare ?? 0) !== 100 ||
+    commercialTerms?.exploitationModel !== "TVOD" ||
+    !commercialTerms?.agreementVersion?.trim()
+  )
+    reasons.push("The executed TVOD agreement must record integer negotiated shares totaling exactly 100% and its agreement version.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -366,10 +369,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
+        const commercialTermsValid =
+          Number.isInteger(commercialTerms?.rightsOwnerSharePct) &&
+          Number.isInteger(commercialTerms?.distributorSharePct) &&
+          (commercialTerms?.rightsOwnerSharePct ?? 0) >= 1 &&
+          (commercialTerms?.distributorSharePct ?? 0) >= 1 &&
+          (commercialTerms?.rightsOwnerSharePct ?? 0) + (commercialTerms?.distributorSharePct ?? 0) === 100 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          Boolean(commercialTerms?.agreementVersion?.trim());
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -411,7 +418,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Negotiated TVOD shares must total 100% and include the executed agreement version");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
