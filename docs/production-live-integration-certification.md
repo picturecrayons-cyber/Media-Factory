@@ -88,3 +88,25 @@ For every module record: exact commit, migration set and replay result, CI resul
 ## Current release posture
 
 Production remains HOLD / NOT CERTIFIED until all applicable release gates above are evidenced. This document is an implementation contract, not a claim that the product has already been changed or certified.
+
+
+## Application-wide title workflow Realtime implementation — 2026-12-18
+
+### Implemented on the isolated feature branch
+
+- Added `bridge_title_realtime_state`, an opaque invalidation projection containing only title ID, monotonically increasing version and update timestamp.
+- Added RLS so an authenticated session can observe an event only when the existing title-read / verified-claim / operational-access helpers authorize that title.
+- Added triggers for title-scoped metadata, assets, QC, Legal, rights evidence, licensing, owner acceptance, title controls, production operations, delivery, destination package and Bridge-to-Loop publication records.
+- Added only the safe projection table to `supabase_realtime`; source tables containing evidence, asset keys, rights terms, legal notes, payments or finance data are not added to Realtime.
+- Moved Realtime subscription into the Bridge application root so title changes can invalidate active title-scoped query caches across Creator, Studio, Title Workspace, Admin, CMS, Operations and Loop Gateway surfaces.
+- On connect/reconnect, reloads persisted server state; displays a visible connecting/offline/error state instead of implying live synchronization.
+
+### Verification still required
+
+- Exact-head CI, SQL migration replay and PostgreSQL trigger tests.
+- Apply the migration only to isolated Testing after CI/replay review, then verify event delivery using separate authenticated sessions and unauthorized negative tests.
+- Add separate, properly scoped event sources for non-title domains: account/profile/organization/invites, website CMS, service requests, Finance/payment/settlement, and recipient-scoped notifications.
+- Complete Loop public catalogue and viewer entitlement/playback refresh integration without publishing private Bridge tables or exposing entitlement data.
+- Complete reconnect, missed-event, duplicate/out-of-order, role-isolation and cross-module E2E tests.
+
+This is an initial shared title-workflow integration slice, not a claim that every Bridge and Loop module is already connected. No Production database, rights, legal/QC decision, publication, payment, entitlement, environment or deployment was changed.
