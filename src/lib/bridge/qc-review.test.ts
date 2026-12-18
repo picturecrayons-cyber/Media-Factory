@@ -36,6 +36,7 @@ function loadHandler(assigned = true, requestActor: Actor = reviewer) {
       ] as T[];
     }
     if (/^\s*(insert|update)/i.test(query)) writes.push(query);
+    if (/^\s*update bridge_titles/i.test(query)) return [{ id: "qc-title-0001" }] as T[];
     return [] as T[];
   }) as unknown as Sql;
   sql.query = async () => [];
@@ -79,7 +80,7 @@ const valid = {
   ],
 };
 
-test("assigned QC reviewer records PASS without changing title lifecycle", async () => {
+test("assigned QC reviewer records PASS and routes to rights review without approving rights", async () => {
   const f = loadHandler(true);
   const endpoint = f.exports.submitAssignedQcReview as (args: { context: { userId: string }; data: typeof valid }) => Promise<{ status: string; qcStatus: string }>;
   const result = await endpoint({ context: { userId: "qc-reviewer-1" }, data: valid });
@@ -93,9 +94,9 @@ test("assigned QC reviewer records PASS without changing title lifecycle", async
   assert.equal(f.queries.some((query) => /bridge_rights_grants|bridge_legal_cases|loop_titles|bridge_profiles/i.test(query)), false);
 });
 
-test("assigned QC reviewer records FAIL as ACTION_REQUIRED without changing title lifecycle", async () => {
+test("assigned QC reviewer records FAIL and returns title to preparation", async () => {
   const f = loadHandler(true);
-  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{ status: string; titleStatus: string }>;
+  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{ status: string; qcStatus: string }>;
   const result = await record(f.sql, reviewer, {
     titleId: "qc-title-0001",
     decision: "FAIL",
