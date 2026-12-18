@@ -42,7 +42,7 @@ describe("Bridge HLS manifest resource mapping", () => {
       "missing.ts",
     ]) {
       expect(() => rewriteHlsManifestToResourceMarkers(
-        \`#EXTM3U\n#EXTINF:6,\n\${uri}\`,
+        "#EXTM3U\n#EXTINF:6,\n" + uri,
         "hls/variant/720p.m3u8",
         resources,
       )).toThrow();
