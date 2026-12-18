@@ -1,6 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { createHash } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
@@ -15,6 +14,11 @@ const DEFAULT_DIGITAL_LICENSE = {
 
   agreementVersion: "bridge-digital-nonexclusive-tvod-v1",
 } as const;
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -272,7 +276,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     rightsOwnerSharePct: terms.rightsOwnerSharePct, distributorSharePct: terms.distributorSharePct,
     exploitationModel: terms.exploitationModel,
   };
-  const agreementSha256 = createHash("sha256").update(JSON.stringify(agreementSnapshot)).digest("hex");
+  const agreementSha256 = await sha256Hex(JSON.stringify(agreementSnapshot));
   await tx`insert into bridge_title_license_acceptances
     (license_id,title_id,owner_user_id,agreement_version,agreement_sha256,agreement_snapshot,authority_confirmed,agreement_accepted)
     values (${lic.id},${lic.title_id},${actor.userId},${lic.agreement_version},${agreementSha256},
@@ -346,7 +350,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     rightsOwnerSharePct: terms.rightsOwnerSharePct, distributorSharePct: terms.distributorSharePct,
     exploitationModel: terms.exploitationModel,
   };
-  const currentAgreementSha256 = createHash("sha256").update(JSON.stringify(currentAgreementSnapshot)).digest("hex");
+  const currentAgreementSha256 = await sha256Hex(JSON.stringify(currentAgreementSnapshot));
   if (currentAgreementSha256 !== acceptance.agreement_sha256)
     throw new Error("Agreement terms changed after owner acceptance; create a new version and obtain fresh acceptance");
   const verifiedDocuments = await tx<{ id: string }>`select d.id
