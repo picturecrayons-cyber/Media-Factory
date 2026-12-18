@@ -41,10 +41,12 @@ export function producerSharePaise(amount: number, sharePct: number) {
   if (
     !Number.isSafeInteger(amount) ||
     amount < 0 ||
-    !Number.isInteger(sharePct) ||
+    !Number.isFinite(sharePct) ||
     sharePct < 0 ||
-    sharePct > 100
+    sharePct > 100 ||
+    Math.abs(sharePct * 100 - Math.round(sharePct * 100)) >= 1e-7
   )
     throw new Error("Invalid revenue calculation");
-  return Number((BigInt(amount) * BigInt(sharePct)) / 100n);
+  const shareBasisPoints = BigInt(Math.round(sharePct * 100));
+  return Number((BigInt(amount) * shareBasisPoints) / 10000n);
 }
