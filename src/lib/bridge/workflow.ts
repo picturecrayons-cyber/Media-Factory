@@ -21,10 +21,8 @@ export async function saveLoopLicense(
   data: z.infer<typeof loopLicenseInput>,
 ) {
   data = loopLicenseInput.parse(data);
-  // TVOD evidence drafting requires licensing authority; legal approval is checked separately.
-  // Draft creation is a licensing operation, not a legal approval action.
-  // Admin/Super Admin may prepare evidence; only Legal Reviewer/Super Admin may approve it.
-  assertPermission(actor, "title.license");
+  // Owners may prepare a proposal for their own title using title.update_own.
+  // Internal staff must hold title.license; canOperateOnTitle enforces the split below.
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -219,7 +217,11 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       }>;
     }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
-    const documents = canReadLegal ? await sql<{
+    const canReadOwnerEvidence =
+      !actor.internalRole &&
+      (actor.accountType === "studio" || actor.accountType === "independent_creator") &&
+      title.ownerUserId === actor.userId;
+    const documents = canReadLegal || canReadOwnerEvidence ? await sql<{
       document_id: string;
       evidence_type: string;
       document_type: string;
