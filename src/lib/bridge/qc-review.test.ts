@@ -158,6 +158,7 @@ test("PASS cannot contain failed checklist items and FAIL requires a failure not
 
 test("QC reviewer has no rights, publishing, payment, or user-management permissions", () => {
   for (const permission of [
+    "title.read_catalog",
     "title.rights_review",
     "loop.publish",
     "loop.revoke",
