@@ -80,7 +80,7 @@ export async function saveLoopLicense(
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
-    throw new Error("The approved 80:20 TVOD template is limited to the three production films");
+    throw new Error("The controlled TVOD licence template is limited to the three production films");
   if (data.rightsOwnerSharePct + data.distributorSharePct !== 100)
     throw new Error("Title-specific rights-holder and distributor shares must total exactly 100%");
   const agreementVersion = `digital-nonexclusive-tvod-${data.rightsOwnerSharePct}-${data.distributorSharePct}-v1`;
@@ -300,6 +300,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (!lic.effective_at || new Date(lic.effective_at) > new Date()) throw new Error("Licence effective date has not started");
+  if (lic.requested_term_type !== "FIXED_TERM" && lic.requested_term_type !== "PERPETUAL")
+    throw new Error("A verified fixed-term or perpetual term type is required");
   if (lic.requested_term_type === "FIXED_TERM" && (!lic.expires_at || new Date(lic.expires_at) <= new Date()))
     throw new Error("Fixed-term licence has expired or has no expiry date");
   if (lic.requested_term_type === "PERPETUAL" && lic.expires_at !== null)
