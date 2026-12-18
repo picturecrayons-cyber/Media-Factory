@@ -12,120 +12,7 @@ import { loopLicenseInput } from "./workflow-policy";
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   exclusivity: "NON_EXCLUSIVE",
-  revenueSharePercent: 80,
-  
-  agreementVersion: "digital-nonexclusive-tvod-80-20-v1",
 } as const;
-
-// The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
-// These are the three production masters on the Founder Centre, not a public catalogue bypass.
-const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
-  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
-  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
-]);
-
-async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
-  await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
-    values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
-}
-
-async function notifyTitleOwner(
-  tx: Sql,
-  opts: { titleId: string; eventKey: string; category: string; title: string; message: string; targetPath: string },
-) {
-  const [owner] = await tx<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${opts.titleId}`;
-  if (!owner?.owner_user_id) throw new Error("Title owner is missing; notification cannot be delivered");
-  await tx`insert into bridge_notifications(
-    event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
-  ) values (
-    ${opts.eventKey}, ${owner.owner_user_id}, ${opts.category}, ${opts.title},
-    ${opts.message}, ${opts.targetPath}, 'bridge_title', ${opts.titleId}
-  ) on conflict (event_key) do nothing`;
-}
-
-// Business drafts are immutable. Approval/rejection is a separate reviewer action.
-export async function saveLoopLicense(
-  tx: Sql,
-  actor: Actor,
-  data: z.infer<typeof loopLicenseInput>,
-) {
-  data = loopLicenseInput.parse(data);
-  assertPermission(actor, "title.license");
-  const [title] = await tx<{
-    owner_user_id: string;
-    owner_account_type: string;
-    owner_organization_id: string | null;
-    status: string;
-    submission_type: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
-  if (
-    !title ||
-    !canOperateOnTitle(
-      actor,
-      { ownerUserId: title.owner_user_id, ownerAccountType: title.owner_account_type as "independent_creator" | "studio" | "buyer" | "investor", ownerOrganizationId: title.owner_organization_id },
-      "title.update_own",
-      "title.license",
-    )
-  ) throw new Error("Forbidden");
-  if (title.submission_type !== "finished_film")
-    throw new Error("The fast digital licence template is only available for finished-film submissions");
-  if (!data.windowStart) throw new Error("An effective date is required");
-  if (data.termType === "FIXED_TERM" && (
-    !data.windowEnd ||
-    new Date(data.windowEnd) <= new Date() ||
-    new Date(data.windowEnd) <= new Date(data.windowStart)
-  )) throw new Error("A fixed-term licence requires a future expiry date after its start");
-  if (data.termType === "PERPETUAL" && data.windowEnd !== null)
-    throw new Error("A perpetual licence must not have a scheduled expiry date");
-  if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
-    throw new Error("The fast digital licence template is non-exclusive only");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
-    throw new Error("The controlled TVOD licence template is limited to the three production films");
-  if (data.rightsOwnerSharePct + data.distributorSharePct !== 100)
-    throw new Error("Title-specific rights-holder and distributor shares must total exactly 100%");
-  const agreementVersion = `digital-nonexclusive-tvod-${data.rightsOwnerSharePct}-${data.distributorSharePct}-v1`;
-  const start = new Date(data.windowStart);
-  const end = data.windowEnd ? new Date(data.windowEnd) : null;
-  const termYears = end
-    ? (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000)
-    : null;
-  if (data.termType === "FIXED_TERM" && (!Number.isFinite(termYears) || Number(termYears) <= 0))
-    throw new Error("A valid fixed agreement term is required");
-  const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
-    (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
-    values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
-      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
-      ${JSON.stringify([{
-        agreementReference: data.agreementReference,
-        ownershipReference: data.ownershipReference,
-        template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: data.rightsOwnerSharePct, distributorSharePct: data.distributorSharePct, exploitationModel: "TVOD", agreementVersion }, 
-        ownerAcceptanceRequired: true,
-      }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
-  const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
-    title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,created_by,requested_rights_model,requested_term_type,
-    rights_owner_share_percent,distributor_share_percent,requested_third_party_distribution_policy
-  ) values (
-    ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',${data.rightsOwnerSharePct},${termYears},${data.windowStart},${data.windowEnd},
-    ${agreementVersion},${actor.userId},'DIGITAL_NON_EXCLUSIVE',${data.termType},
-    ${data.rightsOwnerSharePct},${data.distributorSharePct},'BRIDGE_APPROVAL_REQUIRED'
-  ) returning id`;
-  await notifyTitleOwner(tx, {
-    titleId: data.titleId,
-    eventKey: `title-license:${license.id}:owner-acceptance`,
-    category: "LICENSING",
-    title: "Digital licence proposed",
-    message: `Bridge has prepared a non-exclusive digital TVOD licence proposal with ${data.rightsOwnerSharePct}% rights-holder share and ${data.distributorSharePct}% Crayons Loop share, subject to the executed agreement's definition of Net Receipts and applicable tax, refund and payment-fee adjustments. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.`,
-    targetPath: `/title/${data.titleId}?tab=licensing`,
-  });
-  await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
-    grantId: grant.id, licenseId: license.id, template: DEFAULT_DIGITAL_LICENSE,
-    ownerAcceptanceRequired: true,
-  });
-  return { grantId: grant.id, licenseId: license.id, status: "PENDING_OWNER_ACCEPTANCE" as const };
 }
 
 export const submitLoopLicense = createServerFn({ method: "POST" })
@@ -352,6 +239,24 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  const [ownerAcceptance] = await tx<{
+    owner_user_id: string;
+    agreement_version: string;
+    agreement_sha256: string;
+    authority_confirmed: boolean;
+    agreement_accepted: boolean;
+  }>`select owner_user_id,agreement_version,agreement_sha256,authority_confirmed,agreement_accepted
+    from bridge_title_license_acceptances
+    where license_id=${lic.id} and title_id=${lic.title_id}
+    limit 1`;
+  if (
+    !ownerAcceptance ||
+    ownerAcceptance.owner_user_id !== lic.owner_user_id ||
+    ownerAcceptance.agreement_version !== lic.agreement_version ||
+    !/^[a-f0-9]{64}$/.test(ownerAcceptance.agreement_sha256) ||
+    !ownerAcceptance.authority_confirmed ||
+    !ownerAcceptance.agreement_accepted
+  ) throw new Error("Immutable owner acceptance evidence with authority and agreement confirmations is required");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
     throw new Error("This controlled TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
@@ -391,7 +296,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and (dl.document_id=${lic.agreement_document_id} or dl.evidence_type in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE'))
   `;
   const agreementReviewed = evidenceReviews.some((row) => row.document_id === lic.agreement_document_id && row.decision === "ACCEPTED_AS_EVIDENCE");
-  const ownershipReviewed = evidenceReviews.some((row) => ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(row.evidence_type) && row.decision === "APPROVED");
+  const ownershipReviewed = evidenceReviews.some((row) => ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(row.evidence_type) && row.decision === "ACCEPTED_AS_EVIDENCE");
   if (!agreementReviewed || !ownershipReviewed)
     throw new Error("Independent legal approval of both the executed agreement and ownership chain is required");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
