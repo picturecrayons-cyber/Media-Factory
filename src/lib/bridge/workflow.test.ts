@@ -141,7 +141,7 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    return { db, sql, review: exports.reviewWorkflow };
   } catch (error) {
     await db.close();
     throw error;
@@ -163,6 +163,20 @@ async function seedNonDigitalGrant(f: Awaited<ReturnType<typeof fixture>>, creat
      values ($1,'rights.grant.created','rights_grant',$2,'{}')`,
     [createdBy, rows[0].id],
   );
+  return rows[0].id;
+}
+async function seedDigitalGrant(f: Awaited<ReturnType<typeof fixture>>, createdBy: string) {
+  const rows = await f.sql.query<{ id: string }>(`
+    insert into bridge_rights_grants(
+      title_id,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by
+    ) values (
+      'title-123','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,
+      '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,
+      now() - interval '1 day',now() + interval '5 years','NON_EXCLUSIVE',
+      '[{"agreementReference":"agreement-123","ownershipReference":"ownership-123","commercialTerms":{"rightsOwnerSharePct":50,"distributorSharePct":50,"exploitationModel":"TVOD","agreementVersion":"agreement-version-123"}}]'::jsonb,
+      'DRAFT', $1
+    ) returning id
+  `, [createdBy]);
   return rows[0].id;
 }
 const owner = {
@@ -390,7 +404,7 @@ test("license author cannot approve their own agreement", async () => {
 test("generic Legal approval cannot bypass owner acceptance for digital TVOD grants", async () => {
   const f = await fixture();
   try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as { grantId: string };
+    const grantId = await seedDigitalGrant(f, admin.userId);
     await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, legal, {
@@ -398,7 +412,7 @@ test("generic Legal approval cannot bypass owner acceptance for digital TVOD gra
         stage: "LEGAL",
         decision: "APPROVE",
         note: "Attempted generic TVOD approval",
-        grantId: saved.grantId,
+        grantId,
       })),
       /Digital rights require the title-specific owner-accepted licence and independent Legal approval workflow/,
     );
