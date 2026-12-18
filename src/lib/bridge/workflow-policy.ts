@@ -10,9 +10,9 @@ export const loopLicenseInput = z
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500),
     ownershipReference: z.string().trim().min(8).max(500),
-    rightsOwnerSharePct: z.number().finite().min(0.01).max(99.99)
+    rightsOwnerSharePct: z.number().finite().min(0).max(100)
       .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-7),
-    distributorSharePct: z.number().finite().min(0.01).max(99.99)
+    distributorSharePct: z.number().finite().min(0).max(100)
       .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-7),
   })
   .superRefine((v, ctx) => {
