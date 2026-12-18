@@ -357,7 +357,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ) : null}
 
 
-              {!valid && canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+              {!valid && hasPermission(actor, "title.license") ? (
                 <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-rights-grant">
                   <div>
                     <h3 id="create-rights-grant" className="font-semibold">Create Loop rights grant (draft licence proposal)</h3>
@@ -569,6 +569,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
+                        !workflow.data?.licenses?.some((item) => item.rights_grant_id === selectedGrant.id) &&
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
