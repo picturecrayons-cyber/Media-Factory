@@ -380,12 +380,21 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && actor.internalRole !== "legal_reviewer") {
+    throw new Error("Independent Legal Reviewer authorization is required");
+  }
   const [title] = await tx<{
     status: string;
     master_key: string | null;
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "LEGAL") {
+    const assignments = await tx<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+      where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+        and reviewer_role='LEGAL' and status='ACTIVE' limit 1`;
+    if (!assignments.length) throw new Error("Not found");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
