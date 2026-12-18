@@ -7,7 +7,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, type Actor } from "./rbac";
 
 import { loadTitle } from "./titles";
-import { isOriginalLanguageOnly, isStandardDigitalTvodSchedule } from "./workflow-policy";
+import { isStandardDigitalTvodSchedule } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -421,6 +421,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     loop_share_percent: number | string;
     territories: string[];
     languages: string[];
+    media: string[];
+    exclusivity: string;
     effective_at: string | Date;
     expires_at: string | Date;
     status: string;
@@ -430,7 +432,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     master_legal_reviewed_at: string | Date | null;
   }>`select s.id,s.master_agreement_id,s.schedule_version,s.executed_document_id,
       s.ownership_evidence_document_id,s.rights_holder_share_percent,s.loop_share_percent,
-      s.territories,s.languages,s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
+      s.territories,s.languages,s.media,s.exclusivity,s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
       ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at
     from bridge_master_agreement_schedules s
     join bridge_master_agreements ma on ma.id=s.master_agreement_id
@@ -456,9 +458,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     new Date(schedule.expires_at).getTime() !== new Date(lic.expires_at).getTime() ||
     Number(schedule.rights_holder_share_percent) !== Number(lic.rights_owner_share_percent) ||
     Number(schedule.loop_share_percent) !== Number(lic.distributor_share_percent) ||
-    JSON.stringify([...(schedule.territories || [])].sort()) !== JSON.stringify(["WORLDWIDE"]) ||
-    !isOriginalLanguageOnly(lic.title_language, schedule.languages || [])
-  ) throw new Error("The active executed master-agreement schedule must still match the accepted title licence and original language");
+    !isStandardDigitalTvodSchedule(schedule, lic.title_language)
+  ) throw new Error("The active executed master-agreement schedule must still match the accepted 50:50 five-year original-language TVOD licence");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
