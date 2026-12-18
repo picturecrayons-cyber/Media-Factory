@@ -12,8 +12,7 @@ import { loopLicenseInput } from "./workflow-policy";
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   exclusivity: "NON_EXCLUSIVE",
-  revenueSharePercent: 80,
-  
+
   agreementVersion: "bridge-digital-nonexclusive-tvod-v1",
 } as const;
 
