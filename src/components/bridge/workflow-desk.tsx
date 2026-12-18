@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -93,6 +93,10 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [statementRef, setStatementRef] = useState("");
   const [settlementAmount, setSettlementAmount] = useState("");
   const [note, setNote] = useState("");
+  const [agreementRef, setAgreementRef] = useState("");
+  const [ownershipRef, setOwnershipRef] = useState("");
+  const [windowStart, setWindowStart] = useState("");
+  const [windowEnd, setWindowEnd] = useState("");
   const [error, setError] = useState("");
   const qc = useQueryClient();
   const workflow = useQuery({
@@ -352,6 +356,54 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 </section>
               ) : null}
 
+
+              {!valid && canOperateOnTitle(actor, title, "title.update_own", "title.license") ? (
+                <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-rights-grant">
+                  <div>
+                    <h3 id="create-rights-grant" className="font-semibold">Create Loop rights grant (draft licence proposal)</h3>
+                    <p className="text-xs text-muted">
+                      Step 1 of 3: Bridge creates a DRAFT grant — WORLDWIDE, TVOD, {title.language || "original language"},
+                      non-exclusive, 80% rights holder / 20% Loop. Step 2: the registered cinema owner accepts it in
+                      their dashboard. Step 3: a legal reviewer (not the person who created this draft) approves it,
+                      which marks the grant VALID. Creating this draft does not approve rights or publish the film.
+                    </p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {input("Executed agreement reference (min 8 characters)", agreementRef, setAgreementRef)}
+                    {input("Ownership / chain-of-title reference (min 8 characters)", ownershipRef, setOwnershipRef)}
+                    {input("Rights window start", windowStart, setWindowStart, "date")}
+                    {input("Rights window end", windowEnd, setWindowEnd, "date")}
+                  </div>
+                  {button(
+                    "Create draft rights grant for owner acceptance",
+                    () =>
+                      submitLoopLicense({
+                        data: {
+                          titleId: title.id,
+                          territories: ["WORLDWIDE"],
+                          languages: [title.language],
+                          windowStart: new Date(windowStart + "T00:00:00.000Z").toISOString(),
+                          windowEnd: new Date(windowEnd + "T23:59:59.000Z").toISOString(),
+                          exclusivity: "NON_EXCLUSIVE" as const,
+                          agreementReference: agreementRef.trim(),
+                          ownershipReference: ownershipRef.trim(),
+                          rightsOwnerSharePct: 80 as const,
+                          distributorSharePct: 20 as const,
+                        },
+                      }),
+                    agreementRef.trim().length < 8 ||
+                      ownershipRef.trim().length < 8 ||
+                      !windowStart ||
+                      !windowEnd ||
+                      windowEnd <= windowStart ||
+                      !title.language,
+                  )}
+                  <p className="text-xs text-muted">
+                    After creation, the owner sees this proposal under Licensing in their dashboard and must accept
+                    the exact terms. Attach verified agreement/ownership documents to the draft below when available.
+                  </p>
+                </section>
+              ) : null}
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
                 {note.trim().length < 8
