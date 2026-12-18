@@ -61,6 +61,22 @@ export async function saveLoopLicense(
   ) throw new Error("Forbidden");
   if (title.submission_type !== "finished_film")
     throw new Error("The fast digital licence template is only available for finished-film submissions");
+  const documents = await tx<{ id: string; document_type: string; file_name: string }>`select d.id,d.document_type,d.file_name
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id
+    where dl.title_id=${data.titleId}
+      and d.id=any(${[data.agreementReference, data.ownershipReference]}::text[])
+      and d.status='VERIFIED' and d.revoked_at is null
+      and (
+        d.owner_user_id=${title.owner_user_id}
+        or (${title.owner_account_type}='studio' and d.owner_organization_id=${title.owner_organization_id})
+      )`;
+  const agreementDocument = documents.find((document) => document.id === data.agreementReference &&
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type));
+  const ownershipDocument = documents.find((document) => document.id === data.ownershipReference &&
+    document.document_type === "OWNERSHIP_CHAIN_OF_TITLE");
+  if (!agreementDocument || !ownershipDocument)
+    throw new Error("Select a verified, title-linked executed distribution agreement and ownership document from the Creator Vault");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("License window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
@@ -76,10 +92,24 @@ export async function saveLoopLicense(
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
       '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
       ${JSON.stringify([{
-        agreementReference: data.agreementReference,
-        ownershipReference: data.ownershipReference,
+        type: "EXECUTED_DISTRIBUTION_AGREEMENT",
+        documentId: agreementDocument.id,
+        agreementReference: agreementDocument.id,
+        fileName: agreementDocument.file_name,
+        verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+        source: "bridge_creator_documents",
+        recorded_at: new Date().toISOString(),
+      }, {
+        type: "OWNERSHIP_CHAIN_OF_TITLE",
+        documentId: ownershipDocument.id,
+        ownershipReference: ownershipDocument.id,
+        fileName: ownershipDocument.file_name,
+        verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+        source: "bridge_creator_documents",
+        recorded_at: new Date().toISOString(),
+      }, {
         template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: data.rightsOwnerSharePct, distributorSharePct: data.distributorSharePct, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
+        commercialTerms: { rightsOwnerSharePct: data.rightsOwnerSharePct, distributorSharePct: data.distributorSharePct, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion },
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
