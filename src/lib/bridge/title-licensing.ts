@@ -61,7 +61,7 @@ export async function saveLoopLicense(
   ) throw new Error("Forbidden");
   if (title.submission_type !== "finished_film")
     throw new Error("The fast digital licence template is only available for finished-film submissions");
-  const documents = await tx<{ id: string; document_type: string; file_name: string }>`select d.id,d.document_type,d.file_name
+  const documents = await tx<{ id: string; document_type: string; file_name: string; evidence_type: string }>`select d.id,d.document_type,d.file_name,dl.evidence_type
     from bridge_creator_documents d
     join bridge_title_document_links dl on dl.document_id=d.id
     where dl.title_id=${data.titleId}
@@ -72,9 +72,10 @@ export async function saveLoopLicense(
         or (${title.owner_account_type}='studio' and d.owner_organization_id=${title.owner_organization_id})
       )`;
   const agreementDocument = documents.find((document) => document.id === data.agreementReference &&
-    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type));
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type) &&
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type));
   const ownershipDocument = documents.find((document) => document.id === data.ownershipReference &&
-    document.document_type === "OWNERSHIP_CHAIN_OF_TITLE");
+    document.document_type === "OWNERSHIP_CHAIN_OF_TITLE" && document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
   if (!agreementDocument || !ownershipDocument)
     throw new Error("Select a verified, title-linked executed distribution agreement and ownership document from the Creator Vault");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
