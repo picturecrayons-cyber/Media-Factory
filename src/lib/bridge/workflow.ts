@@ -194,6 +194,17 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
           order by created_at desc limit 10`
       : [];
 
+    const ownerLicenses = !actor.internalRole && title.ownerUserId === actor.userId
+      ? await sql<{
+          id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
+          revenue_share_percent: number; term_years: number; effective_at: string | Date;
+          expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+        }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
+          effective_at,expires_at,owner_accepted_at,agreement_version
+          from bridge_title_licenses where title_id=${data.titleId} and owner_user_id=${actor.userId}
+          order by created_at desc limit 10`
+      : [];
+
     const grants = canReadLegal ? await sql<{
       id: string;
       status: string;
@@ -263,7 +274,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
 
     return {
       owner: ownerProfile[0] ?? null,
-      licenses: licenses.map((row) => ({
+      licenses: (canReadLegal ? licenses : ownerLicenses).map((row) => ({
         ...row,
         effective_at: safeIsoDate(row.effective_at),
         expires_at: safeIsoDate(row.expires_at),
