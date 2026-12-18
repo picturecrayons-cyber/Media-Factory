@@ -125,10 +125,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     await tx`update bridge_rights_grants set status='REVOKED'
       where id=${data.grantId} and status='DRAFT'`;
   }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : "RIGHTS_REVIEW";
+  const next = data.stage === "QC" && data.decision === "APPROVE"
+    ? "RIGHTS_REVIEW"
+    : "PREPARING";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
   await audit(
