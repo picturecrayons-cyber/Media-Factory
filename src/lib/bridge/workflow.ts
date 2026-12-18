@@ -8,6 +8,7 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { recordAssignedQcReview } from "./qc-review";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -141,7 +142,16 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
   .validator(reviewInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
+    return (await getSql()).transaction((tx) => {
+      if (data.stage === "QC") {
+        return recordAssignedQcReview(tx, actor, {
+          titleId: data.titleId,
+          decision: data.decision === "APPROVE" ? "PASS" : "FAIL",
+          checklist: [{ checkId: "reviewer_summary", result: data.decision === "APPROVE" ? "PASS" : "FAIL", note: data.note }],
+        });
+      }
+      return reviewWorkflow(tx, actor, data);
+    });
   });
 
 function safeIsoDate(value: string | Date | null | undefined) {
