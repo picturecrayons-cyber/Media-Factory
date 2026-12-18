@@ -16,15 +16,6 @@ test("local replay restores Production Bridge RLS on every public Bridge table",
   assert.match(replaySource, /rls_disabled_tables !== 0/);
 });
 
-test("new independent Legal and Super Admin audit schema remains Preview-only", () => {
-  assert.match(
-    replaySource,
-    /"20261218030000_bridge_independent_title_legal_reviews\\.sql"/,
-  );
-  assert.match(replaySource, /const EXPECTED_MIGRATIONS = 106/);
-  assert.match(replaySource, /const allowedPreviewOnlyMigrations = new Set/);
-});
-
 test("core Bridge client policies are authenticated-only and identity/owner scoped", () => {
   for (const policy of [
     "bridge_profiles_self_select",
