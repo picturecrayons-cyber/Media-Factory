@@ -4,12 +4,11 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-type StudioSection = "titles" | "productions" | "dit" | null;
+type StudioSection = "titles" | "productions" | null;
 
 const comingSoonModules = [
   ["Schedule", "Shared production and delivery calendar."],
@@ -31,10 +30,10 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const cards: Array<{ title: string; description: string; to?: "/deliveries" | "/submit-film" | "/submit-concept" | "/account"; action?: () => void }> = [
+  const cards: Array<{ title: string; description: string; to?: "/deliveries" | "/submit-film" | "/submit-concept" | "/account" | "/dit-agent"; action?: () => void }> = [
     { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
     { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
-    { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
+    { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", to: "/dit-agent" },
     { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
     { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
     { title: "Story / Concept", description: "Submit a story or concept.", to: "/submit-concept" as const },
@@ -71,7 +70,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
                 <h3 className="font-semibold">Production activity</h3>
                 <p className="mt-1 text-sm text-muted">Existing production-linked work is available through DIT ingest sessions. Each record remains scoped to the authenticated Studio organization.</p>
                 <p className="mt-3 text-xs text-muted">Project milestones, call sheets and production scheduling are not yet connected. No milestone status is inferred from DIT or title status.</p>
-                <button type="button" onClick={() => setSection("dit")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:border-accent">Open production ingest and verification</button>
+                <button type="button" onClick={() => window.location.assign("/dit-agent")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:border-accent">Open production ingest and verification</button>
               </div>
               <div>
                 <h3 className="font-semibold">Other studio modules</h3>
@@ -90,7 +89,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             </div>
           ) : null}
 
-          {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
         </section>
       ) : null}
     </div>
