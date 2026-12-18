@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { webcrypto } from "node:crypto";
 import { TextEncoder } from "node:util";
+import { Buffer } from "node:buffer";
 import { z } from "zod";
 
 const AGREEMENT_ID = "agreement-doc-001";
@@ -167,10 +168,15 @@ function fixture() {
     compilerOptions: { module: ModuleKind.CommonJS },
   }).outputText;
   const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+  const testCrypto = {
+    subtle: {
+      digest: (algorithm: AlgorithmIdentifier, data: BufferSource) =>
+        webcrypto.subtle.digest(algorithm, Buffer.from(data as Uint8Array)),
+    },
+  };
   runInNewContext(output, {
     exports,
-    crypto: webcrypto,
-    globalThis: { crypto: webcrypto },
+    crypto: testCrypto,
     TextEncoder,
     Date,
     require: (name: string) => {
