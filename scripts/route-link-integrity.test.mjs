@@ -22,7 +22,7 @@ function normalize(path) {
 
 test("static internal route destinations resolve to generated TanStack routes", () => {
   const registered = new Set(
-    [...routeTree.matchAll(/\bid:\s*[\'"]([^\'"]+)[\'"]/g)].map((match) => normalize(match[1])),
+    [...routeTree.matchAll(/fullPath:\s*['"]([^'"]+)['"]/g)].map((match) => normalize(match[1])),
   );
   assert.ok(registered.has("/"), "generated route tree must contain the root route");
 
