@@ -1,3 +1,4 @@
+import { useRef, useState } from "react";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BrandMark } from "@/components/bridge/shell";
@@ -5,26 +6,9 @@ import { Button } from "@/components/ui/button";
 import { SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession } from "@/lib/bridge/session";
+import { listPublicMarketListings, type PublicMarketListing } from "@/lib/bridge/public-market";
 
 export const Route = createFileRoute("/")({ component: Home });
-
-const WORKFLOW_STEPS = [
-  { step: "01", title: "Submit", description: "Register a film or series and identify its owner, language and intended use." },
-  { step: "02", title: "Prepare", description: "Organise masters, audio, artwork, subtitles and delivery assets." },
-  { step: "03", title: "Verify", description: "Complete technical QC and separate rights and legal reviews." },
-  { step: "04", title: "License", description: "Define the buyer, platform, territory, language, term and commercial model." },
-  { step: "05", title: "Deliver", description: "Authorise a scoped package for an approved buyer or destination." },
-  { step: "06", title: "Reconcile", description: "Track approved service revenue and licensing settlement records." },
-];
-
-const SERVICES = [
-  { title: "Film & Media Ingest", description: "Assisted or self-service intake of film masters and supporting assets, with private, versioned file handling." },
-  { title: "Master & Artwork Preparation", description: "Organise picture, audio, trailer, poster, metadata and other delivery-ready materials." },
-  { title: "Technical Quality Control", description: "Review video, audio, subtitles and technical delivery requirements before release." },
-  { title: "Subtitles & Dubbing", description: "Request language localisation, subtitle preparation and dubbing coordination, subject to confirmed service availability." },
-  { title: "Platform Packaging & Delivery", description: "Prepare and authorise buyer-specific packages for eligible OTT, broadcaster and other media destinations." },
-  { title: "Media Storage & Transfer", description: "Manage master, proxy, artwork, subtitle, recovery and archive storage options." },
-];
 
 function Home() {
   const { user, isPending } = useCurrentUserState();
@@ -44,101 +28,171 @@ function Home() {
   }
 
   return (
-    <div className="min-h-screen bg-white text-fg antialiased selection:bg-accent/20 selection:text-fg">
-      <header className="sticky top-0 z-50 border-b border-line bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6 lg:px-8">
-          <Link to="/" aria-label="Crayons Bridge home"><BrandMark /></Link>
-          <nav aria-label="Main navigation" className="hidden items-center gap-5 text-xs font-semibold text-muted md:flex">
-            <Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link>
-            <Link to="/for-studios" className="hover:text-fg">Studios</Link>
-            <Link to="/for-buyers" className="hover:text-fg">Buyers</Link>
-            <Link to="/film-licensing" className="hover:text-fg">Licensing</Link>
-            <Link to="/media-storage" className="hover:text-fg">Storage</Link>
-            <a href="#services" className="hover:text-fg">Services</a>
+    <div className="min-h-screen bg-[#080d18] text-white antialiased selection:bg-cyan-300/30">
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#080d18]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-6 lg:px-8">
+          <Link to="/" aria-label="Crayons Bridge home"><BrandMark className="text-white" /></Link>
+          <nav aria-label="Main navigation" className="hidden items-center gap-6 text-xs font-semibold text-slate-300 lg:flex">
+            <a href="#market" className="hover:text-white">Film Market</a>
+            <a href="#workspaces" className="hover:text-white">Workspaces</a>
+            <a href="#services" className="hover:text-white">Services</a>
+            <Link to="/film-licensing" className="hover:text-white">Licensing</Link>
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
+          <div className="flex items-center gap-3">
             <SignedOut>
-              <Link to="/login" className="px-2 text-xs font-semibold text-muted hover:text-fg">Sign in</Link>
-              <Link to="/signup"><Button size="sm" className="rounded-full px-4 py-1.5 text-xs font-semibold">Create account</Button></Link>
+              <Link to="/login" className="text-xs font-semibold text-slate-300 hover:text-white">Sign in</Link>
+              <Link to="/signup"><Button size="sm" className="rounded-full bg-cyan-300 px-4 text-xs font-bold text-slate-950 hover:bg-cyan-200">Join Bridge</Button></Link>
             </SignedOut>
           </div>
         </div>
       </header>
 
       <main>
-        <section className="bridge-home-hero border-b border-line bg-white">
-          <div className="mx-auto max-w-7xl px-5 py-16 text-center sm:px-6 sm:py-20 lg:py-24">
-            <div className="mx-auto max-w-5xl">
-              <div className="mx-auto flex justify-center"><BrandMark className="text-3xl sm:text-4xl lg:text-5xl" /></div>
-              <p className="mt-8 text-xs font-semibold uppercase tracking-[0.2em] text-accent">Film Rights · Licensing · Media Services</p>
-              <h1 className="bridge-hero-copy mx-auto mt-4 max-w-4xl font-display text-[2.45rem] font-semibold leading-[1.02] tracking-[-0.04em] text-fg sm:text-5xl lg:text-[3.9rem]">Your film. Prepared for the right audience.</h1>
-              <p className="bridge-hero-subcopy mx-auto mt-5 max-w-3xl text-base leading-7 text-muted sm:text-lg">Crayons Bridge helps film owners and studios prepare content, organise rights, manage licensing discussions and securely deliver approved media to buyers and destinations.</p>
-              <div className="bridge-hero-actions mt-8 flex flex-wrap items-center justify-center gap-3">
-                <Link to="/signup" search={{ role: "creator" }}><Button className="h-11 rounded-full px-6 text-sm font-semibold">Submit a Film</Button></Link>
-                <Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="h-11 rounded-full px-6 text-sm font-semibold">Buyer Access</Button></Link>
-                <a href="#services" className="px-3 py-3 text-sm font-semibold text-muted hover:text-fg">Explore Media Services ↓</a>
+        <section className="relative isolate overflow-hidden border-b border-white/10">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_75%_0%,rgba(14,165,233,0.20),transparent_42%),radial-gradient(ellipse_at_10%_70%,rgba(99,102,241,0.13),transparent_40%)]" />
+          <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_.95fr] lg:items-center lg:gap-14 lg:py-24">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full border border-cyan-300/25 bg-cyan-300/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-cyan-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" /> Film rights · Licensing · Delivery
               </div>
-              <p className="mt-5 text-xs text-muted">Platform access and service fulfilment are subject to eligibility, review, availability and applicable agreements.</p>
+              <h1 className="mt-6 max-w-2xl font-display text-4xl font-semibold leading-[1.03] tracking-[-0.045em] sm:text-5xl lg:text-[4.4rem]">
+                The film market, <span className="text-cyan-200">organised.</span>
+              </h1>
+              <p className="mt-6 max-w-xl text-base leading-7 text-slate-300 sm:text-lg">
+                Discover authorised film listings, manage rights conversations and prepare media for the right destination — in one secure workspace.
+              </p>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <Link to="/signup" search={{ role: "creator" }}><Button className="h-11 rounded-full bg-cyan-300 px-6 font-bold text-slate-950 hover:bg-cyan-200">List your film</Button></Link>
+                <Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="h-11 rounded-full rounded-full border-white/20 bg-white/5 px-6 text-white hover:bg-white/10">Buyer access</Button></Link>
+              </div>
+              <p className="mt-5 text-xs text-slate-500">Every public listing must clear Bridge rights, legal, QC and publication controls. A listing is not a licence or a revenue guarantee.</p>
+            </div>
+            <MarketListings />
+          </div>
+        </section>
+
+        <section id="market" className="border-b border-white/10 bg-[#0b1220] py-14 sm:py-16">
+          <div className="mx-auto max-w-7xl px-5 sm:px-6">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-cyan-200">Bridge film exchange</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Live title listings</h2><p className="mt-2 text-sm text-slate-400">A live board of titles cleared for public discovery.</p></div>
+              <Link to="/signup" search={{ role: "buyer" }} className="text-sm font-semibold text-cyan-200 hover:text-white">Buyer access →</Link>
+            </div>
+            <MarketBoard />
+          </div>
+        </section>
+
+        <section id="workspaces" className="border-b border-white/10 bg-[#080d18] py-14 sm:py-16">
+          <div className="mx-auto max-w-7xl px-5 sm:px-6">
+            <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-cyan-200">One platform, clear roles</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your workspace starts here.</h2></div>
+            <div className="mt-8 grid gap-3 md:grid-cols-3">
+              <WorkspaceCard eyebrow="For filmmakers & rights owners" title="Creator" description="Submit films, provide ownership evidence and follow QC and rights reviews." href="/signup" role="creator" />
+              <WorkspaceCard eyebrow="For production houses" title="Studio" description="Manage your catalogue, team, production submissions and media workflows." href="/signup" role="studio" />
+              <WorkspaceCard eyebrow="For OTT & acquisition teams" title="Buyer" description="Review eligible listings and progress title-specific licensing and delivery." href="/signup" role="buyer" />
             </div>
           </div>
         </section>
 
-        <section id="platform" className="border-b border-line bg-surface py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <div className="max-w-3xl"><p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">One platform, distinct workspaces</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">What can you do with Crayons Bridge?</h2><p className="mt-3 text-sm leading-7 text-muted">Choose the workspace that matches your role. Each workspace supports a different part of the film business.</p></div>
-            <div className="mt-9 grid gap-4 lg:grid-cols-3">
-              <article className="flex flex-col rounded-2xl border border-line bg-white p-6"><p className="text-xs font-semibold uppercase tracking-wide text-accent">For filmmakers & rights owners</p><h3 className="mt-3 font-display text-2xl font-semibold">Creator Workspace</h3><p className="mt-3 flex-1 text-sm leading-6 text-muted">Submit films, manage title information and media assets, provide ownership evidence, and follow QC and rights-review progress.</p><Link to="/signup" search={{ role: "creator" }} className="mt-6 text-sm font-semibold text-accent hover:underline">Start as Creator →</Link></article>
-              <article className="flex flex-col rounded-2xl border border-line bg-white p-6"><p className="text-xs font-semibold uppercase tracking-wide text-accent">For production houses</p><h3 className="mt-3 font-display text-2xl font-semibold">Studio Workspace</h3><p className="mt-3 flex-1 text-sm leading-6 text-muted">Manage a studio catalogue, coordinate teams and production submissions, and organise title, asset and rights workflows.</p><Link to="/signup" search={{ role: "studio" }} className="mt-6 text-sm font-semibold text-accent hover:underline">Create Studio Workspace →</Link></article>
-              <article className="flex flex-col rounded-2xl border border-line bg-white p-6"><p className="text-xs font-semibold uppercase tracking-wide text-accent">For OTT & content acquisition teams</p><h3 className="mt-3 font-display text-2xl font-semibold">Buyer Workspace</h3><p className="mt-3 flex-1 text-sm leading-6 text-muted">Request buyer access, review eligible title listings and progress title-specific licensing and delivery workflows.</p><Link to="/signup" search={{ role: "buyer" }} className="mt-6 text-sm font-semibold text-accent hover:underline">Request Buyer Access →</Link></article>
+        <section id="services" className="border-b border-white/10 bg-[#0b1220] py-14 sm:py-16">
+          <div className="mx-auto max-w-7xl px-5 sm:px-6">
+            <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-cyan-200">Media services</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">From master to delivery.</h2><p className="mt-2 text-sm leading-6 text-slate-400">Request only what your project needs. Scope, availability, turnaround and pricing are confirmed individually.</p></div>
+            <div className="mt-8 grid gap-3 md:grid-cols-3">
+              <ServiceCard number="01" title="Ingest & storage" description="Secure intake, verified copies, proxies and archive options." />
+              <ServiceCard number="02" title="QC & preparation" description="Technical review, artwork, subtitles and delivery packaging." />
+              <ServiceCard number="03" title="Licensing & delivery" description="Rights-scoped buyer discussions and authorised media handover." />
             </div>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5"><p className="text-sm text-slate-300">Need help preparing a film or delivery package?</p><Link to="/contact" className="text-sm font-semibold text-cyan-200 hover:text-white">Talk to our team →</Link></div>
           </div>
-        </section>
-
-        <section id="services" className="border-b border-line bg-white py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Media services</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Practical services for film and media delivery.</h2><p className="mt-3 max-w-3xl text-sm leading-7 text-muted">Understand the work involved before requesting a service. Scope, availability, turnaround and pricing are confirmed individually; catalogue presence alone is not a fulfilment commitment.</p>
-            <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {SERVICES.map((service, index) => <article key={service.title} className="rounded-2xl border border-line bg-surface p-6"><span className="font-mono text-xs text-accent">0{index + 1}</span><h3 className="mt-3 font-display text-xl font-semibold">{service.title}</h3><p className="mt-2 text-sm leading-6 text-muted">{service.description}</p></article>)}
-            </div>
-            <div className="mt-7 rounded-2xl border border-line bg-surface p-6 sm:flex sm:items-center sm:justify-between"><div><h3 className="font-semibold">Need help preparing a film or its delivery assets?</h3><p className="mt-1 text-sm text-muted">Tell us the title, required work and target delivery destination.</p></div><Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline sm:mt-0">Enquire about Media Services →</Link></div>
-          </div>
-        </section>
-
-        <section id="licensing" className="border-b border-line bg-surface py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Film rights & licensing</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">A film licence is more than a platform name.</h2><p className="mt-3 max-w-3xl text-sm leading-7 text-muted">Bridge organises title-specific licensing discussions around the exact rights being offered or requested. A deal is not confirmed until the required evidence, approvals and written agreement are complete.</p>
-            <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                ["Content", "Feature films, series and other eligible screen content."],
-                ["Platform & media", "SVOD, TVOD, AVOD, FAST, broadcast, theatrical and other agreed uses."],
-                ["Rights scope", "Territory, language, exclusivity, licence window and permitted uses."],
-                ["Commercial terms", "Fixed fee, minimum guarantee or revenue share, as agreed."],
-              ].map(([title, description]) => <article key={title} className="rounded-xl border border-line bg-white p-5"><h3 className="font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-muted">{description}</p></article>)}
-            </div>
-            <div className="mt-7 rounded-2xl border border-line bg-white p-6 sm:flex sm:items-center sm:justify-between"><div><h3 className="font-semibold">Have a film to license, or looking to acquire content?</h3><p className="mt-1 text-sm text-muted">Start a title-specific licensing enquiry. No platform acceptance or revenue is guaranteed.</p></div><Link to="/contact" className="mt-4 inline-flex text-sm font-semibold text-accent hover:underline sm:mt-0">Discuss a Licensing Deal →</Link></div>
-          </div>
-        </section>
-
-        <section id="destinations" className="border-b border-line bg-white py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Distribution & streaming destinations</p><h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Deliver to an authorised destination.</h2><p className="mt-3 max-w-3xl text-sm leading-7 text-muted">Crayons Bridge manages title-specific rights and delivery authorisation. Crayons Loop is the owned consumer streaming destination. External platform review, acceptance and commercial arrangements remain subject to each platform and the relevant agreements.</p>
-            <div className="mt-7 grid gap-4 md:grid-cols-2">
-              <article className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-5"><img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 w-28 object-contain" loading="lazy"/><div><h3 className="font-semibold">Crayons Loop</h3><p className="mt-1 text-sm text-muted">Owned consumer streaming destination.</p><a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-sm font-semibold text-accent underline">Visit Loop ↗</a></div></article>
-              <article className="flex items-center gap-4 rounded-2xl border border-line bg-surface p-5"><div className="grid h-14 w-28 shrink-0 place-items-center rounded-xl border border-line bg-white text-center text-xs font-bold">BOOKMYSHOW</div><div><h3 className="font-semibold">BookMyShow</h3><p className="mt-1 text-sm text-muted">External destination reference; no acceptance is implied.</p><a href="https://in.bookmyshow.com/" target="_blank" rel="noreferrer" className="mt-2 inline-flex text-sm font-semibold text-accent underline">Visit BookMyShow ↗</a></div></article>
-            </div>
-          </div>
-        </section>
-
-        <section id="how-it-works" className="border-b border-line bg-surface py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6"><h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">From film submission to authorised delivery.</h2><div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{WORKFLOW_STEPS.map((step) => <article key={step.step} className="rounded-xl border border-line bg-white p-5"><span className="font-mono text-xs font-bold text-accent">{step.step}</span><h3 className="mt-3 font-display text-lg font-semibold">{step.title}</h3><p className="mt-2 text-sm leading-6 text-muted">{step.description}</p></article>)}</div></div>
-        </section>
-
-        <section id="audiences" className="border-b border-line bg-white py-14 sm:py-18">
-          <div className="mx-auto max-w-7xl px-4 text-center sm:px-6"><h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Start with what you need.</h2><p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-muted">Whether you own a film, manage a studio catalogue or acquire content, choose the relevant route into Bridge.</p><div className="mt-7 flex flex-wrap justify-center gap-3"><Link to="/signup" search={{ role: "creator" }}><Button className="rounded-full px-6">Film Owner / Creator</Button></Link><Link to="/signup" search={{ role: "studio" }}><Button variant="outline" className="rounded-full px-6">Production Studio</Button></Link><Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="rounded-full px-6">Content Buyer</Button></Link><Link to="/contact"><Button variant="outline" className="rounded-full px-6">Business Enquiry</Button></Link><Link to="/contact"><Button variant="outline" className="rounded-full px-6">Request Investor Access</Button></Link></div></div>
         </section>
       </main>
 
-      <footer className="bg-surface px-4 py-10 text-xs text-muted sm:px-6"><div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row"><div><span className="font-semibold text-fg">Crayons Bridge</span><span className="mx-2 text-muted/40">·</span><span>© 2026 StreamVista OPC Pvt Ltd.</span></div><nav aria-label="Footer links" className="flex flex-wrap items-center gap-5"><Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link><Link to="/for-studios" className="hover:text-fg">Studios</Link><Link to="/for-buyers" className="hover:text-fg">Buyers</Link><Link to="/film-licensing" className="hover:text-fg">Licensing</Link><Link to="/media-storage" className="hover:text-fg">Storage</Link><Link to="/privacy" className="hover:text-fg">Privacy</Link><Link to="/terms" className="hover:text-fg">Terms</Link><Link to="/contact" className="hover:text-fg">Contact</Link></nav></div></footer>
+      <footer className="bg-[#060a12] px-5 py-8 text-xs text-slate-500 sm:px-6"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><span className="font-semibold text-white">Crayons Bridge</span><span className="mx-2 text-slate-700">·</span>© 2026 StreamVista OPC Pvt Ltd.</div><nav aria-label="Footer links" className="flex flex-wrap gap-5"><Link to="/for-film-owners" className="hover:text-white">Film Owners</Link><Link to="/for-studios" className="hover:text-white">Studios</Link><Link to="/for-buyers" className="hover:text-white">Buyers</Link><Link to="/film-licensing" className="hover:text-white">Licensing</Link><Link to="/media-storage" className="hover:text-white">Storage</Link><Link to="/privacy" className="hover:text-white">Privacy</Link><Link to="/terms" className="hover:text-white">Terms</Link><Link to="/contact" className="hover:text-white">Contact</Link></nav></div></footer>
     </div>
   );
+}
+
+function MarketListings() {
+  const market = useQuery({
+    queryKey: ["bridge-public-market"],
+    queryFn: () => listPublicMarketListings(),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const featured = (market.data?.listings ?? []).filter((listing) => listing.featured).slice(0, 4);
+  return (
+    <div className="relative">
+      <div className="mb-3 flex items-center justify-between text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400"><span>Market spotlight</span><span className="flex items-center gap-2 text-emerald-300"><span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> Live feed</span></div>
+      {featured.length ? (
+        <div className="grid grid-cols-4 gap-2 sm:gap-3">
+          {featured.map((listing, index) => <div key={listing.id} className={index === 1 ? "translate-y-5" : ""}><PosterTile listing={listing} compact /></div>)}
+        </div>
+      ) : (
+        <div className="grid grid-cols-[minmax(120px,0.7fr)_1.3fr] items-center gap-5 rounded-3xl border border-white/10 bg-white/[0.04] p-4 sm:p-6">
+          <div className="relative aspect-[2/3] overflow-hidden rounded-xl border border-cyan-200/20 bg-[radial-gradient(ellipse_at_50%_25%,rgba(34,211,238,.3),transparent_48%),linear-gradient(145deg,#1e293b,#080d18_70%)] p-4">
+            <div className="flex h-full flex-col justify-between border border-white/15 p-3"><span className="text-[9px] font-bold tracking-[0.2em] text-cyan-100">CRAYONS BRIDGE</span><span className="font-display text-xl font-semibold leading-tight">YOUR FILM<br/>NEXT IN<br/>THE MARKET</span><span className="text-[9px] uppercase tracking-widest text-slate-400">Rights-ready listings</span></div>
+          </div>
+          <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-200">The market is curated</p><h2 className="mt-2 font-display text-2xl font-semibold leading-tight sm:text-3xl">{market.isPending ? "Loading live listings…" : market.isError ? "Market feed temporarily unavailable" : "No public titles listed yet."}</h2><p className="mt-3 text-sm leading-6 text-slate-400">{market.isError ? "Please check again shortly." : "Titles appear here only after rights, owner acceptance, legal, QC and destination publication checks are complete."}</p><Link to="/signup" search={{ role: "creator" }} className="mt-4 inline-flex text-sm font-semibold text-cyan-200 hover:text-white">Prepare a film for listing →</Link></div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MarketBoard() {
+  const market = useQuery({
+    queryKey: ["bridge-public-market"],
+    queryFn: () => listPublicMarketListings(),
+    staleTime: 60_000,
+    refetchInterval: 60_000,
+    retry: 1,
+  });
+  const track = useRef<HTMLDivElement>(null);
+  const [filter, setFilter] = useState<"all" | "film" | "series">("all");
+  const listings = (market.data?.listings ?? []).filter((listing) => {
+    if (filter === "all") return true;
+    return filter === "series" ? /series|season|episode/i.test(listing.contentType) : !/series|season|episode/i.test(listing.contentType);
+  });
+  return (
+    <div className="mt-7">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] p-1">
+          {(["all", "film", "series"] as const).map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize ${filter === value ? "bg-cyan-300 text-slate-950" : "text-slate-400 hover:text-white"}`}>{value === "all" ? "All titles" : value}</button>)}
+        </div>
+        <div className="flex items-center gap-4 text-[10px] font-semibold uppercase tracking-wider text-slate-500"><span>{market.data?.listings.length ?? "—"} live listings</span><span>Updated automatically</span><div className="flex gap-1"><button type="button" aria-label="Scroll listings left" onClick={() => track.current?.scrollBy({ left: -360, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-white/15 text-white hover:bg-white/10">←</button><button type="button" aria-label="Scroll listings right" onClick={() => track.current?.scrollBy({ left: 360, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-white/15 text-white hover:bg-white/10">→</button></div></div>
+      </div>
+      {market.isPending ? <p className="py-10 text-sm text-slate-400">Loading verified listings…</p> : market.isError ? <p role="status" className="rounded-xl border border-white/10 p-6 text-sm text-slate-400">The live catalogue is temporarily unavailable. Please try again shortly.</p> : listings.length ? (
+        <div ref={track} className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 [scrollbar-width:thin] [scrollbar-color:rgba(148,163,184,.4)_transparent]">
+          {listings.map((listing, index) => <div key={listing.id} className="w-[190px] shrink-0 snap-start sm:w-[220px]"><PosterTile listing={listing} index={index} /></div>)}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.025] px-6 py-12 text-center"><p className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-200">No live inventory</p><h3 className="mt-3 font-display text-2xl font-semibold">The next listing starts with a cleared title.</h3><p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-400">This board never displays drafts or titles awaiting rights, legal or QC approval.</p><Link to="/signup" search={{ role: "creator" }} className="mt-5 inline-flex text-sm font-semibold text-cyan-200 hover:text-white">Submit a film →</Link></div>
+      )}
+    </div>
+  );
+}
+
+function PosterTile({ listing, index = 0, compact = false }: { listing: PublicMarketListing; index?: number; compact?: boolean }) {
+  return (
+    <article className="group overflow-hidden rounded-xl border border-white/10 bg-[#111b2c] transition hover:-translate-y-1 hover:border-cyan-200/50">
+      <div className="relative aspect-[2/3] overflow-hidden bg-slate-800">
+        {listing.posterAvailable ? <img src={`/api/public/market-poster?id=${encodeURIComponent(listing.id)}`} alt={`${listing.title} poster`} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]" /> : <div className="grid h-full place-items-center bg-[radial-gradient(ellipse_at_50%_20%,rgba(34,211,238,.2),transparent_50%),linear-gradient(145deg,#263449,#0b1220)] p-5 text-center"><span className="font-display text-xl font-semibold">{listing.title}</span></div>}
+        <div className="absolute left-2 top-2 rounded bg-black/65 px-2 py-1 text-[9px] font-bold tracking-widest text-emerald-200">LIVE</div>
+        {listing.featured ? <div className="absolute right-2 top-2 rounded bg-cyan-300 px-2 py-1 text-[9px] font-bold tracking-widest text-slate-950">FEATURED</div> : null}
+      </div>
+      <div className={compact ? "p-2.5" : "p-3.5"}>
+        <div className="flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-wider text-cyan-200"><span>{listing.contentType || "Film"}</span><span>#{String(index + 1).padStart(3, "0")}</span></div>
+        <h3 className={compact ? "mt-1 line-clamp-1 text-xs font-semibold text-white" : "mt-2 line-clamp-2 min-h-10 text-sm font-semibold text-white"}>{listing.title}</h3>
+        <p className="mt-1 text-[10px] text-slate-400">{[listing.language, listing.year].filter(Boolean).join(" · ") || "Title listing"}</p>
+        {!compact ? <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-3"><span className="text-[9px] font-semibold uppercase tracking-wider text-slate-500">Rights cleared</span><a href={`/contact?title=${encodeURIComponent(listing.title)}`} className="text-[10px] font-bold text-cyan-200 hover:text-white">Enquire ↗</a></div> : null}
+      </div>
+    </article>
+  );
+}
+
+function WorkspaceCard({ eyebrow, title, description, href, role }: { eyebrow: string; title: string; description: string; href: "/signup"; role: "creator" | "studio" | "buyer" }) {
+  return <article className="rounded-2xl border border-white/10 bg-white/[0.035] p-6 transition hover:border-cyan-200/35"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-cyan-200">{eyebrow}</p><h3 className="mt-3 font-display text-2xl font-semibold">{title}</h3><p className="mt-2 min-h-12 text-sm leading-6 text-slate-400">{description}</p><Link to={href} search={{ role }} className="mt-5 inline-flex text-sm font-semibold text-cyan-200 hover:text-white">Open {title} workspace →</Link></article>;
+}
+
+function ServiceCard({ number, title, description }: { number: string; title: string; description: string }) {
+  return <article className="rounded-2xl border border-white/10 bg-white/[0.035] p-5"><span className="font-mono text-xs text-cyan-200">{number}</span><h3 className="mt-3 font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-400">{description}</p></article>;
 }
