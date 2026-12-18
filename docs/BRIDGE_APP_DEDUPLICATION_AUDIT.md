@@ -41,6 +41,15 @@ No Production data, roles, permissions, title records, rights, QC, legal, paymen
 4. Review migrations and database objects for genuinely redundant schema only after checking dependencies, RLS, triggers, RPCs, and production data.
 5. Run route, type, lint, unit, migration replay, and authenticated role-isolation tests on the exact PR commit.
 
+## Production database inventory (read-only)
+
+- Supabase Production inventory returned 167 tables across system and application schemas: 114 in `public`, 10 in `legacy_import`, plus Supabase-managed `auth`, `storage`, `realtime`, `vault`, `private`, and migration schemas.
+- No duplicate table names were returned across the inspected schemas.
+- Production has 111 recorded migrations; no duplicate migration names were found.
+- Read-only catalog checks found zero exact duplicate index definitions and zero duplicate routine signatures.
+- The `legacy_import` schema is separate and contains preserved legacy tables. It is not safe to delete merely because its data model resembles current Bridge tables.
+- Supabase advisors also reported 40 RLS-enabled tables with no policies (INFO), 49 foreign keys without covering indexes, 65 unused indexes, one legacy table without a primary key, and a warning that leaked-password protection is disabled. These are separate security/performance review items, not proof of duplicate objects. No changes were made to them.
+
 ## Safety rule
 
 Do not delete compatibility routes, database objects, permissions, or workflows solely because their names or screens look similar. No Production cleanup or data mutation is included in this PR.
