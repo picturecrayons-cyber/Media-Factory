@@ -88,16 +88,17 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const allowedPreviewMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  "20261218191804_bridge_qc_reviewer_assignment_role_20261219.sql",
+]);
+const unexpectedPreviewMigrations = previewOnlyNames.filter(
+  (name) => !allowedPreviewMigrations.has(name),
+);
+if (unexpectedPreviewMigrations.length) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      unexpectedPreviewMigrations.join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
@@ -462,6 +463,43 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Replay the QC-role migration after the historical Production ledger.
+  // It is Preview/Testing-only and is intentionally excluded from the
+  // reconciled Production manifest. Validate its actual DDL in this disposable
+  // local stack so the new migration is covered by CI without touching hosted DBs.
+  const qcRoleMigration =
+    "20261218191804_bridge_qc_reviewer_assignment_role_20261219.sql";
+  if (previewOnlyNames.includes(qcRoleMigration)) {
+    const qcSql = await readFile(join(MIGRATIONS_DIR, qcRoleMigration), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(qcSql);
+      const constraint = await client.query(`
+        select pg_get_constraintdef(oid) as definition
+        from pg_constraint
+        where conrelid = 'public.bridge_title_operational_assignments'::regclass
+          and conname = 'bridge_title_operational_assignments_assignment_role_check'
+      `);
+      const definition = constraint.rows[0]?.definition || "";
+      if (
+        !definition.includes("QC_REVIEWER") ||
+        !definition.includes("TITLE_READER") ||
+        !definition.includes("TITLE_METADATA_EDITOR")
+      ) {
+        throw new Error(
+          "QC reviewer assignment constraint verification failed: " + definition,
+        );
+      }
+      await client.query("COMMIT");
+      console.log("[migration-replay] PASS: Preview-only QC reviewer assignment migration applied and verified locally");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error(
+        `Preview-only migration failed: ${qcRoleMigration}: ${error?.message || error}`,
+      );
+    }
   }
 
   // These objects are created by the recovered Production migration ledger.
