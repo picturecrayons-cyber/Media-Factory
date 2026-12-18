@@ -29,8 +29,11 @@ test("static internal route destinations resolve to generated TanStack routes", 
   const failures = [];
   for (const file of walk(sourceRoot)) {
     const source = readFileSync(file, "utf8");
-    for (const match of source.matchAll(/\b(?:to|href)\s*=\s*[\'"](\/[^\'"]*)[\'"]/g)) {
-      const destination = normalize(match[1]);
+    for (const match of source.matchAll(/\b(to|href)\s*=\s*[\'"](\/[^\'"]*)[\'"]/g)) {
+      const attribute = match[1];
+      const destination = normalize(match[2]);
+      const finalSegment = destination.split("/").pop() ?? "";
+      if (attribute === "href" && finalSegment.includes(".")) continue;
       if (!registered.has(destination)) failures.push(relative(root, file) + " -> " + destination);
     }
   }
