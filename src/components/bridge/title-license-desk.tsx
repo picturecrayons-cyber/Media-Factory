@@ -6,6 +6,7 @@ import {
   listOwnTitleNotifications,
   markOwnTitleNotificationRead,
 } from "@/lib/bridge/title-licensing";
+import { getOwnLoopPublishReadiness, requestLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
@@ -35,6 +36,19 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
       ]);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Acceptance failed"),
+  });
+  const readiness = useQuery({
+    queryKey: ["bridge-owner-loop-readiness", titleId, actor.userId],
+    queryFn: () => getOwnLoopPublishReadiness({ data: { titleId } }),
+    enabled,
+  });
+  const requestPublish = useMutation({
+    mutationFn: () => requestLoopPublication({ data: { titleId } }),
+    onSuccess: async () => {
+      setError("");
+      await qc.invalidateQueries({ queryKey: ["bridge-owner-loop-readiness", titleId, actor.userId] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Publish request failed"),
   });
   const markRead = useMutation({
     mutationFn: (notificationId: string) => markOwnTitleNotificationRead({ data: { notificationId } }),
@@ -92,6 +106,50 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
           </article>
         ))}
         {!inbox.isPending && !(inbox.data?.notifications.some((item) => item.source_id === titleId)) ? <p className="text-sm text-muted">No updates yet.</p> : null}
+      </div>
+      <div className="space-y-3 border-t border-line pt-3">
+        <h3 className="text-sm font-semibold">Publish to Loop</h3>
+        {readiness.isPending ? <p className="text-sm text-muted">Loading publish readiness…</p> : null}
+        {readiness.isError ? <p role="alert" className="text-sm">Publish readiness is unavailable.</p> : null}
+        {readiness.data ? (
+          <>
+            <ul className="space-y-1 text-sm">
+              {readiness.data.checklist.map((item) => (
+                <li key={item.key} className="flex items-start gap-2">
+                  <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
+                  <span className={item.done ? "text-muted" : ""}>
+                    {item.label}
+                    {!item.done ? <span className="text-xs text-muted"> — {item.actor === "owner" ? "your action" : "Bridge action"}</span> : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {readiness.data.published ? (
+              <p className="text-sm font-semibold text-emerald-500">Published on Loop. <a className="underline" href={"https://crayonsloop.in/title/" + readiness.data.slug} target="_blank" rel="noreferrer">View on Loop</a></p>
+            ) : readiness.data.requestStatus === "PENDING" ? (
+              <p className="text-sm font-semibold">Publish requested — waiting for Bridge Super Admin approval. You will be notified here.</p>
+            ) : (
+              <>
+                {readiness.data.requestStatus === "REJECTED" && readiness.data.rejectionReason ? (
+                  <p role="alert" className="text-sm">Bridge asked for changes: {readiness.data.rejectionReason}</p>
+                ) : null}
+                <button
+                  type="button"
+                  disabled={requestPublish.isPending}
+                  onClick={() => requestPublish.mutate()}
+                  className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                >
+                  {requestPublish.isPending ? "Sending request…" : "Request publish to Loop"}
+                </button>
+                <p className="text-xs text-muted">
+                  {readiness.data.allReady
+                    ? "All gates look ready. Bridge Super Admin gives the final publish approval."
+                    : "You can request now; Bridge will publish only after every gate above passes. Requesting never bypasses rights, QC or legal review."}
+                </p>
+              </>
+            )}
+          </>
+        ) : null}
       </div>
       <p className="text-xs text-muted">Owner acceptance never publishes a title. QC, evidence review, Bridge approval and destination readiness remain mandatory.</p>
     </section>

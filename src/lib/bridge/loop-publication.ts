@@ -917,3 +917,198 @@ export const getLoopPublication = createServerFn({ method: "GET" })
       },
     };
   });
+
+// ---------------------------------------------------------------------------
+// Cinema owner publish-to-Loop handling.
+// Owners (independent_creator / studio) never hold "loop.publish": they see a
+// readiness checklist for their own film and may *request* publication.
+// Requests are recorded in bridge_audit_logs (no schema change) and surface in
+// Super Admin, where only a loop.publish holder can approve by publishing
+// through authorizeLoopPublication above, or reject with a reason. No rights,
+// QC or legal gate is bypassed anywhere in this flow.
+// ---------------------------------------------------------------------------
+
+async function requireOwnTitle(sql: Sql, actor: { userId: string; accountType: string; internalRole: string | null }, titleId: string) {
+  if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
+    throw new Error("Forbidden");
+  const [title] = await sql<{ id: string; owner_user_id: string; name: string; slug: string; status: string }>`
+    select id, owner_user_id, name, slug, status from bridge_titles where id = ${titleId} limit 1`;
+  if (!title || title.owner_user_id !== actor.userId) throw new Error("Not found");
+  return title;
+}
+
+export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const title = await requireOwnTitle(sql, actor, data.titleId);
+    const [row] = await sql<{
+      master_key: string | null; poster_key: string | null; synopsis: string;
+      language: string; runtime_minutes: number | null;
+      license_status: string | null; valid_grant: boolean; qc_approved: boolean;
+      legal_approved: boolean; ott_preparation_status: string | null;
+      packaging_status: string | null; curation_status: string | null;
+      delivery_status: string | null; published: boolean | null;
+      request_action: string | null; request_at: string | Date | null;
+      request_metadata: string | null;
+    }>`
+      select b.master_key, b.poster_key, b.synopsis, b.language, b.runtime_minutes,
+        (select l.status from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+          order by l.created_at desc limit 1) as license_status,
+        exists(select 1 from bridge_rights_grants g
+          where g.title_id = b.id and g.status = 'VALID') as valid_grant,
+        exists(select 1 from bridge_qc_cases q
+          where q.title_id = b.id and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = b.master_key
+            and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_approved,
+        exists(select 1 from bridge_legal_cases lc
+          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+        g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+        l.published,
+        req.action as request_action, req.created_at as request_at, req.metadata as request_metadata
+      from bridge_titles b
+      left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join bridge_loop_publications p on p.bridge_title_id = b.id
+      left join loop_titles l on l.id = p.loop_title_id
+      left join lateral (
+        select a.action, a.created_at, a.metadata from bridge_audit_logs a
+        where a.entity_type = 'bridge_title' and a.entity_id = b.id
+          and a.action in ('loop.publish_requested', 'loop.publish_request_rejected', 'distribution.authorize_loop')
+        order by a.created_at desc limit 1
+      ) req on true
+      where b.id = ${data.titleId} limit 1`;
+    const checklist = [
+      { key: "master", label: "Master film uploaded", done: Boolean(row?.master_key), actor: "owner" as const },
+      { key: "poster", label: "Poster / artwork uploaded", done: Boolean(row?.poster_key), actor: "owner" as const },
+      { key: "metadata", label: "Synopsis, language and runtime complete", done: Boolean(row?.synopsis && row?.language && row?.runtime_minutes), actor: "owner" as const },
+      { key: "agreement", label: "Loop licence agreement accepted by you", done: ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(row?.license_status || ""), actor: "owner" as const },
+      { key: "rights", label: "Rights grant VALID (Bridge legal)", done: Boolean(row?.valid_grant), actor: "bridge" as const },
+      { key: "legal", label: "Legal review approved (Bridge)", done: Boolean(row?.legal_approved), actor: "bridge" as const },
+      { key: "qc", label: "QC passed for current master and poster (Bridge)", done: Boolean(row?.qc_approved), actor: "bridge" as const },
+      { key: "ott", label: "OTT preparation certified READY (Bridge)", done: row?.ott_preparation_status === "READY", actor: "bridge" as const },
+      { key: "packaging", label: "Consumer packaging COMPLETE (Bridge)", done: row?.packaging_status === "COMPLETE", actor: "bridge" as const },
+      { key: "curation", label: "Editorial curation APPROVED (Bridge)", done: row?.curation_status === "APPROVED", actor: "bridge" as const },
+      { key: "delivery", label: "Final delivery certified READY (Bridge)", done: row?.delivery_status === "READY", actor: "bridge" as const },
+    ];
+    let requestStatus: "NONE" | "PENDING" | "REJECTED" | "APPROVED" = "NONE";
+    let rejectionReason: string | null = null;
+    if (row?.request_action === "loop.publish_requested") requestStatus = "PENDING";
+    if (row?.request_action === "loop.publish_request_rejected") {
+      requestStatus = "REJECTED";
+      try { rejectionReason = (JSON.parse(row.request_metadata || "{}") as { reason?: string }).reason ?? null; } catch { rejectionReason = null; }
+    }
+    if (row?.request_action === "distribution.authorize_loop" || row?.published) requestStatus = "APPROVED";
+    return {
+      titleId: title.id,
+      titleName: title.name,
+      slug: title.slug,
+      status: title.status,
+      licenseStatus: row?.license_status ?? null,
+      published: Boolean(row?.published),
+      checklist,
+      ownerReady: checklist.filter((item) => item.actor === "owner").every((item) => item.done),
+      allReady: checklist.every((item) => item.done),
+      requestStatus,
+      rejectionReason,
+      requestedAt: iso(row?.request_at ?? null),
+    };
+  });
+
+export const requestLoopPublication = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8), note: z.string().trim().max(1000).optional() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const title = await requireOwnTitle(sql, actor, data.titleId);
+    const [latest] = await sql<{ action: string }>`
+      select action from bridge_audit_logs
+      where entity_type = 'bridge_title' and entity_id = ${data.titleId}
+        and action in ('loop.publish_requested', 'loop.publish_request_rejected', 'distribution.authorize_loop')
+      order by created_at desc limit 1`;
+    if (latest?.action === "loop.publish_requested")
+      return { ok: true, status: "PENDING" as const, alreadyRequested: true };
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "loop.publish_requested",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: { note: data.note ?? null, titleName: title.name },
+    });
+    return { ok: true, status: "PENDING" as const, alreadyRequested: false };
+  });
+
+export const listLoopPublishRequests = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.publish");
+    const sql = await getSql();
+    const rows = await sql<{
+      title_id: string; title_name: string; slug: string; status: string;
+      requested_by: string; requested_at: string | Date; metadata: string | null;
+    }>`
+      select distinct on (a.entity_id)
+        a.entity_id as title_id, b.name as title_name, b.slug, b.status,
+        a.actor_user_id as requested_by, a.created_at as requested_at, a.metadata
+      from bridge_audit_logs a
+      join bridge_titles b on b.id = a.entity_id
+      where a.entity_type = 'bridge_title' and a.action = 'loop.publish_requested'
+        and not exists (
+          select 1 from bridge_audit_logs later
+          where later.entity_type = 'bridge_title' and later.entity_id = a.entity_id
+            and later.action in ('loop.publish_request_rejected', 'distribution.authorize_loop')
+            and later.created_at > a.created_at
+        )
+      order by a.entity_id, a.created_at desc
+      limit 100`;
+    return {
+      requests: rows.map((row) => {
+        let note: string | null = null;
+        try { note = (JSON.parse(row.metadata || "{}") as { note?: string }).note ?? null; } catch { note = null; }
+        return {
+          titleId: row.title_id,
+          titleName: row.title_name,
+          slug: row.slug,
+          status: row.status,
+          requestedBy: row.requested_by,
+          requestedAt: iso(row.requested_at),
+          note,
+        };
+      }),
+    };
+  });
+
+export const rejectLoopPublishRequest = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8), reason: z.string().trim().min(4).max(1000) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.publish");
+    const sql = await getSql();
+    const [title] = await sql<{ id: string; owner_user_id: string; name: string }>`
+      select id, owner_user_id, name from bridge_titles where id = ${data.titleId} limit 1`;
+    if (!title) throw new Error("Title not found");
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "loop.publish_request_rejected",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: { reason: data.reason },
+    });
+    await sql`insert into bridge_notifications(
+        event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+      ) values (
+        ${"loop-publish-rejected:" + title.id + ":" + Date.now()}, ${title.owner_user_id}, 'PUBLISHING',
+        'Loop publish request needs changes', ${data.reason},
+        ${"/title/" + title.id}, 'bridge_title', ${title.id}
+      ) on conflict (event_key) do nothing`;
+    return { ok: true, status: "REJECTED" as const };
+  });
