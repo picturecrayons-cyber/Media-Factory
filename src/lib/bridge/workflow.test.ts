@@ -99,7 +99,9 @@ async function fixture() {
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());`);
     await db.exec(`insert into bridge_title_legal_reviewer_assignments
-      values ('assignment-legal','title-123','legal','LEGAL','ACTIVE');`);
+      values
+        ('assignment-legal','title-123','legal','LEGAL','ACTIVE'),
+        ('assignment-admin','title-123','admin','LEGAL','ACTIVE');`);
     await db.exec(`insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
