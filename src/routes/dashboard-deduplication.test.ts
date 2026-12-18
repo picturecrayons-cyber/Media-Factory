@@ -24,7 +24,8 @@ test("Production title scope is shared by Super Admin and CMS", () => {
   assert.equal((scope.match(/"[a-f0-9]{32}"/g) ?? []).length, 3);
   assert.match(admin, /PRODUCTION_TITLE_IDS\.has\(title\.id\)/);
   assert.match(cms, /PRODUCTION_TITLE_IDS\.has\(title\.id\)/);
-  assert.doesNotMatch(admin, /"858f0ec5a11bc9acd2e9c20266541a3"/);
+  assert.match(scope, /"858f0ec5a11bc9acd2e9c20266541a3a"/);
+  assert.doesNotMatch(scope, /"858f0ec5a11bc9acd2e9c20266541a3"/);
 });
 
 test("Super Admin release preflight cannot authorize or publish", () => {
