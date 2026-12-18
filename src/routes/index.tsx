@@ -54,13 +54,13 @@ function Home() {
           <div className="mx-auto grid max-w-7xl gap-10 px-5 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_.95fr] lg:items-center lg:gap-14 lg:py-24">
             <div>
               <div className="inline-flex items-center gap-2 rounded-full border border-accent/25 bg-accent/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.2em] text-accent">
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Film rights · Licensing · Delivery
+                <span className="h-1.5 w-1.5 rounded-full bg-accent" /> Film rights marketplace
               </div>
               <h1 className="mt-6 max-w-2xl font-display text-4xl font-semibold leading-[1.03] tracking-[-0.045em] sm:text-5xl lg:text-[4.4rem]">
-                The film market, <span className="text-accent">organised.</span>
+                A film rights <span className="text-accent">marketplace.</span>
               </h1>
               <p className="mt-6 max-w-xl text-base leading-7 text-muted sm:text-lg">
-                Discover authorised film listings, manage rights conversations and prepare media for the right destination — in one secure workspace.
+                Crayons Bridge connects film owners, studios and OTT / distribution buyers. Owners submit films; Bridge checks ownership, rights, legal and QC before buyers can discover a title and request a licence.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link to="/signup" search={{ role: "creator" }}><Button className="h-11 rounded-full bg-accent px-6 font-bold text-fg hover:bg-accent-strong">List your film</Button></Link>
@@ -75,7 +75,7 @@ function Home() {
         <section id="market" className="border-b border-line bg-elevated py-14 sm:py-16">
           <div className="mx-auto max-w-7xl px-5 sm:px-6">
             <div className="flex flex-wrap items-end justify-between gap-4">
-              <div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">Bridge film exchange</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Live title listings</h2><p className="mt-2 text-sm text-muted">A live board of titles cleared for public discovery.</p></div>
+              <div><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">Bridge film exchange</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Films cleared for licensing</h2><p className="mt-2 text-sm text-muted">Browse films approved for buyer discovery. Each listing has passed Bridge’s required publication checks.</p></div>
               <Link to="/signup" search={{ role: "buyer" }} className="text-sm font-semibold text-accent hover:text-fg">Buyer access →</Link>
             </div>
             <MarketBoard />
@@ -86,16 +86,16 @@ function Home() {
           <div className="mx-auto max-w-7xl px-5 sm:px-6">
             <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">One platform, clear roles</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your workspace starts here.</h2></div>
             <div className="mt-8 grid gap-3 md:grid-cols-3">
-              <WorkspaceCard eyebrow="For filmmakers & rights owners" title="Creator" description="Submit films, provide ownership evidence and follow QC and rights reviews." href="/signup" role="creator" />
-              <WorkspaceCard eyebrow="For production houses" title="Studio" description="Manage your catalogue, team, production submissions and media workflows." href="/signup" role="studio" />
-              <WorkspaceCard eyebrow="For OTT & acquisition teams" title="Buyer" description="Review eligible listings and progress title-specific licensing and delivery." href="/signup" role="buyer" />
+              <WorkspaceCard eyebrow="For filmmakers & rights owners" title="Creator" description="Submit films and ownership documents. Track rights, legal and QC review." href="/signup" role="creator" />
+              <WorkspaceCard eyebrow="For production houses" title="Studio" description="Manage studio titles, teams, production submissions and delivery preparation." href="/signup" role="studio" />
+              <WorkspaceCard eyebrow="For OTT & acquisition teams" title="Buyer" description="Discover cleared films, enquire about rights and progress title-specific licensing." href="/signup" role="buyer" />
             </div>
           </div>
         </section>
 
         <section id="services" className="border-b border-line bg-elevated py-14 sm:py-16">
           <div className="mx-auto max-w-7xl px-5 sm:px-6">
-            <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">Media services</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">From master to delivery.</h2><p className="mt-2 text-sm leading-6 text-muted">Request only what your project needs. Scope, availability, turnaround and pricing are confirmed individually.</p></div>
+            <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">Media services</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">From master to delivery.</h2><p className="mt-2 text-sm leading-6 text-muted">Bridge can also coordinate secure ingest, storage, QC preparation and media delivery when a licensed project needs them.</p></div>
             <div className="mt-8 grid gap-3 md:grid-cols-3">
               <ServiceCard number="01" title="Ingest & storage" description="Secure intake, verified copies, proxies and archive options." />
               <ServiceCard number="02" title="QC & preparation" description="Technical review, artwork, subtitles and delivery packaging." />
