@@ -3,9 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   acceptBridgeDigitalLicense,
   getOwnTitleLicenses,
+  submitLoopLicense,
   listOwnTitleNotifications,
   markOwnTitleNotificationRead,
 } from "@/lib/bridge/title-licensing";
+import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
@@ -13,6 +15,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
   const [error, setError] = useState("");
   const [confirmations, setConfirmations] = useState<Record<string, { authority: boolean; agreement: boolean }>>({});
   const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const canCreateProposal = hasPermission(actor, "title.license");
+  const [success, setSuccess] = useState("");
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
@@ -26,6 +30,15 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     enabled,
     refetchInterval: 15_000,
     refetchIntervalInBackground: false,
+  });
+  const createProposal = useMutation({
+    mutationFn: () => submitLoopLicense({ data: { titleId } }),
+    onSuccess: async () => {
+      setError("");
+      setSuccess("Proposal created from the executed schedule. The title owner has been notified; this does not approve rights or publish the title.");
+      await qc.invalidateQueries({ queryKey: ["title-workflow", titleId] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Proposal creation failed"),
   });
   const accept = useMutation({
     mutationFn: ({ licenseId, agreementVersion, authorityConfirmed, agreementAccepted }: { licenseId: string; agreementVersion: string; authorityConfirmed: boolean; agreementAccepted: boolean }) => acceptBridgeDigitalLicense({
@@ -45,7 +58,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     mutationFn: (notificationId: string) => markOwnTitleNotificationRead({ data: { notificationId } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] }),
   });
-  if (!enabled) return null;
+  if (!enabled && !canCreateProposal) return null;
   return (
     <section className="space-y-4 rounded-xl border border-line bg-surface p-4">
       <div>
@@ -53,6 +66,22 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         <p className="mt-1 text-sm text-muted">Bridge controls title licences and destination publication. An owner acceptance is separate from Bridge's independent rights approval and publication authorization.</p>
       </div>
       {error ? <p role="alert" className="text-sm text-red-500">{error}</p> : null}
+      {success ? <p role="status" className="text-sm text-muted">{success}</p> : null}
+      {canCreateProposal ? (
+        <div className="space-y-2 rounded-lg border border-line p-3">
+          <h3 className="text-sm font-semibold">Prepare standard Loop TVOD proposal</h3>
+          <p className="text-xs text-muted">Uses only this title's active executed, owner-accepted and independently reviewed schedule: WORLDWIDE, original language, NON-EXCLUSIVE, 50:50 rights-holder / Loop, exactly five years. No terms are copied from another title.</p>
+          <button
+            type="button"
+            disabled={createProposal.isPending}
+            onClick={() => { setError(""); setSuccess(""); createProposal.mutate(); }}
+            className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+          >
+            {createProposal.isPending ? "Preparing proposal…" : "Create proposal from executed schedule"}
+          </button>
+        </div>
+      ) : null}
+      {enabled ? (
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">Your licence proposals</h3>
         {licenses.isPending ? <p className="text-sm text-muted">Loading licence proposals…</p> : null}
@@ -65,9 +94,10 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
               <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
             </div>
-            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / {100 - Number(lic.revenue_share_percent)}% Loop</p>
+            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.rights_owner_share_percent ?? lic.revenue_share_percent)}% rights-holder share / {Number(lic.distributor_share_percent ?? (100 - Number(lic.revenue_share_percent)))}% Loop</p>
+            <p className="text-xs text-muted">Agreement: {lic.schedule_reference || lic.agreement_version}</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
-            <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at || "Perpetual — no scheduled expiry"}</p>
+            <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at || "Perpetual — no scheduled expiry"} · {lic.term_years ? String(lic.term_years) + " years" : "Perpetual"}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
               <div className="space-y-2 border-t border-line pt-3">
                 <label className="flex items-start gap-2 text-xs text-muted">
@@ -102,6 +132,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         })}
         {!licenses.isPending && licenses.data?.licenses.length === 0 ? <p className="text-sm text-muted">No licence proposals for this title.</p> : null}
       </div>
+      ) : null}
+      {enabled ? (
       <div className="space-y-2 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Title updates</h3>
         {inbox.isPending ? <p className="text-sm text-muted">Loading updates…</p> : null}
@@ -119,6 +151,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         ))}
         {!inbox.isPending && !(inbox.data?.notifications.some((item) => item.source_id === titleId)) ? <p className="text-sm text-muted">No updates yet.</p> : null}
       </div>
+      ) : null}
       <p className="text-xs text-muted">Owner acceptance never publishes a title. QC, evidence review, Bridge approval and destination readiness remain mandatory.</p>
     </section>
   );
