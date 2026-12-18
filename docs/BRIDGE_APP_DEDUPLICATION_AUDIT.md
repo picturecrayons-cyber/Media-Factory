@@ -138,10 +138,10 @@ Do not delete compatibility routes, database objects, permissions, or workflows 
 
 ## Homepage market redesign
 
-- Replaced the long-form marketing homepage with a compact, dark cinematic layout: one clear hero, a film-market board, three role workspaces, and three concise service groups.
+- Replaced the long-form marketing homepage with a compact, immersive Crayons Bridge brand layout: original Bridge logo, teal accent (#007291), white surfaces and slate typography; one clear hero, a film-market board, three role workspaces, and three concise service groups.
 - Added a featured poster rail and horizontally scrolling title-listing carousel with simple Film/Series filters and live listing count.
 - Public market metadata is sourced exclusively from the server-only `public.public_loop_catalog()` projection. Drafts, rights-review titles, and unapproved assets are not queried for public display.
 - Added a public poster proxy that rechecks the same strict public projection and requires verified OCI poster provenance, active storage state, ready restore state, and no legal or commercial holds. It never returns master or playback assets.
 - The listing board refreshes periodically. If no title satisfies all publication gates, it shows an honest empty state rather than sample films or unapproved catalogue records.
-- Added static regression coverage for the public listing boundary, OCI poster boundary and homepage carousel. The test is included in `npm test`.
+- Added static regression coverage for the public listing boundary, OCI poster boundary, homepage carousel, Bridge logo and core brand palette. The test is included in `npm test`.
 - No rights, QC, legal, publication, title or storage records were changed.
