@@ -47,20 +47,11 @@ function mediaCovers(grantedMedia: Set<string>, destination: string, exploitatio
   return exploitationModels.every((model) => grantedMedia.has(model.toUpperCase()));
 }
 
-function requestTermIsPerpetual(
-  requestedEnd: string | null | undefined,
-  grant: BridgeRightsGrant,
-  _requestedStart: string | null | undefined,
-) {
-  // A request with no end is perpetual. It may only be covered by a grant
-  // whose approved licence schedule is explicitly perpetual.
-  return requestedEnd == null && grant.term_type === "PERPETUAL";
-}
-
 function windowCovers(
   grant: BridgeRightsGrant,
   requestedStart: string | null | undefined,
   requestedEnd: string | null | undefined,
+  requestedTermType: "FIXED_TERM" | "PERPETUAL" | null | undefined,
   now: Date
 ) {
   const grantStart = grant.window_start ? new Date(grant.window_start) : null;
@@ -70,7 +61,9 @@ function windowCovers(
 
   if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => value === null || Number.isFinite(value.getTime()))) return false;
   const isPerpetual = grant.term_type === "PERPETUAL";
-  const requestedPerpetual = requestTermIsPerpetual(requestedEnd, grant, requestedStart);
+  const requestedPerpetual = requestedTermType
+    ? requestedTermType === "PERPETUAL"
+    : requestedEnd == null;
   if (isPerpetual !== requestedPerpetual) return false;
   if (isPerpetual) {
     if (grantEnd || effectiveEnd) return false;
@@ -101,7 +94,7 @@ export function findCoveringRightsGrant(grants: BridgeRightsGrant[], request: Ri
       if (!coversRequested(territories, request.territories, ["WORLDWIDE", "GLOBAL", "ALL", "*"])) return false;
       if (!coversRequested(languages, request.languages, ["ALL", "*"])) return false;
       if (!mediaCovers(media, request.destination, request.exploitationModels)) return false;
-      if (!windowCovers(grant, request.windowStart, request.windowEnd, now)) return false;
+      if (!windowCovers(grant, request.windowStart, request.windowEnd, request.termType, now)) return false;
 
       return true;
     }) ?? null
