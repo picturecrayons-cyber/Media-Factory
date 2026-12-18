@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getBusinessInsights } from "@/lib/bridge/session";
+import { getBusinessInsights } from "@/lib/bridge/business-insights";
 
 function money(paise: number) {
   return new Intl.NumberFormat("en-IN", {
@@ -78,8 +78,7 @@ export function BusinessInsightsPanel({
   }
 
   const data = query.data;
-  const received = data.licensing.verifiedNetReceiptsPaise + data.licensing.settledRevenuePaise;
-  const pending = data.licensing.pendingCreatorPayablePaise + data.serviceShare.pendingPaise;
+  const pending = data.licensing.pendingCreatorPayablePaise;
 
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-5 sm:p-6" aria-label={heading}>
