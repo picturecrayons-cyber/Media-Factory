@@ -17,6 +17,12 @@ Audit scope: canonical `main` snapshot `491c2e473f74c52be867e57d5ecc06df0298be21
 
 No Production data, roles, permissions, title records, rights, QC, legal, payments, publication records, or environment variables are changed.
 
+## Additional confirmed duplication and safety issues
+
+- The Super Admin and CMS routes each maintained their own hard-coded copy of the same three Production title IDs. The Super Admin preflight had a one-character typo in the third ID, so its preflight list could silently omit that Production title. Both routes now use one shared, read-only Production title scope.
+- The Super Admin Release Preflight displayed “Read-only · No publication changes” but also contained an `Authorize Loop` action that called the publication mutation. That action has been removed; this panel now only runs the preflight query and displays blockers/results.
+- Creator and Studio dashboards repeated the same card rendering markup. Their role-specific cards and state remain separate, while the shared visual/link/disabled-card rendering now lives in `BridgeDashboardCard`.
+
 ## Similar surfaces reviewed; not safe to delete as duplicates
 
 - `/internal` includes internal-role operations, invitation controls, audit history, and a distribution desk.
