@@ -340,18 +340,16 @@ export const listTitles = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let rows: TitleRow[] = [];
-    if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
-      if (actor.internalRole === "qc_reviewer") {
-        rows = await sql<TitleRow>`select t.* from bridge_titles t
-          join bridge_title_operational_assignments a on a.title_id = t.id
-          where a.assignee_user_id = ${actor.userId}
-            and upper(trim(a.assignment_role)) = 'QC_REVIEWER'
-            and upper(trim(a.status)) = 'ACTIVE'
-            and a.revoked_at is null
-          order by t.updated_at desc limit 200`;
-      } else {
-        rows = await listCatalog(sql);
-      }
+    if (actor.internalRole === "qc_reviewer") {
+      rows = await sql<TitleRow>`select t.* from bridge_titles t
+        join bridge_title_operational_assignments a on a.title_id = t.id
+        where a.assignee_user_id = ${actor.userId}
+          and upper(trim(a.assignment_role)) = 'QC_REVIEWER'
+          and upper(trim(a.status)) = 'ACTIVE'
+          and a.revoked_at is null
+        order by t.updated_at desc limit 200`;
+    } else if (actor.internalRole && hasPermission(actor, "title.read_catalog")) {
+      rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
       assertPermission(actor, "title.read_catalog");
       if (await hasTitleMergeColumn(sql)) {
@@ -393,12 +391,10 @@ export const getTitle = createServerFn({ method: "GET" })
     const title = await loadTitle(data.id);
     if (!title) throw new Error("Not found");
     const sql = await getSql();
-    if (actor.internalRole === "qc_reviewer" &&
-        !(await hasActiveQcTitleAssignment(sql, actor.userId, title.id))) {
-      throw new Error("Not found");
-    }
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
-    if (buyerView) {
+    if (actor.internalRole === "qc_reviewer") {
+      if (!(await hasActiveQcTitleAssignment(sql, actor.userId, title.id))) throw new Error("Not found");
+    } else if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
       await assertBuyerPublishable(title.id);
