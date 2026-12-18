@@ -81,6 +81,32 @@ No Production data, roles, permissions, title records, rights, QC, legal, paymen
 - The `legacy_import` schema is separate and contains preserved legacy tables. It is not safe to delete merely because its data model resembles current Bridge tables.
 - Supabase advisors also reported 40 RLS-enabled tables with no policies (INFO), 49 foreign keys without covering indexes, 65 unused indexes, one legacy table without a primary key, and a warning that leaked-password protection is disabled. These are separate security/performance review items, not proof of duplicate objects. No changes were made to them.
 
+## Phase 3 route, dependency and Production database review
+
+### Route and navigation integrity
+
+- Enumerated the generated route tree and reviewed static internal navigation targets across public pages, account/auth, Creator, Studio, Buyer, Investor, Admin, CMS, internal operations, title workspace and API routes.
+- Every static route target checked resolved to a registered route, including the dynamic `/title/$id` route and legacy `/app`, `/dashboard`, and `/loop-cms` compatibility paths.
+- Added an automated route-link integrity test to the standard `npm test` command so future static `to` and route `href` regressions are caught in CI.
+- Dynamic destinations assembled from variables remain subject to role-isolation and runtime navigation tests.
+
+### Dependency inventory
+
+- Direct import searches found no application-source imports for the following direct dependencies: `@hookform/resolvers`, `@radix-ui/react-accordion`, `@radix-ui/react-scroll-area`, `@radix-ui/react-toggle-group`, `@tanstack/react-table`, `cmdk`, `date-fns`, `react-day-picker`, `react-resizable-panels`, `recharts`, and `zustand`.
+- `@electric-sql/pglite` remains used by database/test helpers and must stay.
+- Candidate packages are not removed in this phase: package-lock pruning and a clean install/build are required before deletion, and dependency transitive/peer requirements must be verified. No package was removed without a reproducible lockfile regeneration.
+
+### Production database security review (read-only)
+
+- Supabase Production project is `ACTIVE_HEALTHY`, PostgreSQL 17.6.
+- The 40 RLS-enabled/no-policy findings were checked against effective privileges for `anon`, `authenticated`, and `service_role`. Across those tables, `anon` and `authenticated` have no SELECT/INSERT/UPDATE/DELETE privilege. The private inbound-mail table is also closed to those roles. This is a default-deny server-only pattern, not evidence of public exposure.
+- `loop_enquiries` has only a service-role INSERT grant among the checked privileges; no public or authenticated table access was found.
+- The one no-primary-key finding is `legacy_import.films_comment`, a preserved legacy-import table. Do not alter it without a separate legacy-data retention decision.
+- The 49 unindexed-FK findings were checked against table row estimates and sizes. Most affected operational tables are empty or contain only a handful of rows; `streamvista_legacy_links` is the largest observed FK target in this scan at approximately 79 rows. These are low current-volume performance opportunities, not data-integrity failures. Index additions should be prioritized with actual query plans and expected workload, not applied blindly.
+- The 65 unused-index warnings include primary keys, unique constraints, legacy-import indexes, and low-volume indexes. PostgreSQL statistics show zero scans for many primary-key indexes too; therefore `idx_scan=0` alone is not a safe drop criterion. No index was dropped.
+- The leaked-password protection warning remains an Auth project setting; the available database connector does not expose a safe Auth-setting update action. It remains a security-console follow-up.
+- No Production DDL, grants, RLS policies, Auth settings, data, migrations, or indexes were changed.
+
 ## Safety rule
 
 Do not delete compatibility routes, database objects, permissions, or workflows solely because their names or screens look similar. No Production cleanup or data mutation is included in this PR.
