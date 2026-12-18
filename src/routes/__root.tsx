@@ -12,8 +12,20 @@ const queryClient = new QueryClient({
 });
 
 function BridgeRealtimeSync() {
-  useBridgeTitleRealtime();
-  return null;
+  const state = useBridgeTitleRealtime();
+
+  if (state === "connected") return null;
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs text-amber-200"
+    >
+      {state === "connecting"
+        ? "Connecting live workspace updates…"
+        : "Live updates are temporarily unavailable. Data will refresh when the connection recovers."}
+    </div>
+  );
 }
 
 export const Route = createRootRoute({
