@@ -24,7 +24,21 @@ const STATUS_LABELS: Record<string, string> = {
 function AdminWorkstations() {
   return (
     <RequireBridge allow="internal">
-      {(actor) => <BridgeShell actor={actor} title="Admin"><WorkstationBody actor={actor} /></BridgeShell>}
+      {(actor) => (
+        actor.internalRole === "admin" || actor.internalRole === "super_admin"
+          ? <BridgeShell actor={actor} title="Admin"><WorkstationBody actor={actor} /></BridgeShell>
+          : <BridgeShell actor={actor} title="Review Workspace">
+              <section className="rounded-2xl border border-line bg-surface p-6">
+                <h2 className="font-display text-xl font-semibold">Your review desk</h2>
+                <p className="mt-2 text-sm text-muted">Open only the queue assigned to your role. Other operational and administration queues are restricted.</p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {hasPermission(actor, "title.qc_review") ? <Button onClick={() => window.location.assign("/admin/workstations?desk=qc")}>QC review</Button> : null}
+                  {hasPermission(actor, "title.rights_review") ? <Button onClick={() => window.location.assign("/admin/workstations?desk=rights")}>Legal review</Button> : null}
+                  <Link to="/account" className="rounded-full border border-line px-4 py-2 text-sm">Account</Link>
+                </div>
+              </section>
+            </BridgeShell>
+      )}
     </RequireBridge>
   );
 }
