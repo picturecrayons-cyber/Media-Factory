@@ -550,10 +550,16 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
       rights_grant_id: string; territories: string[]; languages: string[];
+      rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
+      master_agreement_id: string | null; agreement_schedule_id: string | null;
+      agreement_document_id: string | null; schedule_reference: string | null;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages
-      from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
+      l.rights_owner_share_percent,l.distributor_share_percent,l.master_agreement_id,l.agreement_schedule_id,
+      l.agreement_document_id,s.schedule_reference,g.territories,g.languages
+      from bridge_title_licenses l
+      join bridge_rights_grants g on g.id=l.rights_grant_id
+      left join bridge_master_agreement_schedules s on s.id=l.agreement_schedule_id
       where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
