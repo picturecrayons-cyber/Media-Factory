@@ -15,7 +15,7 @@ import {
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
 import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
-import { publicationIsActive } from "@/lib/bridge/workflow-policy";
+import { isExactFiveYearTerm, isOriginalLanguageOnly, publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -445,22 +445,54 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           {(() => {
                             const evidence = summarizeGrantEvidence(selectedGrant.evidence, linkedDocuments);
                             const terms = evidence.commercialTerms;
-                            const ownerShare = terms?.rightsOwnerSharePct;
-                            const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const ownerShare = Number(terms?.rightsOwnerSharePct);
+                            const distributorShare = Number(terms?.distributorSharePct);
+                            const titleLicense = workflow.data?.licenses?.find(
+                              (item) => item.rights_grant_id === selectedGrant.id,
+                            );
+                            const scheduleBacked = Boolean(titleLicense?.master_agreement_id && titleLicense?.agreement_schedule_id);
+                            const licenseSharePairPresent =
+                              titleLicense?.rights_owner_share_percent !== null &&
+                              titleLicense?.rights_owner_share_percent !== undefined &&
+                              titleLicense?.distributor_share_percent !== null &&
+                              titleLicense?.distributor_share_percent !== undefined;
+                            const sharesMatchLicense = !licenseSharePairPresent || (
+                              ownerShare === Number(titleLicense?.rights_owner_share_percent) &&
+                              distributorShare === Number(titleLicense?.distributor_share_percent) &&
+                              terms?.agreementVersion === titleLicense?.agreement_version
+                            );
+                            const validSharePair =
+                              Number.isFinite(ownerShare) && Number.isFinite(distributorShare) &&
+                              ownerShare > 0 && distributorShare > 0 && ownerShare + distributorShare === 100;
+                            const titleScopeValid = !scheduleBacked || (
+                              Boolean(titleLicense?.effective_at) &&
+                              Boolean(titleLicense?.expires_at) &&
+                              Number(titleLicense?.term_years) === 5 &&
+                              isExactFiveYearTerm(titleLicense!.effective_at, titleLicense!.expires_at) &&
+                              isOriginalLanguageOnly(title.language, selectedGrant.languages) &&
+                              selectedGrant.territories.length === 1 &&
+                              selectedGrant.territories[0] === "WORLDWIDE"
+                            );
+                            const validSplit =
+                              validSharePair && sharesMatchLicense && titleScopeValid &&
+                              terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
                               Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
-                              new Date(selectedGrant.window_end) > new Date();
+                              new Date(selectedGrant.window_end) > new Date() &&
+                              (!scheduleBacked || (
+                                new Date(selectedGrant.window_start).toISOString() === new Date(titleLicense!.effective_at).toISOString() &&
+                                new Date(selectedGrant.window_end).toISOString() === new Date(titleLicense!.expires_at).toISOString()
+                              ));
                             const checks = [
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
+                              ["Title-specific revenue split · TVOD", validSplit],
+                              ["Original language, worldwide territory and validity window", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
                             return (
@@ -517,6 +549,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
+                        !selectedGrant.media.some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) &&
+                        summarizeGrantEvidence(selectedGrant.evidence).commercialTerms?.exploitationModel !== "TVOD" &&
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
