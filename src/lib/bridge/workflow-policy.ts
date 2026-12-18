@@ -21,6 +21,7 @@ export function isStandardDigitalTvodSchedule(
     schedule.territories.length === 1 &&
     schedule.territories[0] === "WORLDWIDE" &&
     isOriginalLanguageOnly(titleLanguage, schedule.languages) &&
+    schedule.media.length === 3 &&
     ["DIGITAL", "CRAYONS_LOOP", "TVOD"].every((media) => schedule.media.includes(media)) &&
     new Date(schedule.expires_at).getTime() > Date.now() &&
     isExactFiveYearTerm(schedule.effective_at, schedule.expires_at)
