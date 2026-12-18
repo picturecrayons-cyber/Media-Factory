@@ -139,7 +139,6 @@ async function fixture() {
       "./workflow-policy": policy,
       "./audit": auditModule,
       "../audit": auditModule,
-      "@/lib/db": { getSql: async () => sql },
       "./date-utils": dateUtils,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
