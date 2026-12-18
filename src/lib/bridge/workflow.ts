@@ -5,7 +5,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
+import { isValidRevenueSplit, loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 
@@ -411,11 +411,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
         const validSplit =
           typeof ownerShare === "number" &&
           typeof loopShare === "number" &&
-          Number.isInteger(ownerShare) &&
-          Number.isInteger(loopShare) &&
-          ownerShare >= 0 &&
-          loopShare >= 0 &&
-          ownerShare + loopShare === 100;
+          isValidRevenueSplit(ownerShare, loopShare);
         return {
           ...receipt,
           grossProducerSharePaise:
