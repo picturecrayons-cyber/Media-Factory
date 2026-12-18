@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { transpileModule, ModuleKind } from "typescript";
+import { z } from "zod";
+import * as rbac from "./rbac.ts";
+import * as assetRoles from "./asset-roles.ts";
+import type { Actor } from "./rbac.ts";
+import type { Sql } from "../db";
+
+const reviewer: Actor = {
+  userId: "qc-reviewer-1",
+  emailVerified: true,
+  accountType: "independent_creator",
+  internalRole: "qc_reviewer",
+};
+
+function loadHandler(assigned = true) {
+  const queries: string[] = [];
+  const writes: string[] = [];
+  const sql = (async <T = Record<string, unknown>>(strings: TemplateStringsArray, ...values: unknown[]) => {
+    let query = strings[0];
+    values.forEach((value, index) => { query += String(value) + strings[index + 1]; });
+    queries.push(query);
+    if (/from bridge_title_operational_assignments/i.test(query)) {
+      return (assigned ? [{ id: "assignment-1" }] : []) as T[];
+    }
+    if (/from bridge_titles/i.test(query)) {
+      return [{ status: "QC_REVIEW", master_key: "master.verified/current", poster_key: "poster.verified/current" }] as T[];
+    }
+    if (/from bridge_assets/i.test(query)) {
+      return [
+        { id: "master-1", kind: "master", s3_key: "master.verified/current" },
+        { id: "poster-1", kind: "poster", s3_key: "poster.verified/current" },
+      ] as T[];
+    }
+    if (/^\s*insert/i.test(query)) writes.push(query);
+    return [] as T[];
+  }) as unknown as Sql;
+  sql.query = async () => [];
+  sql.transaction = async <T>(fn: (tx: Sql) => Promise<T>) => fn(sql);
+
+  const builder = () => {
+    const chain = {
+      middleware: () => chain,
+      validator: () => chain,
+      handler: (fn: unknown) => fn,
+    };
+    return chain;
+  };
+  const modules: Record<string, unknown> = {
+    "@tanstack/react-start": { createServerFn: builder },
+    zod: { z },
+    "@/lib/auth/middleware": { authMiddleware: {} },
+    "@/lib/db": { getSql: async () => sql },
+    "./session": { requireVerifiedActor: async () => reviewer },
+    "./rbac": rbac,
+    "./asset-roles": assetRoles,
+  };
+  const exports: Record<string, unknown> = {};
+  const source = readFileSync(new URL("./qc-review.ts", import.meta.url), "utf8");
+  runInNewContext(
+    transpileModule(source, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText,
+    { exports, require: (name: string) => {
+      assert.ok(name in modules, name);
+      return modules[name];
+    } },
+  );
+  return { exports, queries, writes, sql };
+}
+
+const valid = {
+  titleId: "qc-title-0001",
+  decision: "PASS" as const,
+  checklist: [
+    { checkId: "picture", result: "PASS" as const, note: "Picture reviewed" },
+    { checkId: "audio", result: "PASS" as const, note: "Audio reviewed" },
+  ],
+};
+
+test("assigned QC reviewer records PASS without changing title lifecycle", async () => {
+  const f = loadHandler(true);
+  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<{ status: string; titleStatus: string }>;
+  const result = await record(f.sql, reviewer, valid);
+  assert.deepEqual(result, { status: "PASSED", titleStatus: "QC_REVIEW" });
+  assert.equal(f.writes.length, 2, "only QC case and audit log are written");
+  assert.match(f.writes[0], /insert into bridge_qc_cases/i);
+  assert.match(f.writes[1], /insert into bridge_audit_logs/i);
+  assert.equal(f.queries.some((query) => /update bridge_titles|bridge_rights_grants|bridge_legal_cases|loop_titles|bridge_profiles/i.test(query)), false);
+});
+
+test("unassigned reviewer is denied before title or QC data is read", async () => {
+  const f = loadHandler(false);
+  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<unknown>;
+  await assert.rejects(record(f.sql, reviewer, valid), /QC title assignment required/);
+  assert.equal(f.queries.length, 1);
+  assert.equal(f.writes.length, 0);
+});
+
+test("non-QC roles cannot submit QC even when an assignment exists", async () => {
+  const f = loadHandler(true);
+  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<unknown>;
+  const creator: Actor = { ...reviewer, internalRole: null };
+  await assert.rejects(record(f.sql, creator, valid), /Forbidden/);
+  assert.equal(f.queries.length, 0);
+  assert.equal(f.writes.length, 0);
+});
+
+test("PASS cannot contain failed checklist items and FAIL requires a failure note", async () => {
+  const f = loadHandler(true);
+  const input = f.exports.qcReviewInput as { parse(value: unknown): unknown };
+  assert.throws(() => input.parse({
+    ...valid,
+    checklist: [{ checkId: "audio", result: "FAIL", note: "Audio issue" }],
+  }));
+  assert.throws(() => input.parse({
+    ...valid,
+    decision: "FAIL",
+    checklist: [{ checkId: "audio", result: "FAIL" }],
+  }));
+});
+
+test("QC reviewer has no rights, publishing, payment, or user-management permissions", () => {
+  for (const permission of [
+    "title.rights_review",
+    "loop.publish",
+    "loop.revoke",
+    "payment.create_order",
+    "users.invite_internal",
+  ] as const) {
+    assert.equal(rbac.hasPermission(reviewer, permission), false, permission);
+  }
+});
