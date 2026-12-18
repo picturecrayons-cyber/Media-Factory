@@ -85,10 +85,11 @@ function Home() {
         <section id="workspaces" className="border-b border-line bg-bg py-14 sm:py-16">
           <div className="mx-auto max-w-7xl px-5 sm:px-6">
             <div className="max-w-2xl"><p className="text-[10px] font-bold uppercase tracking-[0.22em] text-accent">One platform, clear roles</p><h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Your workspace starts here.</h2></div>
-            <div className="mt-8 grid gap-3 md:grid-cols-3">
+            <div className="mt-8 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
               <WorkspaceCard eyebrow="For filmmakers & rights owners" title="Creator" description="Submit films and ownership documents. Track rights, legal and QC review." href="/signup" role="creator" />
               <WorkspaceCard eyebrow="For production houses" title="Studio" description="Manage studio titles, teams, production submissions and delivery preparation." href="/signup" role="studio" />
               <WorkspaceCard eyebrow="For OTT & acquisition teams" title="Buyer" description="Discover cleared films, enquire about rights and progress title-specific licensing." href="/signup" role="buyer" />
+              <article className="rounded-2xl border border-line bg-elevated p-6 transition hover:border-accent"><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-accent">For investors & strategic partners</p><h3 className="mt-3 font-display text-2xl font-semibold">Investor</h3><p className="mt-2 min-h-12 text-sm leading-6 text-muted">Request reviewed access for investment and strategic partnership enquiries.</p><Link to="/contact" className="mt-5 inline-flex text-sm font-semibold text-accent hover:text-fg">Request Investor Access →</Link></article>
             </div>
           </div>
         </section>
