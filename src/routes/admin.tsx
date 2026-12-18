@@ -84,7 +84,6 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
-    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -99,13 +98,6 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
         [titleId]: {
           eligible: result.eligible,
           reasons: result.reasons,
-          request: result.request ? {
-            territories: result.request.territories,
-            languages: result.request.languages,
-            exploitationModels: result.request.exploitationModels,
-            windowStart: result.request.windowStart,
-            windowEnd: result.request.windowEnd,
-          } : undefined,
         },
       }));
     } catch (error) {
