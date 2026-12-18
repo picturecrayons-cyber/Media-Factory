@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 
@@ -9,8 +9,11 @@ import { supabase } from "@/lib/supabase";
  * rows the authenticated session may observe. Events are invalidation signals
  * only. Sensitive evidence and authorization data are never sent to clients.
  */
+export type BridgeRealtimeState = "connecting" | "connected" | "degraded";
+
 export function useBridgeTitleRealtime(titleIds?: readonly string[]) {
   const queryClient = useQueryClient();
+  const [connectionState, setConnectionState] = useState<BridgeRealtimeState>("connecting");
   const titleKey = titleIds
     ? [...new Set(titleIds.filter(Boolean))].sort().join(",")
     : "*";
@@ -44,7 +47,9 @@ export function useBridgeTitleRealtime(titleIds?: readonly string[]) {
             invalidate(row?.id || oldRow?.id);
           },
         )
-        .subscribe();
+        .subscribe((status) => {
+          setConnectionState(status === "SUBSCRIBED" ? "connected" : "degraded");
+        });
 
       return () => {
         void supabase.removeChannel(channel);
@@ -66,11 +71,15 @@ export function useBridgeTitleRealtime(titleIds?: readonly string[]) {
           },
           () => invalidate(titleId),
         )
-        .subscribe(),
+        .subscribe((status) => {
+          setConnectionState(status === "SUBSCRIBED" ? "connected" : "degraded");
+        }),
     );
 
     return () => {
       for (const channel of channels) void supabase.removeChannel(channel);
     };
   }, [queryClient, titleKey]);
+
+  return connectionState;
 }
