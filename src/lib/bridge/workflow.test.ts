@@ -130,6 +130,7 @@ async function fixture() {
     "./env": {bridgeEnv:{}},
       "./workflow-policy": policy,
       "./audit": audit,
+      "../audit": audit,
       "./date-utils": dateUtils,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
