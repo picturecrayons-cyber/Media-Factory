@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
+import { useBridgeTitleRealtime } from "@/lib/bridge/use-bridge-title-realtime";
 import { Toaster } from "sonner";
 import { Analytics } from "@vercel/analytics/react";
 import appCss from "../styles.css?url";
@@ -9,6 +10,11 @@ const APP_NAME = "Crayons Bridge";
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
 });
+
+function BridgeRealtimeSync() {
+  useBridgeTitleRealtime();
+  return null;
+}
 
 export const Route = createRootRoute({
   head: () => ({
@@ -59,6 +65,7 @@ export const Route = createRootRoute({
       <body className="bg-bg text-fg antialiased">
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
+            <BridgeRealtimeSync />
             <Outlet />
             <Toaster theme="dark" position="bottom-center" />
           </AuthProvider>
