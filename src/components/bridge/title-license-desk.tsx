@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import {
   acceptBridgeDigitalLicense,
+  submitLoopLicense,
   getOwnTitleLicenses,
   listOwnTitleNotifications,
   markOwnTitleNotificationRead,
@@ -13,11 +15,58 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
   const [error, setError] = useState("");
   const [authorityConfirmed, setAuthorityConfirmed] = useState<Record<string, boolean>>({});
   const [agreementAccepted, setAgreementAccepted] = useState<Record<string, boolean>>({});
+  const [territories, setTerritories] = useState("WORLDWIDE");
+  const [languages, setLanguages] = useState("Malayalam");
+  const [windowStart, setWindowStart] = useState("");
+  const [windowEnd, setWindowEnd] = useState("");
+  const [rightsOwnerSharePct, setRightsOwnerSharePct] = useState("80");
+  const [distributorSharePct, setDistributorSharePct] = useState("20");
+  const [agreementDocumentId, setAgreementDocumentId] = useState("");
+  const [ownershipDocumentId, setOwnershipDocumentId] = useState("");
   const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const workflow = useQuery({
+    queryKey: ["title-workflow", titleId],
+    queryFn: () => getTitleWorkflow({ data: { titleId } }),
+    enabled,
+  });
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
     enabled,
+  });
+  const verifiedDocuments = (workflow.data?.documents ?? []).filter((document) => document.status === "VERIFIED" && !document.revoked_at);
+  const agreementDocuments = verifiedDocuments.filter((document) => ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type));
+  const ownershipDocuments = verifiedDocuments.filter((document) => document.document_type === "OWNERSHIP_CHAIN_OF_TITLE");
+  const territoryList = territories.split(",").map((value) => value.trim()).filter(Boolean);
+  const languageList = languages.split(",").map((value) => value.trim()).filter(Boolean);
+  const validWindow = Boolean(windowStart && windowEnd) &&
+    Number.isFinite(new Date(windowStart).getTime()) &&
+    Number.isFinite(new Date(windowEnd).getTime()) &&
+    new Date(windowEnd) > new Date(windowStart) &&
+    new Date(windowStart) > new Date();
+  const shareTotal = Math.round((Number(rightsOwnerSharePct) + Number(distributorSharePct)) * 100) / 100;
+  const canPropose = !licenses.data?.licenses.some((lic) => ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED", "APPROVED", "AUTHORIZED", "SUSPENDED"].includes(lic.status));
+  const propose = useMutation({
+    mutationFn: () => submitLoopLicense({ data: {
+      titleId,
+      territories: territoryList,
+      languages: languageList,
+      windowStart: new Date(`${windowStart}T00:00:00.000Z`).toISOString(),
+      windowEnd: new Date(`${windowEnd}T00:00:00.000Z`).toISOString(),
+      exclusivity: "NON_EXCLUSIVE",
+      agreementReference: agreementDocumentId,
+      ownershipReference: ownershipDocumentId,
+      rightsOwnerSharePct: Number(rightsOwnerSharePct),
+      distributorSharePct: Number(distributorSharePct),
+    }}),
+    onSuccess: async () => {
+      setError("");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId, actor.userId] }),
+        qc.invalidateQueries({ queryKey: ["title-workflow", titleId] }),
+      ]);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Licence proposal failed"),
   });
   const inbox = useQuery({
     queryKey: ["bridge-owner-notifications", actor.userId],
@@ -99,6 +148,58 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         ))}
         {!licenses.isPending && licenses.data?.licenses.length === 0 ? <p className="text-sm text-muted">No licence proposals for this title.</p> : null}
       </div>
+      {canPropose ? (
+        <div className="space-y-3 border-t border-line pt-3">
+          <div>
+            <h3 className="text-sm font-semibold">Prepare title-specific Digital Non-Exclusive TVOD terms</h3>
+            <p className="mt-1 text-xs text-muted">Choose verified documents already linked to this title. This creates a proposal for owner review; it does not grant rights, approve the licence or publish the film.</p>
+          </div>
+          <label className="grid gap-1 text-sm">Territories (comma-separated)
+            <input value={territories} onChange={(event) => setTerritories(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
+          </label>
+          <label className="grid gap-1 text-sm">Languages (comma-separated)
+            <input value={languages} onChange={(event) => setLanguages(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1 text-sm">Rights-holder share (%)
+              <input type="number" min="0.01" max="99.99" step="0.01" value={rightsOwnerSharePct} onChange={(event) => setRightsOwnerSharePct(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
+            </label>
+            <label className="grid gap-1 text-sm">Crayons Loop share (%)
+              <input type="number" min="0.01" max="99.99" step="0.01" value={distributorSharePct} onChange={(event) => setDistributorSharePct(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
+            </label>
+          </div>
+          <p className={shareTotal === 100 ? "text-xs text-muted" : "text-xs text-red-500"}>Revenue share total: {Number.isFinite(shareTotal) ? shareTotal.toFixed(2) : "Invalid"}% (must equal 100%).</p>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="grid gap-1 text-sm">Licence starts
+              <input type="date" value={windowStart} onChange={(event) => setWindowStart(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
+            </label>
+            <label className="grid gap-1 text-sm">Licence ends
+              <input type="date" value={windowEnd} onChange={(event) => setWindowEnd(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
+            </label>
+          </div>
+          <label className="grid gap-1 text-sm">Executed distribution agreement (verified Creator Vault document)
+            <select value={agreementDocumentId} onChange={(event) => setAgreementDocumentId(event.target.value)} className="rounded-lg border border-line bg-elevated p-2">
+              <option value="">Select agreement document</option>
+              {agreementDocuments.map((document) => <option key={document.document_id} value={document.document_id}>{document.file_name}</option>)}
+            </select>
+          </label>
+          <label className="grid gap-1 text-sm">Ownership / chain-of-title document
+            <select value={ownershipDocumentId} onChange={(event) => setOwnershipDocumentId(event.target.value)} className="rounded-lg border border-line bg-elevated p-2">
+              <option value="">Select ownership document</option>
+              {ownershipDocuments.map((document) => <option key={document.document_id} value={document.document_id}>{document.file_name}</option>)}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={propose.isPending || !territoryList.length || !languageList.length || !validWindow || shareTotal !== 100 || !agreementDocumentId || !ownershipDocumentId}
+            onClick={() => propose.mutate()}
+            className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+          >
+            {propose.isPending ? "Submitting proposal…" : "Save agreement details in Bridge"}
+          </button>
+          {workflow.isError ? <p className="text-xs text-muted">Title-linked evidence is unavailable; cannot create a proposal until verified documents load.</p> : null}
+        </div>
+      ) : null}
       <div className="space-y-2 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Title updates</h3>
         {inbox.isPending ? <p className="text-sm text-muted">Loading updates…</p> : null}
