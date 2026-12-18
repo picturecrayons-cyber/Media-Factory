@@ -610,7 +610,7 @@ try {
   // bridge_verified_title_owners is a pre-ledger Testing baseline object, not present in the recovered 106-file migration ledger.
   // Recreate only the empty relation shape needed to compile the verified authorization helper in this disposable replay DB.
   // No owner claims or Production/Testing rows are copied into this local fixture.
-  await client.query(\`
+  await client.query(`
     create table if not exists public.bridge_title_operational_assignments (
       id uuid primary key default gen_random_uuid(),
       title_id text not null,
@@ -625,7 +625,7 @@ try {
       revoked_by text,
       revoke_reason text
     );
-  \`);
+  `);
   await client.query(`
     create table if not exists public.bridge_verified_title_owners (
       id uuid primary key default gen_random_uuid(),
