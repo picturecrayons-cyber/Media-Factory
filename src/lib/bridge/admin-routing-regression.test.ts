@@ -38,7 +38,7 @@ test("public signup role selector is accessible and limited to supported public 
   assert.match(signup, /role="radiogroup"/);
   assert.match(signup, /type="radio"/);
   assert.match(signup, /publicAccountTypeFrom\(search\.role\)/);
-  assert.match(signup, /Investor access/);
+  assert.match(signup, /value={opt.id}/);\n  assert.match(signup, /label: "Investor"/);
 });
 
 test("onboarding preserves the signup-selected role and fails closed for unsupported roles", () => {
