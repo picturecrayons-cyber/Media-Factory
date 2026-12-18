@@ -554,7 +554,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("The title-specific rights grant must remain VALID.");
       const publicationStart = iso(activeLicense.effective_at);
       const publicationEnd = iso(activeLicense.expires_at);
-      const [titleScope] = await sql`select language from bridge_titles where id=${data.bridgeTitleId}`;
+      const [titleScope] = await sql<{ language: string | null }>`select language from bridge_titles where id=${data.bridgeTitleId}`;
       const originalLanguage = titleScope?.language;
       if (!originalLanguage) throw new Error("The title's recorded original language is required.");
       const territories: string[] = ["WORLDWIDE"];
@@ -614,9 +614,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       }
       const title = preflight.title;
       if (activeLicense.master_agreement_id && activeLicense.agreement_schedule_id && !isStandardDigitalTvodSchedule({
-        territories: approvedGrant.territories,
-        languages: approvedGrant.languages,
-        media: approvedGrant.media,
+        territories: approvedGrant.territories ?? [],
+        languages: approvedGrant.languages ?? [],
+        media: approvedGrant.media ?? [],
         exclusivity: activeLicense.exclusivity,
         rights_holder_share_percent: activeLicense.rights_owner_share_percent ?? 0,
         loop_share_percent: activeLicense.distributor_share_percent ?? 0,
