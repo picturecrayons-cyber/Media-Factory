@@ -309,3 +309,23 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
   });
 });
+
+describe("Admin dashboard RBAC cleanup", () => {
+  it("keeps Legal and QC review permissions separate from ordinary Admin", () => {
+    assert.equal(hasPermission(admin(), "title.qc_review"), false);
+    assert.equal(hasPermission(admin(), "title.rights_review"), false);
+    assert.equal(hasPermission(qc, "title.qc_review"), true);
+    assert.equal(hasPermission(qc, "title.rights_review"), false);
+    assert.equal(hasPermission(legal, "title.rights_review"), true);
+    assert.equal(hasPermission(legal, "title.qc_review"), false);
+  });
+
+  it("allows only verified Admin and Super Admin into the broad review workstation", () => {
+    assert.equal(canAccessAdminWorkstations(admin()), true);
+    assert.equal(canAccessAdminWorkstations(superAdmin()), true);
+    for (const restricted of [viewer(), qc, legal, finance, buyer(), creator(), studio(), investor()]) {
+      assert.equal(canAccessAdminWorkstations(restricted), false);
+    }
+    assert.equal(canAccessAdminWorkstations(actor("unverified", "independent_creator", "admin", false)), false);
+  });
+});
