@@ -39,8 +39,8 @@ export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcRev
   // as the QC result. Client-supplied title ownership or role claims are ignored.
   const [assignment] = await tx<{ id: string }>`select id
     from bridge_title_operational_assignments
-    where title_id=\${data.titleId}
-      and assignee_user_id=\${actor.userId}
+    where title_id=${data.titleId}
+      and assignee_user_id=${actor.userId}
       and upper(trim(assignment_role))='QC_REVIEWER'
       and upper(trim(status))='ACTIVE'
       and revoked_at is null
@@ -52,13 +52,13 @@ export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcRev
     master_key: string | null;
     poster_key: string | null;
   }>`select status,master_key,poster_key
-    from bridge_titles where id=\${data.titleId} for update`;
+    from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   if (title.status !== "QC_REVIEW") throw new Error("Title is not awaiting QC");
 
   const assets = await tx<{ id: string; kind: string; s3_key: string }>`
     select id,kind,s3_key from bridge_assets
-    where title_id=\${data.titleId} and byte_size>0`;
+    where title_id=${data.titleId} and byte_size>0`;
   if (data.decision === "PASS" &&
       !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)) {
     throw new Error("Verified current master and artwork are required");
@@ -74,10 +74,10 @@ export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcRev
   }));
   await tx`insert into bridge_qc_cases
     (title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-    values (\${data.titleId},\${status},\${JSON.stringify(findings)}::jsonb,\${actor.userId},now())`;
+    values (${data.titleId},${status},${JSON.stringify(findings)}::jsonb,${actor.userId},now())`;
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
-    values (\${actor.userId},'workflow.qc.submit','bridge_title',\${data.titleId},
-      \${JSON.stringify({ decision: data.decision, checklistCount: data.checklist.length })})`;
+    values (${actor.userId},'workflow.qc.submit','bridge_title',${data.titleId},
+      ${JSON.stringify({ decision: data.decision, checklistCount: data.checklist.length })})`;
 
   // QC records its result only. It does not approve rights, publish, or move
   // the title into another business lifecycle state.
