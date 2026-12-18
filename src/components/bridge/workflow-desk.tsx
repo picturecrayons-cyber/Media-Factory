@@ -526,12 +526,18 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           const titleLicense = workflow.data?.licenses?.find(
                             (item) => item.rights_grant_id === selectedGrant.id,
                           );
+                          const digitalGrant =
+                            selectedGrant.media.some((media) => ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())) ||
+                            summarizeGrantEvidence(selectedGrant.evidence).commercialTerms?.exploitationModel === "TVOD";
                           const hasEvidence = Boolean(
                             summarizeGrantEvidence(selectedGrant.evidence).agreementReference &&
                             summarizeGrantEvidence(selectedGrant.evidence).ownershipReference
                           );
                           if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
                             return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
+                          }
+                          if (digitalGrant && !titleLicense) {
+                            return <p className="text-xs text-muted">Digital rights cannot use generic Legal approval. A title-specific licence, owner acceptance and independent Legal approval are required.</p>;
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
