@@ -21,7 +21,7 @@ const EXPECTED_MIGRATIONS = 106;
 // Explicit Preview/Testing-only migrations are not part of the recovered Production ledger.
 const PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261218050318_bridge_safe_title_realtime_state_20261218.sql",
-  "20261218070000_bridge_title_agreement_schema_reconciliation.sql",
+  "20261218084756_bridge_title_agreement_schema_reconciliation.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
