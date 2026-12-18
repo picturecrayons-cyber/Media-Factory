@@ -12,7 +12,7 @@ type CreatorSection = "titles" | "submissions" | null;
 function Creator() {
   return (
     <RequireBridge allow="creator">
-      {(actor) => (
+      {() => (
         <BridgeShell actor={actor} title="Creator dashboard">
           <CreatorHome />
         </BridgeShell>
