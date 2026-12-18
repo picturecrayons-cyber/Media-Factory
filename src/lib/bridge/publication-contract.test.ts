@@ -49,6 +49,7 @@ function harness(
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
+    agreement_version: "bridge-digital-nonexclusive-tvod-v1",
   };
   const verifiedAssets = [
     {
@@ -243,9 +244,9 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 21, exploitationModel: "TVOD", agreementVersion: "bridge-digital-nonexclusive-tvod-v1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 51, exploitationModel: "TVOD", agreementVersion: "bridge-digital-nonexclusive-tvod-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "bridge-digital-nonexclusive-tvod-v1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
