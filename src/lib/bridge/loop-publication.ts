@@ -620,6 +620,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           owner_user_id: string;
           schedule_version: string;
           executed_document_id: string;
+          ownership_evidence_document_id: string;
           rights_holder_share_percent: number | string;
           loop_share_percent: number | string;
           territories: string[];
@@ -635,7 +636,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           master_legal_reviewed_at: string | Date | null;
           master_effective_at: string | Date;
           master_expires_at: string | Date | null;
-        }>`select s.master_agreement_id,s.title_id,s.owner_user_id,s.schedule_version,s.executed_document_id,
+        }>`select s.master_agreement_id,s.title_id,s.owner_user_id,s.schedule_version,s.executed_document_id,s.ownership_evidence_document_id,
             s.rights_holder_share_percent,s.loop_share_percent,s.territories,s.languages,s.media,s.exclusivity,
             s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
             ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at,
@@ -651,6 +652,25 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             and s.legal_reviewed_at is not null
             and ma.status='EXECUTED'
             and ma.legal_reviewed_at is not null
+            and (ma.expires_at is null or ma.expires_at > now())
+            and exists (
+              select 1 from bridge_creator_documents d
+              where d.id=s.executed_document_id and d.status='VERIFIED' and d.revoked_at is null
+            )
+            and exists (
+              select 1 from bridge_creator_documents d
+              where d.id=s.ownership_evidence_document_id and d.status='VERIFIED' and d.revoked_at is null
+            )
+            and exists (
+              select 1 from bridge_title_document_links dl
+              where dl.title_id=s.title_id and dl.document_id=s.executed_document_id
+                and dl.evidence_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+            )
+            and exists (
+              select 1 from bridge_title_document_links dl
+              where dl.title_id=s.title_id and dl.document_id=s.ownership_evidence_document_id
+                and dl.evidence_type in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+            )
           limit 1 for update of s,ma`;
         if (
           !schedule ||
