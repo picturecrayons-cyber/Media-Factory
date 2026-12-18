@@ -224,7 +224,7 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("new title-specific TVOD proposals require the standard 50:50 five-year terms", () => {
+test("new title-specific TVOD proposals require the standard 50:50 five-year original-language terms", () => {
   const valid = {
     titleId: "title-id-for-any-eligible-film",
     territories: ["WORLDWIDE"],
