@@ -3,6 +3,7 @@ import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { BridgeDashboardCard } from "@/components/bridge/dashboard-card";
+import { BusinessInsightsPanel } from "@/components/bridge/business-insights-panel";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 
@@ -48,6 +49,8 @@ function CreatorHome() {
         </div>
       </section>
 
+      <BusinessInsightsPanel heading="Film revenue & business insights" description="Track verified licensing receipts and paid settlements from your submitted films." />
+
       <section aria-labelledby="creator-film-management">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
           <div>
@@ -64,7 +67,7 @@ function CreatorHome() {
       <section aria-labelledby="creator-business-operations">
         <div className="mb-3">
           <h2 id="creator-business-operations" className="font-display text-lg font-semibold">Business operations</h2>
-          <p className="mt-1 text-sm text-muted">Authorized delivery records and account administration.</p>
+          <p className="mt-1 text-sm text-muted">Authorized deliveries, verified film revenue and account administration.</p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {cards.slice(3).map((card) => <BridgeDashboardCard key={card.title} {...card} />)}
