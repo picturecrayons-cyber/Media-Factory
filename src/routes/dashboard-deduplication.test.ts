@@ -36,3 +36,15 @@ test("Super Admin release preflight cannot authorize or publish", () => {
   assert.doesNotMatch(admin, /Authorize Loop/);
   assert.doesNotMatch(admin, /async function authorize\(/);
 });
+
+test("Creator and Studio share card rendering but retain separate route guards", () => {
+  const card = read("../components/bridge/dashboard-card.tsx");
+  const creator = read("./creator.tsx");
+  const studio = read("./studio.tsx");
+
+  assert.match(creator, /RequireBridge allow="creator"/);
+  assert.match(studio, /RequireBridge allow="studio"/);
+  assert.match(creator, /BridgeDashboardCard/);
+  assert.match(studio, /BridgeDashboardCard/);
+  assert.match(card, /aria-disabled="true"/);
+});
