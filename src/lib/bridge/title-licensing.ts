@@ -310,6 +310,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     join bridge_title_document_links dl on dl.document_id=d.id
     join bridge_titles t on t.id=dl.title_id
     where dl.title_id=${lic.title_id}
+      and t.owner_user_id=${lic.owner_user_id}
       and d.id=any(${[agreementEvidence.documentId, ownershipEvidence.documentId]}::text[])
       and d.status='VERIFIED' and d.revoked_at is null
       and d.verified_at is not null
@@ -388,11 +389,13 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (actor.internalRole !== "legal_reviewer") throw new Error("Independent Legal Reviewer authorization is required");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string | Date; expires_at: string | Date; created_by: string; agreement_version: string; title_status: string; title_name: string; scope: string; exclusivity: string; owner_account_type: string; owner_organization_id: string | null;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.scope,l.exclusivity,t.status as title_status,t.name as title_name,t.owner_account_type,t.owner_organization_id
+    status: string; effective_at: string | Date; expires_at: string | Date; created_by: string; agreement_version: string; title_status: string; title_name: string; title_owner_user_id: string; scope: string; exclusivity: string; owner_account_type: string; owner_organization_id: string | null;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.scope,l.exclusivity,t.status as title_status,t.name as title_name,t.owner_user_id as title_owner_user_id,t.owner_account_type,t.owner_organization_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  if (lic.title_owner_user_id !== lic.owner_user_id)
+    throw new Error("Title ownership changed after licence creation; obtain a fresh owner proposal and acceptance");
   const [acceptance] = await tx<{ id: string; agreement_version: string; owner_user_id: string; agreement_sha256: string; agreement_snapshot: Record<string, unknown> }>`select id,agreement_version,owner_user_id,agreement_sha256,agreement_snapshot
     from bridge_title_license_acceptances
     where license_id=${lic.id} and title_id=${lic.title_id}
