@@ -285,15 +285,52 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  const [acceptance] = await tx<{ id: string; agreement_version: string; owner_user_id: string; agreement_sha256: string }>`select id,agreement_version,owner_user_id,agreement_sha256
+    from bridge_title_license_acceptances
+    where license_id=${lic.id} and title_id=${lic.title_id}
+      and owner_user_id=${lic.owner_user_id} and agreement_version=${lic.agreement_version}
+      and authority_confirmed=true and agreement_accepted=true
+    for update`;
+  if (!acceptance || !/^[0-9a-f]{64}$/.test(acceptance.agreement_sha256))
+    throw new Error("Immutable owner acceptance evidence is required before Legal approval");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{ status: string; evidence: Array<{ type?: string; documentId?: string; commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select status,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const agreementDocumentId = grant.evidence?.find((entry) => entry.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && entry.documentId)?.documentId;
+  const ownershipDocumentId = grant.evidence?.find((entry) => entry.type === "OWNERSHIP_CHAIN_OF_TITLE" && entry.documentId)?.documentId;
+  const terms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
+  if (!agreementDocumentId || !ownershipDocumentId || !terms ||
+      !Number.isFinite(terms.rightsOwnerSharePct) || !Number.isFinite(terms.distributorSharePct) ||
+      Math.round((Number(terms.rightsOwnerSharePct) + Number(terms.distributorSharePct)) * 100) !== 10000 ||
+      terms.exploitationModel !== "TVOD" || terms.agreementVersion !== lic.agreement_version)
+    throw new Error("Verified title-linked ownership and executed TVOD agreement evidence with matching title-specific terms are required");
+  const verifiedDocuments = await tx<{ id: string }>`select d.id
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id
+    where dl.title_id=${lic.title_id} and d.id=any(${[agreementDocumentId, ownershipDocumentId]}::text[])
+      and d.status='VERIFIED' and d.revoked_at is null`;
+  if (!verifiedDocuments.some((document) => document.id === agreementDocumentId) ||
+      !verifiedDocuments.some((document) => document.id === ownershipDocumentId))
+    throw new Error("Both ownership and executed agreement documents must be verified and linked to this title");
+  for (const documentId of [agreementDocumentId, ownershipDocumentId]) {
+    await tx`insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reason,reviewer_user_id)
+      select ${lic.title_id},'creator_document',${documentId},'ACCEPTED_AS_EVIDENCE',${data.note},${actor.userId}
+      where not exists (
+        select 1 from bridge_legal_evidence_reviews
+        where title_id=${lic.title_id} and source_kind='creator_document'
+          and document_id=${documentId} and decision='ACCEPTED_AS_EVIDENCE'
+      )`;
+  }
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
-  await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
+  await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},
+    approved_rights_model='DIGITAL_NON_EXCLUSIVE',approved_term_type='FIXED_TERM',
+    approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED',
+    rights_owner_share_percent=${terms.rightsOwnerSharePct},distributor_share_percent=${terms.distributorSharePct},
+    agreement_document_id=${agreementDocumentId},updated_at=now() where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
     values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
