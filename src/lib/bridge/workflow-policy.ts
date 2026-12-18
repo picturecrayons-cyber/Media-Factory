@@ -3,7 +3,7 @@ import { z } from "zod";
 export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
-    territories: z.array(z.string().trim().min(2).max(32)).length(1),
+    territories: z.array(z.string().trim().min(2).max(32)).min(1).max(250),
     languages: z.array(z.string().trim().min(2).max(40)).min(1).max(20),
     windowStart: z.string().datetime(),
     windowEnd: z.string().datetime(),
