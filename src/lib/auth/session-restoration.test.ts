@@ -162,3 +162,13 @@ test("PKCE exchange persists a session and forced refresh returns the rotated be
   assert.match(requests[0], /grant_type=pkce/);
   assert.match(requests[1], /grant_type=refresh_token/);
 });
+
+
+test("Loop auth client uses a distinct browser session key from Bridge", () => {
+  const source = readFileSync(new URL("../supabase.ts", import.meta.url), "utf8");
+  const authClient = readFileSync(new URL("./client.ts", import.meta.url), "utf8");
+  assert.match(source, /storageKey: "crayons-loop\\.sb-auth-token"/);
+  assert.match(authClient, /crayons-loop\\.sb-auth-token/);
+  assert.doesNotMatch(source, /crayons-bridge\\.sb-auth-token/);
+  assert.doesNotMatch(authClient, /crayons-bridge\\.sb-auth-token/);
+});
