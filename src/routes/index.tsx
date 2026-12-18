@@ -29,9 +29,9 @@ function Home() {
 
   return (
     <div className="min-h-screen bg-bg text-fg antialiased selection:bg-accent/20">
-      <header className="sticky top-0 z-50 border-b border-line bg-bg/90 backdrop-blur-xl">
+      <header className="sticky top-0 z-50 border-b border-line bg-surface/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-6 lg:px-8">
-          <Link to="/" aria-label="Crayons Bridge home"><BrandMark className="text-white" /></Link>
+          <Link to="/" aria-label="Crayons Bridge home"><BrandMark className="text-fg" /></Link>
           <nav aria-label="Main navigation" className="hidden items-center gap-6 text-xs font-semibold text-muted lg:flex">
             <a href="#market" className="hover:text-fg">Film Market</a>
             <a href="#workspaces" className="hover:text-fg">Workspaces</a>
@@ -41,7 +41,7 @@ function Home() {
           <div className="flex items-center gap-3">
             <SignedOut>
               <Link to="/login" className="text-xs font-semibold text-muted hover:text-fg">Sign in</Link>
-              <Link to="/signup"><Button size="sm" className="rounded-full bg-accent px-4 text-xs font-bold text-white hover:bg-accent-strong">Join Bridge</Button></Link>
+              <Link to="/signup"><Button size="sm" className="rounded-full bg-accent px-4 text-xs font-bold text-fg hover:bg-accent-strong">Join Bridge</Button></Link>
             </SignedOut>
           </div>
         </div>
@@ -62,8 +62,8 @@ function Home() {
                 Discover authorised film listings, manage rights conversations and prepare media for the right destination — in one secure workspace.
               </p>
               <div className="mt-8 flex flex-wrap gap-3">
-                <Link to="/signup" search={{ role: "creator" }}><Button className="h-11 rounded-full bg-accent px-6 font-bold text-white hover:bg-cyan-200">List your film</Button></Link>
-                <Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="h-11 rounded-full rounded-full border-line-strong bg-elevated px-6 text-white hover:bg-accent-soft">Buyer access</Button></Link>
+                <Link to="/signup" search={{ role: "creator" }}><Button className="h-11 rounded-full bg-accent px-6 font-bold text-fg hover:bg-accent-strong">List your film</Button></Link>
+                <Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="h-11 rounded-full rounded-full border-line-strong bg-elevated px-6 text-fg hover:bg-accent-soft">Buyer access</Button></Link>
               </div>
               <p className="mt-5 text-xs text-muted">Every public listing must clear Bridge rights, legal, QC and publication controls. A listing is not a licence or a revenue guarantee.</p>
             </div>
@@ -105,7 +105,7 @@ function Home() {
         </section>
       </main>
 
-      <footer className="bg-surface px-5 py-8 text-xs text-muted sm:px-6"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><span className="font-semibold text-white">Crayons Bridge</span><span className="mx-2 text-slate-700">·</span>© 2026 StreamVista OPC Pvt Ltd.</div><nav aria-label="Footer links" className="flex flex-wrap gap-5"><Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link><Link to="/for-studios" className="hover:text-fg">Studios</Link><Link to="/for-buyers" className="hover:text-fg">Buyers</Link><Link to="/film-licensing" className="hover:text-fg">Licensing</Link><Link to="/media-storage" className="hover:text-fg">Storage</Link><Link to="/privacy" className="hover:text-fg">Privacy</Link><Link to="/terms" className="hover:text-fg">Terms</Link><Link to="/contact" className="hover:text-fg">Contact</Link></nav></div></footer>
+      <footer className="bg-surface px-5 py-8 text-xs text-muted sm:px-6"><div className="mx-auto flex max-w-7xl flex-col justify-between gap-4 sm:flex-row sm:items-center"><div><span className="font-semibold text-fg">Crayons Bridge</span><span className="mx-2 text-slate-700">·</span>© 2026 StreamVista OPC Pvt Ltd.</div><nav aria-label="Footer links" className="flex flex-wrap gap-5"><Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link><Link to="/for-studios" className="hover:text-fg">Studios</Link><Link to="/for-buyers" className="hover:text-fg">Buyers</Link><Link to="/film-licensing" className="hover:text-fg">Licensing</Link><Link to="/media-storage" className="hover:text-fg">Storage</Link><Link to="/privacy" className="hover:text-fg">Privacy</Link><Link to="/terms" className="hover:text-fg">Terms</Link><Link to="/contact" className="hover:text-fg">Contact</Link></nav></div></footer>
     </div>
   );
 }
@@ -156,9 +156,9 @@ function MarketBoard() {
     <div className="mt-7">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 rounded-lg border border-line bg-elevated p-1">
-          {(["all", "film", "series"] as const).map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize ${filter === value ? "bg-accent text-white" : "text-muted hover:text-fg"}`}>{value === "all" ? "All titles" : value}</button>)}
+          {(["all", "film", "series"] as const).map((value) => <button key={value} type="button" onClick={() => setFilter(value)} className={`rounded-md px-3 py-1.5 text-xs font-semibold capitalize ${filter === value ? "bg-accent text-fg" : "text-muted hover:text-fg"}`}>{value === "all" ? "All titles" : value}</button>)}
         </div>
-        <div className="flex items-center gap-4 text-[10px] font-semibold uppercase tracking-wider text-muted"><span>{market.data?.listings.length ?? "—"} live listings</span><span>Updated automatically</span><div className="flex gap-1"><button type="button" aria-label="Scroll listings left" onClick={() => track.current?.scrollBy({ left: -360, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line-strong text-white hover:bg-accent-soft">←</button><button type="button" aria-label="Scroll listings right" onClick={() => track.current?.scrollBy({ left: 360, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line-strong text-white hover:bg-accent-soft">→</button></div></div>
+        <div className="flex items-center gap-4 text-[10px] font-semibold uppercase tracking-wider text-muted"><span>{market.data?.listings.length ?? "—"} live listings</span><span>Updated automatically</span><div className="flex gap-1"><button type="button" aria-label="Scroll listings left" onClick={() => track.current?.scrollBy({ left: -360, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line-strong text-fg hover:bg-accent-soft">←</button><button type="button" aria-label="Scroll listings right" onClick={() => track.current?.scrollBy({ left: 360, behavior: "smooth" })} className="grid h-8 w-8 place-items-center rounded-full border border-line-strong text-fg hover:bg-accent-soft">→</button></div></div>
       </div>
       {market.isPending ? <p className="py-10 text-sm text-muted">Loading verified listings…</p> : market.isError ? <p role="status" className="rounded-xl border border-line p-6 text-sm text-muted">The live catalogue is temporarily unavailable. Please try again shortly.</p> : listings.length ? (
         <div ref={track} className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 [scrollbar-width:thin] [scrollbar-color:rgba(0,114,145,.35)_transparent]">
@@ -177,11 +177,11 @@ function PosterTile({ listing, index = 0, compact = false }: { listing: PublicMa
       <div className="relative aspect-[2/3] overflow-hidden bg-elevated">
         {listing.posterAvailable ? <img src={`/api/public/market-poster?id=${encodeURIComponent(listing.id)}`} alt={`${listing.title} poster`} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-[1.04]" /> : <div className="grid h-full place-items-center bg-[radial-gradient(ellipse_at_50%_20%,rgba(0,114,145,.16),transparent_50%),linear-gradient(145deg,#eaf9fd,#f7fafc)] p-5 text-center"><span className="font-display text-xl font-semibold">{listing.title}</span></div>}
         <div className="absolute left-2 top-2 rounded bg-black/65 px-2 py-1 text-[9px] font-bold tracking-widest text-ok">LIVE</div>
-        {listing.featured ? <div className="absolute right-2 top-2 rounded bg-accent px-2 py-1 text-[9px] font-bold tracking-widest text-white">FEATURED</div> : null}
+        {listing.featured ? <div className="absolute right-2 top-2 rounded bg-accent px-2 py-1 text-[9px] font-bold tracking-widest text-fg">FEATURED</div> : null}
       </div>
       <div className={compact ? "p-2.5" : "p-3.5"}>
         <div className="flex items-center justify-between gap-2 text-[9px] font-bold uppercase tracking-wider text-accent"><span>{listing.contentType || "Film"}</span><span>#{String(index + 1).padStart(3, "0")}</span></div>
-        <h3 className={compact ? "mt-1 line-clamp-1 text-xs font-semibold text-white" : "mt-2 line-clamp-2 min-h-10 text-sm font-semibold text-white"}>{listing.title}</h3>
+        <h3 className={compact ? "mt-1 line-clamp-1 text-xs font-semibold text-fg" : "mt-2 line-clamp-2 min-h-10 text-sm font-semibold text-fg"}>{listing.title}</h3>
         <p className="mt-1 text-[10px] text-muted">{[listing.language, listing.year].filter(Boolean).join(" · ") || "Title listing"}</p>
         {!compact ? <div className="mt-3 flex items-center justify-between border-t border-line pt-3"><span className="text-[9px] font-semibold uppercase tracking-wider text-muted">Rights cleared</span><a href={`/contact?title=${encodeURIComponent(listing.title)}`} className="text-[10px] font-bold text-accent hover:text-fg">Enquire ↗</a></div> : null}
       </div>
