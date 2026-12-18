@@ -204,10 +204,10 @@ function metricValue(pending: boolean, failed: boolean, value: number) {
 
 function Command({ href, title, detail }: { href: string; title: string; detail: string }) {
   return (
-    <a href={href} className="flex min-h-20 flex-col justify-center rounded-xl border border-line bg-surface px-4 py-3 hover:border-line-strong">
+    <Link to={href as any} className="flex min-h-20 flex-col justify-center rounded-xl border border-line bg-surface px-4 py-3 hover:border-line-strong">
       <span className="font-semibold">{title}</span>
       <span className="mt-1 text-xs text-muted">{detail}</span>
-    </a>
+    </Link>
   );
 }
 
