@@ -294,7 +294,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
-    throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
+    throw new Error("This controlled TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
@@ -318,7 +318,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       Number(terms.distributorSharePct) !== Number(lic.distributor_share_percent) ||
       terms.exploitationModel !== "TVOD" || terms.agreementVersion !== lic.agreement_version)
     throw new Error("The signed agreement terms must exactly match the owner-accepted licence snapshot");
-  const evidenceReviews = await tx<{ evidence_type: string; decision: string }>`select dl.evidence_type,latest.decision
+  const evidenceReviews = await tx<{ evidence_type: string; document_id: string; decision: string | null }>`select dl.evidence_type,dl.document_id,latest.decision
     from bridge_title_document_links dl
     join bridge_creator_documents d on d.id=dl.document_id
     left join lateral (
@@ -327,12 +327,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       order by reviewed_at desc limit 1
     ) latest on true
     where dl.title_id=${lic.title_id} and d.status='VERIFIED' and d.revoked_at is null
-      and dl.document_id in (${lic.agreement_document_id},
-        select dl2.document_id from bridge_title_document_links dl2
-        where dl2.title_id=${lic.title_id} and dl2.evidence_type='OWNERSHIP_CHAIN_OF_TITLE')
+      and (dl.document_id=${lic.agreement_document_id} or dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE')
   `;
-  const agreementReviewed = evidenceReviews.some((row) => row.decision === "APPROVED" && row.evidence_type !== "OWNERSHIP_CHAIN_OF_TITLE");
-  const ownershipReviewed = evidenceReviews.some((row) => row.decision === "APPROVED" && row.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
+  const agreementReviewed = evidenceReviews.some((row) => row.document_id === lic.agreement_document_id && row.decision === "APPROVED");
+  const ownershipReviewed = evidenceReviews.some((row) => row.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE" && row.decision === "APPROVED");
   if (!agreementReviewed || !ownershipReviewed)
     throw new Error("Independent legal approval of both the executed agreement and ownership chain is required");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
