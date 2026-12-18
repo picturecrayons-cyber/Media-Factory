@@ -12,10 +12,16 @@ function BridgeRealtimeSync() {
   const realtime = useBridgeRealtimeRefresh();
   if (realtime.status === "connected") return null;
   return (
-    <div role="status" aria-live="polite" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs text-amber-200">
+    <div
+      role="status"
+      aria-live="polite"
+      className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs text-amber-200"
+    >
       {realtime.status === "connecting"
         ? "Connecting live workspace updates…"
-        : "Live updates are unavailable. The workspace will refresh from saved records when the connection recovers."}
+        : realtime.status === "error"
+          ? "Live updates are unavailable. Refresh to load the latest saved records."
+          : "Live updates are offline. Reconnecting to the saved workspace state…"}
     </div>
   );
 }
