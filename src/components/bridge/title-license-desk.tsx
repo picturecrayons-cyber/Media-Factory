@@ -11,7 +11,7 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
-  const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const enabled = actor.accountType === "studio" || actor.accountType === "independent_creator";
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
@@ -23,8 +23,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     enabled,
   });
   const accept = useMutation({
-    mutationFn: (licenseId: string) => acceptBridgeDigitalLicense({
-      data: { licenseId, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    mutationFn: (input: { licenseId: string; agreementVersion: string }) => acceptBridgeDigitalLicense({
+      data: { ...input, authorityConfirmed: true, agreementAccepted: true },
     }),
     onSuccess: async () => {
       setError("");
@@ -65,7 +65,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
               <button
                 type="button"
                 disabled={accept.isPending}
-                onClick={() => accept.mutate(lic.id)}
+                onClick={() => accept.mutate({ licenseId: lic.id, agreementVersion: lic.agreement_version })}
                 className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
               >
                 {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
