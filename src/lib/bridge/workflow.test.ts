@@ -124,7 +124,7 @@ function loadQcModule(sql: Sql) {
 }
 
 async function fixture() {
-  const { db } = await testDatabase();
+  const { db, schema } = await testDatabase();
   try {
     await db.exec(`create table bridge_titles(
       id text primary key,
@@ -149,7 +149,7 @@ async function fixture() {
     );`);
     await db.exec(
       readFileSync(new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url), "utf8")
-        .replaceAll("public.", "public."),
+        .replaceAll("public.", `${schema}.`),
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
