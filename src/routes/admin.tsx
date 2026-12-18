@@ -94,7 +94,6 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     eligible: boolean;
     reasons: string[];
     request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string | null; termType?: "FIXED_TERM" | "PERPETUAL" };
-    authorized?: boolean;
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -144,7 +143,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
               </div>
               <div className="flex items-center gap-3">
                 {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
+                  <span className={result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
                     {result.eligible ? "PASS" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
@@ -154,6 +153,9 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
 
               </div>
             </div>
+            {result?.eligible && result.request ? (
+              <p className="mt-2 text-xs text-muted">Rights coverage passed · {result.request.territories.join(", ")} · {result.request.languages.join(", ")} · {result.request.exploitationModels.join(", ")} · {result.request.termType === "PERPETUAL" ? "Perpetual — no scheduled expiry" : `Fixed term to ${result.request.windowEnd ?? "expiry not supplied"}`}</p>
+            ) : null}
             {result && !result.eligible ? (
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
                 {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
