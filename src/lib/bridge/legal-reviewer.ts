@@ -60,14 +60,12 @@ export const listOwnershipEvidenceReadOnly = createServerFn({ method: "GET" })
       title_status: string;
       submission_status: string;
       details: unknown;
-      owner_user_id: string;
-      owner_organization_id: string | null;
       submitted_at: string | Date | null;
       updated_at: string | Date;
     }>`
       select s.id, s.title_id, t.name as title_name, t.language as title_language,
         t.status as title_status, s.submission_status, s.details,
-        s.owner_user_id, s.owner_organization_id, s.submitted_at, s.updated_at
+        s.submitted_at, s.updated_at
       from bridge_title_owner_submissions s
       join bridge_titles t on t.id = s.title_id
       order by s.updated_at desc limit 300
