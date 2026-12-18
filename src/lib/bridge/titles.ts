@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { buildBridgeTitleSlug } from "./slug";
 
 type TitleRow = {
   id: string;
@@ -215,7 +216,7 @@ export const createTitle = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
     const id = randomBytes(16).toString("hex");
-    const slug = slugify(data.name, id);
+    const slug = buildBridgeTitleSlug(data.name, id);
     const sql = await getSql();
     const isPublicSubmission = data.publicSubmission === true;
 

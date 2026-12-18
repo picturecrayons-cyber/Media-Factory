@@ -1,7 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { BridgeDashboardCard } from "@/components/bridge/dashboard-card";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -24,31 +25,19 @@ function Creator() {
 
 function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
-  const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/deliveries" | "/account"; action?: () => void; disabled?: boolean }> = [
-    { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
-    { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
+  const cards = [
+    { title: "My Titles", description: "Open your authorized title workspace.", onClick: () => setSection("titles") },
+    { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" },
     { title: "Story / Concept", description: "Story submissions are currently available to Studio accounts only.", disabled: true },
-    { title: "My Submissions", description: "Review titles submitted by your account.", action: () => setSection("submissions") },
-    { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
-    { title: "Account", description: "Manage your creator account.", to: "/account" as const },
+    { title: "My Submissions", description: "Review titles submitted by your account.", onClick: () => setSection("submissions") },
+    { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
+    { title: "Account", description: "Manage your creator account.", to: "/account" },
   ];
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-4 text-sm text-muted">{actor.displayName}</p>
       <section aria-label="Creator navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => card.to ? (
-          <Link key={card.title} to={card.to} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </Link>
-        ) : card.disabled ? (
-          <article key={card.title} aria-disabled="true" className="min-h-28 rounded-xl border border-dashed border-line bg-surface p-4 opacity-75">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </article>
-        ) : (
-          <button key={card.title} type="button" onClick={card.action} className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </button>
-        ))}
+        {cards.map((card) => <BridgeDashboardCard key={card.title} {...card} />)}
       </section>
       {section ? (
         <section className="mt-6 space-y-4" aria-live="polite">

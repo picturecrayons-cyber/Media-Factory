@@ -6,6 +6,7 @@ import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { ditManifestDigest, ditManifestTotals, normalizeDitFiles } from "./dit-manifest";
+import { writeAudit } from "./audit";
 const loadDitOciStorage = createServerOnlyFn(async () => {
   const [{ bridgeEnv }, storage] = await Promise.all([
     import("./env"),
@@ -135,11 +136,11 @@ async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId
   return rows[0];
 }
 
-function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["transaction"]>[0]>[0], userId: string, action: string, entityId: string, metadata: object) {
-  return tx`
-    insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
-    values (${userId}, ${action}, 'bridge_dit_ingest_session', ${entityId}, ${JSON.stringify(metadata)})
-  `;
+function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["transaction"]>[0]>[0], userId: string, action: string, entityId: string, metadata: Record<string, unknown>) {
+  return writeAudit(
+    { actorUserId: userId, action, entityType: "bridge_dit_ingest_session", entityId, metadata },
+    tx,
+  );
 }
 
 export const getDitWorkspace = createServerFn({ method: "GET" })

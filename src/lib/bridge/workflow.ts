@@ -8,10 +8,14 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { writeAudit } from "./audit";
+import { safeIsoDate } from "./date-utils";
 
-async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
-  await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
-    values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
+async function audit(tx: Sql, user: string, title: string, action: string, metadata: Record<string, unknown>) {
+  await writeAudit(
+    { actorUserId: user, action, entityType: "bridge_title", entityId: title, metadata },
+    tx,
+  );
 }
 
 // Business drafts are immutable. Approval/rejection is a separate reviewer action.
@@ -143,12 +147,6 @@ export const reviewTitleWorkflow = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
   });
-
-function safeIsoDate(value: string | Date | null | undefined) {
-  if (!value) return "";
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
-}
 
 export const getTitleWorkflow = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
