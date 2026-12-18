@@ -9,19 +9,13 @@ type Options = {
   queryKey?: QueryKey;
 };
 
-const TITLE_QUERY_ROOTS: QueryKey[] = [
-  ["bridge-titles"],
-  ["loop-publication-readiness"],
-  ["admin-workstations"],
-  ["bridge-audit"],
-  ["bridge-owner-notifications"],
-  ["title-workflow"],
-  ["bridge-owner-licenses"],
-  ["bridge-title"],
-  ["bridge-assets"],
-  ["bridge-production-assets"],
-  ["loop-pub"],
-];
+const GLOBAL_TITLE_QUERY_ROOTS = new Set([
+  "bridge-titles",
+  "loop-publication-readiness",
+  "admin-workstations",
+  "bridge-audit",
+  "bridge-owner-notifications",
+]);
 
 /**
  * Subscribe only to the opaque, RLS-filtered invalidation projection.
@@ -37,9 +31,15 @@ export function useBridgeRealtimeRefresh(options: Options = {}) {
   useEffect(() => {
     let active = true;
     const invalidate = (titleId?: string) => {
-      for (const queryKey of TITLE_QUERY_ROOTS) {
-        void queryClient.invalidateQueries({ queryKey });
-      }
+      void queryClient.invalidateQueries({
+        predicate: (query) => {
+          const root = query.queryKey[0];
+          return (
+            (typeof root === "string" && GLOBAL_TITLE_QUERY_ROOTS.has(root)) ||
+            (Boolean(titleId) && query.queryKey.includes(titleId))
+          );
+        },
+      });
       if (options.queryKey) {
         void queryClient.invalidateQueries({ queryKey: options.queryKey });
       }
