@@ -14,6 +14,31 @@ const DEFAULT_DIGITAL_LICENSE = {
   exclusivity: "NON_EXCLUSIVE",
 } as const;
 
+const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
+  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
+  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
+  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
+]);
+
+async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
+  await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
+    values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
+}
+
+async function notifyTitleOwner(
+  tx: Sql,
+  opts: { titleId: string; eventKey: string; category: string; title: string; message: string; targetPath: string },
+) {
+  const [owner] = await tx<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${opts.titleId}`;
+  if (!owner?.owner_user_id) throw new Error("Title owner is missing; notification cannot be delivered");
+  await tx`insert into bridge_notifications(
+    event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+  ) values (
+    ${opts.eventKey}, ${owner.owner_user_id}, ${opts.category}, ${opts.title},
+    ${opts.message}, ${opts.targetPath}, 'bridge_title', ${opts.titleId}
+  ) on conflict (event_key) do nothing`;
+}
+
 export async function saveLoopLicense(
   tx: Sql,
   actor: Actor,
