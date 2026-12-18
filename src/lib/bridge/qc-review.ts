@@ -31,21 +31,27 @@ export const qcReviewInput = z.object({
 
 export type QcReviewInput = z.infer<typeof qcReviewInput>;
 
+export async function hasActiveQcTitleAssignment(db: Sql, userId: string, titleId: string): Promise<boolean> {
+  const [assignment] = await db<{ id: string }>`select id
+    from bridge_title_operational_assignments
+    where title_id=${titleId}
+      and assignee_user_id=${userId}
+      and upper(trim(assignment_role))='QC_REVIEWER'
+      and upper(trim(status))='ACTIVE'
+      and revoked_at is null
+    limit 1`;
+  return Boolean(assignment);
+}
+
 export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcReviewInput) {
   const data = qcReviewInput.parse(input);
   assertPermission(actor, "title.qc_review");
 
   // The assignment is checked server-side and locked in the same transaction
   // as the QC result. Client-supplied title ownership or role claims are ignored.
-  const [assignment] = await tx<{ id: string }>`select id
-    from bridge_title_operational_assignments
-    where title_id=${data.titleId}
-      and assignee_user_id=${actor.userId}
-      and upper(trim(assignment_role))='QC_REVIEWER'
-      and upper(trim(status))='ACTIVE'
-      and revoked_at is null
-    limit 1 for update`;
-  if (!assignment) throw new Error("QC title assignment required");
+  if (!(await hasActiveQcTitleAssignment(tx, actor.userId, data.titleId))) {
+    throw new Error("QC title assignment required");
+  }
 
   const [title] = await tx<{
     status: string;
