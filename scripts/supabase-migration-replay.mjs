@@ -603,6 +603,80 @@ try {
   await client.query("create or replace function bridge_private.can_manage_title(p_title_id text) returns boolean language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select exists (select 1 from public.bridge_titles t where t.id = p_title_id and (bridge_private.is_admin() or exists (select 1 from public.bridge_profiles p where p.user_id = bridge_private.current_user_id() and p.email_verified = true and ((t.owner_user_id = p.user_id and p.account_type in ('independent_creator','studio')) or (t.owner_account_type = 'studio' and t.owner_organization_id is not null and exists (select 1 from public.bridge_organization_memberships m where m.organization_id = t.owner_organization_id and m.user_id = p.user_id and m.status = 'active')))))); $function$;");
   await client.query("create or replace function bridge_private.can_read_title(p_title_id text) returns boolean language sql stable security definer set search_path to 'pg_catalog', 'public' as $function$ select exists (select 1 from public.bridge_titles t where t.id = p_title_id and (bridge_private.can_manage_title(t.id) or (bridge_private.is_staff() and bridge_private.current_internal_role() <> 'legal_reviewer') or (bridge_private.current_internal_role() = 'legal_reviewer' and exists (select 1 from public.bridge_title_legal_reviewer_assignments a where a.title_id = t.id and a.reviewer_user_id = bridge_private.current_user_id() and a.reviewer_role = 'LEGAL' and a.status = 'ACTIVE' and a.revoked_at is null)) or exists (select 1 from public.bridge_buyer_title_access a where a.title_id = t.id and a.buyer_user_id = bridge_private.current_user_id() and a.revoked_at is null and (a.expires_at is null or a.expires_at > now()) and public.bridge_title_buyer_visibility(t.id)))); $function$;");
   await client.query("revoke all on function bridge_private.current_user_id() from public, anon; revoke all on function bridge_private.current_internal_role() from public, anon; revoke all on function bridge_private.is_staff() from public, anon; revoke all on function bridge_private.is_admin() from public, anon; revoke all on function bridge_private.can_manage_title(text) from public, anon; revoke all on function bridge_private.can_read_title(text) from public, anon; grant execute on function bridge_private.current_user_id() to authenticated, service_role; grant execute on function bridge_private.current_internal_role() to authenticated, service_role; grant execute on function bridge_private.is_staff() to authenticated, service_role; grant execute on function bridge_private.is_admin() to authenticated, service_role; grant execute on function bridge_private.can_manage_title(text) to authenticated, service_role; grant execute on function bridge_private.can_read_title(text) to authenticated, service_role;");
+  // These two verified Production helpers live in the "private" schema, not
+  // "bridge_private". Restore their exact Testing definitions only in this
+  // disposable local replay DB; never apply this fixture to a hosted project.
+  await client.query("create schema if not exists private; revoke all on schema private from public, anon; grant usage on schema private to authenticated, service_role;");
+  await client.query(`
+    create or replace function private.bridge_has_verified_title_claim(p_title_id text)
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path to ''
+    set row_security to 'off'
+    as $function$
+      select exists (
+        select 1
+        from public.bridge_verified_title_owners v
+        join public.bridge_loop_identity_links l
+          on l.bridge_user_id = v.owner_user_id
+         and l.auth_user_id = auth.uid()
+        join public.bridge_profiles bp
+          on bp.user_id = l.bridge_user_id
+        where v.title_id = p_title_id
+          and v.revoked_at is null
+          and (
+            (v.owner_account_type = 'independent_creator'
+              and bp.account_type = 'independent_creator')
+            or
+            (v.owner_account_type = 'studio'
+              and bp.account_type = 'studio'
+              and bp.organization_id = v.owner_organization_id
+              and exists (
+                select 1 from public.bridge_organization_memberships m
+                where m.organization_id = v.owner_organization_id
+                  and m.user_id = v.owner_user_id
+                  and m.status = 'active'
+              ))
+          )
+      );
+    $function$;
+
+    create or replace function private.bridge_has_title_operational_access(p_title_id text)
+    returns boolean
+    language sql
+    stable
+    security definer
+    set search_path to ''
+    set row_security to 'off'
+    as $function$
+      select exists (
+        select 1
+        from public.bridge_title_operational_assignments a
+        join public.bridge_profiles p on p.user_id = a.assignee_user_id
+        where a.title_id = p_title_id
+          and a.status = 'ACTIVE'
+          and p.email_verified = true
+          and p.internal_role is null
+          and p.account_type in ('independent_creator', 'studio')
+          and (
+            a.assignee_user_id = (select auth.uid())::text
+            or exists (
+              select 1
+              from public.bridge_loop_identity_links l
+              where l.bridge_user_id = a.assignee_user_id
+                and l.auth_user_id = (select auth.uid())
+            )
+          )
+      );
+    $function$;
+
+    revoke all on function private.bridge_has_verified_title_claim(text) from public, anon;
+    revoke all on function private.bridge_has_title_operational_access(text) from public, anon;
+    grant execute on function private.bridge_has_verified_title_claim(text) to authenticated, service_role;
+    grant execute on function private.bridge_has_title_operational_access(text) to authenticated, service_role;
+  `);
   const requiredAuthorizationHelpers = await client.query("select to_regprocedure('bridge_private.can_read_title(text)') is not null as can_read_title, to_regprocedure('private.bridge_has_verified_title_claim(text)') is not null as verified_claim, to_regprocedure('private.bridge_has_title_operational_access(text)') is not null as operational_access");
   if (Object.values(requiredAuthorizationHelpers.rows[0]).some((present) => !present)) {
     throw new Error("Verified pre-ledger Bridge authorization helper baseline is incomplete: " + JSON.stringify(requiredAuthorizationHelpers.rows[0]));
