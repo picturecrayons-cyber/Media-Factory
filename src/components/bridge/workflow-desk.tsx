@@ -10,6 +10,7 @@ import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/t
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
+  runLoopPublicationPreflight,
   getLoopPublication,
   revokeLoopPublication,
   suspendLoopPublication,
@@ -87,7 +88,7 @@ function safeDateLabel(value: string | null | undefined) {
 
 const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+  const [stage, setStage] = useState<(typeof stages)[number]>(actor.internalRole === "legal_reviewer" ? "Business" : actor.internalRole === "super_admin" ? "Distribution" : actor.internalRole === "finance" ? "Revenue" : "Prepare");
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -104,6 +105,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const publishPreflight = useQuery({
+    queryKey: ["loop-publication-preflight", title.id],
+    queryFn: () => runLoopPublicationPreflight({ data: { bridgeTitleId: title.id } }),
+    enabled: actor.internalRole === "super_admin" && stage === "Distribution",
+    retry: false,
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
   const revenue = useQuery({
@@ -202,13 +209,22 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       ) : null}
       <h2 className="font-display text-xl">Title operations</h2>
       <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
-        {stages.map((s) => (
+        {(actor.internalRole === "legal_reviewer"
+          ? ["Business"]
+          : actor.internalRole === "super_admin"
+            ? ["Distribution"]
+            : actor.internalRole === "qc_reviewer"
+              ? ["Prepare"]
+              : actor.internalRole === "finance"
+                ? ["Revenue"]
+                : ["Prepare", ...( ["studio", "independent_creator"].includes(actor.accountType) ? ["Business"] : [])]
+        ).map((s) => (
           <button
             type="button"
             key={s}
             aria-pressed={stage === s}
             className={`rounded-full border border-line px-4 py-2 text-sm ${stage === s ? "bg-fg text-bg" : ""}`}
-            onClick={() => setStage(s)}
+            onClick={() => setStage(s as (typeof stages)[number])}
           >
             {s}
           </button>
@@ -243,7 +259,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       ? "Start ingest"
                       : title.status === "UPLOADING"
                         ? "Prepare package"
-                        : "Submit for QC",
+                        : "SUBMISSION COMPLETE",
                     () =>
                       advanceTitle({
                         data: {
@@ -265,12 +281,12 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     note,
                     setNote,
                   )}
-                  {button("Approve QC", () =>
+                  {button("PASS", () =>
                     reviewTitleWorkflow({
                       data: { titleId: title.id, stage: "QC", decision: "APPROVE", note },
                     }),
                   )}
-                  {button("Return for correction", () =>
+                  {button("FAIL", () =>
                     reviewTitleWorkflow({
                       data: { titleId: title.id, stage: "QC", decision: "REJECT", note },
                     }),
@@ -461,7 +477,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
                               ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Independent Legal Reviewer approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
                             return (
                               <>
@@ -484,7 +500,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                 <p className="text-xs font-medium" role="status">
                                   {checks.every(([, passed]) => passed)
                                     ? "All required fields are recorded. Documentary verification and Legal approval remain separate gates."
-                                    : "PENDING — do not mark READY until every required item is verified and the verified Super Admin approves."}
+                                    : "PENDING — do not mark READY until every required item is verified and the assigned Legal Reviewer approves."}
                                 </p>
                               </>
                             );
@@ -520,13 +536,27 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Review existing rights grant",
+                              "PASS",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
                                     titleId: title.id,
                                     stage: "LEGAL",
                                     decision: "APPROVE",
+                                    note,
+                                    grantId: selectedGrant.id,
+                                  },
+                                }),
+                              note.trim().length < 8,
+                            )}
+                            {button(
+                              "FAIL",
+                              () =>
+                                reviewTitleWorkflow({
+                                  data: {
+                                    titleId: title.id,
+                                    stage: "LEGAL",
+                                    decision: "REJECT",
                                     note,
                                     grantId: selectedGrant.id,
                                   },
@@ -562,8 +592,16 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 Publish copies the approved title metadata, artwork and media reference into the
                 shared Loop catalog. Catalog publication alone does not prove consumer playback.
               </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
+              {actor.internalRole === "super_admin" && publishPreflight.isPending
+                ? <p className="text-sm text-muted">Checking publication requirements…</p>
+                : null}
+              {actor.internalRole === "super_admin" && publishPreflight.data?.eligible
+                ? <p className="text-sm font-medium text-emerald-600">PASS · All required publication checks passed.</p>
+                : actor.internalRole === "super_admin" && publishPreflight.data && !publishPreflight.data.eligible
+                  ? <div className="rounded-lg border border-line p-3 text-sm"><p className="font-semibold">BLOCKED · Publication requirements not met.</p><ul className="mt-2 list-disc space-y-1 pl-5">{publishPreflight.data.reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul></div>
+                  : null}
+              {actor.internalRole === "super_admin" && valid && publishPreflight.data?.eligible && hasPermission(actor, "loop.publish")
+                ? button("PUBLISH", () =>
                     authorizeLoopPublication({
                       data: {
                         bridgeTitleId: title.id,
@@ -579,7 +617,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     }),
                   )
                 : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
+              {!valid ? <p className="text-sm">BLOCKED · Approved, unexpired Loop licence required.</p> : null}
               {pub && hasPermission(actor, "loop.revoke") ? (
                 <div className="flex gap-2">
                   {button("Suspend", () =>

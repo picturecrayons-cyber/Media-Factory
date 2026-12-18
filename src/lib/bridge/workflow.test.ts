@@ -84,6 +84,10 @@ async function fixture() {
       updated_at timestamptz
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
+    create table bridge_title_legal_reviewer_assignments(
+      id text primary key, title_id text not null, reviewer_user_id text not null,
+      reviewer_role text not null, status text not null
+    );
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
     await db.exec(
@@ -93,8 +97,12 @@ async function fixture() {
       ).replaceAll("public.", `${schema}.`),
     );
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
-      values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
-    insert into bridge_assets values
+      values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());`);
+    await db.exec(`insert into bridge_title_legal_reviewer_assignments
+      values
+        ('assignment-legal','title-123','legal','LEGAL','ACTIVE'),
+        ('assignment-admin','title-123','admin','LEGAL','ACTIVE');`);
+    await db.exec(`insert into bridge_assets values
       ('master','title-123','master','sealed/master',100),
       ('legacy-poster','title-123','poster','older/unreferenced-poster',100),
       ('poster-vertical','title-123','poster_vertical','sealed/poster',100);`);
@@ -304,7 +312,7 @@ test("concurrent reviewer calls cannot approve the same lifecycle twice", async 
   }
 });
 
-test("verified Super Admin can approve their own license draft as the single Bridge approval authority", async () => {
+test("Super Admin cannot replace independent Legal approval", async () => {
   const f = await fixture();
   try {
     const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
@@ -319,12 +327,24 @@ test("verified Super Admin can approve their own license draft as the single Bri
         note: "Super Admin verified current master and artwork",
       }),
     );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Super Admin attempted to replace independent Legal review",
+          grantId: saved.grantId,
+        }),
+      ),
+      /Independent Legal Reviewer authorization is required/,
+    );
     await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
+      f.review(tx, legal, {
         titleId: "title-123",
         stage: "LEGAL",
         decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
+        note: "Independent Legal Reviewer checked the recorded rights agreement evidence",
         grantId: saved.grantId,
       }),
     );

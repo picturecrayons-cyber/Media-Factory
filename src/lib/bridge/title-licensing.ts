@@ -265,6 +265,9 @@ const approveLicenseInput = z.object({
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
   assertPermission(actor, "title.rights_review");
+  if (actor.internalRole !== "legal_reviewer") {
+    throw new Error("Independent Legal Reviewer authorization is required");
+  }
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
@@ -272,6 +275,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
+  const assignments = await tx<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+    where title_id=${lic.title_id} and reviewer_user_id=${actor.userId}
+      and reviewer_role='LEGAL' and status='ACTIVE' limit 1`;
+  if (!assignments.length) throw new Error("Not found");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
@@ -373,12 +380,21 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && actor.internalRole !== "legal_reviewer") {
+    throw new Error("Independent Legal Reviewer authorization is required");
+  }
   const [title] = await tx<{
     status: string;
     master_key: string | null;
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "LEGAL") {
+    const assignments = await tx<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+      where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+        and reviewer_role='LEGAL' and status='ACTIVE' limit 1`;
+    if (!assignments.length) throw new Error("Not found");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
