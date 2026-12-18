@@ -60,7 +60,7 @@ const publishInput = z.object({
     .array(z.enum(["SVOD", "TVOD", "AVOD", "FREE", "PROMOTIONAL"]))
     .min(1)
     .max(5),
-  windowStart: z.string().datetime().nullable().optional(),
+  windowStart: z.string().datetime(),
   windowEnd: z.string().datetime().nullable().optional(),
   accessTier: z.enum(["FREE", "SVOD", "TVOD"]),
   commercialTerms: z
@@ -367,10 +367,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
+        const rightsShare = Number(commercialTerms?.rightsOwnerSharePct);
+        const distributorShare = Number(commercialTerms?.distributorSharePct);
+        const commercialTermsValid =
+          Number.isFinite(rightsShare) && Number.isFinite(distributorShare) &&
+          rightsShare >= 0 && distributorShare >= 0 && rightsShare + distributorShare === 100 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          typeof commercialTerms?.agreementVersion === "string" &&
+          commercialTerms.agreementVersion.trim().length >= 8;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +416,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Title-specific approved TVOD commercial terms are missing or do not total 100%");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
