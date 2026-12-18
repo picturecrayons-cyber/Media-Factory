@@ -37,6 +37,7 @@ function actor(userId: string, accountType: Actor["accountType"], internalRole: 
 
 function buildWorkflowHandler() {
   const actors = new Map<string, Actor>();
+  const assignedLegalTitles = new Set<string>();
   const queries: string[] = [];
   const sql = (async <T = Record<string, unknown>>(
     strings: TemplateStringsArray,
@@ -47,6 +48,9 @@ function buildWorkflowHandler() {
       query += `$${index + 1}${strings[index + 1]}`;
     });
     queries.push(query);
+    if (/from bridge_title_legal_reviewer_assignments/i.test(query)) {
+      return assignedLegalTitles.has(String(values[0])) ? [{ id: "active-assignment" } as T] : [];
+    }
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
     if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
     if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
@@ -113,6 +117,7 @@ function buildWorkflowHandler() {
   return {
     handler: exports.getTitleWorkflow as (args: { context: { userId: string }; data: { titleId: string } }) => Promise<unknown>,
     actors,
+    assignedLegalTitles,
     queries,
   };
 }
@@ -128,6 +133,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   const qc = actor("qc-user", "independent_creator", "qc_reviewer");
   const viewer = actor("viewer-user", "independent_creator", "viewer");
   const superAdmin = actor("super-user", "independent_creator", "super_admin");
+  f.assignedLegalTitles.add("creator-title");
 
   const roles = [
     { name: "Creator", actor: creator, titleId: "creator-title", legal: false, qc: false, denied: false },
@@ -186,6 +192,18 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
       assert.equal(result.qc?.reviewed_at, undefined);
     }
   }
+
+  // An unassigned Legal Reviewer must not discover or read another title's workflow evidence.
+  f.actors.set(legal.userId, legal);
+  const beforeUnassigned = f.queries.length;
+  await assert.rejects(
+    f.handler({ context: { userId: legal.userId }, data: { titleId: "unassigned-title" } }),
+    /Not found/,
+  );
+  assert.equal(
+    f.queries.slice(beforeUnassigned).some((query) => /from bridge_rights_grants|from bridge_legal_cases|reviewer_findings/i.test(query)),
+    false,
+  );
 
   // Admin can inspect internal evidence, but its role does not grant review actions.
   assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
