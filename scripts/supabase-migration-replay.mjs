@@ -88,16 +88,14 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const allowedPreviewOnlyMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  "20261218020000_bridge_title_license_owner_acceptance_evidence.sql",
+]);
+if (previewOnlyNames.some((name) => !allowedPreviewOnlyMigrations.has(name))) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      previewOnlyNames.filter((name) => !allowedPreviewOnlyMigrations.has(name)).join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
