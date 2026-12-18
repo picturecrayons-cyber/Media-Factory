@@ -5,6 +5,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -15,11 +16,17 @@ const comingSoonModules = [
   ["Insights", "Verified portfolio and performance analytics."],
 ] as const;
 
+function StudioRealtime({ userId }: { userId: string }) {
+  useBridgeRealtimeRefresh({ channelName: `studio-titles:${userId}`, queryKey: ["bridge-titles"] });
+  return null;
+}
+
 function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
         <BridgeShell actor={actor} title="Studio dashboard">
+          <StudioRealtime userId={actor.userId} />
           <div className="mx-auto max-w-5xl space-y-8 px-1 pb-16">
             <section id="home" className="flex flex-wrap items-end justify-between gap-4">
               <div>
