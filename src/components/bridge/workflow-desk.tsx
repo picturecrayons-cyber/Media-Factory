@@ -224,7 +224,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
             key={s}
             aria-pressed={stage === s}
             className={`rounded-full border border-line px-4 py-2 text-sm ${stage === s ? "bg-fg text-bg" : ""}`}
-            onClick={() => setStage(s)}
+            onClick={() => setStage(s as (typeof stages)[number])}
           >
             {s}
           </button>
