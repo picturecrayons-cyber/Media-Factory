@@ -64,70 +64,122 @@ export async function saveLoopLicense(
     )
   ) throw new Error("Forbidden");
   if (title.submission_type !== "finished_film")
-    throw new Error("The fast digital licence template is only available for finished-film submissions");
+    throw new Error("The digital Loop licence flow is only available for finished-film submissions");
   if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
-    throw new Error("License window must be in the future and end after its start");
+    throw new Error("Licence window must be in the future and end after its start");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
-    throw new Error("The fast digital licence template is non-exclusive only");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
-    throw new Error("The approved 80:20 TVOD template is limited to the three production films");
-  if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
-    throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
-  // Never derive the grant language from defaults or an earlier title version.
-  // Only the title's declared language can be submitted through this fixed template.
+    throw new Error("The current Loop TVOD destination supports non-exclusive licences only");
   if (data.languages.length !== 1 ||
       data.languages[0].trim().toUpperCase() !== title.language.trim().toUpperCase())
-    throw new Error("Licence language must exactly match this title's recorded language. Verify any dubbed-version scope separately.");
-  const hasExistingControlPlaneLicence = await tx<{ exists: boolean }>`select exists(
-    select 1 from bridge_title_licenses where title_id=${data.titleId}
+    throw new Error("Licence language must match the title's recorded language. Dubbing/version scope requires verified title-specific legal evidence.");
+
+  const documents = await tx<{
+    id: string;
+    document_type: string;
+    file_name: string;
+    evidence_type: string;
+    checksum_sha256: string | null;
+    verified_at: string | Date | null;
+  }>`select d.id,d.document_type,d.file_name,dl.evidence_type,d.checksum_sha256,d.verified_at
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id
+    where dl.title_id=${data.titleId}
+      and d.id=any(${[data.agreementReference, data.ownershipReference]}::text[])
+      and d.status='VERIFIED' and d.revoked_at is null
+      and d.verified_at is not null
+      and d.checksum_sha256 ~ '^[0-9a-f]{64}$'
+      and (
+        d.owner_user_id=${title.owner_user_id}
+        or (${title.owner_account_type}='studio' and d.owner_organization_id=${title.owner_organization_id})
+      )`;
+  const agreementDocument = documents.find((document) =>
+    document.id === data.agreementReference &&
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type) &&
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type));
+  const ownershipDocument = documents.find((document) =>
+    document.id === data.ownershipReference &&
+    document.document_type === "OWNERSHIP_CHAIN_OF_TITLE" &&
+    document.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
+  if (!agreementDocument?.checksum_sha256 || !ownershipDocument?.checksum_sha256 ||
+      !/^[0-9a-f]{64}$/.test(agreementDocument.checksum_sha256) ||
+      !/^[0-9a-f]{64}$/.test(ownershipDocument.checksum_sha256) ||
+      !agreementDocument.verified_at || !ownershipDocument.verified_at)
+    throw new Error("Select verified, title-linked executed agreement and ownership documents with SHA-256 checksums");
+
+  const existing = await tx<{ exists: boolean }>`select exists(
+    select 1 from bridge_title_licenses
+    where title_id=${data.titleId}
+      and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED','APPROVED','AUTHORIZED','SUSPENDED')
   ) as exists`;
-  if (hasExistingControlPlaneLicence[0]?.exists)
-    throw new Error("An existing title licence record already exists. Review that record; do not create a duplicate.");
-  const hasExistingExactDraft = await tx<{ exists: boolean }>`select exists(
-    select 1 from bridge_rights_grants
-    where title_id=${data.titleId} and status='DRAFT'
-      and territories=${JSON.stringify(data.territories)}::jsonb
-      and languages=${JSON.stringify(data.languages)}::jsonb
-      and media='["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb
-      and window_start=${data.windowStart}::timestamptz
-      and window_end=${data.windowEnd}::timestamptz
-      and exclusivity='NON_EXCLUSIVE'
-  ) as exists`;
-  if (hasExistingExactDraft[0]?.exists)
-    throw new Error("An equivalent draft grant already exists. Update or review the existing record instead.");
+  if (existing[0]?.exists)
+    throw new Error("An active or pending title licence already exists. Review the existing record instead of creating a duplicate.");
+
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
   if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
+
+  const agreementVersion = `bridge-loop-tvod-${start.toISOString().slice(0,10)}-${end.toISOString().slice(0,10)}-${Math.round(data.rightsOwnerSharePct*100)}-${Math.round(data.distributorSharePct*100)}`;
+  const evidence = [
+    {
+      type: "EXECUTED_DISTRIBUTION_AGREEMENT",
+      documentId: agreementDocument.id,
+      agreementReference: agreementDocument.id,
+      fileName: agreementDocument.file_name,
+      checksumSha256: agreementDocument.checksum_sha256,
+      verifiedAt: agreementDocument.verified_at,
+      verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+      source: "bridge_creator_documents",
+      recorded_at: new Date().toISOString(),
+    },
+    {
+      type: "OWNERSHIP_CHAIN_OF_TITLE",
+      documentId: ownershipDocument.id,
+      ownershipReference: ownershipDocument.id,
+      fileName: ownershipDocument.file_name,
+      checksumSha256: ownershipDocument.checksum_sha256,
+      verifiedAt: ownershipDocument.verified_at,
+      verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+      source: "bridge_creator_documents",
+      recorded_at: new Date().toISOString(),
+    },
+    {
+      commercialTerms: {
+        rightsOwnerSharePct: data.rightsOwnerSharePct,
+        distributorSharePct: data.distributorSharePct,
+        exploitationModel: "TVOD",
+        agreementVersion,
+      },
+      ownerAcceptanceRequired: true,
+    },
+  ];
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
       '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
-      ${JSON.stringify([{
-        agreementReference: data.agreementReference,
-        ownershipReference: data.ownershipReference,
-        template: DEFAULT_DIGITAL_LICENSE,
-        commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
-        ownerAcceptanceRequired: true,
-      }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
+      ${JSON.stringify(evidence)}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,created_by
+    effective_at,expires_at,agreement_version,created_by,requested_rights_model,requested_term_type,
+    requested_third_party_distribution_policy,rights_owner_share_percent,distributor_share_percent
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
-    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
-    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
+    'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',${data.rightsOwnerSharePct},${termYears},${data.windowStart},${data.windowEnd},
+    ${agreementVersion},${actor.userId},'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',
+    ${data.rightsOwnerSharePct},${data.distributorSharePct}
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
     eventKey: `title-license:${license.id}:owner-acceptance`,
     category: "LICENSING",
     title: "Digital licence proposed",
-    message: "Bridge has prepared a non-exclusive digital TVOD licence proposal with 80% rights-holder share and 20% Crayons Loop share of eligible TVOD receipts, subject to the executed agreement's definition of Net Receipts and applicable tax, refund and payment-fee adjustments. Review the exact title, destination, rights, territory, language, term and commercial terms. Accept only if authorized to bind the rights owner. Bridge approval remains separate.",
+    message: `Bridge has prepared a title-specific non-exclusive digital TVOD proposal with ${data.rightsOwnerSharePct}% rights-holder share and ${data.distributorSharePct}% Crayons Loop share. Review and accept only if authorized to bind the owner. Legal review, Super Admin approval and Loop publication remain separate gates.`,
     targetPath: `/title/${data.titleId}?tab=licensing`,
   });
   await audit(tx, actor.userId, data.titleId, "license.digital_draft_created", {
-    grantId: grant.id, licenseId: license.id, template: DEFAULT_DIGITAL_LICENSE,
+    grantId: grant.id, licenseId: license.id, agreementVersion,
+    agreementDocumentId: agreementDocument.id,
+    ownershipDocumentId: ownershipDocument.id,
     ownerAcceptanceRequired: true,
   });
   return { grantId: grant.id, licenseId: license.id, status: "PENDING_OWNER_ACCEPTANCE" as const };
