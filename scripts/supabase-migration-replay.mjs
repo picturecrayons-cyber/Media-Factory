@@ -692,6 +692,10 @@ try {
     "private.bridge_inbound_mail_events",
     "public.bridge_production_assets",
     "public.bridge_delivery_jobs",
+    "public.bridge_master_agreements",
+    "public.bridge_master_agreement_schedules",
+    "public.bridge_title_license_acceptances",
+    "public.bridge_title_realtime_state",
   ];
   const tableCheck = await client.query(
     "select name, to_regclass(name) is not null as exists from unnest($1::text[]) as t(name)",
@@ -704,6 +708,54 @@ try {
         missingTables.map((row) => row.name).join(", "),
     );
   }
+
+  const agreementSchema = await client.query(`
+    select
+      to_regclass('public.bridge_master_agreements') is not null as master_agreements,
+      to_regclass('public.bridge_master_agreement_schedules') is not null as master_schedules,
+      to_regclass('public.bridge_title_license_acceptances') is not null as owner_acceptances,
+      exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='bridge_title_licenses'
+          and column_name='master_agreement_id'
+      ) as license_master_agreement_column,
+      exists (
+        select 1 from information_schema.columns
+        where table_schema='public' and table_name='bridge_title_licenses'
+          and column_name='agreement_schedule_id'
+      ) as license_schedule_column,
+      exists (
+        select 1 from pg_constraint
+        where conname='bridge_title_licenses_require_agreement_schedule'
+      ) as schedule_required_for_new_licenses,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_title_license_acceptances'::regclass
+          and tgname='bridge_title_license_acceptances_immutable_rows'
+          and not tgisinternal
+      ) as owner_acceptance_immutable,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_master_agreement_schedules'::regclass
+          and tgname='bridge_title_realtime_state_changed'
+          and not tgisinternal
+      ) as schedule_realtime_trigger
+  `);
+  const agreementState = agreementSchema.rows[0];
+  if (
+    !agreementState.master_agreements ||
+    !agreementState.master_schedules ||
+    !agreementState.owner_acceptances ||
+    !agreementState.license_master_agreement_column ||
+    !agreementState.license_schedule_column ||
+    !agreementState.schedule_required_for_new_licenses ||
+    !agreementState.owner_acceptance_immutable ||
+    !agreementState.schedule_realtime_trigger
+  ) {
+    throw new Error("Title-specific agreement schema/immutability/Realtime verification failed: " +
+      JSON.stringify(agreementState));
+  }
+  console.log("[migration-replay] verified title agreement schema, owner acceptance immutability and title-scoped Realtime triggers");
 
   const baselineRls = await client.query(`
     select
