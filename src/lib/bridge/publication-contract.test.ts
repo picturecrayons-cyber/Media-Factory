@@ -38,7 +38,7 @@ function harness(
     owner_user_id: "owner-1",
     status: "APPROVED",
     effective_at: data.windowStart,
-    expires_at: data.windowEnd,
+    expires_at: null,
     owner_accepted_at: "2026-01-01T00:00:00.000Z",
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
@@ -46,7 +46,7 @@ function harness(
     rights_owner_share_percent: 80,
     distributor_share_percent: 20,
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
-    approved_term_type: "FIXED_TERM",
+    approved_term_type: "PERPETUAL",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
   };
@@ -135,7 +135,9 @@ const grant = {
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
   window_start: null,
+  window_start: "2025-01-01T00:00:00.000Z",
   window_end: null,
+  term_type: "PERPETUAL",
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
@@ -146,7 +148,7 @@ const data = {
   exploitationModels: ["TVOD"],
   accessTier: "TVOD",
   windowStart: "2026-01-01T00:00:00.000Z",
-  windowEnd: "2099-01-01T00:00:00.000Z",
+  windowEnd: null,
 };
 const context = { userId: "operator" };
 
@@ -177,7 +179,7 @@ test("new and existing publications emit the status accepted by the Loop catalog
     assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-master-version")));
     assert.ok(destinationPackage.values.some((value) => typeof value === "string" && value.includes("asset-poster-version")));
     assert.ok(publication.values.includes(data.territories));
-    assert.ok(publication.values.includes(data.windowEnd));
+    assert.ok(publication.values.includes(null));
   }
 });
 
