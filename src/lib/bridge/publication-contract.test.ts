@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { isExactFiveYearTerm, isOriginalLanguageOnly, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { isExactFiveYearTerm, isOriginalLanguageOnly, isStandardDigitalTvodSchedule, producerSharePaise } from "./workflow-policy.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -224,23 +224,22 @@ test("publication requires all four release certifications", async () => {
 });
 
 
-test("new title-specific TVOD proposals require the standard 50:50 five-year original-language terms", () => {
-  const valid = {
-    titleId: "title-id-for-any-eligible-film",
+test("new title-specific TVOD proposals require the exact executed 50:50 five-year original-language schedule", () => {
+  const schedule = {
     territories: ["WORLDWIDE"],
     languages: ["Malayalam"],
-    windowStart: "2026-12-08T00:00:00.000Z",
-    windowEnd: "2031-12-08T00:00:00.000Z",
+    media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
     exclusivity: "NON_EXCLUSIVE",
-    agreementReference: "executed-agreement-reference",
-    ownershipReference: "verified-ownership-evidence",
-    rightsOwnerSharePct: 50,
-    distributorSharePct: 50,
+    rights_holder_share_percent: 50,
+    loop_share_percent: 50,
+    effective_at: "2026-12-08T00:00:00.000Z",
+    expires_at: "2031-12-08T00:00:00.000Z",
   };
-  assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 80, distributorSharePct: 20 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, windowEnd: "2027-12-08T00:00:00.000Z" }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, termType: "PERPETUAL", windowEnd: null }).success, false);
+  assert.equal(isStandardDigitalTvodSchedule(schedule, "Malayalam"), true);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, rights_holder_share_percent: 80, loop_share_percent: 20 }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, expires_at: "2030-12-08T00:00:00.000Z" }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, languages: ["Malayalam", "English"] }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule(schedule, "Telugu"), false);
   assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-08T00:00:00.000Z"), true);
   assert.equal(isExactFiveYearTerm("2024-02-29T00:00:00.000Z", "2029-02-28T00:00:00.000Z"), true);
   assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-07T00:00:00.000Z"), false);
