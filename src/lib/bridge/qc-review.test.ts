@@ -27,12 +27,12 @@ function loadHandler(assigned = true) {
       return (assigned ? [{ id: "assignment-1" }] : []) as T[];
     }
     if (/from bridge_titles/i.test(query)) {
-      return [{ status: "QC_REVIEW", master_key: "master.verified/current", poster_key: "poster.verified/current" }] as T[];
+      return [{ status: "QC_REVIEW", master_key: "master-source.verified/master-1", poster_key: "poster-source.verified/poster-1" }] as T[];
     }
     if (/from bridge_assets/i.test(query)) {
       return [
-        { id: "master-1", kind: "master", s3_key: "master.verified/current" },
-        { id: "poster-1", kind: "poster", s3_key: "poster.verified/current" },
+        { id: "master-1", kind: "master", s3_key: "master-source" },
+        { id: "poster-1", kind: "poster", s3_key: "poster-source" },
       ] as T[];
     }
     if (/^\s*insert/i.test(query)) writes.push(query);
