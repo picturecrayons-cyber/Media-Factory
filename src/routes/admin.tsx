@@ -93,7 +93,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
-    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
+    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string | null; termType?: "FIXED_TERM" | "PERPETUAL" };
     authorized?: boolean;
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
