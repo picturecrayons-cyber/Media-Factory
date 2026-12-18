@@ -4,8 +4,10 @@ import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loo
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { bridgeEnv } from "@/lib/bridge/env";
+import { createHash } from "node:crypto";
+import { rewriteHlsManifestToResourceMarkers } from "@/lib/bridge/hls-manifest";
 
-type MediaRole = "MASTER" | "POSTER" | "TRAILER";
+type MediaRole = "MASTER" | "POSTER" | "TRAILER" | "HLS";
 
 type MediaRequest = {
   loopTitleId: string;
@@ -13,6 +15,7 @@ type MediaRequest = {
   role: MediaRole;
   userId: string | null;
   territory: string;
+  resourceId?: string;
 };
 
 function covers(values: unknown, expected: string, wildcards: string[] = []) {
@@ -22,7 +25,11 @@ function covers(values: unknown, expected: string, wildcards: string[] = []) {
 }
 
 function safeRole(value: unknown): value is MediaRole {
-  return value === "MASTER" || value === "POSTER" || value === "TRAILER";
+  return value === "MASTER" || value === "POSTER" || value === "TRAILER" || value === "HLS";
+}
+
+function safeHlsResourceId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
 export const Route = createFileRoute("/api/loop/media")({
@@ -49,7 +56,9 @@ export const Route = createFileRoute("/api/loop/media")({
           !input || typeof input.loopTitleId !== "string" || input.loopTitleId.length > 128 ||
           typeof input.bridgeTitleId !== "string" || input.bridgeTitleId.length > 128 ||
           !safeRole(input.role) || !/^[A-Z]{2}$/.test(input.territory) ||
-          (input.role === "MASTER" && (typeof input.userId !== "string" || !input.userId))
+          ((input.role === "MASTER" || input.role === "HLS") && (typeof input.userId !== "string" || !input.userId)) ||
+          (input.role === "HLS" && !safeHlsResourceId(input.resourceId)) ||
+          (input.role !== "HLS" && input.resourceId !== undefined)
         ) {
           return Response.json({ error: "Invalid media request" }, { status: 400 });
         }
@@ -220,7 +229,7 @@ export const Route = createFileRoute("/api/loop/media")({
             gates[0]?.delivery_status !== "READY"
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
 
-          if (input.role === "MASTER") {
+          if (input.role === "MASTER" || input.role === "HLS") {
             const identities = await sql<{ bridge_user_id: string }>`
               select bridge_user_id from bridge_loop_identity_links
               where auth_user_id = ${input.userId}::uuid and verified_at is not null
@@ -238,6 +247,130 @@ export const Route = createFileRoute("/api/loop/media")({
               limit 1
             `;
             if (!entitlements[0]) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
+          }
+
+          if (input.role === "HLS") {
+            const primaryBucket = bridgeEnv.ociBucket();
+            const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+            if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
+              return Response.json({ error: "OCI Primary and Recovery are not configured as separate buckets" }, { status: 503 });
+            }
+
+            const packages = await sql.query<{
+              id: string; package_version: number; status: string; resource_count: number;
+            }>(
+              "select id, package_version, status, resource_count from bridge_hls_packages where title_id = $1 and status = 'READY' order by package_version desc limit 1",
+              [input.bridgeTitleId],
+            );
+            const hlsPackage = packages[0];
+            if (!hlsPackage || hlsPackage.status !== "READY") {
+              return Response.json({ error: "A READY Bridge HLS package is required" }, { status: 404 });
+            }
+
+            type HlsResourceRow = {
+              resource_id: string; title_id: string; resource_kind: string; relative_path: string;
+              content_type: string; byte_size: number | string; sha256: string; primary_bucket: string;
+              primary_object_key: string; primary_verified_at: string | Date | null;
+              recovery_bucket: string; recovery_object_key: string; recovery_verified_at: string | Date | null;
+              status: string;
+            };
+            const resources = await sql.query<HlsResourceRow>(
+              "select resource_id, title_id, resource_kind, relative_path, content_type, byte_size, sha256, primary_bucket, primary_object_key, primary_verified_at, recovery_bucket, recovery_object_key, recovery_verified_at, status from bridge_hls_package_resources where package_id = $1 and title_id = $2 order by relative_path",
+              [hlsPackage.id, input.bridgeTitleId],
+            );
+            if (!resources.length || resources.length !== Number(hlsPackage.resource_count)) {
+              return Response.json({ error: "HLS package resource registry is incomplete" }, { status: 503 });
+            }
+
+            const complete = resources.every((resource) =>
+              resource.status === "VERIFIED" &&
+              resource.primary_bucket === primaryBucket &&
+              !!resource.primary_object_key &&
+              !!resource.primary_verified_at &&
+              resource.recovery_bucket === recoveryBucket &&
+              !!resource.recovery_object_key &&
+              !!resource.recovery_verified_at &&
+              /^[a-f0-9]{64}$/i.test(resource.sha256 || "") &&
+              Number.isSafeInteger(Number(resource.byte_size)) &&
+              Number(resource.byte_size) > 0 &&
+              !!resource.content_type &&
+              !!resource.relative_path
+            );
+            if (!complete) {
+              return Response.json({ error: "HLS Primary/Recovery resource verification is incomplete" }, { status: 404 });
+            }
+
+            const resource = resources.find((candidate) => candidate.resource_id === input.resourceId);
+            if (!resource || resource.title_id !== input.bridgeTitleId) {
+              return Response.json({ error: "HLS resource is not registered for this title" }, { status: 404 });
+            }
+
+            const upstream = await fetchObjectResponse(resource.primary_object_key, primaryBucket, range || undefined);
+            if (!upstream.ok || !upstream.body) {
+              await upstream.body?.cancel();
+              return new Response(null, { status: upstream.status === 416 ? 416 : 502 });
+            }
+            const upstreamType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+            const expectedType = resource.content_type.split(";")[0].trim().toLowerCase();
+            if (upstreamType !== expectedType) {
+              await upstream.body.cancel();
+              return new Response(null, { status: 502 });
+            }
+
+            const isManifest = /mpegurl/i.test(expectedType) || /manifest|playlist/i.test(resource.resource_kind);
+            if (isManifest) {
+              if (range) {
+                await upstream.body.cancel();
+                return new Response(null, { status: 416 });
+              }
+              const bytes = new Uint8Array(await upstream.arrayBuffer());
+              if (bytes.byteLength !== Number(resource.byte_size)) return new Response(null, { status: 502 });
+              const digest = createHash("sha256").update(bytes).digest("hex");
+              if (digest.toLowerCase() !== resource.sha256.toLowerCase()) return new Response(null, { status: 502 });
+              try {
+                const manifest = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+                const rewritten = rewriteHlsManifestToResourceMarkers(
+                  manifest,
+                  resource.relative_path,
+                  resources.map((item) => ({ resource_id: item.resource_id, relative_path: item.relative_path })),
+                );
+                return new Response(rewritten, {
+                  status: 200,
+                  headers: {
+                    "Content-Type": "application/vnd.apple.mpegurl",
+                    "Content-Length": String(Buffer.byteLength(rewritten)),
+                    "Cache-Control": "private, no-store",
+                    "Vary": "Authorization",
+                    "Cross-Origin-Resource-Policy": "same-site",
+                    "X-Content-Type-Options": "nosniff",
+                  },
+                });
+              } catch {
+                return new Response(null, { status: 502 });
+              }
+            }
+
+            if (![200, 206].includes(upstream.status)) {
+              await upstream.body.cancel();
+              return new Response(null, { status: 502 });
+            }
+            if (upstream.status === 200 && Number(upstream.headers.get("content-length")) !== Number(resource.byte_size)) {
+              await upstream.body.cancel();
+              return new Response(null, { status: 502 });
+            }
+            const headers = new Headers({
+              "Content-Type": upstreamType,
+              "Cache-Control": "private, no-store",
+              "Vary": "Authorization",
+              "Accept-Ranges": "bytes",
+              "Cross-Origin-Resource-Policy": "same-site",
+              "X-Content-Type-Options": "nosniff",
+            });
+            for (const name of ["content-length", "content-range"]) {
+              const value = upstream.headers.get(name);
+              if (value) headers.set(name, value);
+            }
+            return new Response(upstream.body, { status: upstream.status, headers });
           }
 
           type AssetRow = {
