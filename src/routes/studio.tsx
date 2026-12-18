@@ -30,10 +30,11 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const cards: Array<{ title: string; description: string; to?: "/deliveries" | "/submit-film" | "/submit-concept" | "/account" | "/dit-agent"; action?: () => void }> = [
+  const cards: Array<{ title: string; description: string; to?: "/deliveries" | "/submit-film" | "/submit-concept" | "/account" | "/dit-agent" | "/media-storage/workspace"; action?: () => void }> = [
     { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
     { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
     { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", to: "/dit-agent" },
+    { title: "Media Cloud Storage", description: "Open authorized Primary and Recovery media storage.", to: "/media-storage/workspace" },
     { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
     { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
     { title: "Story / Concept", description: "Submit a story or concept.", to: "/submit-concept" as const },
