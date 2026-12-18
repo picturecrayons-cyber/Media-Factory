@@ -47,6 +47,16 @@ function mediaCovers(grantedMedia: Set<string>, destination: string, exploitatio
   return exploitationModels.every((model) => grantedMedia.has(model.toUpperCase()));
 }
 
+function requestTermIsPerpetual(
+  requestedEnd: string | null | undefined,
+  grant: BridgeRightsGrant,
+  _requestedStart: string | null | undefined,
+) {
+  // A request with no end is perpetual. It may only be covered by a grant
+  // whose approved licence schedule is explicitly perpetual.
+  return requestedEnd == null && grant.term_type === "PERPETUAL";
+}
+
 function windowCovers(
   grant: BridgeRightsGrant,
   requestedStart: string | null | undefined,
@@ -60,6 +70,8 @@ function windowCovers(
 
   if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => value === null || Number.isFinite(value.getTime()))) return false;
   const isPerpetual = grant.term_type === "PERPETUAL";
+  const requestedPerpetual = requestTermIsPerpetual(requestedEnd, grant, requestedStart);
+  if (isPerpetual !== requestedPerpetual) return false;
   if (isPerpetual) {
     if (grantEnd || effectiveEnd) return false;
   } else {
