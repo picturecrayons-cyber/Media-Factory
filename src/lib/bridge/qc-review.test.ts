@@ -35,7 +35,7 @@ function loadHandler(assigned = true, requestActor: Actor = reviewer) {
         { id: "poster-1", kind: "poster", s3_key: "poster-source" },
       ] as T[];
     }
-    if (/^\s*insert/i.test(query)) writes.push(query);
+    if (/^\s*(insert|update)/i.test(query)) writes.push(query);
     return [] as T[];
   }) as unknown as Sql;
   sql.query = async () => [];
@@ -81,14 +81,16 @@ const valid = {
 
 test("assigned QC reviewer records PASS without changing title lifecycle", async () => {
   const f = loadHandler(true);
-  const endpoint = f.exports.submitAssignedQcReview as (args: { context: { userId: string }; data: typeof valid }) => Promise<{ status: string; titleStatus: string }>;
+  const endpoint = f.exports.submitAssignedQcReview as (args: { context: { userId: string }; data: typeof valid }) => Promise<{ status: string; qcStatus: string }>;
   const result = await endpoint({ context: { userId: "qc-reviewer-1" }, data: valid });
-  assert.equal(result.status, "PASSED");
-  assert.equal(result.titleStatus, "QC_REVIEW");
-  assert.equal(f.writes.length, 2, "only QC case and audit log are written");
+  assert.equal(result.status, "RIGHTS_REVIEW");
+  assert.equal(result.qcStatus, "PASSED");
+  assert.equal(f.writes.length, 4, "QC result, lifecycle transition, event and audit are written");
   assert.match(f.writes[0], /insert into bridge_qc_cases/i);
-  assert.match(f.writes[1], /insert into bridge_audit_logs/i);
-  assert.equal(f.queries.some((query) => /update bridge_titles|bridge_rights_grants|bridge_legal_cases|loop_titles|bridge_profiles/i.test(query)), false);
+  assert.match(f.writes[1], /update bridge_titles/i);
+  assert.match(f.writes[2], /insert into bridge_title_events/i);
+  assert.match(f.writes[3], /insert into bridge_audit_logs/i);
+  assert.equal(f.queries.some((query) => /bridge_rights_grants|bridge_legal_cases|loop_titles|bridge_profiles/i.test(query)), false);
 });
 
 test("assigned QC reviewer records FAIL as ACTION_REQUIRED without changing title lifecycle", async () => {
@@ -99,11 +101,12 @@ test("assigned QC reviewer records FAIL as ACTION_REQUIRED without changing titl
     decision: "FAIL",
     checklist: [{ checkId: "audio", result: "FAIL", note: "Audio needs correction" }],
   });
-  assert.equal(result.status, "ACTION_REQUIRED");
-  assert.equal(result.titleStatus, "QC_REVIEW");
-  assert.equal(f.writes.length, 2);
+  assert.equal(result.status, "PREPARING");
+  assert.equal(result.qcStatus, "ACTION_REQUIRED");
+  assert.equal(f.writes.length, 4);
   assert.match(f.writes[0], /ACTION_REQUIRED/);
-  assert.equal(f.queries.some((query) => /update bridge_titles|bridge_rights_grants|bridge_legal_cases/i.test(query)), false);
+  assert.match(f.writes[1], /update bridge_titles/i);
+  assert.equal(f.queries.some((query) => /bridge_rights_grants|bridge_legal_cases/i.test(query)), false);
 });
 
 test("unassigned reviewer is denied before title or QC data is read", async () => {
