@@ -88,6 +88,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "LEGAL") {
+    const assignments = await tx<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+      where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+        and reviewer_role='LEGAL' and status='ACTIVE' limit 1`;
+    if (!assignments.length) throw new Error("Not found");
+  }
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
@@ -167,6 +173,14 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       throw new Error("Not found");
 
     const sql = await getSql();
+    const isAssignedLegalReviewer = actor.internalRole === "legal_reviewer"
+      ? (await sql<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+          where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+            and reviewer_role='LEGAL' and status='ACTIVE' limit 1`).length > 0
+      : false;
+    if (actor.internalRole === "legal_reviewer" && !isAssignedLegalReviewer) {
+      throw new Error("Not found");
+    }
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
