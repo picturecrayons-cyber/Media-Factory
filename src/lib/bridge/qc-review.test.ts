@@ -90,6 +90,20 @@ test("assigned QC reviewer records PASS without changing title lifecycle", async
   assert.equal(f.queries.some((query) => /update bridge_titles|bridge_rights_grants|bridge_legal_cases|loop_titles|bridge_profiles/i.test(query)), false);
 });
 
+test("assigned QC reviewer records FAIL as ACTION_REQUIRED without changing title lifecycle", async () => {
+  const f = loadHandler(true);
+  const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: unknown) => Promise<{ status: string; titleStatus: string }>;
+  const result = await record(f.sql, reviewer, {
+    titleId: "qc-title-0001",
+    decision: "FAIL",
+    checklist: [{ checkId: "audio", result: "FAIL", note: "Audio needs correction" }],
+  });
+  assert.deepEqual(result, { status: "ACTION_REQUIRED", titleStatus: "QC_REVIEW" });
+  assert.equal(f.writes.length, 2);
+  assert.match(f.writes[0], /ACTION_REQUIRED/);
+  assert.equal(f.queries.some((query) => /update bridge_titles|bridge_rights_grants|bridge_legal_cases/i.test(query)), false);
+});
+
 test("unassigned reviewer is denied before title or QC data is read", async () => {
   const f = loadHandler(false);
   const record = f.exports.recordAssignedQcReview as (tx: Sql, actor: Actor, input: typeof valid) => Promise<unknown>;
