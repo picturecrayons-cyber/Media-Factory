@@ -23,7 +23,7 @@ function Creator() {
 
 function CreatorHome() {
   const [section, setSection] = useState<CreatorSection>(null);
-  const cards = [
+  const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/deliveries" | "/account"; action?: () => void; disabled?: boolean }> = [
     { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
     { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
     { title: "Story / Concept", description: "Story submissions are currently available to Studio accounts only.", disabled: true },
