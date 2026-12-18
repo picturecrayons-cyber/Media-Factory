@@ -175,6 +175,9 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "studio") {
+      throw new Error("Forbidden");
+    }
     const sql = await getSql();
 
     try {
