@@ -57,8 +57,8 @@ export function StoryConceptForm() {
         },
       }),
     onSuccess: (res) => {
-      toast("Story / Concept submitted for review");
-      void navigate({ to: "/title/$id", params: { id: res.titleId } });
+      toast("Story / Concept submitted to Crayons Network");
+      void navigate({ to: "/network/submissions/$id", params: { id: res.concept.id } });
     },
     onError: (err) =>
       toast(err instanceof Error ? err.message : "Could not submit concept"),
