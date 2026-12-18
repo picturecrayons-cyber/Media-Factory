@@ -80,10 +80,13 @@ export async function saveLoopLicense(
     exclusivity: string;
     effective_at: string | Date;
     expires_at: string | Date;
+    master_effective_at: string | Date;
+    master_expires_at: string | Date | null;
   }>`select s.id,s.master_agreement_id,s.schedule_reference,s.schedule_version,
       s.executed_document_id,s.ownership_evidence_document_id,
       s.rights_holder_share_percent,s.loop_share_percent,s.territories,s.languages,s.media,
-      s.exclusivity,s.effective_at,s.expires_at
+      s.exclusivity,s.effective_at,s.expires_at,
+      ma.effective_at as master_effective_at,ma.expires_at as master_expires_at
     from bridge_master_agreement_schedules s
     join bridge_master_agreements ma on ma.id=s.master_agreement_id
     where s.title_id=${data.titleId}
@@ -119,6 +122,10 @@ export async function saveLoopLicense(
     for update of s,ma`;
   if (!schedule)
     throw new Error("An executed, owner-accepted and legally reviewed master-agreement schedule for this exact title is required before creating a licence");
+  if (
+    new Date(schedule.effective_at).getTime() < new Date(schedule.master_effective_at).getTime() ||
+    (schedule.master_expires_at && new Date(schedule.expires_at).getTime() > new Date(schedule.master_expires_at).getTime())
+  ) throw new Error("The title schedule must remain within the executed master-agreement term");
   if (!isStandardDigitalTvodSchedule(schedule, title.language))
     throw new Error("The executed schedule must be WORLDWIDE, original-language-only, non-exclusive TVOD with a 50:50 split and an exact five-year term");
 
@@ -451,10 +458,13 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     legal_reviewed_at: string | Date | null;
     master_status: string;
     master_legal_reviewed_at: string | Date | null;
+    master_effective_at: string | Date;
+    master_expires_at: string | Date | null;
   }>`select s.id,s.master_agreement_id,s.schedule_version,s.executed_document_id,
       s.ownership_evidence_document_id,s.rights_holder_share_percent,s.loop_share_percent,
       s.territories,s.languages,s.media,s.exclusivity,s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
-      ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at
+      ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at,
+      ma.effective_at as master_effective_at,ma.expires_at as master_expires_at
     from bridge_master_agreement_schedules s
     join bridge_master_agreements ma on ma.id=s.master_agreement_id
     where s.id=${lic.agreement_schedule_id}
@@ -477,6 +487,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     !lic.effective_at || !lic.expires_at ||
     new Date(schedule.effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
     new Date(schedule.expires_at).getTime() !== new Date(lic.expires_at).getTime() ||
+    new Date(schedule.effective_at).getTime() < new Date(schedule.master_effective_at).getTime() ||
+    (schedule.master_expires_at && new Date(schedule.expires_at).getTime() > new Date(schedule.master_expires_at).getTime()) ||
     Number(schedule.rights_holder_share_percent) !== Number(lic.rights_owner_share_percent) ||
     Number(schedule.loop_share_percent) !== Number(lic.distributor_share_percent) ||
     !isStandardDigitalTvodSchedule(schedule, lic.title_language)
