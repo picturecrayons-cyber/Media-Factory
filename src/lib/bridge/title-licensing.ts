@@ -57,7 +57,9 @@ export async function saveLoopLicense(
     owner_organization_id: string | null;
     status: string;
     submission_type: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
+    language: string;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type,language
+    from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
@@ -77,6 +79,28 @@ export async function saveLoopLicense(
     throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
     throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+  // Never derive the grant language from defaults or an earlier title version.
+  // Only the title's declared language can be submitted through this fixed template.
+  if (data.languages.length !== 1 ||
+      data.languages[0].trim().toUpperCase() !== title.language.trim().toUpperCase())
+    throw new Error("Licence language must exactly match this title's recorded language. Verify any dubbed-version scope separately.");
+  const hasExistingControlPlaneLicence = await tx<{ exists: boolean }>`select exists(
+    select 1 from bridge_title_licenses where title_id=${data.titleId}
+  ) as exists`;
+  if (hasExistingControlPlaneLicence[0]?.exists)
+    throw new Error("An existing title licence record already exists. Review that record; do not create a duplicate.");
+  const hasExistingExactDraft = await tx<{ exists: boolean }>`select exists(
+    select 1 from bridge_rights_grants
+    where title_id=${data.titleId} and status='DRAFT'
+      and territories=${JSON.stringify(data.territories)}::jsonb
+      and languages=${JSON.stringify(data.languages)}::jsonb
+      and media='["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb
+      and window_start=${data.windowStart}::timestamptz
+      and window_end=${data.windowEnd}::timestamptz
+      and exclusivity='NON_EXCLUSIVE'
+  ) as exists`;
+  if (hasExistingExactDraft[0]?.exists)
+    throw new Error("An equivalent draft grant already exists. Update or review the existing record instead.");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
