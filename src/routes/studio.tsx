@@ -6,6 +6,7 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { StudioMemberDesk } from "@/components/bridge/studio-member-desk";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
@@ -23,7 +24,7 @@ function Studio() {
   );
 }
 
-function StudioHome({ actor }: { actor: { organizationName?: string | null; displayName: string; userId: string } }) {
+function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
   const cards = [
     { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
@@ -56,7 +57,7 @@ function StudioHome({ actor }: { actor: { organizationName?: string | null; disp
           </div>
           {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyStoryConcepts /></> : null}
           {section === "production" ? <><StudioMemberDesk /><p className="text-sm text-muted">Production scheduling and project tracking remain unavailable until their dedicated modules are connected.</p></> : null}
-          {section === "dit" ? <DitAgentDesk actor={actor as any} /> : null}
+          {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
         </section>
       ) : null}
     </div>
