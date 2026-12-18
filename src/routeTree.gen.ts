@@ -24,6 +24,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as InternalRouteImport } from './routes/internal'
 import { Route as InvestorRouteImport } from './routes/investor'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as NetworkSubmissionsIdRouteImport } from './routes/network.submissions.$id'
 import { Route as LoopCmsRouteImport } from './routes/loop-cms'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -121,6 +122,11 @@ const LoginRoute = LoginRouteImport.update({
 const LoopCmsRoute = LoopCmsRouteImport.update({
   id: '/loop-cms',
   path: '/loop-cms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NetworkSubmissionsIdRoute = NetworkSubmissionsIdRouteImport.update({
+  id: '/network/submissions/$id',
+  path: '/network/submissions/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OnboardingRoute = OnboardingRouteImport.update({
@@ -226,6 +232,8 @@ export interface FileRoutesByFullPath {
   '/investor': typeof InvestorRoute
   '/login': typeof LoginRoute
   '/loop-cms': typeof LoopCmsRoute
+  '/network/submissions/$id': typeof NetworkSubmissionsIdRoute
+  '/network/submissions/$id': typeof NetworkSubmissionsIdRoute
   '/onboarding': typeof OnboardingRoute
   '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
@@ -572,7 +580,14 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoopCmsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/onboarding': {
+    '/network/submissions/$id': {
+      id: '/network/submissions/$id'
+      path: '/network/submissions/$id'
+      fullPath: '/network/submissions/$id'
+      preLoaderRoute: typeof NetworkSubmissionsIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+  '/onboarding': {
       id: '/onboarding'
       path: '/onboarding'
       fullPath: '/onboarding'
@@ -721,6 +736,7 @@ const rootRouteChildren: RootRouteChildren = {
   InvestorRoute: InvestorRoute,
   LoginRoute: LoginRoute,
   LoopCmsRoute: LoopCmsRoute,
+  NetworkSubmissionsIdRoute: NetworkSubmissionsIdRoute,
   OnboardingRoute: OnboardingRoute,
   PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,

@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { assertPermission, hasPermission } from "./rbac";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
@@ -111,80 +111,72 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     }
 
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
+    if (actor.internalRole || actor.accountType !== "studio") {
+      throw new Error("Story / Concept submissions are restricted to verified Studio accounts");
+    }
+    assertPermission(actor, "title.create");
 
     const titleId = randomBytes(16).toString("hex");
     const slug = slugify(data.titleName, titleId);
     const sql = await getSql();
 
     try {
-      await sql`
-        insert into bridge_titles (
-          id, slug, name, owner_user_id, owner_account_type, status,
-          synopsis, language, content_type, owner_organization_id, submission_type
-        ) values (
-          ${titleId},
-          ${slug},
-          ${data.titleName},
-          ${actor.userId},
-          ${actor.accountType},
-          ${"DRAFT"},
-          ${data.synopsis},
-          ${data.language},
-          ${"OTHER"},
-          ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
-          ${"story_concept"}
-        )
-      `;
+      const concept = await sql.transaction(async (tx) => {
+        await tx`
+          insert into bridge_titles (
+            id, slug, name, owner_user_id, owner_account_type, status,
+            synopsis, language, content_type, owner_organization_id, submission_type
+          ) values (
+            ${titleId}, ${slug}, ${data.titleName}, ${actor.userId},
+            ${actor.accountType}, 'DRAFT', ${data.synopsis}, ${data.language},
+            'OTHER', ${actor.organizationId ?? null}, 'story_concept'
+          )
+        `;
 
-      await sql`
-        insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
-        values (${titleId}, null, ${"DRAFT"}, ${actor.userId}, ${"story concept submission received"})
-      `;
+        const rows = await tx<ConceptRow>`
+          insert into bridge_story_concept_submissions (
+            title_id, logline, synopsis, treatment_url, screenplay_url,
+            genre, estimated_budget_range, target_platforms, curation_status
+          ) values (
+            ${titleId}, ${data.logline}, ${data.synopsis},
+            ${data.treatmentUrl || null}, ${data.screenplayUrl || null},
+            ${data.genre}, ${data.estimatedBudgetRange ?? null},
+            ${data.targetPlatforms}, 'PENDING'
+          )
+          returning *
+        `;
+        const created = rows[0];
+        if (!created) throw new Error("Story concept create failed");
 
-      const conceptRows = await sql<ConceptRow>`
-        insert into bridge_story_concept_submissions (
-          title_id, logline, synopsis, treatment_url, screenplay_url,
-          genre, estimated_budget_range, target_platforms, curation_status
-        ) values (
-          ${titleId},
-          ${data.logline},
-          ${data.synopsis},
-          ${data.treatmentUrl || null},
-          ${data.screenplayUrl || null},
-          ${data.genre},
-          ${data.estimatedBudgetRange ?? null},
-          ${data.targetPlatforms},
-          ${"PENDING"}
-        )
-        returning *
-      `;
+        await tx`
+          insert into bridge_title_events (title_id, from_status, to_status, actor_user_id, note)
+          values (${titleId}, null, 'DRAFT', ${actor.userId}, 'story concept submission received')
+        `;
 
-      const concept = conceptRows[0];
-      if (!concept) throw new Error("Story concept create failed");
+        await writeAudit({
+          actorUserId: actor.userId,
+          action: "story_concept.create",
+          entityType: "bridge_story_concept_submission",
+          entityId: created.id,
+          metadata: { titleId },
+        }, tx);
 
-      await writeAudit({
-        actorUserId: actor.userId,
-        action: "story_concept.create",
-        entityType: "bridge_story_concept_submission",
-        entityId: concept.id,
-        metadata: { titleId },
+        return mapConcept(created);
       });
 
-      return {
-        titleId,
-        concept: mapConcept(concept),
-      };
+      return { titleId, concept };
     } catch (err) {
       migrationHint(err);
     }
   });
-
 export const listMyStoryConcepts = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "studio") {
+      throw new Error("Forbidden");
+    }
     const sql = await getSql();
 
     try {
@@ -197,6 +189,13 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
              t.owner_account_type = 'studio'
              and t.owner_organization_id is not null
              and t.owner_organization_id = ${actor.organizationId ?? null}
+             and exists (
+               select 1
+               from bridge_organization_memberships m
+               where m.organization_id = t.owner_organization_id
+                 and m.user_id = ${actor.userId}
+                 and m.status = 'active'
+             )
            )
         order by c.created_at desc
         limit 100
@@ -245,6 +244,76 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
     } catch (err) {
       migrationHint(err);
     }
+  });
+
+
+export const getStoryConceptDetail = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const rows = await sql<ConceptRow & {
+      title_name: string;
+      language: string;
+      owner_user_id: string;
+      owner_account_type: string;
+      owner_organization_id: string | null;
+    }>`
+      select c.*, t.name as title_name, t.language,
+        t.owner_user_id, t.owner_account_type, t.owner_organization_id
+      from bridge_story_concept_submissions c
+      join bridge_titles t on t.id = c.title_id
+      where c.id = ${data.id} and t.submission_type = 'story_concept'
+      limit 1
+    `;
+    const row = rows[0];
+    if (!row) throw new Error("Not found");
+
+    const internalCanRead = Boolean(
+      actor.internalRole &&
+      (hasPermission(actor, "title.rights_review") || actor.internalRole === "admin" || actor.internalRole === "super_admin")
+    );
+    const isStudioOwner = !actor.internalRole &&
+      actor.accountType === "studio" &&
+      row.owner_user_id === actor.userId;
+    const membership = !actor.internalRole && actor.accountType === "studio" &&
+      actor.organizationId && row.owner_account_type === "studio" &&
+      row.owner_organization_id === actor.organizationId
+      ? await sql<{ id: string }>`
+          select id from bridge_organization_memberships
+          where organization_id = ${actor.organizationId}
+            and user_id = ${actor.userId}
+            and status = 'active'
+          limit 1
+        `
+      : [];
+    const isActiveStudioMember = Boolean(membership[0]);
+    if (!internalCanRead && !isStudioOwner && !isActiveStudioMember) {
+      throw new Error("Not found");
+    }
+
+    return {
+      concept: {
+        id: row.id,
+        titleId: row.title_id,
+        titleName: row.title_name,
+        language: row.language,
+        synopsis: row.synopsis ?? "",
+        logline: row.logline,
+        genre: row.genre ?? [],
+        targetPlatforms: row.target_platforms ?? [],
+        estimatedBudgetRange: row.estimated_budget_range,
+        treatmentUrl: row.treatment_url,
+        screenplayUrl: row.screenplay_url,
+        curationStatus: row.curation_status,
+        adminNotes: internalCanRead ? row.admin_notes : null,
+        createdAt: asIso(row.created_at) ?? "",
+        updatedAt: asIso(row.updated_at) ?? "",
+        introducedToBuyersAt: asIso(row.introduced_to_buyers_at),
+      },
+    };
   });
 
 export const updateStoryConceptCuration = createServerFn({ method: "POST" })
