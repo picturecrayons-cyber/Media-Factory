@@ -6,6 +6,3 @@ export const PRODUCTION_TITLE_IDS: ReadonlySet<string> = new Set([
   "858f0ec5a11bc9acd2e9c20266541a3a",
 ]);
 
-export function isProductionTitleId(titleId: string): boolean {
-  return PRODUCTION_TITLE_IDS.has(titleId);
-}
