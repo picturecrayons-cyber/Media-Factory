@@ -5,7 +5,6 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { BridgeDashboardCard } from "@/components/bridge/dashboard-card";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
 
@@ -16,14 +15,14 @@ function Creator() {
     <RequireBridge allow="creator">
       {(actor) => (
         <BridgeShell actor={actor} title="Creator Workspace">
-          <CreatorHome actor={actor} />
+          <CreatorHome />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function CreatorHome({ actor }: { actor: BridgeActor }) {
+function CreatorHome() {
   const [section, setSection] = useState<CreatorSection>(null);
   const cards = [
     { title: "My Titles", description: "Open your account-scoped film library and review each title's current workflow status.", onClick: () => setSection("titles") },
