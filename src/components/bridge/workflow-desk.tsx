@@ -165,6 +165,26 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
+  const grantSignatures = grants.map((grant) => ({
+    id: grant.id,
+    key: JSON.stringify({
+      status: grant.status,
+      territories: [...(grant.territories ?? [])].map((value) => value.toUpperCase()).sort(),
+      languages: [...(grant.languages ?? [])].map((value) => value.toUpperCase()).sort(),
+      media: [...(grant.media ?? [])].map((value) => value.toUpperCase()).sort(),
+      start: grant.window_start ?? null,
+      end: grant.window_end ?? null,
+      exclusivity: grant.exclusivity,
+      commercialTerms: summarizeGrantEvidence(grant.evidence).commercialTerms ?? null,
+    }),
+  }));
+  const duplicateGrantIds = new Set<string>();
+  const seenGrantSignatures = new Set<string>();
+  for (const item of grantSignatures) {
+    if (seenGrantSignatures.has(item.key)) duplicateGrantIds.add(item.id);
+    else seenGrantSignatures.add(item.key);
+  }
+  const hasDuplicateGrantCandidates = duplicateGrantIds.size > 0;
   const valid = grants.find((g) => {
     const coversTitleLanguage = g.languages?.some((language) =>
       ["ALL", "*"].includes(language.trim().toUpperCase()) ||
@@ -389,6 +409,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       <p className="text-xs text-muted">
                         {agreementGrants.length} license records · Select one record to review
                       </p>
+                      {agreementGrants.some((grant) => duplicateGrantIds.has(grant.id)) ? (
+                        <p className="mt-2 text-xs text-muted" role="status">
+                          Possible duplicate grant detected. Compare the full terms and documentary evidence; do not create or approve another copy. Historical records are retained.
+                        </p>
+                      ) : null}
                     </div>
                     <label className="grid gap-1 text-sm">
                       Choose license record
@@ -557,6 +582,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 );
               })}
               {!grants.length ? <p>No license draft recorded.</p> : null}
+              {hasDuplicateGrantCandidates ? (
+                <p className="text-xs text-muted" role="status">
+                  Potential duplicates are flagged for comparison only. No grant has been merged, deleted, revoked, or changed.
+                </p>
+              ) : null}
             </div>
           ) : null}
           {stage === "Distribution" ? (
