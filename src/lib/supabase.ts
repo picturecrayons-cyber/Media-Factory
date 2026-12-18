@@ -22,6 +22,6 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
-    storageKey: "crayons-bridge.sb-auth-token",
+    storageKey: "crayons-loop.sb-auth-token",
   },
 });
