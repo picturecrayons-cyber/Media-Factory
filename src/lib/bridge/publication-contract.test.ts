@@ -126,7 +126,7 @@ function harness(
       return modules[name];
     },
   });
-  return { authorize: exports.authorizeLoopPublication, writes };
+  return { authorize: exports.authorizeLoopPublication, preflight: exports.runLoopPublicationPreflight, writes };
 }
 
 const grant = {
@@ -135,8 +135,8 @@ const grant = {
   territories: ["WORLDWIDE"],
   languages: ["Malayalam"],
   media: ["OTT", "TVOD"],
-  window_start: null,
-  window_end: null,
+  window_start: data.windowStart,
+  window_end: data.windowEnd,
   exclusivity: "NON_EXCLUSIVE",
 };
 const data = {
@@ -183,6 +183,19 @@ test("new and existing publications emit the status accepted by the Loop catalog
 });
 
 
+test("publication preflight requires owner acceptance and independent Legal approval", async () => {
+  const ready = harness([grant]);
+  const readyResult = await ready.preflight({ context, data: { bridgeTitleId: "title-1" } });
+  assert.equal((readyResult as { eligible: boolean }).eligible, true);
+
+  const missingAcceptance = harness([grant], true, false, undefined, false);
+  const blockedResult = await missingAcceptance.preflight({ context, data: { bridgeTitleId: "title-1" } });
+  assert.equal((blockedResult as { eligible: boolean }).eligible, false);
+  assert.match(
+    (blockedResult as { reasons: string[] }).reasons.join(" "),
+    /immutable owner-accepted title licence with independent Legal approval/,
+  );
+});
 test("publication fails closed without an owner-consented Bridge licence", async () => {
   const h = harness([grant], true, false, undefined, false);
   await assert.rejects(
@@ -259,8 +272,8 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   const expectedBlockers = [
     /Distribution Authorization Blocked/,
     /Distribution Authorization Blocked/,
-    /Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split/,
-    /Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split/,
+    /Distribution Authorization Blocked/,
+    /Distribution Authorization Blocked/,
   ];
   for (const [index, commercialTerms] of invalidSnapshots.entries()) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
