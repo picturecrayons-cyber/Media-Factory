@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessMediaStorageWorkspace, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,23 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+
+describe("Media Storage workspace authorization", () => {
+  it("allows verified Creator and Studio accounts with signed-download permission", () => {
+    assert.equal(canAccessMediaStorageWorkspace(creator()), true);
+    assert.equal(canAccessMediaStorageWorkspace(studio()), true);
+  });
+
+  it("denies unverified accounts, Buyer, Investor, and internal reviewer roles", () => {
+    assert.equal(canAccessMediaStorageWorkspace(creator(false)), false);
+    assert.equal(canAccessMediaStorageWorkspace(buyer()), false);
+    assert.equal(canAccessMediaStorageWorkspace(investor()), false);
+    assert.equal(canAccessMediaStorageWorkspace(legal), false);
+    assert.equal(canAccessMediaStorageWorkspace(qc), false);
+    assert.equal(canAccessMediaStorageWorkspace(admin()), false);
+    assert.equal(canAccessMediaStorageWorkspace(superAdmin()), false);
   });
 });
