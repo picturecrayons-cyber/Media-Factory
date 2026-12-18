@@ -545,7 +545,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         media: string[] | null;
         window_start: string | Date | null;
         window_end: string | Date | null;
-        evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
+        evidence: Array<{ agreementReference?: string; ownershipReference?: string; commercialTerms?: CommercialTermsSummary }> | null;
       }>`select status,territories,languages,media,window_start,window_end,evidence
         from bridge_rights_grants
         where id=${activeLicense.rights_grant_id} and title_id=${data.bridgeTitleId}
@@ -619,6 +619,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           title_id: string;
           owner_user_id: string;
           schedule_version: string;
+          schedule_reference: string;
           executed_document_id: string;
           ownership_evidence_document_id: string;
           rights_holder_share_percent: number | string;
@@ -636,7 +637,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           master_legal_reviewed_at: string | Date | null;
           master_effective_at: string | Date;
           master_expires_at: string | Date | null;
-        }>`select s.master_agreement_id,s.title_id,s.owner_user_id,s.schedule_version,s.executed_document_id,s.ownership_evidence_document_id,
+        }>`select s.master_agreement_id,s.title_id,s.owner_user_id,s.schedule_version,s.schedule_reference,s.executed_document_id,s.ownership_evidence_document_id,
             s.rights_holder_share_percent,s.loop_share_percent,s.territories,s.languages,s.media,s.exclusivity,
             s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
             ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at,
@@ -684,6 +685,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           (schedule.master_expires_at && new Date(schedule.expires_at).getTime() > new Date(schedule.master_expires_at).getTime()) ||
           JSON.stringify([...schedule.territories].sort()) !== JSON.stringify([...approvedGrant.territories].sort()) ||
           JSON.stringify([...schedule.languages].sort()) !== JSON.stringify([...approvedGrant.languages].sort()) ||
+          !(approvedGrant.evidence || []).some((entry) =>
+            entry.agreementReference === schedule.schedule_reference &&
+            entry.ownershipReference === schedule.ownership_evidence_document_id
+          ) ||
           !isStandardDigitalTvodSchedule(schedule, title.language)
         ) {
           throw new Error("The executed master agreement and accepted title schedule must still match the approved 50:50 five-year original-language TVOD licence.");
