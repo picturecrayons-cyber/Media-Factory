@@ -91,7 +91,7 @@ export function BusinessInsightsPanel({
         <span className="rounded-full border border-line px-3 py-1 text-xs font-medium text-muted">Verified records only</span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <article className="rounded-xl border border-line bg-bg p-4">
           <p className="text-xs text-muted">Verified licensing receipts</p>
           <p className="mt-2 text-xl font-semibold tabular-nums">{money(data.licensing.verifiedNetReceiptsPaise)}</p>
