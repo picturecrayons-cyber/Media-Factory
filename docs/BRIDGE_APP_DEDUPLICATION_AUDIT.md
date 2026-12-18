@@ -107,6 +107,29 @@ No Production data, roles, permissions, title records, rights, QC, legal, paymen
 - The leaked-password protection warning remains an Auth project setting; the available database connector does not expose a safe Auth-setting update action. It remains a security-console follow-up.
 - No Production DDL, grants, RLS policies, Auth settings, data, migrations, or indexes were changed.
 
+## Phase 4 implementation
+
+### Confirmed unused component cleanup
+
+- Removed `NewSubmissionPanel`: no route or component imported it; its generic combined entry duplicated the account-specific `/submit-film` and `/submit-concept` flows.
+- Removed `StudioMemberDesk` and its `listStudioMembers` server function: no route or component consumed either export.
+- Removed the unused `StatusRail` visualization while preserving `StatusChip`, which is used by the Buyer surface.
+- Retained `MultilingualRightsPanel` and its backend module as a dormant, domain-specific multilingual-rights capability; it is not wired into a route, but deleting its underlying business feature requires a separate product decision.
+- Retained `StreamVistaOrders` and its OCI-backed service workflow as an unmounted service capability; it is not currently exposed by a route and should be either deliberately launched or formally retired after product/data review.
+
+### Server-function deduplication
+
+- Reused the canonical `writeAudit` helper in the title-licensing, workflow, and DIT modules instead of repeating SQL inserts into `bridge_audit_logs`.
+- Extracted the identical date-to-ISO conversion from title-licensing and workflow into `date-utils.ts`, with unit tests.
+- Removed unused duplicate `reviewWorkflow`, `reviewTitleWorkflow`, and `getTitleWorkflow` server handlers from `title-licensing.ts`. The active, permission-aware workflow handlers remain in `workflow.ts`; title-licensing retains owner acceptance, evidence attachment, digital-license approval and notification operations.
+- Retained the two `submitLoopLicense` implementations for now because their contracts differ: the generic workflow creates a rights-grant draft, while the title-licensing path creates a title-license record requiring owner acceptance. Neither is silently substituted for the other.
+
+### Test coverage added
+
+- Added `scripts/route-link-integrity.test.mjs` to the standard test command. It checks literal internal `to` and route `href` destinations against the generated TanStack route tree, while excluding static asset URLs.
+- Added tests for shared slug and date serialization helpers.
+- Exact-head CI is still required to prove the new tests, TypeScript, lint, and full suite pass.
+
 ## Safety rule
 
 Do not delete compatibility routes, database objects, permissions, or workflows solely because their names or screens look similar. No Production cleanup or data mutation is included in this PR.
