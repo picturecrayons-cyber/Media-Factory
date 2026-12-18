@@ -22,6 +22,7 @@ const EXPECTED_MIGRATIONS = 106;
 const PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261218050318_bridge_safe_title_realtime_state_20261218.sql",
   "20261218084756_bridge_title_agreement_schema_reconciliation.sql",
+  "20261218090000_bridge_freeze_executed_agreement_terms.sql",
 ]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
@@ -739,7 +740,19 @@ try {
         where tgrelid='public.bridge_master_agreement_schedules'::regclass
           and tgname='bridge_title_realtime_state_changed'
           and not tgisinternal
-      ) as schedule_realtime_trigger
+      ) as schedule_realtime_trigger,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_master_agreements'::regclass
+          and tgname='bridge_master_agreements_immutable_terms'
+          and not tgisinternal
+      ) as master_agreement_immutable,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid='public.bridge_master_agreement_schedules'::regclass
+          and tgname='bridge_master_agreement_schedules_immutable_terms'
+          and not tgisinternal
+      ) as schedule_terms_immutable
   `);
   const agreementState = agreementSchema.rows[0];
   if (
@@ -750,7 +763,9 @@ try {
     !agreementState.license_schedule_column ||
     !agreementState.schedule_required_for_new_licenses ||
     !agreementState.owner_acceptance_immutable ||
-    !agreementState.schedule_realtime_trigger
+    !agreementState.schedule_realtime_trigger ||
+    !agreementState.master_agreement_immutable ||
+    !agreementState.schedule_terms_immutable
   ) {
     throw new Error("Title-specific agreement schema/immutability/Realtime verification failed: " +
       JSON.stringify(agreementState));
