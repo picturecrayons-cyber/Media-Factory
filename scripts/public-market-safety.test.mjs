@@ -32,3 +32,14 @@ test("homepage uses a poster market carousel and truthful empty state", () => {
   assert.match(source, /No live inventory/);
   assert.match(source, /listPublicMarketListings/);
 });
+
+test("homepage keeps the Crayons Bridge logo and core brand palette", () => {
+  const source = read("../src/routes/index.tsx");
+  const css = read("../src/styles.css");
+  assert.match(source, /<BrandMark/);
+  assert.match(css, /--color-accent:\s*#007291/i);
+  assert.doesNotMatch(source, /bg-cyan-|text-cyan-|border-cyan-/);
+  assert.doesNotMatch(source, /#(?:080d18|0b1220|060a12|111b2c|1e293b|263449)/i);
+  assert.match(source, /bg-accent/);
+  assert.match(source, /bg-surface/);
+});
