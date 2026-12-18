@@ -109,14 +109,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    if (data.decision === "APPROVE")
+      throw new Error("Legal approval requires a matching owner-accepted title licence and verified ownership/agreement documents. Use the title-licence approval action.");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
+      values (${data.titleId},'REJECTED',
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+    await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId} and status='DRAFT'`;
   }
   const next =
     data.decision === "REJECT"
@@ -379,7 +377,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
       window_start: string | Date | null;
       window_end: string | Date | null;
       reviewed_at: string | Date;
-      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number } }>;
+      evidence: Array<{ commercialTerms?: { rightsOwnerSharePct: number; bridgeSharePct?: number; distributorSharePct: number } }>;
     }>`
       select g.window_start,g.window_end,l.reviewed_at,g.evidence from bridge_rights_grants g
         join bridge_legal_cases l on l.evidence->0->>'grantId'=g.id::text
@@ -399,20 +397,26 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
           ? candidates[0].evidence?.find((entry) => entry.commercialTerms)?.commercialTerms
           : null;
         const ownerShare = terms?.rightsOwnerSharePct;
+        const bridgeShare = terms?.bridgeSharePct ?? 0;
         const loopShare = terms?.distributorSharePct;
         const validSplit =
           typeof ownerShare === "number" &&
           typeof loopShare === "number" &&
           Number.isInteger(ownerShare) &&
+          Number.isInteger(bridgeShare) &&
           Number.isInteger(loopShare) &&
-          ownerShare >= 0 &&
-          loopShare >= 0 &&
-          ownerShare + loopShare === 100;
+          ownerShare >= 0 && bridgeShare >= 0 && loopShare >= 0 &&
+          ownerShare + bridgeShare + loopShare === 100;
         return {
           ...receipt,
+          allocationModel: validSplit ? (terms?.bridgeSharePct === undefined ? "LEGACY_TWO_PARTY" : "THREE_PARTY") : "UNVERIFIED",
           grossProducerSharePaise:
             receipt.amountPaise !== null && validSplit
               ? producerSharePaise(receipt.amountPaise, ownerShare)
+              : null,
+          grossBridgeSharePaise:
+            receipt.amountPaise !== null && validSplit
+              ? producerSharePaise(receipt.amountPaise, bridgeShare)
               : null,
           grossLoopCommissionPaise:
             receipt.amountPaise !== null && validSplit

@@ -26,6 +26,7 @@ export type ExploitationModel = "SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL
 
 export type CommercialTermsSummary = {
   rightsOwnerSharePct?: number;
+  bridgeSharePct?: number;
   distributorSharePct?: number;
   feePaise?: number;
   notes?: string;
@@ -65,8 +66,9 @@ const publishInput = z.object({
   accessTier: z.enum(["FREE", "SVOD", "TVOD"]),
   commercialTerms: z
     .object({
-      rightsOwnerSharePct: z.number().min(0).max(100).optional(),
-      distributorSharePct: z.number().min(0).max(100).optional(),
+      rightsOwnerSharePct: z.number().int().min(0).max(100).optional(),
+      bridgeSharePct: z.number().int().min(0).max(100).optional(),
+      distributorSharePct: z.number().int().min(0).max(100).optional(),
       feePaise: z.number().nonnegative().optional(),
       notes: z.string().max(500).optional(),
     })
@@ -198,15 +200,20 @@ export async function verifyDistributionPreflight(
     select evidence from bridge_rights_grants where id=${rightsGrantId}
   `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  const commercialTerms = licenses[0]?.evidence?.find((entry: { commercialTerms?: CommercialTermsSummary }) => entry.commercialTerms)?.commercialTerms;
+  const ownerShare = commercialTerms?.rightsOwnerSharePct;
+  const bridgeShare = commercialTerms?.bridgeSharePct;
+  const loopShare = commercialTerms?.distributorSharePct;
+  const allocationTotal = Number(ownerShare) + (bridgeShare === undefined ? 0 : Number(bridgeShare)) + Number(loopShare);
+  const commercialTermsValid =
+    Number.isInteger(ownerShare) && Number(ownerShare) >= 0 &&
+    Number.isInteger(loopShare) && Number(loopShare) >= 0 &&
+    (bridgeShare === undefined || (Number.isInteger(bridgeShare) && Number(bridgeShare) >= 0)) &&
+    allocationTotal === 100 &&
+    commercialTerms?.exploitationModel === "TVOD" &&
+    typeof commercialTerms?.agreementVersion === "string" && commercialTerms.agreementVersion.length >= 8;
+  if (!commercialTermsValid)
+    reasons.push("Executed TVOD agreement must contain verified Owner / optional Bridge / Loop allocations totaling exactly 100%, with an agreement version.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -367,10 +374,15 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
+        const ownerShare = commercialTerms?.rightsOwnerSharePct;
+        const bridgeShare = commercialTerms?.bridgeSharePct;
+        const loopShare = commercialTerms?.distributorSharePct;
+        const commercialTermsValid = Number.isInteger(ownerShare) && Number(ownerShare) >= 0 &&
+          Number.isInteger(loopShare) && Number(loopShare) >= 0 &&
+          (bridgeShare === undefined || (Number.isInteger(bridgeShare) && Number(bridgeShare) >= 0)) &&
+          Number(ownerShare) + (bridgeShare === undefined ? 0 : Number(bridgeShare)) + Number(loopShare) === 100 &&
           commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+          typeof commercialTerms?.agreementVersion === "string" && commercialTerms.agreementVersion.length >= 8;
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -412,7 +424,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Verified executed TVOD agreement with Owner / Bridge / Loop allocations totalling 100% is required");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -544,13 +556,22 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const ownerShare = Number(activeLicense.rights_owner_share_percent);
+      const loopShare = Number(activeLicense.distributor_share_percent);
+      const bridgeShare = preflight.commercialTerms?.bridgeSharePct === undefined
+        ? 0 : Number(preflight.commercialTerms.bridgeSharePct);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isInteger(ownerShare) || ownerShare < 0 ||
+        !Number.isInteger(loopShare) || loopShare < 0 ||
+        !Number.isInteger(bridgeShare) || bridgeShare < 0 ||
+        ownerShare + bridgeShare + loopShare !== 100 ||
+        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== ownerShare ||
+        Number(preflight.commercialTerms?.distributorSharePct) !== loopShare ||
+        preflight.commercialTerms?.exploitationModel !== "TVOD" ||
+        typeof preflight.commercialTerms?.agreementVersion !== "string" ||
+        preflight.commercialTerms.agreementVersion.length < 8
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant must match executed TVOD commercial terms totalling exactly 100%.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
@@ -597,6 +618,57 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
         throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
       }
+      // Build a typed media manifest from existing, verified Bridge asset references.
+      // Originals remain in OCI. A screener is never substituted for the feature master,
+      // and legal/compliance documents are excluded from consumer playback metadata.
+      const linkedProductionAssets = await sql<{
+        id: string; kind: string; asset_version_id: string | null; s3_key: string | null; verified_object_key: string | null;
+        storage_provider: string | null; storage_bucket: string | null; storage_verified_at: string | Date | null;
+        checksum_sha256: string | null; byte_size: number | string | null; content_type: string | null;
+        storage_business_state: string; restore_state: string; legal_hold: boolean; commercial_hold: boolean;
+      }>`select id,kind,asset_version_id,s3_key,verified_object_key,storage_provider,storage_bucket,storage_verified_at,
+          checksum_sha256,byte_size,content_type,storage_business_state,restore_state,legal_hold,commercial_hold
+        from bridge_assets
+        where title_id=${title.id}
+          and kind in ('master','trailer','screener','poster','poster_vertical','poster_horizontal','thumbnail','subtitle','subtitle_extra','censor_certificate')
+        order by created_at desc`;
+      const manifestAssets = linkedProductionAssets.filter((asset) =>
+        Boolean(asset.asset_version_id && asset.verified_object_key && asset.storage_provider === "OCI" && asset.storage_bucket &&
+          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
+          Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
+          asset.storage_business_state.toUpperCase() === "ACTIVE" &&
+          asset.restore_state.toUpperCase() === "READY" && !asset.legal_hold && !asset.commercial_hold)
+      );
+      const byKind = (kind: string) => manifestAssets.filter((asset) => asset.kind === kind)
+        .map((asset) => ({
+          bridgeAssetId: asset.id,
+          objectKey: asset.verified_object_key,
+          provider: "OCI",
+          bucket: asset.storage_bucket,
+          checksumSha256: asset.checksum_sha256,
+          byteSize: Number(asset.byte_size),
+          contentType: asset.content_type,
+        }));
+      const mediaManifest = {
+        schemaVersion: 1,
+        sourceOfTruth: "CRAYONS_BRIDGE",
+        storage: "OCI",
+        featureMasters: byKind("master"),
+        trailers: [...byKind("trailer"), ...byKind("screener")],
+        posters: [...byKind("poster"), ...byKind("poster_vertical"), ...byKind("poster_horizontal")],
+        thumbnails: byKind("thumbnail"),
+        subtitles: [...byKind("subtitle"), ...byKind("subtitle_extra")],
+        complianceDocuments: byKind("censor_certificate").map((asset) => ({
+          ...asset,
+          consumerVisible: false,
+          playbackEligible: false,
+        })),
+        playbackEligible: byKind("master").length > 0,
+      };
+      if (mediaManifest.featureMasters.length === 0) {
+        throw new Error("A verified OCI feature master is required; a screener or trailer cannot be substituted.");
+      }
+
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
@@ -616,6 +688,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             authorizationVersion: 1,
             authorizedBy: actor.userId,
             commercialTerms: preflight.commercialTerms || null,
+            mediaManifest,
           })}::jsonb,
           'approved', true, true, false, ${data.accessTier}, now()
         )
@@ -673,7 +746,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${Number(preflight.commercialTerms?.distributorSharePct)}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
