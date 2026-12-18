@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { RevenueRoadmap } from "@/components/bridge/revenue-roadmap";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
@@ -63,6 +64,8 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
           </div>
         </section>
+
+        <RevenueRoadmap audience="admin" />
 
         <ReleasePreflight titles={titles} />
 

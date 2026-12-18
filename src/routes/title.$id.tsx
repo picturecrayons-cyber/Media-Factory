@@ -2,6 +2,7 @@ import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk } from "@/components/bridge/workflow-desk";
+import { CreatorProgressSummary } from "@/components/bridge/creator-progress-summary";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -159,8 +160,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
-      <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
+      {!actor.internalRole && (actor.accountType === "independent_creator" || actor.accountType === "studio") ? <CreatorProgressSummary title={title} actor={actor} /> : <WorkflowDesk title={title} actor={actor} />}
+      {!actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator") ? <OwnerTitleLicenseDesk actor={actor} titleId={title.id} /> : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">

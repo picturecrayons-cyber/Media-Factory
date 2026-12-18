@@ -4,7 +4,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { loopStageType } from "@/lib/bridge/loop-lanes";
-import { assertPermission } from "./rbac";
+import { assertPermission, canOperateOnTitle } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -916,4 +916,40 @@ export const getLoopPublication = createServerFn({ method: "GET" })
         playbackPath: r.playback_path,
       },
     };
+  });
+
+
+// Owner-only, status-only publication lookup. This never grants catalogue access
+// and returns no rights terms, media paths, or internal reviewer metadata.
+export const getMyTitlePublicationStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ bridgeTitleId: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const titles = await sql<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; status: string }>`
+      select id, owner_user_id, owner_account_type, owner_organization_id, status
+      from bridge_titles where id = ${data.bridgeTitleId} limit 1
+    `;
+    const title = titles[0];
+    if (!title || !canOperateOnTitle(actor, {
+      ownerUserId: title.owner_user_id,
+      ownerAccountType: title.owner_account_type as import("./types").AccountType,
+      ownerOrganizationId: title.owner_organization_id,
+    }, "title.read_own")) throw new Error("Not found");
+    const rows = await sql<{ authorization_status: string; listed: boolean; published: boolean; loop_status: string }>`
+      select p.authorization_status, l.listed, l.published, l.status as loop_status
+      from bridge_loop_publications p
+      join loop_titles l on l.id = p.loop_title_id
+      where p.bridge_title_id = ${data.bridgeTitleId}
+      limit 1
+    `;
+    const row = rows[0];
+    return { publication: row ? {
+      authorizationStatus: row.authorization_status,
+      listed: Boolean(row.listed),
+      published: Boolean(row.published),
+      loopStatus: row.loop_status,
+    } : null };
   });
