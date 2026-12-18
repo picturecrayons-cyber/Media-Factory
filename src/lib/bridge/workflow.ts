@@ -105,10 +105,19 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
-      window_end: string;
+      window_end: string | null;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      media: string[];
+      evidence: Array<{ commercialTerms?: { exploitationModel?: string } }> | null;
+    }>`select status,window_end,created_by,media,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+    const digitalGrant = (grant.media || []).some((media) =>
+      ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD", "AVOD", "FAST"].includes(media.toUpperCase())
+    ) || (grant.evidence || []).some((entry) =>
+      entry.commercialTerms?.exploitationModel === "TVOD"
+    );
+    if (digitalGrant)
+      throw new Error("Digital rights require the title-specific owner-accepted licence and independent Legal approval workflow.");
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
@@ -181,8 +190,11 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
           id: string; rights_grant_id: string; status: string; scope: string; exclusivity: string;
           revenue_share_percent: number; term_years: number; effective_at: string | Date;
           expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
+          rights_owner_share_percent: number | string | null; distributor_share_percent: number | string | null;
+          master_agreement_id: string | null; agreement_schedule_id: string | null;
         }>`select id,rights_grant_id,status,scope,exclusivity,revenue_share_percent,term_years,
-          effective_at,expires_at,owner_accepted_at,agreement_version
+          effective_at,expires_at,owner_accepted_at,agreement_version,
+          rights_owner_share_percent,distributor_share_percent,master_agreement_id,agreement_schedule_id
           from bridge_title_licenses
           where title_id=${data.titleId} and (
             owner_user_id=${actor.userId} or ${canReadLegal}
@@ -198,6 +210,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       window_start: string | Date;
       window_end: string | Date;
       exclusivity: string;
+      media: string[];
       evidence: Array<{
         agreementReference?: string;
         ownershipReference?: string;
@@ -211,7 +224,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         recorded_at?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
+    }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
     const documents = canReadLegal ? await sql<{
       document_id: string;
