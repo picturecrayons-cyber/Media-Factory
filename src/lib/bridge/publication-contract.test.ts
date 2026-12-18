@@ -253,7 +253,7 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms\./);
+    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked: The approved non-exclusive 80:20 TVOD agreement version and exact revenue-share allocation are required\./);
     assert.equal(h.writes.length, 0);
   }
 });
