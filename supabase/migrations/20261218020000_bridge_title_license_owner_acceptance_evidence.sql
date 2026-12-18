@@ -1,8 +1,5 @@
 -- Immutable evidence for an authenticated title owner's acceptance of the exact agreement snapshot.
 -- This migration changes no existing title status, rights grant, payment, or publication record.
-alter table public.bridge_title_licenses
-  drop constraint if exists bridge_title_licenses_revenue_share_percent_check;
-
 create table if not exists public.bridge_title_license_acceptances (
   id uuid primary key default gen_random_uuid(),
   license_id uuid not null unique references public.bridge_title_licenses(id) on delete restrict,
