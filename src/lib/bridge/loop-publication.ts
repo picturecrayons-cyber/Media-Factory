@@ -493,10 +493,10 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         rights_owner_share_percent: number | string | null;
         distributor_share_percent: number | string | null;
         approved_rights_model: string; approved_term_type: string;
-        approved_third_party_distribution_policy: string; agreement_document_id: string;
+        approved_third_party_distribution_policy: string; agreement_document_id: string; agreement_version: string;
       }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
           rights_owner_share_percent,distributor_share_percent,approved_rights_model,
-          approved_term_type,approved_third_party_distribution_policy,agreement_document_id
+          approved_term_type,approved_third_party_distribution_policy,agreement_document_id,agreement_version
         from bridge_title_licenses
         where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
           and owner_accepted_at is not null and approved_at is not null and approved_by is not null
@@ -550,13 +550,17 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const ownerShare = Number(activeLicense.rights_owner_share_percent);
+      const distributorShare = Number(activeLicense.distributor_share_percent);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isFinite(ownerShare) || !Number.isFinite(distributorShare) ||
+        Math.round((ownerShare + distributorShare) * 100) !== 10000 ||
+        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== ownerShare ||
+        Number(preflight.commercialTerms?.distributorSharePct) !== distributorShare ||
+        preflight.commercialTerms?.exploitationModel !== "TVOD" ||
+        preflight.commercialTerms?.agreementVersion !== activeLicense.agreement_version
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
