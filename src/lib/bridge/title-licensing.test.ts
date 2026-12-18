@@ -177,6 +177,7 @@ function fixture() {
   runInNewContext(output, {
     exports,
     crypto: testCrypto,
+    globalThis: { crypto: testCrypto },
     TextEncoder,
     Date,
     require: (name: string) => {
