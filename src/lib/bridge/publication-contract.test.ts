@@ -237,6 +237,7 @@ test("new title-specific TVOD proposals require the exact executed 50:50 five-ye
   assert.equal(isStandardDigitalTvodSchedule({ ...schedule, rights_holder_share_percent: 80, loop_share_percent: 20 }, "Malayalam"), false);
   assert.equal(isStandardDigitalTvodSchedule({ ...schedule, expires_at: "2030-12-08T00:00:00.000Z" }, "Malayalam"), false);
   assert.equal(isStandardDigitalTvodSchedule({ ...schedule, languages: ["Malayalam", "English"] }, "Malayalam"), false);
+  assert.equal(isStandardDigitalTvodSchedule({ ...schedule, media: [...schedule.media, "SVOD"] }, "Malayalam"), false);
   assert.equal(isStandardDigitalTvodSchedule(schedule, "Telugu"), false);
   assert.equal(isExactFiveYearTerm("2026-12-08T00:00:00.000Z", "2031-12-08T00:00:00.000Z"), true);
   assert.equal(isExactFiveYearTerm("2024-02-29T00:00:00.000Z", "2029-02-28T00:00:00.000Z"), true);
