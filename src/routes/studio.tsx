@@ -22,7 +22,7 @@ function Studio() {
   return (
     <RequireBridge allow="studio">
       {(actor) => (
-        <BridgeShell actor={actor} title="Studio dashboard">
+        <BridgeShell actor={actor} title="Studio Workspace">
           <StudioHome actor={actor} />
         </BridgeShell>
       )}
@@ -32,48 +32,83 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const cards = [
-    { title: "Studio Titles", description: "Finished films and story concepts.", onClick: () => setSection("titles") },
-    { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", onClick: () => setSection("productions") },
-    { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", onClick: () => setSection("dit") },
-    { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
-    { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" },
-    { title: "Story / Concept", description: "Submit a story or concept.", to: "/submit-concept" },
-    { title: "Account", description: "Manage the studio account.", to: "/account" },
+  const primaryCards = [
+    { title: "Studio Titles", description: "Manage finished films and submitted story concepts belonging to your studio.", onClick: () => setSection("titles") },
+    { title: "Production Operations", description: "Review production-linked activity and open the existing DIT ingest workflow.", onClick: () => setSection("productions") },
+    { title: "DIT & Camera-to-Cloud", description: "Register camera-card manifests, verify media copies and record DIT sign-off.", onClick: () => setSection("dit") },
+  ];
+  const intakeCards = [
+    { title: "Submit a Finished Film", description: "Register a completed production for title review and rights preparation.", to: "/submit-film" },
+    { title: "Submit a Story / Concept", description: "Send a project concept through the Studio-only Crayons Network intake.", to: "/submit-concept" },
+    { title: "Deliveries", description: "Review authorized delivery activity and media handover records.", to: "/deliveries" },
+    { title: "Studio Business Profile", description: "Manage studio account and organization information.", to: "/account" },
   ];
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <p className="mb-4 text-sm text-muted">{actor.organizationName || actor.displayName}</p>
-      <section aria-label="Studio navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => <BridgeDashboardCard key={card.title} {...card} />)}
+    <div className="mx-auto max-w-6xl space-y-7">
+      <section className="overflow-hidden rounded-2xl border border-line bg-surface">
+        <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[1fr_auto] lg:items-end">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Studio business workspace</p>
+            <h2 className="mt-2 font-display text-2xl font-semibold tracking-tight sm:text-3xl">One workspace for your productions and media operations.</h2>
+            <p className="mt-3 text-sm leading-6 text-muted">Coordinate studio title intake, production-linked activity, DIT verification, story development and authorized deliveries using your studio's existing account permissions.</p>
+            {actor.organizationName ? <p className="mt-4 text-sm font-semibold">{actor.organizationName}</p> : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <a href="/submit-film" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90">Submit a finished film</a>
+            <a href="/account" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 py-2 text-sm font-semibold transition hover:border-accent">Studio profile</a>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="studio-operations">
+        <div className="mb-3">
+          <h2 id="studio-operations" className="font-display text-lg font-semibold">Production & media operations</h2>
+          <p className="mt-1 text-sm text-muted">Your core studio workspaces.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {primaryCards.map((card) => <BridgeDashboardCard key={card.title} {...card} />)}
+        </div>
+      </section>
+
+      <section aria-labelledby="studio-intake">
+        <div className="mb-3">
+          <h2 id="studio-intake" className="font-display text-lg font-semibold">Projects & business administration</h2>
+          <p className="mt-1 text-sm text-muted">Submit new work and manage authorized business activity.</p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {intakeCards.map((card) => <BridgeDashboardCard key={card.title} {...card} />)}
+        </div>
       </section>
 
       {section ? (
-        <section className="mt-6 space-y-4" aria-live="polite">
+        <section className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-6" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
-            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-accent">Studio operations</p>
+              <h2 className="mt-1 font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Production Operations" : "DIT & Camera-to-Cloud"}</h2>
+            </div>
+            <button type="button" onClick={() => setSection(null)} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Back to workspace</button>
           </div>
 
-          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyStoryConcepts /></> : null}
+          {section === "titles" ? <><TitleList empty="No finished-film title records are currently available for this studio account." /><MyStoryConcepts /></> : null}
 
           {section === "productions" ? (
             <div className="space-y-5">
-              <div className="rounded-xl border border-line bg-surface p-4">
+              <div className="rounded-xl border border-line bg-bg p-4">
                 <h3 className="font-semibold">Production activity</h3>
-                <p className="mt-1 text-sm text-muted">Existing production-linked work is available through DIT ingest sessions. Each record remains scoped to the authenticated Studio organization.</p>
-                <p className="mt-3 text-xs text-muted">Project milestones, call sheets and production scheduling are not yet connected. No milestone status is inferred from DIT or title status.</p>
-                <button type="button" onClick={() => setSection("dit")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:border-accent">Open production ingest and verification</button>
+                <p className="mt-1 text-sm text-muted">Production-linked work currently available to this account is surfaced through its authorized DIT ingest sessions. Records remain scoped to the authenticated Studio organization.</p>
+                <p className="mt-3 text-xs text-muted">Scheduling, call sheets and project milestones are not represented as active until their corresponding workflows are connected and verified.</p>
+                <button type="button" onClick={() => setSection("dit")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Open DIT ingest and verification</button>
               </div>
               <div>
-                <h3 className="font-semibold">Other studio modules</h3>
+                <h3 className="font-semibold">Additional studio modules</h3>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {comingSoonModules.map(([name, description]) => (
                     <article key={name} className="rounded-xl border border-dashed border-line p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="font-semibold">{name}</h4>
-                        <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Coming soon</span>
+                        <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Not connected</span>
                       </div>
                       <p className="mt-2 text-sm text-muted">{description}</p>
                     </article>
@@ -86,6 +121,8 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
         </section>
       ) : null}
+
+      <p className="text-xs leading-5 text-muted">Studio submissions, DIT verification, rights review and Loop publication are separate workflows. Completing one does not automatically approve or publish a title.</p>
     </div>
   );
 }
