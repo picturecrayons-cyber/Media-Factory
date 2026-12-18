@@ -35,12 +35,12 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     const orgId = actor.accountType === "studio" ? actor.organizationId ?? null : null;
-    const titleScope = actor.accountType === "studio" && orgId
-      ? { clause: "owner_organization_id = $1", value: orgId }
-      : { clause: "owner_user_id = $1", value: actor.userId };
-
-    const titleParams = [titleScope.value];
-    const titleWhere = titleScope.clause;
+    // A Studio sees only titles owned by its verified organization or the signed-in member.
+    // If organization membership is unavailable, scope falls back to the member's own titles.
+    const titleWhere = orgId
+      ? "(owner_user_id = $1 or owner_organization_id = $2)"
+      : "owner_user_id = $1";
+    const titleParams = orgId ? [actor.userId, orgId] : [actor.userId];
 
     // Counts and received licensing receipts are scoped to title ownership,
     // not display names or organization labels.
@@ -73,7 +73,7 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
            join public.bridge_titles t on t.id = o.title_id
           where l.status = 'PAID'
             and l.beneficiary_user_id = $1
-            and t.${titleWhere}`,
+            and t.owner_user_id = $1`,
         titleParams,
       ),
       sql.query<AmountRow>(
@@ -83,8 +83,8 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
            join public.bridge_titles t on t.id = o.title_id
           where l.status in ('PENDING','APPROVED','ON_HOLD')
             and l.beneficiary_user_id = $1
-            and t.${titleWhere}`,
-        [actor.userId, titleScope.value],
+            and t.owner_user_id = $1`,
+        [actor.userId],
       ),
       sql.query<AmountRow>(
         `select coalesce(sum(s.creator_payable_paise),0) as amount_paise
@@ -132,7 +132,7 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
     // These are independent accounting ledgers; do not combine them into one total.
     return {
       currency: "INR",
-      scope: actor.accountType === "studio" ? "studio_organization_or_user" : "creator_user",
+      scope: actor.accountType === "studio" ? (orgId ? "studio_organization_and_user" : "studio_user_only") : "creator_user",
       titleCount: Number(titles[0]?.title_count ?? 0),
       activeTitleCount: Number(titles[0]?.active_title_count ?? 0),
       licensing: {
