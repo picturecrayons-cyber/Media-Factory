@@ -465,7 +465,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = typeof ownerShare === "number" && Number.isFinite(ownerShare) && typeof distributorShare === "number" && Number.isFinite(distributorShare) && ownerShare >= 0 && distributorShare >= 0 && ownerShare + distributorShare === 100 && terms?.exploitationModel === "TVOD";
+                            const validSplit = typeof ownerShare === "number" && Number.isFinite(ownerShare) && typeof distributorShare === "number" && Number.isFinite(distributorShare) && ownerShare >= 0 && ownerShare <= 100 && distributorShare >= 0 && distributorShare <= 100 && Math.round((ownerShare + distributorShare) * 100) === 10000 && terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
