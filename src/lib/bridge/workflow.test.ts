@@ -10,7 +10,6 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
-import * as audit from "./audit.ts";
 import * as dateUtils from "./date-utils.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
@@ -140,6 +139,7 @@ async function fixture() {
       "./workflow-policy": policy,
       "./audit": auditModule,
       "../audit": auditModule,
+      "@/lib/db": { getSql: async () => sql },
       "./date-utils": dateUtils,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
