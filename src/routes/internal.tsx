@@ -64,7 +64,9 @@ function LegalHome() {
       ))}
     </section>
   );
-}\n\nfunction InternalBody({
+}
+
+function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
