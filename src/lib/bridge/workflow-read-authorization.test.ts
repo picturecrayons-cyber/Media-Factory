@@ -95,6 +95,7 @@ function buildWorkflowHandler() {
     "./workflow-policy": policy,
     "./env": { bridgeEnv: {} },
     "./asset-roles": assetRoles,
+    "./audit": { writeAudit: async () => undefined },
   };
   const exports: Record<string, unknown> = {};
   const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
