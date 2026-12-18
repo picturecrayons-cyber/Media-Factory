@@ -404,27 +404,6 @@ export const acceptBridgeDigitalLicense = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
   });
 
-const approveLicenseInput = z.object({
-  licenseId: z.string().uuid(),
-  note: z.string().trim().min(8).max(2000),
-});
-
-export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
-  // Legacy single-step approval is intentionally disabled. The current workflow
-  // requires assigned independent Legal review followed by a separate Super Admin.
-  data = approveLicenseInput.parse(data);
-  void tx;
-  void actor;
-  throw new Error("Single-step licence approval is disabled. Use assigned independent Legal review and separate Super Admin final approval.");
-}
-
-export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(approveLicenseInput)
-  .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
-  });
 const approvalInput = z.object({
   licenseId: z.string().uuid(),
   note: z.string().trim().min(8).max(2000),
