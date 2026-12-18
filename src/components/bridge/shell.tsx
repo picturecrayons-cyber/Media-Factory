@@ -8,7 +8,7 @@ type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
   const home = actor.internalRole
-    ? actor.internalRole === "super_admin" ? "/dashboard" : "/internal"
+    ? actor.internalRole === "super_admin" ? "/admin" : "/internal"
     : actor.accountType === "independent_creator" ? "/creator"
     : actor.accountType === "studio" ? "/studio"
     : actor.accountType === "buyer" ? "/buyer" : "/investor";
