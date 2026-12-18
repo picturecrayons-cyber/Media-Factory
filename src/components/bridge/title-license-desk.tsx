@@ -15,12 +15,12 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
   const [error, setError] = useState("");
   const [authorityConfirmed, setAuthorityConfirmed] = useState<Record<string, boolean>>({});
   const [agreementAccepted, setAgreementAccepted] = useState<Record<string, boolean>>({});
-  const [territories, setTerritories] = useState("WORLDWIDE");
-  const [languages, setLanguages] = useState("Malayalam");
+  const [territories, setTerritories] = useState("");
+  const [languages, setLanguages] = useState("");
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
-  const [rightsOwnerSharePct, setRightsOwnerSharePct] = useState("80");
-  const [distributorSharePct, setDistributorSharePct] = useState("20");
+  const [rightsOwnerSharePct, setRightsOwnerSharePct] = useState("");
+  const [distributorSharePct, setDistributorSharePct] = useState("");
   const [agreementDocumentId, setAgreementDocumentId] = useState("");
   const [ownershipDocumentId, setOwnershipDocumentId] = useState("");
   const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
@@ -154,10 +154,10 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
             <h3 className="text-sm font-semibold">Prepare title-specific Digital Non-Exclusive TVOD terms</h3>
             <p className="mt-1 text-xs text-muted">Choose verified documents already linked to this title. This creates a proposal for owner review; it does not grant rights, approve the licence or publish the film.</p>
           </div>
-          <label className="grid gap-1 text-sm">Territories (comma-separated)
+          <label className="grid gap-1 text-sm">Territories (comma-separated, e.g. India or WORLDWIDE)
             <input value={territories} onChange={(event) => setTerritories(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
           </label>
-          <label className="grid gap-1 text-sm">Languages (comma-separated)
+          <label className="grid gap-1 text-sm">Languages (comma-separated, e.g. Malayalam, Telugu)
             <input value={languages} onChange={(event) => setLanguages(event.target.value)} className="rounded-lg border border-line bg-elevated p-2" />
           </label>
           <div className="grid grid-cols-2 gap-3">
