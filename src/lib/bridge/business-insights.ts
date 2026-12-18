@@ -45,7 +45,7 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
       ? [actor.userId, organizationId]
       : [actor.userId];
 
-    const [titleCounts, verifiedReceipts, settledTitleRevenue, pendingCreatorPayables, monthRows, byTitleRows, paidServiceShare, pendingServiceShare, paidPayouts] =
+    const [titleCounts, verifiedReceipts, settledTitleRevenue, pendingCreatorPayables, monthRows, byTitleRows] =
       await Promise.all([
         sql.query<{ title_count: number; active_title_count: number }>(
           `select count(*)::int as title_count,
@@ -101,32 +101,6 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
             limit 8`,
           titleParams,
         ),
-        sql.query<AmountRow>(
-          `select coalesce(sum(l.amount_paise),0) as amount_paise
-             from public.bridge_service_settlement_lines l
-             join public.bridge_service_orders o on o.id = l.order_id
-            where l.status = 'PAID'
-              and l.beneficiary_user_id = $1
-              and o.user_id = $1`,
-          [actor.userId],
-        ),
-        sql.query<AmountRow>(
-          `select coalesce(sum(l.amount_paise),0) as amount_paise
-             from public.bridge_service_settlement_lines l
-             join public.bridge_service_orders o on o.id = l.order_id
-            where l.status in ('PENDING','APPROVED','ON_HOLD')
-              and l.beneficiary_user_id = $1
-              and o.user_id = $1`,
-          [actor.userId],
-        ),
-        sql.query<AmountRow>(
-          `select coalesce(sum(p.amount_paise),0) as amount_paise
-             from public.bridge_payout_requests p
-             join public.bridge_payout_beneficiaries b on b.id = p.beneficiary_id
-            where b.beneficiary_user_id = $1
-              and p.status = 'PAID'`,
-          [actor.userId],
-        ),
       ]);
 
     return {
@@ -146,13 +120,6 @@ export const getBusinessInsights = createServerFn({ method: "GET" })
           titleName: row.title_name,
           verifiedNetReceiptsPaise: amount(row.amount_paise),
         })),
-      },
-      serviceShare: {
-        paidPaise: amount(paidServiceShare[0]?.amount_paise),
-        pendingPaise: amount(pendingServiceShare[0]?.amount_paise),
-      },
-      payouts: {
-        paidPaise: amount(paidPayouts[0]?.amount_paise),
       },
       dataQuality: {
         verifiedRevenueOnly: true,
