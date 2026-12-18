@@ -100,6 +100,7 @@ export const PERMISSIONS = [
   "service.fulfill",
   "entitlement.read_own",
   "finance.read",
+  "finance.read_own",
   "finance.configure",
   "finance.record_settlement",
   "delivery.read",
