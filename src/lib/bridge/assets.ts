@@ -12,6 +12,7 @@ import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
+import { hasActiveQcTitleAssignment } from "./qc-review";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
@@ -277,7 +278,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
     const title = await loadTitle(asset.title_id);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title || !canReadTitle(actor, title) || (actor.internalRole === "qc_reviewer" && !(await hasActiveQcTitleAssignment(await getSql(), actor.userId, title.id)))) throw new Error("Not found");
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
     const decision = downloadDecision({
       kind: asset.kind,
@@ -313,7 +314,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title || !canReadTitle(actor, title) || (actor.internalRole === "qc_reviewer" && !(await hasActiveQcTitleAssignment(await getSql(), actor.userId, title.id)))) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
     const rows = await sql<{
@@ -357,7 +358,7 @@ export const listProductionAssets = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     if (actor.accountType === "buyer" && !actor.internalRole) throw new Error("Not found");
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    if (!title || !canReadTitle(actor, title) || (actor.internalRole === "qc_reviewer" && !(await hasActiveQcTitleAssignment(await getSql(), actor.userId, title.id)))) throw new Error("Not found");
 
     const sql = await getSql();
     const rows = await sql<{
