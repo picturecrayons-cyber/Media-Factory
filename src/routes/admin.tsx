@@ -94,9 +94,9 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     eligible: boolean;
     reasons: string[];
     request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
-    authorized?: boolean;
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
+  const [selectedTitles, setSelectedTitles] = useState<Record<string, boolean>>({});
   const [requestError, setRequestError] = useState<string | null>(null);
 
   async function run(titleId: string) {
@@ -125,34 +125,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
     }
   }
 
-  async function authorize(titleId: string) {
-    const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    try {
-      await authorizeLoopPublication({
-        data: {
-          bridgeTitleId: titleId,
-          destination: "CRAYONS_LOOP",
-          territories: result.request.territories,
-          languages: result.request.languages,
-          exploitationModels: result.request.exploitationModels as ("SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL")[],
-          windowStart: result.request.windowStart,
-          windowEnd: result.request.windowEnd,
-          accessTier: "TVOD",
-        },
-      });
-      setResults((current) => ({
-        ...current,
-        [titleId]: { ...current[titleId], authorized: true },
-      }));
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop authorization failed");
-    } finally {
-      setRunningId(null);
-    }
-  }
+
 
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
@@ -170,19 +143,19 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
               </div>
               <div className="flex items-center gap-3">
+                <label className="flex items-center gap-2 text-xs text-muted">
+                  <input type="checkbox" checked={Boolean(selectedTitles[title.id])}
+                    onChange={(event) => setSelectedTitles((current) => ({ ...current, [title.id]: event.target.checked }))} />
+                  Select for preflight
+                </label>
                 {result ? (
                   <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
-                    {result.authorized ? "AUTHORIZED" : result.eligible ? "PASS" : "BLOCKED"}
+                    {result.eligible ? "PREFLIGHT PASS" : "BLOCKED"}
                   </span>
                 ) : <span className="text-xs text-muted">NOT RUN</span>}
                 <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                   {runningId === title.id ? "Checking…" : "Run preflight"}
                 </Button>
-                {result?.eligible && result.request && !result.authorized ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
-                  </Button>
-                ) : null}
               </div>
             </div>
             {result && !result.eligible ? (
@@ -193,6 +166,18 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
           </div>
         );
       })}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+        <p className="text-xs text-muted">{Object.values(selectedTitles).filter(Boolean).length} selected · Selection only; no approval or publication is performed.</p>
+        <Button type="button" size="sm" variant="outline" disabled={runningId !== null || !Object.values(selectedTitles).some(Boolean)}
+          onClick={() => {
+            const selected = releaseTitles.filter((title) => selectedTitles[title.id]);
+            void (async () => {
+              for (const title of selected) await run(title.id);
+            })();
+          }}>
+          Run selected preflights
+        </Button>
+      </div>
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );
