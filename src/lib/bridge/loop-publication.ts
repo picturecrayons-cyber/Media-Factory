@@ -555,10 +555,11 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       const publicationStart = iso(activeLicense.effective_at);
       const publicationEnd = iso(activeLicense.expires_at);
       const [titleScope] = await sql`select language from bridge_titles where id=${data.bridgeTitleId}`;
-      if (!titleScope?.language) throw new Error("The title's recorded original language is required.");
-      const territories = ["WORLDWIDE"];
-      const languages = [titleScope.language];
-      const exploitationModels = ["TVOD"];
+      const originalLanguage = titleScope?.language;
+      if (!originalLanguage) throw new Error("The title's recorded original language is required.");
+      const territories: string[] = ["WORLDWIDE"];
+      const languages: string[] = [originalLanguage];
+      const exploitationModels: string[] = ["TVOD"];
       const accessTier = "TVOD" as const;
       if (!publicationStart || (activeLicense.approved_term_type === "FIXED_TERM" && !publicationEnd))
         throw new Error("The approved Bridge licence has no valid destination term.");
@@ -570,7 +571,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         !sameInstant(approvedGrant.window_start, publicationStart) ||
         !sameInstant(approvedGrant.window_end, publicationEnd) ||
         !approvedGrant.territories.includes("WORLDWIDE") ||
-        !approvedGrant.languages.includes(titleScope.language) ||
+        !approvedGrant.languages.includes(originalLanguage) ||
         !approvedGrant.media.includes("TVOD")
       )
         throw new Error("The approved rights grant must cover the title's original language, worldwide territory, TVOD and the exact Bridge licence term.");
