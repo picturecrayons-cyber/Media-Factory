@@ -98,7 +98,7 @@ export async function saveLoopLicense(
         ownerAcceptanceRequired: true,
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
-    title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
+    title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_type,term_years,
     effective_at,expires_at,agreement_version,created_by
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
