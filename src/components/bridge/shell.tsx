@@ -7,54 +7,21 @@ import { cn } from "@/lib/cn";
 type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
-  if (actor.internalRole) {
-    const items: NavItem[] = [
-      { to: "/internal", label: "Operations" },
-      { to: "/workspace", label: "Titles" },
-    ];
-
-    if (actor.internalRole === "admin" || actor.internalRole === "super_admin") {
-      items.push(
-        { to: "/admin", label: "Admin" },
-        { to: "/admin-cms", label: "Website CMS" },
-        { to: "/admin/enquiries", label: "Enquiries" },
-        { to: "/admin/services", label: "Services" },
-      );
-    }
-
-    if (actor.internalRole === "super_admin") {
-      items.unshift({ to: "/dashboard", label: "Founder Centre" });
-      items.push({ to: "/cms", label: "Loop Gateway" });
-    }
-
-    return [...items, { to: "/account", label: "Account" }];
-  }
-
-  const accountNavigation: Record<BridgeActor["accountType"], NavItem[]> = {
-    independent_creator: [
-      { to: "/creator", label: "Creator Home" },
-      { to: "/workspace", label: "My Titles" },
-      { to: "/deliveries", label: "Updates & Deliveries" },
-    ],
-    studio: [
-      { to: "/studio", label: "Studio Home" },
-      { to: "/workspace", label: "Titles" },
-      { to: "/deliveries", label: "Deliveries" },
-    ],
-    buyer: [{ to: "/buyer", label: "Buyer Desk" }],
-    investor: [{ to: "/investor", label: "Portfolio" }],
-  };
-
-  return [...accountNavigation[actor.accountType], { to: "/account", label: "Account" }];
+  const home = actor.internalRole
+    ? actor.internalRole === "super_admin" || actor.internalRole === "admin" ? "/dashboard" : "/internal"
+    : actor.accountType === "independent_creator" ? "/creator"
+    : actor.accountType === "studio" ? "/studio"
+    : actor.accountType === "buyer" ? "/buyer" : "/investor";
+  return [
+    { to: home, label: "Home" },
+    { to: "/account", label: "Account" },
+  ];
 }
 
 function NavLink({ item }: { item: NavItem }) {
   return (
-    <Link
-      to={item.to}
-      className="bridge-nav-item whitespace-nowrap"
-      activeProps={{ className: "bridge-nav-item bridge-nav-active whitespace-nowrap" }}
-    >
+    <Link to={item.to} className="bridge-nav-item whitespace-nowrap"
+      activeProps={{ className: "bridge-nav-item bridge-nav-active whitespace-nowrap" }}>
       {item.label}
     </Link>
   );
@@ -62,31 +29,22 @@ function NavLink({ item }: { item: NavItem }) {
 
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <Link
-      to="/"
-      className={cn("inline-flex items-center shrink-0", className)}
-      aria-label="Crayons Bridge"
-    >
-      <img
-        src="/logo/crayons-bridge-logo-3d.png"
-        alt="Crayons Bridge"
-        width="168"
-        height="48"
-        className="bridge-logo block h-[48px] w-auto max-w-[180px] object-contain"
-        fetchPriority="high"
-      />
+    <Link to="/" className={cn("inline-flex items-center shrink-0", className)} aria-label="Crayons Bridge">
+      <img src="/logo/crayons-bridge-logo-3d.png" alt="Crayons Bridge" width="168" height="48"
+        className="bridge-logo block h-[48px] w-auto max-w-[180px] object-contain" fetchPriority="high" />
     </Link>
   );
 }
 
 export function BridgeShell({ actor, title, children }: { actor: BridgeActor; title: string; children: ReactNode }) {
+  const navigation = navigationFor(actor);
   return (
     <div className="min-h-screen bg-bg text-fg">
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
           <BrandMark />
-          <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 overflow-x-auto md:flex">
-            {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+          <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 md:flex">
+            {navigation.map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
           <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
           <div className="ml-auto flex items-center gap-3">
@@ -95,15 +53,12 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           </div>
         </div>
         <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
-          {navigationFor(actor).map((item) => <NavLink key={item.to} item={item} />)}
+          {navigation.map((item) => <NavLink key={item.to} item={item} />)}
         </nav>
       </header>
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p>
-            <h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
-          </div>
+          <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
           <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
         </div>
         {children}
