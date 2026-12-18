@@ -1,4 +1,4 @@
-import { createPrivateKey, createPublicKey, createSign, createHash } from "node:crypto";
+import { createSign } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 
 const REGION = "ap-mumbai-1";
