@@ -1,0 +1,47 @@
+name: Pranayam Production OCI Candidate Verification (GitHub OIDC)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: pranayam-production-oci-head-verification
+  cancel-in-progress: false
+
+jobs:
+  verify-production-objects:
+    if: github.ref == 'refs/heads/main'
+    environment: bridge-production-storage-readonly
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout canonical repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install OCI SDK
+        run: python -m pip install --disable-pip-version-check 'oci>=2.170.0,<3' 'requests>=2.32,<3'
+      - name: Verify candidate objects using GitHub OIDC and OCI RPST
+        env:
+          OCI_WIF_DOMAIN_URL: ${{ secrets.OCI_WIF_DOMAIN_URL }}
+          OCI_WIF_CLIENT_ID: ${{ secrets.OCI_WIF_CLIENT_ID }}
+          OCI_WIF_CLIENT_SECRET: ${{ secrets.OCI_WIF_CLIENT_SECRET }}
+          OCI_WIF_AUDIENCE: github-actions
+          OCI_WIF_RESOURCE_TYPE: githubactions
+          OCI_REGION: ap-mumbai-1
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          OCI_BUCKET_NAME: bucket-20260526-1544
+        run: python scripts/pranayam-oci-head-verify-wif.py
+      - name: Upload sanitized verification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pranayam-production-oci-head-report-wif
+          path: pranayam-oci-head-report.json
+          if-no-files-found: warn
