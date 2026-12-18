@@ -45,7 +45,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     new Date(windowEnd) > new Date(windowStart) &&
     new Date(windowStart) > new Date();
   const shareTotal = Math.round((Number(rightsOwnerSharePct) + Number(distributorSharePct)) * 100) / 100;
-  const canPropose = !licenses.data?.licenses.some((lic) => ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED", "APPROVED", "AUTHORIZED", "SUSPENDED"].includes(lic.status));
+  const canPropose = !licenses.isPending && !licenses.isError &&
+    !(licenses.data?.licenses.some((lic) => ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED", "APPROVED", "AUTHORIZED", "SUSPENDED"].includes(lic.status)));
   const propose = useMutation({
     mutationFn: () => submitLoopLicense({ data: {
       titleId,
