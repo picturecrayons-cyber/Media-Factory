@@ -11,10 +11,7 @@ import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-type StudioSection = "titles" | "productions" | "dit" | null;
-
-const comingSoonModules = [
-] as const;
+type StudioSection = "titles" | "productions" | "dit" | "schedule" | "statements" | null;
 
 function Studio() {
   return (
@@ -86,7 +83,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-accent">Studio operations</p>
-              <h2 className="mt-1 font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Production Operations" : "DIT & Camera-to-Cloud"}</h2>
+              <h2 className="mt-1 font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Production Operations" : section === "schedule" ? "Production Schedule" : section === "statements" ? "Studio Statements" : "DIT & Camera-to-Cloud"}</h2>
             </div>
             <button type="button" onClick={() => setSection(null)} className="rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Back to workspace</button>
           </div>
@@ -95,29 +92,30 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
 
           {section === "productions" ? (
             <div className="space-y-5">
-              <div className="rounded-xl border border-line bg-bg p-4">
-                <h3 className="font-semibold">Production activity</h3>
-                <p className="mt-1 text-sm text-muted">Production-linked work currently available to this account is surfaced through its authorized DIT ingest sessions. Records remain scoped to the authenticated Studio organization.</p>
-                <p className="mt-3 text-xs text-muted">Scheduling, call sheets and project milestones are not represented as active until their corresponding workflows are connected and verified.</p>
-                <button type="button" onClick={() => setSection("dit")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Open DIT ingest and verification</button>
-              </div>
-              <div>
-                <h3 className="font-semibold">Additional studio modules</h3>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {comingSoonModules.map(([name, description]) => (
-                    <article key={name} className="rounded-xl border border-dashed border-line p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 className="font-semibold">{name}</h4>
-                        <span className="rounded-full border border-line px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Not connected</span>
-                      </div>
-                      <p className="mt-2 text-sm text-muted">{description}</p>
-                    </article>
-                  ))}
-                </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <article className="rounded-xl border border-line bg-bg p-4">
+                  <h3 className="font-semibold">Production Schedule</h3>
+                  <p className="mt-1 text-sm text-muted">View production dates and schedule events attached to your studio titles.</p>
+                  <p className="mt-3 text-xs text-muted">Existing schedule records only. This view does not create or change production dates.</p>
+                  <button type="button" onClick={() => setSection("schedule")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Open Schedule</button>
+                </article>
+                <article className="rounded-xl border border-line bg-bg p-4">
+                  <h3 className="font-semibold">Studio Statements</h3>
+                  <p className="mt-1 text-sm text-muted">Review verified channel statements and settlement evidence for your titles.</p>
+                  <p className="mt-3 text-xs text-muted">Read-only records. Unverified amounts and estimates are excluded from receipts.</p>
+                  <button type="button" onClick={() => setSection("statements")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Open Statements</button>
+                </article>
+                <article className="rounded-xl border border-line bg-bg p-4 sm:col-span-2">
+                  <h3 className="font-semibold">DIT & Camera-to-Cloud</h3>
+                  <p className="mt-1 text-sm text-muted">Register camera-card manifests, verify Primary and Recovery copies and record DIT sign-off.</p>
+                  <button type="button" onClick={() => setSection("dit")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold transition hover:border-accent">Open DIT workspace</button>
+                </article>
               </div>
             </div>
           ) : null}
 
+          {section === "schedule" ? <StudioSchedule /> : null}
+          {section === "statements" ? <StudioStatements /> : null}
           {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
         </section>
       ) : null}
