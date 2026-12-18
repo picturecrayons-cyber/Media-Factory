@@ -1,5 +1,4 @@
 import type { TitleStatus } from "@/lib/bridge/types";
-import { cn } from "@/lib/cn";
 
 const LABELS: Record<TitleStatus, string> = {
   DRAFT: "Draft",
