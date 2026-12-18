@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -55,8 +55,8 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             {actor.organizationName ? <p className="mt-4 text-sm font-semibold">{actor.organizationName}</p> : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            <a href="/submit-film" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90">Submit a finished film</a>
-            <a href="/account" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 py-2 text-sm font-semibold transition hover:border-accent">Studio profile</a>
+            <Link to="/submit-film" className="inline-flex min-h-11 items-center justify-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90">Submit a finished film</Link>
+            <Link to="/account" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-line px-4 py-2 text-sm font-semibold transition hover:border-accent">Studio profile</Link>
           </div>
         </div>
       </section>
