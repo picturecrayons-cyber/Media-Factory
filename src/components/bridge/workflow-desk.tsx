@@ -468,21 +468,29 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const titleLanguageCovered = selectedGrant.languages.some((language) =>
+                              ["ALL", "*"].includes(language.trim().toUpperCase()) ||
+                              language.trim().toUpperCase() === title.language.trim().toUpperCase(),
+                            );
+                            const validSplit = ownerShare === 80 && distributorShare === 20 &&
+                              terms?.exploitationModel === "TVOD" &&
+                              terms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
                               Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
+                              new Date(selectedGrant.window_start) <= new Date() &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
+                              ["Title-language scope matches " + title.language, titleLanguageCovered],
+                              ["Verified ownership chain-of-title document", Boolean(evidence.ownershipDocument)],
+                              ["Verified executed agreement document", Boolean(evidence.agreementDocument)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Approved 80% / 20% · TVOD agreement version", validSplit],
+                              ["Territory and active validity window recorded", selectedGrant.territories.length > 0 && validWindow],
+                              ["Independent Super Admin approval recorded", selectedGrant.status === "VALID" && Boolean(evidence.agreementDocument) && Boolean(evidence.ownershipDocument) && titleLanguageCovered && validSplit && validWindow],
                             ] as const;
                             return (
                               <>
@@ -539,22 +547,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         hasPermission(actor, "title.rights_review") ? (
-                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                            {button(
-                              "Review existing rights grant",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                          </div>
+                          <p className="border-t border-line pt-3 text-xs text-muted">
+                            Legacy grant-only approval is disabled. Attach verified title-linked ownership and executed agreement documents, then use the owner-accepted title-licence review workflow.
+                          </p>
                         ) : null}
                       </article>
                     ) : null}
