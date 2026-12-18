@@ -158,6 +158,11 @@ async function seedNonDigitalGrant(f: Awaited<ReturnType<typeof fixture>>, creat
       'DRAFT', $1
     ) returning id
   `, [createdBy]);
+  await f.sql.query(
+    `insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
+     values ($1,'rights.grant.created','rights_grant',$2,'{}')`,
+    [createdBy, rows[0].id],
+  );
   return rows[0].id;
 }
 const owner = {
@@ -182,7 +187,7 @@ const license = {
   distributorSharePct: 50,
 };
 
-test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
+test("real SQL services persist QC, non-digital Legal approval, lifecycle and audit", async () => {
   const f = await fixture();
   try {
     const grantId = await seedNonDigitalGrant(f, admin.userId);
