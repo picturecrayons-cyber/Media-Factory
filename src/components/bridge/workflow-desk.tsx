@@ -200,10 +200,13 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       Boolean(evidence.agreementDocument) && Boolean(evidence.ownershipDocument);
     const terms = evidence.commercialTerms;
     const splitValid =
-      terms?.rightsOwnerSharePct === 80 &&
-      terms?.distributorSharePct === 20 &&
+      Number.isInteger(terms?.rightsOwnerSharePct) &&
+      Number.isInteger(terms?.distributorSharePct) &&
+      Number(terms?.rightsOwnerSharePct) >= 0 &&
+      Number(terms?.distributorSharePct) >= 0 &&
+      Number(terms?.rightsOwnerSharePct) + Number(terms?.distributorSharePct) === 100 &&
       terms?.exploitationModel === "TVOD" &&
-      terms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+      Boolean(terms?.agreementVersion?.trim());
     return g.status === "VALID" && coversTitleLanguage && activeWindow &&
       hasExecutedEvidence && splitValid;
   });
@@ -497,9 +500,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["ALL", "*"].includes(language.trim().toUpperCase()) ||
                               language.trim().toUpperCase() === title.language.trim().toUpperCase(),
                             );
-                            const validSplit = ownerShare === 80 && distributorShare === 20 &&
+                            const validSplit =
+                              Number.isInteger(ownerShare) &&
+                              Number.isInteger(distributorShare) &&
+                              Number(ownerShare) >= 0 &&
+                              Number(distributorShare) >= 0 &&
+                              Number(ownerShare) + Number(distributorShare) === 100 &&
                               terms?.exploitationModel === "TVOD" &&
-                              terms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+                              Boolean(terms?.agreementVersion?.trim());
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -513,7 +521,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                               ["Verified ownership chain-of-title document", Boolean(evidence.ownershipDocument)],
                               ["Verified executed agreement document", Boolean(evidence.agreementDocument)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Approved 80% / 20% · TVOD agreement version", validSplit],
+                              ["Negotiated whole-number TVOD shares total 100% · agreement version", validSplit],
                               ["Territory and active validity window recorded", selectedGrant.territories.length > 0 && validWindow],
                               ["Independent Super Admin approval recorded", selectedGrant.status === "VALID" && Boolean(evidence.agreementDocument) && Boolean(evidence.ownershipDocument) && titleLanguageCovered && validSplit && validWindow],
                             ] as const;
