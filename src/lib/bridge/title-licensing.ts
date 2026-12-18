@@ -13,7 +13,7 @@ const DEFAULT_DIGITAL_LICENSE = {
   exclusivity: "NON_EXCLUSIVE",
   revenueSharePercent: 80,
   
-  agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+  agreementVersion: "digital-nonexclusive-tvod-80-20-v1",
 } as const;
 
 // The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
@@ -69,8 +69,14 @@ export async function saveLoopLicense(
   ) throw new Error("Forbidden");
   if (title.submission_type !== "finished_film")
     throw new Error("The fast digital licence template is only available for finished-film submissions");
-  if (new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
-    throw new Error("License window must be in the future and end after its start");
+  if (!data.windowStart) throw new Error("An effective date is required");
+  if (data.termType === "FIXED_TERM" && (
+    !data.windowEnd ||
+    new Date(data.windowEnd) <= new Date() ||
+    new Date(data.windowEnd) <= new Date(data.windowStart)
+  )) throw new Error("A fixed-term licence requires a future expiry date after its start");
+  if (data.termType === "PERPETUAL" && data.windowEnd !== null)
+    throw new Error("A perpetual licence must not have a scheduled expiry date");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The fast digital licence template is non-exclusive only");
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
@@ -78,9 +84,12 @@ export async function saveLoopLicense(
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
     throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
   const start = new Date(data.windowStart);
-  const end = new Date(data.windowEnd);
-  const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
-  if (!Number.isFinite(termYears) || termYears <= 0) throw new Error("A valid agreement term is required");
+  const end = data.windowEnd ? new Date(data.windowEnd) : null;
+  const termYears = end
+    ? (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000)
+    : null;
+  if (data.termType === "FIXED_TERM" && (!Number.isFinite(termYears) || Number(termYears) <= 0))
+    throw new Error("A valid fixed agreement term is required");
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
@@ -94,11 +103,13 @@ export async function saveLoopLicense(
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,created_by
+    effective_at,expires_at,agreement_version,created_by,requested_rights_model,requested_term_type,
+    rights_owner_share_percent,distributor_share_percent,requested_third_party_distribution_policy
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
     'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
-    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
+    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId},'DIGITAL_NON_EXCLUSIVE',${data.termType},
+    80,20,'BRIDGE_APPROVAL_REQUIRED'
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
