@@ -61,9 +61,7 @@ function windowCovers(
   if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => value === null || Number.isFinite(value.getTime()))) return false;
   const isPerpetual = grant.term_type === "PERPETUAL";
   if (isPerpetual) {
-    // Perpetual terms are not currently approvable in the live licence workflow.
-    // Fail closed until the persisted executed-agreement schedule supports them.
-    return false;
+    if (grantEnd || effectiveEnd) return false;
   } else {
     if (!grantEnd || !effectiveEnd) return false;
     if (grantEnd <= now || effectiveEnd <= effectiveStart || effectiveEnd <= now) return false;
