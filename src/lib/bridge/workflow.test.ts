@@ -204,7 +204,9 @@ test("real SQL services persist QC, independently approved license, lifecycle an
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
       "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 1);
+    // The accepted QC review is audited; the rejected legacy Legal approval
+    // must not create another audit row or alter the rights grant.
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
