@@ -245,11 +245,20 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
     if (!title) return { eligible: false, reasons: ["Bridge title record does not exist."], request: null };
 
     const grants = await sql<BridgeRightsGrant>`
-      select id, status, territories, languages, media, window_start, window_end, exclusivity
-      from bridge_rights_grants
-      where title_id = ${data.bridgeTitleId} and status = 'VALID'
-        and window_start is not null and window_end is not null
-      order by created_at desc
+      select g.id, g.status, g.territories, g.languages, g.media, g.window_start, g.window_end, g.exclusivity,
+        (select l.approved_term_type from bridge_title_licenses l
+          where l.rights_grant_id=g.id and l.status in ('APPROVED','AUTHORIZED')
+            and l.approved_term_type in ('FIXED_TERM','PERPETUAL')
+          order by l.approved_at desc limit 1) as term_type
+      from bridge_rights_grants g
+      where g.title_id = ${data.bridgeTitleId} and g.status = 'VALID'
+        and g.window_start is not null
+        and (g.window_end is not null or exists (
+          select 1 from bridge_title_licenses l where l.rights_grant_id=g.id
+            and l.status in ('APPROVED','AUTHORIZED') and l.approved_term_type='PERPETUAL'
+            and l.expires_at is null
+        ))
+      order by g.created_at desc
     `;
 
     let request: {
@@ -258,7 +267,8 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
       languages: string[];
       exploitationModels: string[];
       windowStart: string;
-      windowEnd: string;
+      windowEnd: string | null;
+      termType: "FIXED_TERM" | "PERPETUAL";
     } | null = null;
 
     for (const grant of grants) {
@@ -267,9 +277,9 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
         territories: ["WORLDWIDE"],
         languages: [title.language],
         exploitationModels: ["TVOD"],
-        windowStart: iso(grant.window_start),
+        windowStart: iso(grant.window_start)!,
         windowEnd: iso(grant.window_end),
-        termType: grant.term_type ?? null,
+        termType: grant.term_type as "FIXED_TERM" | "PERPETUAL",
       };
       if (findCoveringRightsGrant([grant], candidate)) {
         request = candidate;
