@@ -260,6 +260,8 @@ test("title-specific licence contract accepts non-exclusive TVOD splits totaling
   assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 80, distributorSharePct: 21 }).success, false);
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
+  assert.equal(producerSharePaise(10000, 80.1), 8010);
+  assert.equal(producerSharePaise(10000, 79.99), 7999);
 });
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
