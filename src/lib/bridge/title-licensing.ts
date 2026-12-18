@@ -7,18 +7,13 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput } from "./workflow-policy";
+import { isExactFiveYearTerm, isOriginalLanguageOnly, loopLicenseInput } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
   exclusivity: "NON_EXCLUSIVE",
 } as const;
 
-const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
-  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
-  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
-]);
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -52,7 +47,8 @@ export async function saveLoopLicense(
     owner_organization_id: string | null;
     status: string;
     submission_type: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type
+    language: string;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type,language
     from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
@@ -67,17 +63,19 @@ export async function saveLoopLicense(
     throw new Error("The fast digital licence template is only available for finished-film submissions");
   if (title.status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW while its title-specific licence is prepared");
+  if (!isOriginalLanguageOnly(title.language, data.languages))
+    throw new Error("The proposal language must be exactly the title's recorded original language");
   if (!data.windowStart) throw new Error("An effective date is required");
   if (data.termType !== "FIXED_TERM")
     throw new Error("The current executed master-agreement schedule schema supports fixed-term licences only; perpetual schedules are not yet certified");
   if (!data.windowEnd || new Date(data.windowEnd) <= new Date() || new Date(data.windowEnd) <= new Date(data.windowStart))
     throw new Error("A fixed-term licence requires a future expiry date after its start");
+  if (!isExactFiveYearTerm(data.windowStart, data.windowEnd))
+    throw new Error("The standard digital TVOD proposal must run for exactly five calendar years");
   if (data.exclusivity !== DEFAULT_DIGITAL_LICENSE.exclusivity)
     throw new Error("The controlled digital licence template is non-exclusive only");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId))
-    throw new Error("The controlled TVOD licence template is limited to the three production films");
-  if (data.rightsOwnerSharePct + data.distributorSharePct !== 100)
-    throw new Error("Title-specific rights-holder and distributor shares must total exactly 100%");
+  if (data.rightsOwnerSharePct !== 50 || data.distributorSharePct !== 50)
+    throw new Error("The standard digital TVOD proposal is 50% rights-holder / 50% Crayons Loop");
 
   const [schedule] = await tx<{
     id: string;
@@ -141,8 +139,9 @@ export async function saveLoopLicense(
     Number(schedule.rights_holder_share_percent) !== data.rightsOwnerSharePct ||
     Number(schedule.loop_share_percent) !== data.distributorSharePct ||
     schedule.exclusivity !== data.exclusivity ||
-    !sameValues(schedule.territories, data.territories) ||
-    !sameValues(schedule.languages, data.languages) ||
+    !sameValues(schedule.territories, ["WORLDWIDE"]) ||
+    !sameValues(schedule.languages, [title.language]) ||
+    !sameValues(data.languages, [title.language]) ||
     !schedule.media.includes("TVOD") ||
     new Date(schedule.effective_at).getTime() !== new Date(data.windowStart).getTime() ||
     new Date(schedule.expires_at).getTime() !== new Date(data.windowEnd).getTime()
@@ -151,8 +150,8 @@ export async function saveLoopLicense(
   const startAt = new Date(schedule.effective_at);
   const endAt = new Date(schedule.expires_at);
   const termYears = (endAt.getTime() - startAt.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
-  if (!Number.isFinite(termYears) || termYears <= 0)
-    throw new Error("The executed agreement schedule has an invalid fixed term");
+  if (!Number.isFinite(termYears) || termYears <= 0 || !isExactFiveYearTerm(startAt, endAt))
+    throw new Error("The executed agreement schedule must have the exact five-year standard term");
 
   const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
@@ -414,12 +413,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     master_agreement_id: string; agreement_schedule_id: string;
-    status: string; effective_at: string | null; expires_at: string | null; created_by: string; agreement_version: string; title_status: string;
+    status: string; effective_at: string | null; expires_at: string | null; created_by: string; agreement_version: string; title_status: string; title_language: string;
     requested_rights_model: string | null; requested_term_type: string | null; requested_third_party_distribution_policy: string | null;
     rights_owner_share_percent: number | null; distributor_share_percent: number | null; agreement_document_id: string | null;
   }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.master_agreement_id,l.agreement_schedule_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status,
     l.requested_rights_model,l.requested_term_type,l.requested_third_party_distribution_policy,
-    l.rights_owner_share_percent,l.distributor_share_percent,l.agreement_document_id
+    l.rights_owner_share_percent,l.distributor_share_percent,l.agreement_document_id,t.language as title_language
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -449,6 +448,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     ownership_evidence_document_id: string;
     rights_holder_share_percent: number | string;
     loop_share_percent: number | string;
+    territories: string[];
+    languages: string[];
     effective_at: string | Date;
     expires_at: string | Date;
     status: string;
@@ -458,7 +459,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     master_legal_reviewed_at: string | Date | null;
   }>`select s.id,s.master_agreement_id,s.schedule_version,s.executed_document_id,
       s.ownership_evidence_document_id,s.rights_holder_share_percent,s.loop_share_percent,
-      s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
+      s.territories,s.languages,s.effective_at,s.expires_at,s.status,s.owner_accepted_at,s.legal_reviewed_at,
       ma.status as master_status,ma.legal_reviewed_at as master_legal_reviewed_at
     from bridge_master_agreement_schedules s
     join bridge_master_agreements ma on ma.id=s.master_agreement_id
@@ -483,10 +484,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     new Date(schedule.effective_at).getTime() !== new Date(lic.effective_at).getTime() ||
     new Date(schedule.expires_at).getTime() !== new Date(lic.expires_at).getTime() ||
     Number(schedule.rights_holder_share_percent) !== Number(lic.rights_owner_share_percent) ||
-    Number(schedule.loop_share_percent) !== Number(lic.distributor_share_percent)
-  ) throw new Error("The active executed master-agreement schedule must still match the accepted title licence");
-  if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
-    throw new Error("This controlled TVOD licence flow is limited to the three production films");
+    Number(schedule.loop_share_percent) !== Number(lic.distributor_share_percent) ||
+    JSON.stringify([...(schedule.territories || [])].sort()) !== JSON.stringify(["WORLDWIDE"]) ||
+    !isOriginalLanguageOnly(lic.title_language, schedule.languages || [])
+  ) throw new Error("The active executed master-agreement schedule must still match the accepted title licence and original language");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
