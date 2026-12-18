@@ -6,6 +6,7 @@ export type BridgeRightsGrant = {
   media: unknown;
   window_start: string | Date | null;
   window_end: string | Date | null;
+  term_type?: "FIXED_TERM" | "PERPETUAL" | null;
   exclusivity: string;
 };
 
@@ -57,13 +58,18 @@ function windowCovers(
   const effectiveEnd = requestedEnd ? new Date(requestedEnd) : null;
 
   if (![now, grantStart, grantEnd, effectiveStart, effectiveEnd].every((value) => value === null || Number.isFinite(value.getTime()))) return false;
-  if (grantEnd && grantEnd <= now) return false;
-  if (effectiveEnd && (effectiveEnd <= effectiveStart || effectiveEnd <= now)) return false;
-  if (grantStart && grantEnd && grantEnd <= grantStart) return false;
-  if (grantEnd && !effectiveEnd) return false;
+  const isPerpetual = grant.term_type === "PERPETUAL";
+  if (isPerpetual) {
+    if (grantEnd || effectiveEnd) return false;
+  } else {
+    if (!grantEnd || !effectiveEnd) return false;
+    if (grantEnd <= now || effectiveEnd <= effectiveStart || effectiveEnd <= now) return false;
+    if (grantEnd <= (grantStart ?? effectiveStart)) return false;
+    if (effectiveEnd > grantEnd) return false;
+  }
   if (grantStart && effectiveStart < grantStart) return false;
+  if (grantStart && grantStart > now) return false;
   if (grantEnd && effectiveStart >= grantEnd) return false;
-  if (grantEnd && effectiveEnd && effectiveEnd > grantEnd) return false;
   return true;
 }
 
