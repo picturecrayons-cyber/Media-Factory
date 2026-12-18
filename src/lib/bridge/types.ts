@@ -41,6 +41,7 @@ export type BridgeProfile = {
 
 export type BridgeTitle = {
   id: string;
+  submissionType?: string | null;
   slug: string;
   name: string;
   nameMl: string | null;
