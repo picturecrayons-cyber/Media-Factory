@@ -8,7 +8,7 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
-import { recordAssignedQcReview } from "./qc-review";
+import { hasActiveQcTitleAssignment, recordAssignedQcReview } from "./qc-review";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -174,6 +174,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       throw new Error("Not found");
 
     const sql = await getSql();
+    if (actor.internalRole === "qc_reviewer" &&
+        !(await hasActiveQcTitleAssignment(sql, actor.userId, title.id))) {
+      throw new Error("Not found");
+    }
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
