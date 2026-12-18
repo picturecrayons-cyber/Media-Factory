@@ -1,11 +1,26 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
+import { useBridgeRealtimeRefresh } from "@/lib/bridge/use-bridge-realtime-refresh";
 import { Toaster } from "sonner";
 import { Analytics } from "@vercel/analytics/react";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Crayons Bridge";
+
+function BridgeRealtimeSync() {
+  const realtime = useBridgeRealtimeRefresh();
+  if (realtime.status === "connected") return null;
+  return (
+    <div role="status" aria-live="polite" className="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-center text-xs text-amber-200">
+      {realtime.status === "connecting"
+        ? "Connecting live workspace updates…"
+        : realtime.status === "error"
+          ? "Live updates are unavailable. Refresh to load the latest saved records."
+          : "Live updates are offline. Reconnecting to the saved workspace state…"}
+    </div>
+  );
+}
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
 });
@@ -59,6 +74,7 @@ export const Route = createRootRoute({
       <body className="bg-bg text-fg antialiased">
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
+            <BridgeRealtimeSync />
             <Outlet />
             <Toaster theme="dark" position="bottom-center" />
           </AuthProvider>
