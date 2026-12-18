@@ -205,8 +205,10 @@ export async function verifyDistributionPreflight(
     Number.isFinite(commercialTerms.rightsOwnerSharePct) &&
     Number.isFinite(commercialTerms.distributorSharePct) &&
     commercialTerms.rightsOwnerSharePct >= 0 &&
+    commercialTerms.rightsOwnerSharePct <= 100 &&
     commercialTerms.distributorSharePct >= 0 &&
-    commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct === 100;
+    commercialTerms.distributorSharePct <= 100 &&
+    Math.round((commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct) * 100) === 10000;
   if (!sharesAreValid)
     reasons.push("Title-specific signed TVOD agreement and a verified revenue-share allocation totaling 100% are required.");
 
