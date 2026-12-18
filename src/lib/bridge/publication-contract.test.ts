@@ -214,9 +214,15 @@ test("publication requires all four release certifications", async () => {
     { ott_preparation_status: "READY", packaging_status: "COMPLETE", curation_status: "PENDING", delivery_status: "READY" },
     { ott_preparation_status: "READY", packaging_status: "COMPLETE", curation_status: "APPROVED", delivery_status: "PENDING" },
   ];
-  for (const gates of incompleteGateSets) {
+  const expectedBlockers = [
+    /OTT preparation must be certified READY/,
+    /Consumer packaging must be certified COMPLETE/,
+    /Editorial curation must be APPROVED/,
+    /Final delivery must be certified READY/,
+  ];
+  for (const [index, gates] of incompleteGateSets.entries()) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split/);
+    await assert.rejects(h.authorize({ context, data }), expectedBlockers[index]);
     assert.equal(h.writes.length, 0);
   }
 });
@@ -250,9 +256,15 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "bridge-digital-nonexclusive-tvod-v1" },
     { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
   ];
-  for (const commercialTerms of invalidSnapshots) {
+  const expectedBlockers = [
+    /Distribution Authorization Blocked/,
+    /Distribution Authorization Blocked/,
+    /Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split/,
+    /Approved title licence and Bridge grant must match the same title-specific TVOD agreement version and revenue split/,
+  ];
+  for (const [index, commercialTerms] of invalidSnapshots.entries()) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), expectedBlockers[index]);
     assert.equal(h.writes.length, 0);
   }
 });
