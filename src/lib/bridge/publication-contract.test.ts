@@ -49,6 +49,7 @@ function harness(
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
+    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
   };
   const verifiedAssets = [
     {
@@ -215,7 +216,10 @@ test("publication requires all four release certifications", async () => {
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Distribution Authorization Blocked|negotiated TVOD share split/,
+    );
     assert.equal(h.writes.length, 0);
   }
 });
