@@ -8,10 +8,13 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { writeAudit } from "./audit";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
-  await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
-    values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
+  await writeAudit(
+    { actorUserId: user, action, entityType: "bridge_title", entityId: title, metadata },
+    tx,
+  );
 }
 
 // Business drafts are immutable. Approval/rejection is a separate reviewer action.

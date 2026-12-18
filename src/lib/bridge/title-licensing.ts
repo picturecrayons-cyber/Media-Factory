@@ -7,6 +7,7 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { loopLicenseInput } from "./workflow-policy";
+import { writeAudit } from "./audit";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -25,8 +26,10 @@ const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
 ]);
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
-  await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
-    values (${user},${action},'bridge_title',${title},${JSON.stringify(metadata)})`;
+  await writeAudit(
+    { actorUserId: user, action, entityType: "bridge_title", entityId: title, metadata },
+    tx,
+  );
 }
 
 async function notifyTitleOwner(
