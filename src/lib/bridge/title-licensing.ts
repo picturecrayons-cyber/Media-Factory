@@ -312,6 +312,13 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     from bridge_creator_documents d
     join bridge_title_document_links dl on dl.document_id=d.id
     where dl.title_id=${lic.title_id} and d.id=any(${[agreementDocumentId, ownershipDocumentId]}::text[])
+      and (
+        (d.id=${agreementDocumentId} and dl.evidence_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+          and d.document_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT'))
+        or
+        (d.id=${ownershipDocumentId} and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+          and d.document_type='OWNERSHIP_CHAIN_OF_TITLE')
+      )
       and d.status='VERIFIED' and d.revoked_at is null`;
   if (!verifiedDocuments.some((document) => document.id === agreementDocumentId) ||
       !verifiedDocuments.some((document) => document.id === ownershipDocumentId))
