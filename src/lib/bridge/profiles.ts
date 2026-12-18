@@ -187,6 +187,9 @@ export const completeOnboarding = createServerFn({ method: "POST" })
     const existing = await loadActor(context.userId);
     if (!context.emailConfirmedAt) throw new Error("Confirm your email before entering Bridge.");
     if (existing) {
+      if (existing.accountType !== data.accountType) {
+        throw new Error("Account type cannot be changed during onboarding. Contact Bridge support.");
+      }
       const email = context.userEmail || existing.email;
       await sql.transaction(async (tx) => {
         await persistSupabaseIdentityLink(tx, existing.userId, context.userId);
