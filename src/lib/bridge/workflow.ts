@@ -374,7 +374,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       where dl.title_id=${data.titleId}
         and d.id=any(${[agreementEvidence.documentId,ownershipEvidence.documentId]}::text[])
         and d.status='VERIFIED' and d.revoked_at is null
-        and d.verified_at is not null and d.checksum_sha256 ~ '^[0-9a-f]{64}(title_id,grant_id,approval_gate,scope_snapshot,note,approved_by,approved_at)
+        and d.verified_at is not null
+        and d.checksum_sha256 ~ '^[0-9a-f]{64}(title_id,grant_id,approval_gate,scope_snapshot,note,approved_by,approved_at)
       values (${data.titleId},${data.grantId},'LEGAL_SCOPE',
         ${JSON.stringify({ territories: grant.territories, languages: grant.languages, media: grant.media, evidence: grant.evidence })}::jsonb,
         ${data.note},${actor.userId},now())`;
@@ -416,9 +417,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       throw new Error("The executed agreement and ownership chain must remain verified and title-linked");
 
     const agreementSnapshot = {
-      titleId: data.titleId,
+      titleId: license.title_id,
+      titleName: grantTerms.title_name,
       licenseId: license.id,
       agreementVersion: license.agreement_version,
+      scope: "DIGITAL_DISTRIBUTION",
+      exclusivity: "NON_EXCLUSIVE",
       territories: grantTerms.territories,
       languages: grantTerms.languages,
       media: grantTerms.media,
