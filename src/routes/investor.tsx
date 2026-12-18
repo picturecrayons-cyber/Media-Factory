@@ -37,6 +37,9 @@ function InvestorHome({ userId }: { userId: string }) {
             <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
           </button>
         ))}
+        <Link to="/media-storage/workspace" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+          <strong>Media Cloud Storage</strong><p className="mt-1 text-sm text-muted">Open storage only where your account has access.</p>
+        </Link>
         <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
         </Link>
