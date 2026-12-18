@@ -160,7 +160,6 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
           entityId: created.id,
           metadata: { titleId },
         }, tx);
-        });
 
         return mapConcept(created);
       });
