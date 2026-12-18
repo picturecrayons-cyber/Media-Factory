@@ -146,3 +146,65 @@ Using separate Testing identities with PostgreSQL role `authenticated` and JWT s
 
 ### Safety
 No Production database, migration, environment variable, deployment, title, rights, QC/Legal decision, payment, entitlement, delivery, publication, or playback state was changed by these smoke checks. PRs remain unmerged; Production remains HOLD / NOT CERTIFIED.
+
+## Reconciliation addendum — 2026-12-18
+
+This addendum supplements the existing register. It does not replace prior evidence, create a second audit system, or authorize Production changes.
+
+### Fresh read-only Bridge Production database evidence
+
+Project `mlmgugivsyoxzdgwkbpu` was confirmed ACTIVE_HEALTHY on PostgreSQL 17.6.1.166.
+
+| Canonical object | Current count | Reconciliation |
+|---|---:|---|
+| `bridge_titles` | 39 | Existing title records retained |
+| `bridge_assets` | 190 | Existing asset rows retained; do not recreate |
+| `bridge_title_licenses` | 0 | No active title licence records |
+| `bridge_loop_publications` | 1 | The sole record is REVOKED; active publications = 0 |
+| `bridge_destination_packages` | 0 | No destination package currently registered |
+| `bridge_hls_packages` | 0 | No HLS package currently registered |
+| `bridge_hls_package_resources` | 0 | Canonical table name is `bridge_hls_package_resources`; no resources registered |
+
+Asset provenance reconciliation: all 190 existing `bridge_assets` rows currently lack the complete verification tuple (`storage_bucket`, `verified_object_key`, `storage_verified_at`, `checksum_sha256`). This means database-level object verification evidence is absent; it does **not** prove that the underlying OCI objects are absent. Do not create replacement asset rows or copy legacy `s3_key` values into verified fields without an authenticated object HEAD/GET, checksum and ownership match.
+
+Rights-grant reconciliation: 2 records have status `VALID` and 11 are `DRAFT` (13 total). A VALID grant alone is not a publication or licence; its evidence, title scope, territory, media, window, owner acceptance, agreement and independent Legal/QC decisions must still be checked for the individual title.
+
+### Three priority title records
+
+| Existing Bridge title | Existing status | Assets | Verified assets | Rights grants | Licences | Active Loop publications |
+|---|---|---:|---:|---:|---:|---:|
+| Jananam 1947 Pranayam Thudarunnu (`cb8c141dc72d727a53a4f35d8851e100`) | RIGHTS_REVIEW | 28 | 0 | 1 | 0 | 0 |
+| Pranayam 1947 (`f15e0a5385aaf8365f6ad730de747da0`) | RIGHTS_REVIEW | 14 | 0 | 4 | 0 | 0 |
+| Malayalakkara Residency (`858f0ec5a11bc9acd2e9c20266541a3a`) | RIGHTS_REVIEW | 10 | 0 | 0 | 0 | 0 |
+
+The per-title counts above are joins to existing canonical IDs; no title-name-based matching or new title creation was used. The grants shown are record counts, not approvals. All three remain ineligible for Loop publication on the evidence currently verified.
+
+### Loop implementation reconciliation / duplicate avoidance
+
+- Existing Draft PR #333 is the consolidated Bridge-authorized publication, catalogue and OCI delivery candidate. Treat it as the primary integration line for review, not as permission to merge or publish.
+- Draft PR #347 adds signed HLS resource-token handling and has reported exact-head CI/build PASS and Preview READY. Its own verification states that the three target titles have zero Testing assets, zero HLS packages and zero HLS resources, and that real OCI read-back and authenticated playback are NOT VERIFIED.
+- Earlier playback branches/PRs #324, #327 and #328 overlap the same Bridge proxy and media-role boundary. Reconcile their required changes into the consolidated implementation; do not merge parallel implementations independently.
+- PRs #334 and #336 are dependent checkout/catalogue-gate work and must consume the same Bridge publication contract. Do not introduce a second catalogue authority or fallback to unapproved local Loop rows.
+- PR #348 is a separate refund reconciliation marker and is not a publication prerequisite; keep it separate from the title-delivery release gate.
+
+No overlapping PR has been closed or merged by this addendum. Before any merge, compare exact changed files and commit ancestry, retain the single canonical implementation, and preserve any unique tests/fixes from predecessor branches.
+
+### Exact remaining work, ordered
+
+1. Reconcile all 190 existing asset rows against the configured OCI bucket using authenticated object HEAD/GET, ownership/title mapping, size/ETag and SHA-256; update the existing asset/version record only after proof. Missing objects remain NOT VERIFIED; do not fabricate or duplicate them.
+2. Inspect the two VALID rights-grant evidence sets and all title-specific agreements; establish which, if any, grant permits Loop TVOD for the exact territory, language, media and window. Resolve the Pranayam agreement conflict independently.
+3. Complete independent QC and Legal decisions and owner acceptance for the selected title; Super Admin orchestration cannot substitute for either review.
+4. Create/verify the destination package and HLS package/resource rows only from a real, checksum-verified media output. Verify OCI Primary and Recovery read-back.
+5. Complete the existing Bridge publication contract and idempotent Loop catalogue ingestion; require exact Bridge title ID, active licence/grant, publication window, territories, QC, Legal, owner acceptance and package evidence.
+6. Configure and verify the required Bridge↔Loop server-side media endpoint/shared secret only in the isolated Preview/Testing scope first. Production secret changes remain separately gated.
+7. Run authenticated viewer rental, payment verification, entitlement, protected HLS playback, byte-range/seek, expiry and revocation E2E. Then obtain independent review and a separate Production release approval.
+
+### Current decision
+
+- Production database/data: **PRESERVED — no writes performed by this reconciliation**.
+- Asset provenance: **BLOCKED / NOT VERIFIED**.
+- Active title licences and active publications: **0**.
+- Loop catalogue/playback certification: **BLOCKED**.
+- Production promotion: **DO NOT PROMOTE**.
+
+This addendum is an evidence update only. It does not approve any rights grant, create a licence, certify an asset, authorize a publication, or change any Production title or payment state.
