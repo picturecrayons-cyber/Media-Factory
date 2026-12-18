@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { attachDraftEvidence } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -559,9 +559,14 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             hasEvidence &&
                             hasPermission(actor, "title.rights_review") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                                <p className="border-t border-line pt-3 text-xs text-muted">
-                              Owner acceptance is separate from independent Legal evidence review and final Super Admin approval. The legacy one-step approval action is disabled.
-                            </p>
+                                {button(
+                                  "Approve owner-accepted title licence",
+                                  () => approveBridgeDigitalLicense({
+                                    data: { licenseId: titleLicense.id, note },
+                                  }),
+                                  note.trim().length < 8,
+                                )}
+                              </div>
                             ) : null;
                         })()}
                         {selectedGrant.status === "DRAFT" &&
