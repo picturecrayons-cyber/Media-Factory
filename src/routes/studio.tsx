@@ -26,7 +26,7 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const cards = [
+  const cards: Array<{ title: string; description: string; to?: "/deliveries" | "/submit-film" | "/submit-concept" | "/account"; action?: () => void }> = [
     { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
     { title: "Production & DIT", description: "Production operations and media handover.", action: () => setSection("production") },
     { title: "DIT Agent", description: "Camera-card manifest, checksum evidence and sign-off.", action: () => setSection("dit") },
