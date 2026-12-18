@@ -1,12 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight } from "@/lib/bridge/loop-publication";
+import { authorizeLoopPublication, listLoopPublicationReadiness, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const Route = createFileRoute("/admin")({
@@ -64,7 +64,7 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
-        <ReleasePreflight titles={titles} />
+        <ReleasePreflight titles={titles} publications={publications} />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -83,21 +83,37 @@ function AdminBody({ actor }: { actor: any }) {
 }
 
 
-function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
-  const releaseTitleIds = new Set([
-    "f15e0a5385aaf8365f6ad730de747da0",
-    "cb8c141dc72d727a53a4f35d8851e100",
-    "858f0ec5a11bc9acd2e9c20266541a3",
-  ]);
-  const releaseTitles = titles.filter((title) => releaseTitleIds.has(title.id));
+type PublicationReadinessItem = {
+  id: string;
+  slug: string;
+  ready: boolean;
+  blockers: string[];
+  publication: {
+    authorizationStatus: string;
+    published: boolean;
+    listed: boolean;
+  } | null;
+};
+
+function ReleasePreflight({ titles, publications }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[] }) {
+  const queryClient = useQueryClient();
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
     reasons: string[];
     request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
     authorized?: boolean;
+    confirming?: boolean;
+    rightsConfirmed?: boolean;
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+
+  async function refreshPublicationState() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
+      queryClient.invalidateQueries({ queryKey: ["bridge-titles"] }),
+    ]);
+  }
 
   async function run(titleId: string) {
     setRunningId(titleId);
@@ -109,6 +125,8 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
         [titleId]: {
           eligible: result.eligible,
           reasons: result.reasons,
+          confirming: result.eligible,
+          rightsConfirmed: false,
           request: result.request ? {
             territories: result.request.territories,
             languages: result.request.languages,
@@ -127,7 +145,7 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
 
   async function authorize(titleId: string) {
     const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized) return;
+    if (!result?.eligible || !result.request || result.authorized || !result.rightsConfirmed) return;
     setRunningId(titleId);
     setRequestError(null);
     try {
@@ -145,10 +163,29 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
       });
       setResults((current) => ({
         ...current,
-        [titleId]: { ...current[titleId], authorized: true },
+        [titleId]: { ...current[titleId], authorized: true, confirming: false },
       }));
+      await refreshPublicationState();
     } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop authorization failed");
+      setRequestError(error instanceof Error ? error.message : "Loop publication failed");
+    } finally {
+      setRunningId(null);
+    }
+  }
+
+  async function unpublish(titleId: string) {
+    setRunningId(titleId);
+    setRequestError(null);
+    try {
+      await suspendLoopPublication({ data: { bridgeTitleId: titleId, reason: "Super Admin unpublish" } });
+      setResults((current) => {
+        const next = { ...current };
+        delete next[titleId];
+        return next;
+      });
+      await refreshPublicationState();
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : "Loop unpublish failed");
     } finally {
       setRunningId(null);
     }
@@ -157,11 +194,14 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Release Preflight</h3>
-        <span className="text-[11px] text-muted">Read-only · No publication changes</span>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Publish to Loop</h3>
+        <span className="text-[11px] text-muted">Rights, QC and legal gates are checked before publishing</span>
       </div>
-      {releaseTitles.map((title) => {
+      {titles.map((title) => {
         const result = results[title.id];
+        const readiness = publications.find((item) => item.id === title.id);
+        const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
+        const blocked = Boolean(result && !result.eligible);
         return (
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -169,30 +209,85 @@ function ReleasePreflight({ titles }: { titles: BridgeTitle[] }) {
                 <p className="text-sm font-semibold">{title.name}</p>
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
               </div>
-              <div className="flex items-center gap-3">
-                {result ? (
-                  <span className={result.authorized ? "text-xs font-semibold text-emerald-500" : result.eligible ? "text-xs font-semibold text-emerald-500" : "text-xs font-semibold text-amber-500"}>
-                    {result.authorized ? "AUTHORIZED" : result.eligible ? "PASS" : "BLOCKED"}
-                  </span>
-                ) : <span className="text-xs text-muted">NOT RUN</span>}
-                <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                  {runningId === title.id ? "Checking…" : "Run preflight"}
-                </Button>
-                {result?.eligible && result.request && !result.authorized ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Authorizing…" : "Authorize Loop"}
+              <div className="flex flex-wrap items-center gap-3">
+                <span className={published ? "text-xs font-semibold text-emerald-500" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
+                  {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
+                </span>
+                {published ? (
+                  <>
+                    <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
+                      View on Loop
+                    </a>
+                    <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void unpublish(title.id)}>
+                      {runningId === title.id ? "Unpublishing…" : "Unpublish"}
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={runningId !== null || blocked}
+                    title={blocked ? result?.reasons.join(" ") : undefined}
+                    onClick={() => void run(title.id)}
+                  >
+                    {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
+                  </Button>
+                )}
+                {blocked ? (
+                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
+                    Re-check gates
                   </Button>
                 ) : null}
               </div>
             </div>
-            {result && !result.eligible ? (
+            {blocked ? (
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                {result.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
               </ul>
+            ) : null}
+            {result?.eligible && result.request && result.confirming && !published ? (
+              <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
+                <p className="text-sm font-semibold">Confirm Loop publication — {title.name}</p>
+                <dl className="grid gap-1 text-xs text-muted sm:grid-cols-2">
+                  <div>Territories: {result.request.territories.join(", ")}</div>
+                  <div>Languages: {result.request.languages.join(", ")}</div>
+                  <div>Model: {result.request.exploitationModels.join(", ")} · TVOD</div>
+                  <div>Window: {result.request.windowStart.slice(0, 10)} → {result.request.windowEnd.slice(0, 10)}</div>
+                </dl>
+                <label className="flex items-start gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(result.rightsConfirmed)}
+                    onChange={(event) => setResults((current) => ({
+                      ...current,
+                      [title.id]: { ...current[title.id], rightsConfirmed: event.target.checked },
+                    }))}
+                  />
+                  <span>Rights clearance for Loop/TVOD is on file for this film and window.</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" disabled={runningId !== null || !result.rightsConfirmed} onClick={() => void authorize(title.id)}>
+                    {runningId === title.id ? "Publishing…" : "Confirm publish to Loop"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={runningId !== null}
+                    onClick={() => setResults((current) => ({
+                      ...current,
+                      [title.id]: { ...current[title.id], confirming: false },
+                    }))}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </div>
             ) : null}
           </div>
         );
       })}
+      {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );
