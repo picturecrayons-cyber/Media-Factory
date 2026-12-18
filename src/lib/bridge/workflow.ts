@@ -81,12 +81,14 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
     status: string;
+    language: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
+
   if (data.stage === "QC") {
     const assets = await tx<{
       id: string;
@@ -105,25 +107,35 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
-      window_end: string;
+      territories: string[];
+      languages: string[];
+      media: string[];
+      window_start: string | Date | null;
+      window_end: string | Date | null;
+      evidence: Array<Record<string, unknown>>;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+    }>`select status,territories,languages,media,window_start,window_end,evidence,created_by
+      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+
+    // A reviewer note is not documentary proof. The legacy grant-only approval path
+    // must fail closed until a title-linked, verified evidence set and owner-accepted
+    // agreement are handled by the dedicated title-licence review flow.
+    if (data.decision === "APPROVE") {
+      throw new Error(
+        "Legacy grant-only approval is disabled. Verify title-linked ownership and executed agreement documents, obtain title-owner acceptance of the exact licence, then use the dedicated licence review flow. No rights status was changed.",
+      );
+    }
+
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+      values (${data.titleId},'REJECTED',
+      ${JSON.stringify([{ grantId: data.grantId, note: data.note, decision: "REJECT" }])}::jsonb,${actor.userId},now())`;
+    await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId} and status='DRAFT'`;
   }
   const next =
     data.decision === "REJECT"
       ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
+      : "RIGHTS_REVIEW";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
   await audit(
