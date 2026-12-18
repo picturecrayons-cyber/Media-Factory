@@ -44,7 +44,8 @@ create table if not exists public.bridge_title_licenses (
   scope text not null default 'DIGITAL_DISTRIBUTION' check (scope = 'DIGITAL_DISTRIBUTION'),
   exclusivity text not null default 'NON_EXCLUSIVE' check (exclusivity = 'NON_EXCLUSIVE'),
   revenue_share_percent numeric(5,2) not null default 80 check (revenue_share_percent = 80),
-  term_years numeric(6,3) not null check (term_years > 0),
+  term_type text not null default 'FIXED_TERM' check (term_type in ('FIXED_TERM','PERPETUAL')),
+  term_years numeric(6,3),
   effective_at timestamptz,
   expires_at timestamptz,
   owner_accepted_at timestamptz,
@@ -59,7 +60,11 @@ create table if not exists public.bridge_title_licenses (
   updated_at timestamptz not null default now(),
   check ((owner_accepted_at is null) = (owner_accepted_by is null)),
   check ((approved_at is null) = (approved_by is null)),
-  check (expires_at is null or effective_at is null or expires_at > effective_at)
+  check (
+    (term_type = 'PERPETUAL' and term_years is null and effective_at is not null and expires_at is null)
+    or
+    (term_type = 'FIXED_TERM' and term_years > 0 and effective_at is not null and expires_at is not null and expires_at > effective_at)
+  )
 );
 create index if not exists bridge_title_licenses_title_idx on public.bridge_title_licenses(title_id, created_at desc);
 create unique index if not exists bridge_title_licenses_one_open_per_title
