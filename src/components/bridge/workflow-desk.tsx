@@ -212,7 +212,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         {(actor.internalRole === "legal_reviewer"
           ? ["Business"]
           : actor.internalRole === "super_admin"
-            ? ["Business", "Distribution"]
+            ? ["Distribution"]
             : actor.internalRole === "qc_reviewer"
               ? ["Prepare"]
               : actor.internalRole === "finance"
