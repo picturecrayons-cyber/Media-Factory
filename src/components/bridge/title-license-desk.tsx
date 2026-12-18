@@ -57,11 +57,11 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         {licenses.data?.licenses.map((lic) => (
           <article key={lic.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
+              <p className="text-sm font-semibold">{lic.title_name} · {lic.scope.replaceAll("_", " ")}</p>
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
             </div>
             <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.commercialTerms?.rightsOwnerSharePct ?? lic.revenue_share_percent)}% rights-holder share / {Number(lic.commercialTerms?.distributorSharePct ?? (100 - Number(lic.revenue_share_percent)))}% Loop</p>
-            <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
+            <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")} · Media: {lic.media.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at}</p>
             <p className="text-xs text-muted">Agreement version: {lic.agreement_version}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
