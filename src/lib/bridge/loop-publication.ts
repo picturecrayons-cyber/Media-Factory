@@ -204,11 +204,12 @@ export async function verifyDistributionPreflight(
     typeof commercialTerms?.distributorSharePct === "number" &&
     Number.isFinite(commercialTerms.rightsOwnerSharePct) &&
     Number.isFinite(commercialTerms.distributorSharePct) &&
-    commercialTerms.rightsOwnerSharePct >= 0 &&
-    commercialTerms.distributorSharePct >= 0 &&
-    commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct === 100;
+    commercialTerms.rightsOwnerSharePct === 80 &&
+    commercialTerms.distributorSharePct === 20 &&
+    commercialTerms.exploitationModel === "TVOD" &&
+    commercialTerms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
   if (!sharesAreValid)
-    reasons.push("Title-specific signed TVOD agreement and a verified revenue-share allocation totaling 100% are required.");
+    reasons.push("The approved non-exclusive 80:20 TVOD agreement version and exact revenue-share allocation are required.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
