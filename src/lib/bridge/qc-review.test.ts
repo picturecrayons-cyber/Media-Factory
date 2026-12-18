@@ -163,6 +163,7 @@ test("QC reviewer has no rights, publishing, payment, or user-management permiss
     "loop.revoke",
     "payment.create_order",
     "users.invite_internal",
+    "audit.read",
   ] as const) {
     assert.equal(rbac.hasPermission(reviewer, permission), false, permission);
   }
