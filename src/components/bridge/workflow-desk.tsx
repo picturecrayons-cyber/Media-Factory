@@ -217,7 +217,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ? ["Prepare"]
               : actor.internalRole === "finance"
                 ? ["Revenue"]
-                : ["Prepare"]
+                : hasPermission(actor, "title.license")
+                  ? ["Business"]
+                  : ["Prepare"]
         ).map((s) => (
           <button
             type="button"
@@ -519,7 +521,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           }
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
+                            actor.internalRole === "legal_reviewer" && hasPermission(actor, "title.rights_review") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
                                   "Approve owner-accepted title licence",
