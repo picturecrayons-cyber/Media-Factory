@@ -198,7 +198,7 @@ export async function verifyDistributionPreflight(
     select evidence from bridge_rights_grants where id=${rightsGrantId}
   `
     : [];
-  const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
+  const commercialTerms = licenses[0]?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   const sharesAreValid =
     typeof commercialTerms?.rightsOwnerSharePct === "number" &&
     typeof commercialTerms?.distributorSharePct === "number" &&
@@ -209,6 +209,73 @@ export async function verifyDistributionPreflight(
     commercialTerms.rightsOwnerSharePct + commercialTerms.distributorSharePct === 100;
   if (!sharesAreValid)
     reasons.push("Title-specific signed TVOD agreement and a verified revenue-share allocation totaling 100% are required.");
+
+  const approvedLicenses = rightsGrantId
+    ? await sql<{
+        id: string;
+        status: string;
+        owner_accepted_at: string | Date | null;
+        approved_at: string | Date | null;
+        approved_by: string | null;
+        rights_owner_share_percent: number | string | null;
+        distributor_share_percent: number | string | null;
+        approved_rights_model: string;
+        approved_term_type: string;
+        approved_third_party_distribution_policy: string;
+        agreement_version: string;
+        effective_at: string | Date;
+        expires_at: string | Date;
+      }>`
+        select l.id,l.status,l.owner_accepted_at,l.approved_at,l.approved_by,
+          l.rights_owner_share_percent,l.distributor_share_percent,l.approved_rights_model,
+          l.approved_term_type,l.approved_third_party_distribution_policy,l.agreement_version,
+          l.effective_at,l.expires_at
+        from bridge_title_licenses l
+        where l.title_id=${titleId} and l.rights_grant_id=${rightsGrantId}
+          and l.status in ('APPROVED','AUTHORIZED')
+          and l.owner_accepted_at is not null and l.approved_at is not null and l.approved_by is not null
+          and l.agreement_document_id is not null
+          and l.approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+          and l.approved_term_type='FIXED_TERM'
+          and l.approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+          and l.exclusivity='NON_EXCLUSIVE'
+          and l.effective_at <= now() and l.expires_at > now()
+          and exists (
+            select 1 from bridge_title_license_acceptances a
+            where a.license_id=l.id and a.title_id=l.title_id
+              and a.owner_user_id=l.owner_user_id and a.agreement_version=l.agreement_version
+              and a.authority_confirmed=true and a.agreement_accepted=true
+          )
+          and exists (
+            select 1 from bridge_legal_evidence_reviews r
+            where r.title_id=l.title_id and r.source_kind='creator_document'
+              and r.document_id=l.agreement_document_id and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+          and exists (
+            select 1 from bridge_title_document_links dl
+            join bridge_legal_evidence_reviews r
+              on r.title_id=dl.title_id and r.document_id=dl.document_id
+            where dl.title_id=l.title_id
+              and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+              and r.source_kind='creator_document' and r.decision='ACCEPTED_AS_EVIDENCE'
+          )
+        order by l.approved_at desc limit 1
+      `
+    : [];
+  const approvedLicense = approvedLicenses[0];
+  if (!approvedLicense) {
+    reasons.push("An immutable owner-accepted title licence with independent Legal approval and verified agreement/ownership documents is required.");
+  } else if (
+    Number(approvedLicense.rights_owner_share_percent) !== Number(commercialTerms?.rightsOwnerSharePct) ||
+    Number(approvedLicense.distributor_share_percent) !== Number(commercialTerms?.distributorSharePct) ||
+    approvedLicense.agreement_version !== commercialTerms?.agreementVersion ||
+    commercialTerms?.exploitationModel !== "TVOD" ||
+    !rightsRequest?.windowStart || !rightsRequest?.windowEnd ||
+    new Date(approvedLicense.effective_at).toISOString() !== new Date(rightsRequest.windowStart).toISOString() ||
+    new Date(approvedLicense.expires_at).toISOString() !== new Date(rightsRequest.windowEnd).toISOString()
+  ) {
+    reasons.push("The owner-accepted and independently approved title licence must match this grant's TVOD agreement version, revenue split and exact distribution window.");
+  }
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -368,7 +435,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           : null;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
-        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
+        const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
         const commercialTermsValid =
           typeof commercialTerms?.rightsOwnerSharePct === "number" &&
           typeof commercialTerms?.distributorSharePct === "number" &&
