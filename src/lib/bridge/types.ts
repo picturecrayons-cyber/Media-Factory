@@ -66,6 +66,25 @@ export type BridgeTitle = {
   updatedAt: string;
 };
 
+export type StoryConceptDetail = {
+  id: string;
+  titleId: string;
+  titleName: string;
+  language: string;
+  synopsis: string;
+  logline: string | null;
+  genre: string[];
+  targetPlatforms: string[];
+  estimatedBudgetRange: string | null;
+  treatmentUrl: string | null;
+  screenplayUrl: string | null;
+  curationStatus: string;
+  adminNotes: string | null;
+  createdAt: string;
+  updatedAt: string;
+  introducedToBuyersAt: string | null;
+};
+
 export const ASSET_KINDS = [
   "poster",
   "poster_vertical",
