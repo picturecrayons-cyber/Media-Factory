@@ -30,6 +30,8 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as StudioRouteImport } from './routes/studio'
+import { Route as DitAgentRouteImport } from './routes/dit-agent'
+import { Route as MediaStorageWorkspaceRouteImport } from './routes/media-storage.workspace'
 import { Route as SubmitFilmRouteImport } from './routes/submit-film'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
@@ -143,6 +145,16 @@ const SignupRoute = SignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DitAgentRoute = DitAgentRouteImport.update({
+  id: '/dit-agent',
+  path: '/dit-agent',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MediaStorageWorkspaceRoute = MediaStorageWorkspaceRouteImport.update({
+  id: '/media-storage/workspace',
+  path: '/media-storage/workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StudioRoute = StudioRouteImport.update({
   id: '/studio',
   path: '/studio',
@@ -221,6 +233,8 @@ export interface FileRoutesByFullPath {
   '/creator': typeof CreatorRoute
   '/dashboard': typeof DashboardRoute
   '/deliveries': typeof DeliveriesRoute
+  '/dit-agent': typeof DitAgentRoute
+  '/media-storage/workspace': typeof MediaStorageWorkspaceRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/internal': typeof InternalRoute
   '/investor': typeof InvestorRoute
@@ -716,6 +730,8 @@ const rootRouteChildren: RootRouteChildren = {
   CreatorRoute: CreatorRoute,
   DashboardRoute: DashboardRoute,
   DeliveriesRoute: DeliveriesRoute,
+  DitAgentRoute: DitAgentRoute,
+  MediaStorageWorkspaceRoute: MediaStorageWorkspaceRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   InternalRoute: InternalRoute,
   InvestorRoute: InvestorRoute,
