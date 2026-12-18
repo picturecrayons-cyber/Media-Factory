@@ -18,6 +18,10 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(SCRIPT_DIR, "../supabase/migrations");
 const DATABASE_URL = process.env.SUPABASE_REPLAY_DATABASE_URL?.trim();
 const EXPECTED_MIGRATIONS = 106;
+// Explicit Preview/Testing-only migrations are not part of the recovered Production ledger.
+const PREVIEW_ONLY_MIGRATIONS = new Set([
+  "20261218050318_bridge_safe_title_realtime_state_20261218.sql",
+]);
 const FIXTURE_MIGRATION =
   "20261113090535_map_verified_streamvista_studio_owner_20261113.sql";
 const FIXTURE_USER_ID = "bridge-migration-replay-fixture";
@@ -88,16 +92,17 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // by their own isolated Testing DB migration workflow.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const allowedPreviewOnlyMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  ...PREVIEW_ONLY_MIGRATIONS,
+]);
+const unexpectedPreviewOnlyNames = previewOnlyNames.filter(
+  (name) => !allowedPreviewOnlyMigrations.has(name),
+);
+if (unexpectedPreviewOnlyNames.length > 0) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      unexpectedPreviewOnlyNames.join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
