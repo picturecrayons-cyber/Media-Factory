@@ -252,11 +252,30 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       order by reviewed_at desc limit 50` : [];
 
     const acceptanceRecords = canReadLegal ? await sql<{
-      id:string;license_id:string;owner_user_id:string;agreement_version:string;agreement_sha256:string;agreement_snapshot:{titleId?:string;licenseId?:string;agreementVersion?:string;scope?:string;exclusivity?:string;territories?:string[];languages?:string[];media?:string[];rightsOwnerSharePct?:number;distributorSharePct?:number;exploitationModel?:string;documents?:{executedAgreement?:{documentId?:string;checksumSha256?:string};ownershipChain?:{documentId?:string;checksumSha256?:string}}};authority_confirmed:boolean;agreement_accepted:boolean;accepted_at:string|Date;
-    }>`select id,license_id,owner_user_id,agreement_version,agreement_sha256,agreement_snapshot,authority_confirmed,agreement_accepted,accepted_at
+      id:string;license_id:string;owner_user_id:string;agreement_version:string;agreement_sha256:string;
+      authority_confirmed:boolean;agreement_accepted:boolean;accepted_at:string|Date;
+      snapshot_title_id:string|null;snapshot_license_id:string|null;snapshot_version:string|null;
+      snapshot_scope:string|null;snapshot_exclusivity:string|null;snapshot_rights_owner_share:number|null;
+      snapshot_distributor_share:number|null;snapshot_exploitation_model:string|null;
+      executed_agreement_document_id:string|null;executed_agreement_checksum:string|null;
+      ownership_document_id:string|null;ownership_checksum:string|null;
+    }>`select id,license_id,owner_user_id,agreement_version,agreement_sha256,authority_confirmed,agreement_accepted,accepted_at,
+        agreement_snapshot->>'titleId' as snapshot_title_id,
+        agreement_snapshot->>'licenseId' as snapshot_license_id,
+        agreement_snapshot->>'agreementVersion' as snapshot_version,
+        agreement_snapshot->>'scope' as snapshot_scope,
+        agreement_snapshot->>'exclusivity' as snapshot_exclusivity,
+        nullif(agreement_snapshot->>'rightsOwnerSharePct','')::numeric as snapshot_rights_owner_share,
+        nullif(agreement_snapshot->>'distributorSharePct','')::numeric as snapshot_distributor_share,
+        agreement_snapshot->>'exploitationModel' as snapshot_exploitation_model,
+        agreement_snapshot->'documents'->'executedAgreement'->>'documentId' as executed_agreement_document_id,
+        agreement_snapshot->'documents'->'executedAgreement'->>'checksumSha256' as executed_agreement_checksum,
+        agreement_snapshot->'documents'->'ownershipChain'->>'documentId' as ownership_document_id,
+        agreement_snapshot->'documents'->'ownershipChain'->>'checksumSha256' as ownership_checksum
       from bridge_title_license_acceptances
       where title_id=${data.titleId}
       order by accepted_at desc limit 10` : [];
+
 
     return {
       owner: ownerProfile[0] ?? null,
