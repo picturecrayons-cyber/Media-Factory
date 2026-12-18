@@ -1,0 +1,93 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql, type Sql } from "@/lib/db";
+import { requireVerifiedActor } from "./session";
+import { assertPermission, type Actor } from "./rbac";
+import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+
+export const qcReviewInput = z.object({
+  titleId: z.string().min(8).max(128),
+  decision: z.enum(["PASS", "FAIL"]),
+  checklist: z.array(z.object({
+    checkId: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,79}$/i),
+    result: z.enum(["PASS", "FAIL", "NOT_APPLICABLE"]),
+    note: z.string().trim().max(1000).optional(),
+  }).strict()).min(1).max(40),
+}).strict().superRefine((value, ctx) => {
+  const failures = value.checklist.filter((item) => item.result === "FAIL");
+  if (failures.length && value.decision !== "FAIL") {
+    ctx.addIssue({ code: "custom", path: ["decision"], message: "A failed checklist item requires a FAIL decision." });
+  }
+  if (value.decision === "FAIL" && !failures.length) {
+    ctx.addIssue({ code: "custom", path: ["checklist"], message: "A FAIL decision requires at least one failed checklist item." });
+  }
+  value.checklist.forEach((item, index) => {
+    if (item.result === "FAIL" && !item.note) {
+      ctx.addIssue({ code: "custom", path: ["checklist", index, "note"], message: "Explain each failed checklist item." });
+    }
+  });
+});
+
+export type QcReviewInput = z.infer<typeof qcReviewInput>;
+
+export async function recordAssignedQcReview(tx: Sql, actor: Actor, input: QcReviewInput) {
+  const data = qcReviewInput.parse(input);
+  assertPermission(actor, "title.qc_review");
+
+  // The assignment is checked server-side and locked in the same transaction
+  // as the QC result. Client-supplied title ownership or role claims are ignored.
+  const [assignment] = await tx<{ id: string }>\`select id
+    from bridge_title_operational_assignments
+    where title_id=\${data.titleId}
+      and assignee_user_id=\${actor.userId}
+      and upper(trim(assignment_role))='QC_REVIEWER'
+      and upper(trim(status))='ACTIVE'
+      and revoked_at is null
+    limit 1 for update\`;
+  if (!assignment) throw new Error("QC title assignment required");
+
+  const [title] = await tx<{
+    status: string;
+    master_key: string | null;
+    poster_key: string | null;
+  }>\`select status,master_key,poster_key
+    from bridge_titles where id=\${data.titleId} for update\`;
+  if (!title) throw new Error("Not found");
+  if (title.status !== "QC_REVIEW") throw new Error("Title is not awaiting QC");
+
+  const assets = await tx<{ id: string; kind: string; s3_key: string }>\`
+    select id,kind,s3_key from bridge_assets
+    where title_id=\${data.titleId} and byte_size>0\`;
+  if (data.decision === "PASS" &&
+      !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)) {
+    throw new Error("Verified current master and artwork are required");
+  }
+
+  const status = data.decision === "PASS" ? "PASSED" : "ACTION_REQUIRED";
+  const findings = data.checklist.map((item) => ({
+    checkId: item.checkId,
+    result: item.result,
+    note: item.note ?? "",
+    masterKey: title.master_key,
+    posterKey: title.poster_key,
+  }));
+  await tx\`insert into bridge_qc_cases
+    (title_id,status,reviewer_findings,reviewed_by,reviewed_at)
+    values (\${data.titleId},\${status},\${JSON.stringify(findings)}::jsonb,\${actor.userId},now())\`;
+  await tx\`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
+    values (\${actor.userId},'workflow.qc.submit','bridge_title',\${data.titleId},
+      \${JSON.stringify({ decision: data.decision, checklistCount: data.checklist.length })})\`;
+
+  // QC records its result only. It does not approve rights, publish, or move
+  // the title into another business lifecycle state.
+  return { status, titleStatus: title.status };
+}
+
+export const submitAssignedQcReview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(qcReviewInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx) => recordAssignedQcReview(tx, actor, data));
+  });
