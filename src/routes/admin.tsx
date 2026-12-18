@@ -45,19 +45,22 @@ function AdminBody({ actor }: { actor: any }) {
         {titlesQ.isError ? <p role="alert" className="text-sm text-accent">Production title data unavailable. No empty catalog is assumed.</p> : null}
         {publicationsQ.isError ? <p role="alert" className="text-sm text-accent">Loop publication status unavailable. No publication state is assumed.</p> : null}
 
-        <section className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Commands</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
-            <Command href="/workspace" title="Production Titles" detail="Three production records" />
-            <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
-            <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />
-            <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" />
-            <Command href="/internal" title="Users & Access" detail="Internal users · Roles · Permissions" />
-            <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
-            <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
-            <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
+        <section className="space-y-3">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Quick access</h3>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Command href="/workspace" title="Titles" detail="Open canonical production records" />
+            <Command href="/cms?tab=ingest" title="Ingest" detail="Create title and manage master uploads" />
+            <Command href="/cms?tab=licensing" title="Licensing" detail="Agreements and commercial terms" />
+            <Command href="/cms?tab=publishing" title="Distribution" detail="Publication readiness and Loop delivery" />
+            <Command href="/internal" title="Team & operations" detail="Users, roles, queues and audit" />
+            <Command href="/admin/workstations" title="Review workstations" detail="Title intake, QC, Legal and audit queues" />
           </div>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/admin-cms"><Button variant="outline" size="sm">Website CMS</Button></Link>
+            <Link to="/admin/enquiries"><Button variant="outline" size="sm">Enquiries</Button></Link>
+            <Link to="/admin/services"><Button variant="outline" size="sm">Service readiness</Button></Link>
+          </div>
+          <p className="text-xs text-muted">Legal and QC decisions remain permission-gated inside their own workstations. Super Admin navigation does not change review or publication records.</p>
         </section>
 
         <ReleasePreflight titles={titles} />
