@@ -105,32 +105,25 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
     if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      territories: string[];
-      languages: string[];
-      media: string[];
-      window_start: string | Date | null;
-      window_end: string | Date | null;
-      evidence: Array<Record<string, unknown>>;
-      created_by: string;
-    }>`select status,territories,languages,media,window_start,window_end,evidence,created_by
-      from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
 
-    // A reviewer note is not documentary proof. The legacy grant-only approval path
-    // must fail closed until a title-linked, verified evidence set and owner-accepted
-    // agreement are handled by the dedicated title-licence review flow.
+    // A legal note cannot substitute for owner acceptance and verified documents.
+    // The dedicated owner-consented title-licence flow is the only approval path.
     if (data.decision === "APPROVE") {
       throw new Error(
         "Legacy grant-only approval is disabled. Verify title-linked ownership and executed agreement documents, obtain title-owner acceptance of the exact licence, then use the dedicated licence review flow. No rights status was changed.",
       );
     }
 
+    const [grant] = await tx<{
+      status: string;
+    }>`select status from bridge_rights_grants
+      where id=${data.grantId} and title_id=${data.titleId} for update`;
+    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},'REJECTED',
       ${JSON.stringify([{ grantId: data.grantId, note: data.note, decision: "REJECT" }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status='REVOKED' where id=${data.grantId} and status='DRAFT'`;
+    await tx`update bridge_rights_grants set status='REVOKED'
+      where id=${data.grantId} and status='DRAFT'`;
   }
   const next =
     data.decision === "REJECT"
