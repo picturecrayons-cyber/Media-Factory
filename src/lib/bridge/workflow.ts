@@ -89,55 +89,31 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
 
-  if (data.stage === "QC") {
-    const assets = await tx<{
-      id: string;
-      kind: string;
-      s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
-    if (
-      data.decision === "APPROVE" &&
-      !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
-    )
-      throw new Error("Verified current master and artwork are required");
-    await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
-      ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-
-    // A legal note cannot substitute for owner acceptance and verified documents.
-    // The dedicated owner-consented title-licence flow is the only approval path.
-    if (data.decision === "APPROVE") {
-      throw new Error(
-        "Legacy grant-only approval is disabled. Verify title-linked ownership and executed agreement documents, obtain title-owner acceptance of the exact licence, then use the dedicated licence review flow. No rights status was changed.",
-      );
-    }
-
-    const [grant] = await tx<{
-      status: string;
-    }>`select status from bridge_rights_grants
-      where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},'REJECTED',
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note, decision: "REJECT" }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status='REVOKED'
-      where id=${data.grantId} and status='DRAFT'`;
+  if (data.stage === "LEGAL") {
+    throw new Error(
+      "Legacy grant-only Legal review is disabled. Use the assigned, document-specific Legal review and separate Super Admin approval workflow. No title, grant or publication record was changed.",
+    );
   }
-  const next = data.stage === "QC" && data.decision === "APPROVE"
-    ? "RIGHTS_REVIEW"
-    : "PREPARING";
+
+  const assets = await tx<{
+    id: string;
+    kind: string;
+    s3_key: string;
+  }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
+  if (
+    data.decision === "APPROVE" &&
+    !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
+  ) {
+    throw new Error("Verified current master and artwork are required");
+  }
+  await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
+    values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
+    ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
+  const next = data.decision === "APPROVE" ? "RIGHTS_REVIEW" : "PREPARING";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
-  await audit(
-    tx,
-    actor.userId,
-    data.titleId,
-    `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
-  );
-  return { status: next };
+  await audit(tx,actor.userId,data.titleId,`workflow.qc.${data.decision.toLowerCase()}`,{assetMasterKey:title.master_key,posterKey:title.poster_key});
+  return {status:next};
 }
 
 export const reviewTitleWorkflow = createServerFn({ method: "POST" })
