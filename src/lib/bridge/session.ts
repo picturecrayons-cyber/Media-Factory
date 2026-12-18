@@ -67,7 +67,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
       null::uuid as organization_id, bp.internal_role, bp.email_verified,
-      case when bp.account_type in ('buyer', 'investor') then 'PENDING' else 'APPROVED' end::text as account_approval_status
+      bp.account_approval_status::text as account_approval_status
     from bridge_profiles bp where bp.user_id = ${userId} limit 1
   `;
   if (!rows[0]) return null;
