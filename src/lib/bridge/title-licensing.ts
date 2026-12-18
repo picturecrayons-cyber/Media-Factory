@@ -480,9 +480,12 @@ export async function reviewLicenseEvidence(
     throw new Error("Evidence document is not owned by the title owner");
   }
 
-  const validType = document.document_type === "OWNERSHIP_CHAIN_OF_TITLE" ||
-    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type);
-  if (!validType) throw new Error("This document type is not accepted as rights evidence");
+  const evidenceType = document.document_type === "OWNERSHIP_CHAIN_OF_TITLE"
+    ? "OWNERSHIP_CHAIN_OF_TITLE"
+    : ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.document_type)
+      ? "EXECUTED_DISTRIBUTION_AGREEMENT"
+      : null;
+  if (!evidenceType) throw new Error("This document type is not accepted as rights evidence");
 
   const prior = await tx<{ id: string; reviewer_user_id: string }>`select id,reviewer_user_id
     from bridge_legal_evidence_reviews
@@ -702,12 +705,18 @@ export async function approveDigitalLicense(
     from bridge_legal_evidence_reviews
     where title_id=${license.title_id}
     order by document_id,reviewed_at desc`;
-  for(const id of documentIds) {
-    const review=approvals.find(r=>r.document_id===id);
-    if(!review || review.decision!=="APPROVED" || review.reviewer_role!=="LEGAL" ||
-       review.reviewer_user_id!==assignment.reviewer_user_id ||
-       review.reviewer_user_id===actor.userId || review.reviewer_user_id===license.owner_user_id) {
-      throw new Error("Both title-specific evidence documents require approval by the currently assigned independent Legal Reviewer");
+  const requiredEvidence = [
+    { documentId: agreementDocumentId, allowedTypes: ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"] },
+    { documentId: ownershipDocumentId, allowedTypes: ["OWNERSHIP_CHAIN_OF_TITLE"] },
+  ];
+  for (const evidence of requiredEvidence) {
+    const doc = currentDocuments.find((item) => item.id === evidence.documentId);
+    const review = approvals.find((item) => item.document_id === evidence.documentId);
+    if (!doc || !evidence.allowedTypes.includes(doc.document_type) ||
+        !review || review.decision !== "ACCEPTED_AS_EVIDENCE" || review.reviewer_role !== "LEGAL" ||
+        review.reviewer_user_id !== assignment.reviewer_user_id ||
+        review.reviewer_user_id === actor.userId || review.reviewer_user_id === license.owner_user_id) {
+      throw new Error("The executed agreement and ownership-chain documents each require independent Legal evidence acceptance");
     }
   }
 
