@@ -217,7 +217,7 @@ test("publication requires all four release certifications", async () => {
     const h = harness([grant], true, false, gates);
     await assert.rejects(
       h.authorize({ context, data }),
-      /Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms\./,
+      /Distribution Authorization Blocked/,
     );
     assert.equal(h.writes.length, 0);
   }
@@ -253,7 +253,7 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(h.authorize({ context, data }), /Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms\./);
     assert.equal(h.writes.length, 0);
   }
 });
