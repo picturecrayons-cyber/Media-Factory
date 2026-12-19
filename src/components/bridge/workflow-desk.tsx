@@ -267,7 +267,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
             type="button"
             key={s}
             aria-pressed={stage === s}
-            className={`min-h-11 rounded-full border border-line px-4 py-2 text-sm ${stage === s ? "bg-fg text-bg font-semibold" : ""}`}
+            className={`min-h-11 rounded-full border px-4 py-2 text-sm ${stage === s ? "border-accent bg-accent-soft/50 font-semibold text-fg" : "border-line text-muted hover:text-fg"}`}
             onClick={() => setStage(s)}
           >
             {actor.internalRole ? s : s === "Prepare" ? "Upload" : s === "Business" ? "Agreement" : s === "Distribution" ? "Status" : "Revenue"}
@@ -773,7 +773,7 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                     {gates?.published
                       ? "Your film is live in the Loop catalogue."
                       : gates?.licenceProposed
-                        ? "Next action is yours: review and accept your agreement under Business. Bridge handles the rest — you will be notified here."
+                        ? "Next action is yours: review and accept it under Agreement. Bridge handles the rest — you will be notified here."
                         : gates?.licenceAccepted
                           ? "Your acceptance is recorded. Bridge is handling the remaining steps — you will be notified here."
                           : "Waiting on Bridge to send your agreement. There is nothing for you to accept yet — you will be notified here when it arrives."}

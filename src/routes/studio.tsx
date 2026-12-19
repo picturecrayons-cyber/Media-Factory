@@ -62,7 +62,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
-            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 
           {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyChannelStatus /><MyStoryConcepts /></> : null}

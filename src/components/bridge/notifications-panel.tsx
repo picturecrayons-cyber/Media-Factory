@@ -82,7 +82,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
             type="button"
             disabled={markAllRead.isPending}
             onClick={() => markAllRead.mutate()}
-            className="text-sm font-semibold text-accent hover:underline disabled:opacity-50"
+            className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline disabled:opacity-50"
           >
             {markAllRead.isPending ? "Marking…" : "Mark all read"}
           </button>
@@ -95,7 +95,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
       {inbox.isError ? (
         <p role="alert" className="mt-3 text-sm">
           Notifications are temporarily unavailable.{" "}
-          <button type="button" className="font-semibold text-accent hover:underline" onClick={() => void inbox.refetch()}>
+          <button type="button" className="font-semibold text-muted underline-offset-4 hover:text-fg hover:underline" onClick={() => void inbox.refetch()}>
             Retry
           </button>
         </p>
@@ -148,7 +148,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
                   <span className="mt-1 line-clamp-2 block text-sm text-muted">{item.message}</span>
                   <span className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                     {actionNeeded ? (
-                      <span className="rounded-full bg-accent px-2 py-0.5 font-semibold text-accent-fg">
+                      <span className="rounded-full border border-accent/60 px-2 py-0.5 font-semibold text-accent">
                         Action needed
                       </span>
                     ) : null}
@@ -167,7 +167,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
         <button
           type="button"
           onClick={() => setShowAll((value) => !value)}
-          className="mt-3 text-sm font-semibold text-accent hover:underline"
+          className="mt-3 text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline"
         >
           {showAll ? "Show fewer" : `Show all ${items.length} notifications`}
         </button>

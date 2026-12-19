@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { buildNextActions } from "@/lib/bridge/next-actions";
-import { ActorBadge, FlowBadge } from "@/components/bridge/ia-clarity";
+import { ActorBadge, FlowBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { listPendingStoryConcepts, listStoryConceptPayments } from "@/lib/bridge/story-concept-api";
 import { listBusinessEnquiries } from "@/lib/bridge/business-enquiries";
 import { listOrganizationVerificationQueue } from "@/lib/bridge/organization-profile-api";
@@ -69,7 +69,7 @@ export function NextActionsPanel({
   return (
     <section aria-label="Do next" className="space-y-3 rounded-2xl border border-accent/40 bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-display text-lg font-semibold">Do next</h3>
+        <span><span className={hierarchy.label}>1 · Do next</span><h3 className="font-display text-lg font-semibold">First click is number 1</h3></span>
         <span className="rounded-full border border-line px-2.5 py-1 text-xs font-semibold">
           {loading ? "Checking…" : incomplete ? "Check incomplete" : actions.length ? `${actions.length} thing${actions.length === 1 ? "" : "s"} waiting` : "All caught up"}
         </span>
@@ -95,7 +95,7 @@ export function NextActionsPanel({
               </div>
               <a
                 href={action.href}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg"
+                className={index === 0 ? hierarchy.primary : hierarchy.secondary}
               >
                 {action.buttonLabel} →
               </a>

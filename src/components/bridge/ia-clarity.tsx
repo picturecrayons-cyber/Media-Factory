@@ -1,6 +1,41 @@
 import type { ReactNode } from "react";
 import { ACTOR_LABEL, FLOW_LABEL, type ActorKind, type FilmStep, type FlowStage } from "@/lib/bridge/ia-clarity";
 
+/**
+ * Bridge first-click hierarchy (Abijith, 2026-12-19): every screen has
+ * ONE filled primary command. Labels are small caps, captions are muted,
+ * every other command is a ghost/outline secondary, and steps are
+ * numbered 1-2-3 so the first click is never a guess.
+ */
+export const hierarchy = {
+  label: "text-[11px] font-bold uppercase tracking-[0.18em] text-muted",
+  caption: "text-sm leading-6 text-muted",
+  primary:
+    "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-5 py-2 text-sm font-semibold text-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60",
+  secondary:
+    "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-line bg-transparent px-4 py-2 text-sm font-semibold text-muted transition hover:border-accent hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60",
+  selected:
+    "border-accent bg-accent-soft/50 font-semibold text-fg",
+} as const;
+
+export function SectionLabel({ children }: { children: ReactNode }) {
+  return <p className={hierarchy.label}>{children}</p>;
+}
+
+export function Caption({ children }: { children: ReactNode }) {
+  return <p className={hierarchy.caption}>{children}</p>;
+}
+
+export function StepHeading({ step, title, caption }: { step: number; title: string; caption?: string }) {
+  return (
+    <div>
+      <SectionLabel>Step {step}</SectionLabel>
+      <h2 className="mt-0.5 font-display text-lg font-semibold">{title}</h2>
+      {caption ? <Caption>{caption}</Caption> : null}
+    </div>
+  );
+}
+
 export function ActorBadge({ actor }: { actor: ActorKind }) {
   const cls = actor === "super_admin" || actor === "user"
     ? "border-accent/50 text-accent"
@@ -54,14 +89,15 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
 export function PrimaryNextStep({ title, detail, waitingOn, actionLabel, href, onAction }: {
   title: string; detail: string; waitingOn: ActorKind; actionLabel: string; href?: string; onAction?: () => void;
 }) {
-  const cls = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg";
+  const cls = hierarchy.primary;
   return (
     <section aria-label="Your next step" className="mb-4 flex flex-col gap-3 rounded-3xl border-2 border-accent/50 bg-surface p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">Do this next</p><h2 className="font-display text-xl font-semibold">{title}</h2><ActorBadge actor={waitingOn} />
+          <SectionLabel>1 · Do this next</SectionLabel><ActorBadge actor={waitingOn} />
         </div>
-        <p className="mt-1 text-sm text-muted">{detail}</p>
+        <h2 className="mt-1 font-display text-xl font-semibold">{title}</h2>
+        <p className={`mt-1 ${hierarchy.caption}`}>{detail}</p>
       </div>
       {href ? <a href={href} className={cls}>{actionLabel} →</a>
         : <button type="button" onClick={onAction} className={cls}>{actionLabel} →</button>}
@@ -78,8 +114,8 @@ export function MoreSection({ title, hint, children, defaultOpen = false }: {
       onToggle={(e) => { if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "start", behavior: "smooth" }); }}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
         <span><strong className="block text-sm">{title}</strong>{hint ? <span className="block text-xs text-muted">{hint}</span> : null}</span>
-        <span aria-hidden="true" className="shrink-0 text-sm font-semibold text-accent group-open:hidden">Show ↓</span>
-        <span aria-hidden="true" className="hidden shrink-0 text-sm font-semibold text-accent group-open:inline">Hide ↑</span>
+        <span aria-hidden="true" className="shrink-0 text-sm font-semibold text-muted group-open:hidden">Show ↓</span>
+        <span aria-hidden="true" className="hidden shrink-0 text-sm font-semibold text-muted group-open:inline">Hide ↑</span>
       </summary>
       <div className="border-t border-line px-4 py-4">{children}</div>
     </details>

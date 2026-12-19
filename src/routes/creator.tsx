@@ -62,7 +62,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Titles" : "My Submissions"}</h2>
-            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
           <TitleList empty="No title records are currently available for this account." />
           {section === "submissions" ? <><MyChannelStatus /><MyStoryConcepts /></> : null}
