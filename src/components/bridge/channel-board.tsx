@@ -157,7 +157,7 @@ export function ChannelBoard() {
                     />
                   ) : null}
                   <Button
-                    type="button" size="sm" variant={state.listed ? "outline" : "default"}
+                    type="button" size="sm" variant={state.listed ? "outline" : "primary"}
                     className="mt-2" disabled={toggle.isPending}
                     onClick={() => toggle.mutate({ title, channel, listed: !state.listed })}
                   >
