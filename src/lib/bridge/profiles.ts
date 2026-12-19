@@ -240,7 +240,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
     let internalRole: string | null = null;
     let invitedBy: string | null = null;
     let inviteId: string | null = null;
-    if (data.inviteToken) {
+    if (data.inviteToken && !roleInvite) {
       const hash = createHash("sha256").update(data.inviteToken).digest("hex");
       const invites = await sql<{
         id: string;

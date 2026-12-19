@@ -73,6 +73,34 @@ async function notifyUser(sql: Sql, opts: {
   `.catch(() => undefined);
 }
 
+
+/**
+ * "All approved" means genuinely approved for the channel: an accepted
+ * Super Admin role invitation for that channel, or an approved
+ * bridge_channel_access row when the channels flow table exists.
+ * Pending/rejected/never-approved accounts never see private titles.
+ */
+async function approvedChannelUserIds(sql: Sql, channel: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  const invited = await sql<{ accepted_user_id: string }>`
+    select accepted_user_id from bridge_role_invites
+    where invite_role = ${channel} and accepted_at is not null
+      and accepted_user_id is not null and revoked_at is null
+  `.catch(() => []);
+  for (const r of invited) ids.add(r.accepted_user_id);
+  const [reg] = await sql<{ reg: string | null }>`
+    select to_regclass('public.bridge_channel_access')::text as reg
+  `.catch(() => [{ reg: null }]);
+  if (reg?.reg) {
+    const approved = await sql<{ user_id: string }>`
+      select user_id from bridge_channel_access
+      where channel = ${channel} and status = 'approved'
+    `.catch(() => []);
+    for (const r of approved) ids.add(r.user_id);
+  }
+  return ids;
+}
+
 /** Channels-flow integration, best-effort until that PR lands. */
 async function syncChannelListing(sql: Sql, titleId: string, channel: string, listed: boolean, actorId: string) {
   if (channel !== "buyer" && channel !== "investor") return;
@@ -415,10 +443,12 @@ export const mapTitleToAudience = createServerFn({ method: "POST" })
         do update set status = 'active', mapped_by = excluded.mapped_by, updated_at = now()
       `;
       await syncChannelListing(sql, data.titleId, data.channel, true, actor.userId);
-      recipients = await sql<{ user_id: string; email: string }>`
+      const approvedIds = await approvedChannelUserIds(sql, data.channel);
+      const candidates = await sql<{ user_id: string; email: string }>`
         select user_id, email from bridge_profiles
-        where account_type = ${data.channel} and internal_role is null limit 200
+        where account_type = ${data.channel} and internal_role is null limit 500
       `;
+      recipients = candidates.filter((r) => approvedIds.has(r.user_id));
     }
 
     // Backend automation: every mapped account is notified + emailed.
@@ -485,6 +515,9 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
       : actor.accountType === "independent_creator" ? "owner" : null;
     if (!channel) return { available: true as const, titles: [] };
     const sql = await getSql();
+    const channelApproved = channel === "owner"
+      ? true
+      : (await approvedChannelUserIds(sql, channel)).has(actor.userId);
     try {
       const rows = await sql<any>`
         select distinct b.id, b.name, b.synopsis, b.language, b.year, b.runtime_minutes, b.status,
@@ -494,7 +527,7 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
         from bridge_title_audience_maps m
         join bridge_titles b on b.id = m.title_id
         where m.channel = ${channel} and m.status = 'active'
-          and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
+          and ((m.audience_scope = 'all_approved' and ${channelApproved}) or m.user_id = ${actor.userId})
         order by b.name limit 100
       `;
       return {
