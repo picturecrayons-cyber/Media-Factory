@@ -34,7 +34,13 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     void qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] });
   };
   const markRead = useMutation({
-    mutationFn: (notificationId: string) => markOwnTitleNotificationRead({ data: { notificationId } }),
+    // A collapsed duplicate group marks every hidden row read too,
+    // otherwise the same notification resurfaces as unread.
+    mutationFn: async (notificationIds: string[]) => {
+      for (const notificationId of notificationIds) {
+        await markOwnTitleNotificationRead({ data: { notificationId } });
+      }
+    },
     onSuccess: invalidate,
   });
   const markAllRead = useMutation({
@@ -119,7 +125,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
                     event.preventDefault();
                     const target = safeTargetPath(item.target_path);
                     void markRead
-                      .mutateAsync(item.id)
+                      .mutateAsync(item.duplicateIds?.length ? item.duplicateIds : [item.id])
                       .catch(() => undefined)
                       .finally(() => {
                         window.location.href = target;

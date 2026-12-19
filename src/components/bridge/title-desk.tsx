@@ -105,6 +105,7 @@ export function TestTitleCleanup() {
       {duplicateTitles.length ? <div className="space-y-1">
         <p className="text-sm font-semibold">Duplicate catalogue rows hidden from gallery ({duplicateTitles.reduce((n, t) => n + t.duplicateCount, 0)}) — records kept, nothing deleted</p>
         <ul className="list-inside list-disc text-sm text-muted">{duplicateTitles.map((t) => <li key={t.id}>{t.name} <span className="text-xs">({t.duplicateCount} duplicate{t.duplicateCount === 1 ? "" : "s"} hidden)</span></li>)}</ul>
+        <Button type="button" variant="outline" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
       </div> : null}
       {showArchived ? <div className="space-y-2">
         <p className="text-sm font-semibold">Archived titles</p>

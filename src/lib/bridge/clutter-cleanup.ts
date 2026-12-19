@@ -5,21 +5,24 @@
 // Super Admin flow.
 
 export type DedupeResult<T> = {
-  items: Array<T & { duplicateCount: number }>;
+  items: Array<T & { duplicateCount: number; duplicateIds: string[] }>;
   hiddenDuplicates: number;
 };
 
 function groupBy<T>(items: T[], keyOf: (item: T) => string): DedupeResult<T> {
-  const groups = new Map<string, { item: T; count: number }>();
+  const groups = new Map<string, { item: T; count: number; ids: string[] }>();
   for (const item of items) {
     const key = keyOf(item);
     const existing = groups.get(key);
-    if (existing) existing.count += 1;
-    else groups.set(key, { item, count: 1 });
+    if (existing) {
+      existing.count += 1;
+      existing.ids.push((item as { id: string }).id);
+    } else groups.set(key, { item, count: 1, ids: [(item as { id: string }).id] });
   }
-  const deduped = [...groups.values()].map(({ item, count }) => ({
+  const deduped = [...groups.values()].map(({ item, count, ids }) => ({
     ...item,
     duplicateCount: count - 1,
+    duplicateIds: ids,
   }));
   return { items: deduped, hiddenDuplicates: items.length - deduped.length };
 }
@@ -80,17 +83,18 @@ export type ClutterTitle = {
   archivedAt?: string | null;
 };
 
+// Lifecycle progress: higher = further along, kept over duplicates.
 const TITLE_RANK: Record<string, number> = {
-  RIGHTS_REVIEW: 0,
-  LICENSING_READY: 1,
-  LIVE_FOR_BUYERS: 2,
-  IN_NEGOTIATION: 3,
-  LICENSED: 4,
-  DELIVERED: 5,
-  QC_REVIEW: 6,
-  PREPARING: 7,
-  UPLOADING: 8,
-  DRAFT: 9,
+  DRAFT: 0,
+  UPLOADING: 1,
+  PREPARING: 2,
+  QC_REVIEW: 3,
+  RIGHTS_REVIEW: 4,
+  LICENSING_READY: 5,
+  LIVE_FOR_BUYERS: 6,
+  IN_NEGOTIATION: 7,
+  LICENSED: 8,
+  DELIVERED: 9,
 };
 
 // Duplicate catalogue rows (same normalized name + language + year)
@@ -99,7 +103,7 @@ const TITLE_RANK: Record<string, number> = {
 export function dedupeTitles<T extends ClutterTitle>(titles: T[]): DedupeResult<T> {
   const live = titles.filter((title) => !title.archivedAt);
   const sorted = [...live].sort(
-    (a, b) => (TITLE_RANK[a.status ?? ""] ?? 9) - (TITLE_RANK[b.status ?? ""] ?? 9),
+    (a, b) => (TITLE_RANK[b.status ?? ""] ?? -1) - (TITLE_RANK[a.status ?? ""] ?? -1),
   );
   const result = groupBy(
     sorted,
