@@ -25,3 +25,15 @@ test("agreement: no duplicate licence proposal, evidence hidden by default", () 
   const detailsOpen = workflow.lastIndexOf("<details", evidence);
   assert.ok(!workflow.slice(detailsOpen, evidence).includes("open"), "evidence closed by default");
 });
+
+test("agreement: prefilled owner, term + chain selectors, no typing", () => {
+  const desk = read("../../components/bridge/agreement-desk.tsx");
+  assert.ok(desk.includes("prefillOwnerName"));
+  assert.ok(desk.includes("Licence term select cheyyuka"));
+  assert.ok(desk.includes("[1, 3, 5]"));
+  assert.ok(desk.includes("Chain-of-title basis select cheyyuka"));
+  assert.ok(!desk.includes('field("Owner name'), "owner not typed");
+  assert.ok(!desk.includes('field("Licence start date"'), "dates not typed");
+  const workflow = read("../../components/bridge/workflow-desk.tsx");
+  assert.ok(workflow.includes("prefillOwnerName={workflow.data?.owner"));
+});
