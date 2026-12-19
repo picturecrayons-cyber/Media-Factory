@@ -48,7 +48,7 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
-             and lower(a.kind) = 'trailer'
+             and lower(a.kind) like '%trailer%'
              and a.byte_size > 0
              and a.byte_size <= ${MAX_TRAILER_BYTES}
             where (t.id = ${titleId} or lower(t.slug) = ${slug})
