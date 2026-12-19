@@ -4,10 +4,10 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { writeAudit } from "./audit";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { resolveBridgeCanonicalOrigin } from "./origin";
+import type { Actor } from "./rbac";
 
 /**
  * Cinema-owner assignment workflow.
@@ -19,11 +19,55 @@ import { resolveBridgeCanonicalOrigin } from "./origin";
  * pending assignment is claimed (see claimPendingOwnerAssignments, called
  * from completeOnboarding). Owners gain only their own title scope — they
  * cannot validate rights or publish; those gates are unchanged.
+ *
+ * Safety rules (review fixes):
+ * - Owner status (owner/invitee PII) and assignment are Super Admin only,
+ *   enforced in the server handlers, not just the /admin route gate.
+ * - Only the LATEST pending invite per title can be claimed, and only if
+ *   no assignment/claim happened after it — a superseded invite can never
+ *   reclaim ownership.
+ * - bridge_audit_logs.metadata is a text column holding JSON; always cast
+ *   with ::jsonb before applying JSON operators.
+ * - Studio assignment sets owner_organization_id (null for creators) so
+ *   the previous Studio's members lose access on transfer.
+ * - Reassignment is blocked while an open licence proposal/licence is tied
+ *   to a different owner, so a former owner can never accept a stale
+ *   proposal; resolve/expire that licence first, then reassign and issue
+ *   a fresh proposal to the new owner.
+ * - The founder dual-capability account (independent_creator + super_admin)
+ *   may be assigned as cinema owner; other internal accounts may not.
  */
+
+function assertSuperAdmin(actor: Actor) {
+  if (!actor.emailVerified) throw new Error("Email verification required");
+  if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
+}
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
 
 async function mail(opts: { to: string; subject: string; text: string }) {
   const { sendBridgeMail } = await import("./mail.server");
-  return sendBridgeMail(opts);
+  // sendBridgeMail's default HTML renderer embeds text unescaped, so pass
+  // an explicitly escaped HTML body for any dynamic values.
+  const html = `<p>${escapeHtml(opts.text).replaceAll("\n", "<br>")}</p>`;
+  return sendBridgeMail({ ...opts, html });
+}
+
+async function openLicenceOwner(sql: Sql, titleId: string) {
+  const rows = await sql<{ owner_user_id: string; status: string }>`
+    select owner_user_id, status from bridge_title_licenses
+    where title_id = ${titleId}
+      and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED','APPROVED','AUTHORIZED','SUSPENDED')
+    order by created_at desc limit 1
+  `;
+  return rows[0] ?? null;
 }
 
 export async function claimPendingOwnerAssignments(
@@ -35,28 +79,42 @@ export async function claimPendingOwnerAssignments(
   if (accountType !== "independent_creator" && accountType !== "studio") return 0;
   const normalized = email.trim().toLowerCase();
   if (!normalized) return 0;
+  // Only the latest pending invite per title, with no assignment/claim after it.
   const pending = await sql<{ entity_id: string }>`
-    select distinct entity_id
-    from bridge_audit_logs
-    where action = 'owner.assignment_pending'
-      and entity_type = 'bridge_title'
-      and lower(metadata->>'email') = ${normalized}
+    select latest.entity_id
+    from (
+      select distinct on (entity_id) entity_id, created_at,
+             lower(metadata::jsonb->>'email') as invite_email
+      from bridge_audit_logs
+      where action = 'owner.assignment_pending'
+        and entity_type = 'bridge_title'
+      order by entity_id, created_at desc
+    ) latest
+    where latest.invite_email = ${normalized}
+      and not exists (
+        select 1 from bridge_audit_logs later
+        where later.entity_type = 'bridge_title'
+          and later.entity_id = latest.entity_id
+          and later.action in ('owner.assigned', 'owner.assignment_claimed')
+          and later.created_at > latest.created_at
+      )
   `;
+  let organizationId: string | null = null;
+  if (accountType === "studio") {
+    const profiles = await sql<{ organization_id: string | null }>`
+      select organization_id from bridge_profiles where user_id = ${bridgeUserId} limit 1
+    `;
+    organizationId = profiles[0]?.organization_id ?? null;
+  }
   let claimed = 0;
   for (const row of pending) {
-    const already = await sql<{ id: string }>`
-      select id from bridge_audit_logs
-      where action = 'owner.assignment_claimed'
-        and entity_type = 'bridge_title'
-        and entity_id = ${row.entity_id}
-        and lower(metadata->>'email') = ${normalized}
-      limit 1
-    `;
-    if (already[0]) continue;
+    const licence = await openLicenceOwner(sql, row.entity_id);
+    if (licence && licence.owner_user_id !== bridgeUserId) continue;
     const updated = await sql<{ id: string }>`
       update bridge_titles
       set owner_user_id = ${bridgeUserId},
           owner_account_type = ${accountType},
+          owner_organization_id = ${organizationId},
           updated_at = now()
       where id = ${row.entity_id}
       returning id
@@ -83,7 +141,7 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "title.read_catalog");
+    assertSuperAdmin(actor);
     const sql = await getSql();
     const rows = await sql<{
       title_id: string;
@@ -102,13 +160,27 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
              p.organization_name as owner_company, p.email_verified,
              (select l.status from bridge_title_licenses l
                where l.title_id = t.id order by l.created_at desc limit 1) as licence_status,
-             (select a.metadata->>'email' from bridge_audit_logs a
+             (select a.metadata::jsonb->>'email' from bridge_audit_logs a
                where a.action = 'owner.assignment_pending'
                  and a.entity_type = 'bridge_title' and a.entity_id = t.id
+                 and not exists (
+                   select 1 from bridge_audit_logs later
+                   where later.entity_type = 'bridge_title'
+                     and later.entity_id = t.id
+                     and later.action in ('owner.assigned', 'owner.assignment_claimed')
+                     and later.created_at > a.created_at
+                 )
                order by a.created_at desc limit 1) as pending_email,
-             (select a.metadata->>'name' from bridge_audit_logs a
+             (select a.metadata::jsonb->>'name' from bridge_audit_logs a
                where a.action = 'owner.assignment_pending'
                  and a.entity_type = 'bridge_title' and a.entity_id = t.id
+                 and not exists (
+                   select 1 from bridge_audit_logs later
+                   where later.entity_type = 'bridge_title'
+                     and later.entity_id = t.id
+                     and later.action in ('owner.assigned', 'owner.assignment_claimed')
+                     and later.created_at > a.created_at
+                 )
                order by a.created_at desc limit 1) as pending_name
       from bridge_titles t
       left join bridge_profiles p on p.user_id = t.owner_user_id
@@ -146,33 +218,50 @@ export const assignTitleOwner = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "users.invite_internal");
+    assertSuperAdmin(actor);
     const sql = await getSql();
     const email = data.email.trim().toLowerCase();
-    const titles = await sql<{ id: string; name: string }>`
-      select id, name from bridge_titles where id = ${data.titleId} limit 1
+    const titles = await sql<{ id: string; name: string; owner_user_id: string }>`
+      select id, name, owner_user_id from bridge_titles where id = ${data.titleId} limit 1
     `;
     const title = titles[0];
     if (!title) throw new Error("Title not found");
 
-    const profiles = await sql<{ user_id: string; account_type: string; internal_role: string | null }>`
-      select user_id, account_type, internal_role
+    const profiles = await sql<{
+      user_id: string;
+      account_type: string;
+      internal_role: string | null;
+      organization_id: string | null;
+    }>`
+      select user_id, account_type, internal_role, organization_id
       from bridge_profiles where lower(email) = ${email} limit 1
     `;
     const profile = profiles[0];
     const origin = resolveBridgeCanonicalOrigin(bridgeEnv.appUrl());
 
     if (profile) {
-      if (profile.internal_role) {
+      const founderDualCapability =
+        profile.internal_role === "super_admin" && profile.account_type === "independent_creator";
+      if (profile.internal_role && !founderDualCapability) {
         throw new Error("That email belongs to an internal Bridge account and cannot be a cinema owner");
       }
       if (profile.account_type !== "independent_creator" && profile.account_type !== "studio") {
         throw new Error("That account type cannot own titles; ask the owner to use a Creator/Studio account");
       }
+      if (profile.user_id !== title.owner_user_id) {
+        const licence = await openLicenceOwner(sql, data.titleId);
+        if (licence && licence.owner_user_id !== profile.user_id) {
+          throw new Error(
+            `This title has an open licence (${licence.status.replaceAll("_", " ")}) tied to the current owner. ` +
+              "Resolve or expire that licence before reassigning ownership, then issue a fresh proposal to the new owner.",
+          );
+        }
+      }
       await sql`
         update bridge_titles
         set owner_user_id = ${profile.user_id},
             owner_account_type = ${profile.account_type},
+            owner_organization_id = ${profile.account_type === "studio" ? profile.organization_id : null},
             updated_at = now()
         where id = ${data.titleId}
       `;

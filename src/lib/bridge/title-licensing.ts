@@ -7,6 +7,8 @@ import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewDa
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { APPROVED_LOOP_TVOD_TITLE_IDS, loopLicenseInput } from "./workflow-policy";
+import { bridgeEnv } from "./env";
+import { resolveBridgeCanonicalOrigin } from "./origin";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -115,12 +117,50 @@ export async function saveLoopLicense(
   return { grantId: grant.id, licenseId: license.id, status: "PENDING_OWNER_ACCEPTANCE" as const };
 }
 
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 export const submitLoopLicense = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(loopLicenseInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => saveLoopLicense(tx, actor, data));
+    const sql = await getSql();
+    const result = await sql.transaction((tx) => saveLoopLicense(tx, actor, data));
+    // The in-app bridge_notifications entry is written inside the
+    // transaction (notifyTitleOwner). Also email the registered owner so
+    // they actually receive the proposal and can accept it themselves in
+    // their private dashboard. Best-effort: the proposal + notification
+    // already exist if SMTP is unavailable, and that is reported honestly.
+    let ownerEmailSent = false;
+    try {
+      const [owner] = await sql<{ email: string; display_name: string | null; title_name: string }>`
+        select p.email, p.display_name, t.name as title_name
+        from bridge_titles t
+        join bridge_profiles p on p.user_id = t.owner_user_id
+        where t.id = ${data.titleId} limit 1`;
+      if (owner?.email) {
+        const origin = resolveBridgeCanonicalOrigin(bridgeEnv.appUrl());
+        const text = `Hello ${owner.display_name ?? "Cinema Owner"},\n\nBridge has prepared a digital TVOD licence proposal for ${owner.title_name} (non-exclusive, 80% rights-holder share / 20% Crayons Loop share).\n\nSign in to your private Crayons Bridge dashboard, review the exact terms, and accept only if you are authorized to bind the rights owner:\n${origin}/title/${data.titleId}?tab=licensing\n\nBridge approval remains separate after your acceptance.\n`;
+        const { sendBridgeMail } = await import("./mail.server");
+        await sendBridgeMail({
+          to: owner.email,
+          subject: `Licence proposal awaiting your acceptance: ${owner.title_name}`,
+          text,
+          html: `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>`,
+        });
+        ownerEmailSent = true;
+      }
+    } catch {
+      ownerEmailSent = false;
+    }
+    return { ...result, ownerEmailSent };
   });
 
 const attachDraftEvidenceInput = z.object({
@@ -257,7 +297,13 @@ export const acceptBridgeDigitalLicense = createServerFn({ method: "POST" })
   .validator(acceptLicenseInput)
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    if (!actor.emailVerified || actor.internalRole) throw new Error("Only the verified title owner may accept this licence");
+    // Founder dual-capability (independent_creator + super_admin) may accept
+    // as the registered owner; acceptDigitalLicense still requires
+    // lic.owner_user_id === actor.userId. Other internal roles may not.
+    const founderDualCapability =
+      actor.internalRole === "super_admin" && actor.accountType === "independent_creator";
+    if (!actor.emailVerified || (actor.internalRole && !founderDualCapability))
+      throw new Error("Only the verified title owner may accept this licence");
     return (await getSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
   });
 
