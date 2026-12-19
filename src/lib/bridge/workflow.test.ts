@@ -552,7 +552,6 @@ async function soloLicenceFixture(evidence: unknown) {
   return { f, grantId, licenseId };
 }
 const soloEvidence = [
-  { type: "OWNERSHIP_CHAIN_OF_TITLE", documentId: "ownership-doc-1" },
   {
     agreementReference: "agreement-123",
     ownershipReference: "ownership-123",
@@ -563,6 +562,7 @@ const soloEvidence = [
       agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
     },
   },
+  { type: "OWNERSHIP_CHAIN_OF_TITLE", documentId: "ownership-doc-1" },
 ];
 
 test("solo operator: Super Admin approves own owner-accepted licence with explicit legal confirmation", async () => {

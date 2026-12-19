@@ -444,11 +444,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and d.document_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
       and d.status='VERIFIED' and d.revoked_at is null
       and (d.id=${lic.agreement_document_id} or d.id=any(${attachedAgreementIds}::text[]))
-      and exists (
-        select 1 from bridge_legal_evidence_reviews r
+      and (
+        select r.decision from bridge_legal_evidence_reviews r
         where r.title_id=${lic.title_id} and r.source_kind='creator_document'
-          and r.document_id=d.id and r.decision='ACCEPTED_AS_EVIDENCE'
-      )
+          and r.document_id=d.id
+        order by r.reviewed_at desc, r.id desc limit 1
+      ) = 'ACCEPTED_AS_EVIDENCE'
     order by d.verified_at desc nulls last limit 1`;
   if (!agreementDocument)
     throw new Error("Attach the verified executed agreement document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
@@ -465,11 +466,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
       and d.status='VERIFIED' and d.revoked_at is null
       and d.id=any(${attachedOwnershipIds}::text[])
-      and exists (
-        select 1 from bridge_legal_evidence_reviews r
+      and (
+        select r.decision from bridge_legal_evidence_reviews r
         where r.title_id=${lic.title_id} and r.source_kind='creator_document'
-          and r.document_id=d.id and r.decision='ACCEPTED_AS_EVIDENCE'
-      )
+          and r.document_id=d.id
+        order by r.reviewed_at desc, r.id desc limit 1
+      ) = 'ACCEPTED_AS_EVIDENCE'
     order by d.verified_at desc nulls last limit 1`;
   if (!ownershipDocument)
     throw new Error("Attach the verified ownership / chain-of-title document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
