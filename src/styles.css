@@ -122,7 +122,7 @@
 
 
 /* ---- Bridge grand polish: logo-matched colour + purposeful motion ---- */
-@keyframes bridge-page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes bridge-page-in { from { opacity: 0; } to { opacity: 1; } } /* opacity-only: transform would re-anchor fixed bars/overlays */
 @keyframes bridge-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 @keyframes bridge-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
 @keyframes bridge-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
