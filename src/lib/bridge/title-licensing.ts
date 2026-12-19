@@ -6,7 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, sharesStudioOrganization, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { APPROVED_LOOP_TVOD_TITLE_IDS, loopLicenseInput } from "./workflow-policy";
+import { APPROVED_LOOP_TVOD_TITLE_IDS, autoDocumentReference, loopLicenseInput } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { resolveBridgeCanonicalOrigin } from "./origin";
 
@@ -50,12 +50,13 @@ export async function saveLoopLicense(
   // Serialize proposal creation against owner reassignment (same title row lock).
   await tx`select id from bridge_titles where id = ${data.titleId} for update`;
   const [title] = await tx<{
+    name: string;
     owner_user_id: string;
     owner_account_type: string;
     owner_organization_id: string | null;
     status: string;
     submission_type: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
+  }>`select name,owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
@@ -90,8 +91,8 @@ export async function saveLoopLicense(
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
       '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
       ${JSON.stringify([{
-        agreementReference: data.agreementReference,
-        ownershipReference: data.ownershipReference,
+        agreementReference: data.agreementReference ?? autoDocumentReference("AGR", title.name, data.titleId),
+        ownershipReference: data.ownershipReference ?? autoDocumentReference("OWN", title.name, data.titleId),
         template: DEFAULT_DIGITAL_LICENSE,
         commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
         ownerAcceptanceRequired: true,
@@ -451,6 +452,27 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     order by d.verified_at desc nulls last limit 1`;
   if (!agreementDocument)
     throw new Error("Attach the verified executed agreement document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
+  // Auto-generated references never substitute for documents: a verified
+  // ownership / chain-of-title document, accepted as legal evidence, is
+  // also required before the grant can become VALID.
+  const attachedOwnershipIds = (grant.evidence ?? [])
+    .filter((entry) => entry.type === "OWNERSHIP_CHAIN_OF_TITLE" && entry.documentId)
+    .map((entry) => entry.documentId as string);
+  const [ownershipDocument] = await tx<{ id: string }>`select d.id
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${lic.title_id}
+    where dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+      and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
+      and d.status='VERIFIED' and d.revoked_at is null
+      and d.id=any(${attachedOwnershipIds}::text[])
+      and exists (
+        select 1 from bridge_legal_evidence_reviews r
+        where r.title_id=${lic.title_id} and r.source_kind='creator_document'
+          and r.document_id=d.id and r.decision='ACCEPTED_AS_EVIDENCE'
+      )
+    order by d.verified_at desc nulls last limit 1`;
+  if (!ownershipDocument)
+    throw new Error("Attach the verified ownership / chain-of-title document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now(),
     approved_rights_model='DIGITAL_NON_EXCLUSIVE',approved_term_type='FIXED_TERM',
@@ -720,3 +742,38 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     };
   });
 
+// Super Admin reminder: owner must supply the real documents. Backend
+// notifies the owner in-app; references are auto-generated, never typed.
+export const requestOwnerDocuments = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.license");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [title] = await tx<{ name: string }>`select name from bridge_titles where id=${data.titleId}`;
+      if (!title) throw new Error("Title not found");
+      const docs = await tx<{ evidence_type: string }>`
+        select dl.evidence_type from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        where dl.title_id=${data.titleId} and d.status='VERIFIED' and d.revoked_at is null`;
+      const hasAgreement = docs.some((d) => ["FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(d.evidence_type));
+      const hasOwnership = docs.some((d) => d.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
+      const missing = [
+        ...(hasAgreement ? [] : ["executed agreement (signed distribution/licence agreement)"]),
+        ...(hasOwnership ? [] : ["ownership / chain-of-title document (proof you hold the rights)"]),
+      ];
+      if (!missing.length) return { sent: false, missing };
+      await notifyTitleOwner(tx, {
+        titleId: data.titleId,
+        eventKey: `owner-documents:${data.titleId}:${missing.length}:${new Date().toISOString().slice(0,10)}`,
+        category: "LICENSING",
+        title: "Documents needed for Loop publishing",
+        message: `Bridge needs from you for ${title.name}: ${missing.join("; ")}. Sign the agreement draft Bridge sends you in your dashboard, and share the chain-of-title document with Bridge so it can be recorded in your document vault. Bridge cannot publish to Loop without these documents.`,
+        targetPath: `/title/${data.titleId}?tab=licensing`,
+      });
+      await audit(tx, actor.userId, data.titleId, "license.owner_documents_requested", { missing });
+      return { sent: true, missing };
+    });
+  });
