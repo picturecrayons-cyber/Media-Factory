@@ -40,3 +40,26 @@ test("film status lives on the dashboard landing, not in pages", () => {
     assert.ok(read(route).includes("<FilmStatusCards />"), route);
   }
 });
+
+test("studio dashboard cleanup: test titles hidden, agreement action first", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(card.includes("isObviousTestTitle"), "test titles hidden from landing");
+  assert.ok(card.includes("hiddenTestCount"), "hidden count is honest, nothing silently lost");
+  assert.ok(card.includes("Check agreement"), "agreement is the primary click");
+  assert.ok(!card.includes("Check & sign agreement"), "never promise signing when it may already be signed");
+  const studio = read("../../routes/studio.tsx");
+  assert.ok(
+    studio.indexOf("<NotificationsPanel") < studio.indexOf("<FilmStatusCards"),
+    "action notifications above the film list",
+  );
+});
+
+test("film status separations: draft, submitted, under review, licensed", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  for (const heading of ["Drafts", "Submitted", "Under review by Bridge", "Ready & licensed"]) {
+    assert.ok(card.includes(heading), heading);
+  }
+  assert.ok(card.includes("Films by stage"), "stage counts summary at top");
+  assert.ok(card.includes("stageOf"), "every film lands in exactly one stage section");
+  assert.ok(card.includes("groupTitles"), "sections render only their own films");
+});

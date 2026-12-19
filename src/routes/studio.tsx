@@ -44,8 +44,10 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <PrimaryNextStep title="Open your film" waitingOn="user"
         detail="Upload files, sign agreements and see what is next — in one place."
         actionLabel="Studio Titles" onAction={() => setSection("titles")} />
-      <FilmStatusCards />
+      {/* Agreement/action notifications before the film list, so a
+          signature waiting on the owner is the first thing seen. */}
       <NotificationsPanel actor={actor} />
+      <FilmStatusCards />
       <SellingHero studio />
       <ManageList
         label="Manage your studio"

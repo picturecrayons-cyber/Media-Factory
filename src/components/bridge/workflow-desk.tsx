@@ -219,6 +219,23 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
       new Date(g.window_end) > new Date(),
   );
   const pub = publication.data?.publication;
+  // Business is ONE step at a time (Abijith 2026-12-19: "ellam koode otta
+  // page il irikkunna kondu confused aakunnu"). Until the owner signs /
+  // accepts, only the agreement step shows. Owner documents, legal review,
+  // grant records and evidence appear only after signature.
+  const agreementSigned = Boolean(
+    gates?.licenceAccepted ||
+    valid ||
+    workflow.data?.licenses?.some((item) =>
+      ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(item.status),
+    ) ||
+    // Externally signed agreement: an existing grant backed by a recorded
+    // agreement reference still needs legal review even without a digital
+    // title licence, so do not hide that section.
+    grants.some(
+      (grant) => summarizeGrantEvidence(grant.evidence, linkedDocuments).agreementReference,
+    ),
+  );
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
       type="button"
@@ -363,6 +380,11 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   prefillOwnerOptions={[workflow.data?.owner?.organization_name ?? "", workflow.data?.owner?.display_name ?? ""]}
                   prefillChainNote={latestGrantEvidence.ownershipDocument ? `Verified chain-of-title document on file: ${latestGrantEvidence.ownershipDocument.file_name}` : ""} />
               </section>
+              {agreementSigned ? (
+                <>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
+                    After signature · legal review
+                  </p>
               {!valid && hasPermission(actor, "title.license") ? (
                 <section className="space-y-2 rounded-xl border border-line p-4">
                   <h3 className="font-semibold">Owner documents</h3>
@@ -701,6 +723,14 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               ) : null}
 
 
+                </>
+              ) : (
+                <p className="rounded-xl border border-line p-4 text-sm text-muted" role="status">
+                  {actor.internalRole
+                    ? "Next movement: owner sign cheyyanam. Sign kazhinjaal legal review-um evidence-um ivide varum — ippol vere onnum cheyyanda."
+                    : "Next movement: review and sign the agreement above. Bridge handles legal review after that — nothing else is needed from you now."}
+                </p>
+              )}
             </div>
           ) : null}
           {stage === "Distribution" ? (

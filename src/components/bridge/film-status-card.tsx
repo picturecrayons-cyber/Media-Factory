@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
 import { hierarchy } from "@/components/bridge/ia-clarity";
+import { isObviousTestTitle } from "@/lib/bridge/test-title";
 
 /**
  * Film status on the dashboard landing itself (Abijith, 2026-12-19):
@@ -62,6 +63,23 @@ function nextStep(
   return { text: "Bridge is reviewing and will notify you of the next step.", yours: false };
 }
 
+/**
+ * Stage separations (Abijith, 2026-12-19): draft ethokke, submission
+ * ethokke, under review ethokke, licensed ethokke — separate sections
+ * with counts, so a user with many films understands fast. Journey
+ * order; empty stages hide. Plain words only.
+ */
+const STAGES = [
+  { id: "draft", heading: "Drafts", caption: "Not submitted yet — finish uploading when you are ready.", statuses: ["DRAFT"] },
+  { id: "submitted", heading: "Submitted", caption: "Sent to Bridge — files are being completed.", statuses: ["UPLOADING", "PREPARING"] },
+  { id: "under-review", heading: "Under review by Bridge", caption: "Bridge is checking your film, rights and agreement.", statuses: ["QC_REVIEW", "RIGHTS_REVIEW"] },
+  { id: "licensed", heading: "Ready & licensed", caption: "Cleared, live for buyers, licensed or delivered.", statuses: ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"] },
+] as const;
+
+function stageOf(status: string): string {
+  return STAGES.find((stage) => (stage.statuses as readonly string[]).includes(status))?.id ?? "under-review";
+}
+
 export function FilmStatusCards() {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
@@ -83,12 +101,31 @@ export function FilmStatusCards() {
       </section>
     );
   }
-  const titles = (titlesQ.data?.titles ?? []).filter((t) => !t.archivedAt);
-  if (!titles.length) return null;
-
+  const allTitles = (titlesQ.data?.titles ?? []).filter((t) => !t.archivedAt);
+  // Dashboard cleanup: obvious test/internal titles never clutter the
+  // landing. They stay in Studio Titles; nothing is deleted or archived.
+  const hiddenTestCount = allTitles.filter((t) => isObviousTestTitle(t.name)).length;
   const channelById = new Map(
     (channelQ.data?.available ? channelQ.data.titles : []).map((t) => [t.titleId, t]),
   );
+  // Real films first, and the film waiting on the owner's agreement
+  // signature before everything else — that is the first click.
+  const rank = (t: (typeof allTitles)[number]) => {
+    const channel = channelById.get(t.id);
+    const agreementWaiting =
+      (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") &&
+      channel !== undefined &&
+      !channel.gates.legalApproved &&
+      channel.missing.length === 0;
+    if (agreementWaiting) return 0;
+    if (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") return 1;
+    if (t.status === "LICENSING_READY" || t.status === "LIVE_FOR_BUYERS") return 2;
+    return 3;
+  };
+  const titles = allTitles
+    .filter((t) => !isObviousTestTitle(t.name))
+    .sort((a, b) => rank(a) - rank(b));
+  if (!titles.length) return null;
 
   return (
     <section aria-label="Your film status" className="mb-5">
@@ -96,9 +133,35 @@ export function FilmStatusCards() {
       <h2 className="mt-0.5 font-display text-xl font-semibold">
         {titles.length === 1 ? "Where your film stands" : `Where your ${titles.length} films stand`}
       </h2>
-      <p className={hierarchy.caption}>No need to open pages — the full picture is here.</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {titles.map((title) => {
+      <p className={hierarchy.caption}>
+        No need to open pages — the full picture is here.
+        {hiddenTestCount > 0
+          ? ` ${hiddenTestCount} test title${hiddenTestCount === 1 ? "" : "s"} hidden — find them under Studio Titles.`
+          : ""}
+      </p>
+      <nav aria-label="Films by stage" className="mt-3 flex flex-wrap gap-2">
+        {STAGES.map((stage) => {
+          const count = titles.filter((t) => stageOf(t.status) === stage.id).length;
+          if (!count) return null;
+          return (
+            <a key={stage.id} href={`#film-stage-${stage.id}`} className="rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+              {stage.heading} · {count}
+            </a>
+          );
+        })}
+      </nav>
+      {STAGES.map((stage) => {
+        const groupTitles = titles.filter((t) => stageOf(t.status) === stage.id);
+        if (!groupTitles.length) return null;
+        return (
+          <div key={stage.id} id={`film-stage-${stage.id}`} className="mt-5 scroll-mt-24">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h3 className="font-display text-base font-semibold">{stage.heading}</h3>
+              <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] font-semibold text-accent">{groupTitles.length}</span>
+            </div>
+            <p className={hierarchy.caption}>{stage.caption}</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
           const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
@@ -158,13 +221,25 @@ export function FilmStatusCards() {
                 {step.text}
               </p>
 
-              <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.secondary}`}>
-                Open film →
-              </a>
+              {title.id === titles.find((t) => rank(t) === 0)?.id ? (
+                // Channel data cannot tell "sent, awaiting signature" from
+                // "signed, awaiting legal approval", so never promise a
+                // signing action here — the agreement page shows the truth.
+                <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.primary}`}>
+                  Check agreement →
+                </a>
+              ) : (
+                <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.secondary}`}>
+                  Open film →
+                </a>
+              )}
             </article>
           );
         })}
-      </div>
+            </div>
+          </div>
+        );
+      })}
     </section>
   );
 }
