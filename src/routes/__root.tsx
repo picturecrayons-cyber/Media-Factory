@@ -16,7 +16,8 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: APP_NAME },
+      { title: "Crayons Bridge — Your film. A confirmed stage. Worldwide buyers." },
+      { name: "robots", content: "index, follow" },
       { name: "theme-color", content: "#0b1220" },
       {
         name: "description",
@@ -69,6 +70,34 @@ export const Route = createRootRoute({
         name: "twitter:image:alt",
         content:
           "Crayons Bridge share card with Jananam 1947, Pranayam 1947 and Malayalakkara Residency posters.",
+      },
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Organization",
+              "@id": "https://bridge.crayonspictures.in/#organization",
+              name: "Crayons Pictures",
+              legalName: "StreamVista OPC Pvt Ltd",
+              url: "https://bridge.crayonspictures.in/",
+              logo: "https://bridge.crayonspictures.in/logo/crayons-bridge-logo-3d.png",
+              sameAs: ["https://crayonsloop.in/"],
+              contactPoint: { "@type": "ContactPoint", contactType: "business enquiries", url: "https://bridge.crayonspictures.in/contact" },
+            },
+            {
+              "@type": "WebSite",
+              "@id": "https://bridge.crayonspictures.in/#website",
+              name: "Crayons Bridge",
+              url: "https://bridge.crayonspictures.in/",
+              publisher: { "@id": "https://bridge.crayonspictures.in/#organization" },
+              description: "Film submission, worldwide licensing and media services. Your film. A confirmed stage. Worldwide buyers.",
+            },
+          ],
+        }),
       },
     ],
     links: [
