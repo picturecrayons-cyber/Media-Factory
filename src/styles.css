@@ -180,8 +180,9 @@ html, body {
   max-width: 100%;
 }
 body { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-img, video, iframe, canvas, svg { max-width: 100%; }
-img, video { height: auto; } /* Tailwind h-* classes still win when set */
+/* Media sizing left to Tailwind preflight (layered) so h-*/w-* utilities
+   still win — unlayered height:auto here broke the header logo sizing. */
+iframe, canvas, svg { max-width: 100%; }
 main :where(p, li, td, th, dd, dt, span, a) { overflow-wrap: break-word; }
 main :where(.flex, .grid) > * { min-width: 0; } /* flex/grid children can shrink */
 pre, code { overflow-wrap: anywhere; }
@@ -233,7 +234,8 @@ div[class~="fixed"][class~="bottom-0"] {
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
   /* Tap targets >= 44px for interactive controls. */
   button, [role="button"], summary { min-height: 44px; }
-  header a, footer a, .bridge-nav-item {
+  /* :not(.hidden) so desktop-only links (hidden md:...) stay hidden. */
+  header a:not([class~="hidden"]), footer a:not([class~="hidden"]), .bridge-nav-item {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
