@@ -69,7 +69,7 @@ export function MigrationDeskPanel() {
           <div className="min-w-0">
             <p className="text-sm font-medium">
               {migration.label}{" "}
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              <span className={`text-xs font-semibold uppercase tracking-wider ${migration.applied ? "text-brand-blue" : "text-muted"}`}>
                 {migration.applied ? "Applied ✓" : "Pending"}
               </span>
             </p>

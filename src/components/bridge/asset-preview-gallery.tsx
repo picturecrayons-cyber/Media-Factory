@@ -175,7 +175,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                   {isVideo(asset) ? (
                     <span className="absolute inset-0 grid place-items-center"><span className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-sm text-white">{loadingId === asset.id ? "…" : "▶"}</span></span>
                   ) : null}
-                  <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">✓ Verified</span>
+                  <span className="bridge-verified-badge absolute bottom-1.5 right-1.5 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"><span aria-hidden="true">✓</span> Verified</span>
                 </div>
                 <div className="px-2.5 py-2">
                   <p className="truncate text-xs font-semibold capitalize">{asset.kind.replaceAll("_", " ")}</p>

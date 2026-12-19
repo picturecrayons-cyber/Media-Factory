@@ -398,7 +398,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       <div key={String(label)} className="rounded-lg bg-elevated p-3">
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-xs text-muted">{label}</span>
-                          <span className={`text-xs font-medium ${present ? "text-emerald-600" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
+                          <span className={`text-xs font-medium ${present ? "text-brand-blue" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
                         </div>
                         <p className="mt-1 break-words text-sm font-medium">{value}</p>
                         <p className="mt-1 text-xs text-muted">Source: {source}</p>
@@ -677,7 +677,7 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                                 <ul className="grid gap-2 sm:grid-cols-2">
                                   {checks.map(([label, passed]) => (
                                     <li key={label} className="flex items-start gap-2 text-xs">
-                                      <span aria-label={passed ? "Passed" : "Pending"} className={passed ? "text-emerald-600" : "text-amber-600"}>
+                                      <span aria-label={passed ? "Passed" : "Pending"} className={passed ? "bridge-verified-tick" : "text-amber-600"}>
                                         {passed ? "✓" : "○"}
                                       </span>
                                       <span>{label} · {passed ? "Recorded" : "Pending / not recorded"}</span>
@@ -812,7 +812,7 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                       <ul className="space-y-2 text-sm">
                         {publishGates.data?.checklist.map((item) => (
                           <li key={item.key} className="flex items-start gap-2">
-                            <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
+                            <span aria-hidden="true" className={item.done ? "bridge-verified-tick" : undefined}>{item.done ? "✓" : "○"}</span>
                             <span className={item.done ? "text-muted" : ""}>
                               {item.label}
                               {!item.done ? (

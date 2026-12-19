@@ -136,7 +136,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
             <ul className="space-y-1 text-sm">
               {readiness.data.checklist.map((item) => (
                 <li key={item.key} className="flex items-start gap-2">
-                  <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
+                  <span aria-hidden="true" className={item.done ? "bridge-verified-tick" : undefined}>{item.done ? "✓" : "○"}</span>
                   <span className={item.done ? "text-muted" : ""}>
                     {item.label}
                     {!item.done ? <span className="text-xs text-muted"> — {item.actor === "owner" ? "your action" : "waiting on Bridge"}</span> : null}
@@ -146,7 +146,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
               ))}
             </ul>
             {readiness.data.published ? (
-              <p className="text-sm font-semibold text-emerald-500">Published on Loop. <a className="underline" href={"https://crayonsloop.in/title/" + readiness.data.slug} target="_blank" rel="noreferrer">View on Loop</a></p>
+              <p className="text-sm font-semibold text-brand-blue">✓ Published on Loop. <a className="underline" href={"https://crayonsloop.in/title/" + readiness.data.slug} target="_blank" rel="noreferrer">View on Loop</a></p>
             ) : readiness.data.requestStatus === "PENDING" ? (
               <p className="text-sm font-semibold">Publish requested — Bridge will notify you here when it is ready.</p>
             ) : (
