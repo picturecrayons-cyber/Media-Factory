@@ -237,8 +237,8 @@ function Onboarding() {
     setError(null);
     try {
       let inviteToken: string | undefined;
-      try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
-      await completeOnboarding({
+      try { inviteToken = localStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
+      const onboarded = await completeOnboarding({
         data: {
           displayName: displayName.trim(),
           accountType,
@@ -246,8 +246,8 @@ function Onboarding() {
           inviteToken,
         },
       });
-      try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
-      void navigate({ to: accountType === "buyer" ? "/buyer" : "/creator", replace: true });
+      try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+      void navigate({ to: (onboarded.home || (accountType === "buyer" ? "/buyer" : "/creator")) as never, replace: true });
     } catch (err) {
       setError(publicOnboardingError(err));
     } finally {
@@ -269,9 +269,9 @@ function Onboarding() {
 
     try {
       let inviteToken: string | undefined;
-      try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
+      try { inviteToken = localStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
 
-      await completeOnboarding({
+      const onboarded = await completeOnboarding({
         data: {
           displayName: displayName.trim(),
           accountType,
@@ -279,9 +279,10 @@ function Onboarding() {
           inviteToken,
         },
       });
-
-      if (accountType === "buyer") {
-        void navigate({ to: "/buyer", replace: true });
+      const effectiveType = onboarded.profile?.accountType ?? accountType;
+      if (inviteToken || effectiveType === "buyer" || effectiveType === "investor") {
+        try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+        void navigate({ to: (onboarded.home || "/buyer") as never, replace: true });
         return;
       }
 
@@ -327,7 +328,7 @@ function Onboarding() {
       });
 
       setSubmittedTitleId(result.title.id);
-      try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+      try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
     } catch (err) {
       setError(publicOnboardingError(err));
     } finally {

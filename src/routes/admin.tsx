@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { OrganizationVerificationQueue } from "@/components/bridge/organization-verification-queue";
+import { InvitationsDesk } from "@/components/bridge/invitations-desk";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
@@ -85,7 +86,8 @@ function AdminBody({ actor }: { actor: any }) {
 
         <div id="story-go-live"><MigrationDeskPanel /></div>
 
-        <div id="organisation-verification"><OrganizationVerificationQueue /></div>
+        <div id="organisation-verification"><OrganizationVerificationQueue />
+        <InvitationsDesk /></div>
         <OwnerWorkflow titles={titles} />
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
