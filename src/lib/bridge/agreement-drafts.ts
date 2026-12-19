@@ -89,7 +89,7 @@ export async function prepareAgreementDraft(tx: Sql, actor: Actor, input: z.infe
   const text = buildAgreementText(terms);
   const sha = createHash("sha256").update(text).digest("hex");
   await tx`update bridge_agreement_drafts set status='SUPERSEDED',updated_at=now()
-    where title_id=${data.titleId} and status in ('DRAFT','CHANGES_REQUESTED')`;
+    where title_id=${data.titleId} and status in ('DRAFT','CHANGES_REQUESTED','SENT')`;
   const [draft] = await tx<{ id: string }>`insert into bridge_agreement_drafts(
     title_id,owner_user_id,status,agreement_version,terms,agreement_text,agreement_text_sha256,created_by
   ) values (${data.titleId},${title.owner_user_id},'DRAFT',${AGREEMENT_VERSION},
@@ -211,8 +211,6 @@ export async function signAgreementDraft(
           type: "OWNER_CHAIN_OF_TITLE_DECLARATION", documentId,
           ownershipReference: documentId, source: "signed_agreement_warranty",
           note: "Owner chain-of-title warranty inside the signed agreement; documentary chain-of-title evidence remains subject to legal review.",
-        },
-        {
           commercialTerms: {
             rightsOwnerSharePct: 80, distributorSharePct: 20,
             exploitationModel: "TVOD", agreementVersion: AGREEMENT_VERSION,
@@ -223,7 +221,15 @@ export async function signAgreementDraft(
   const termYears =
     (new Date(windowEnd).getTime() - new Date(windowStart).getTime()) /
     (365.2425 * 24 * 60 * 60 * 1000);
-  const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
+  const [pendingLicense] = await tx<{ id: string }>`select id from bridge_title_licenses
+    where title_id=${draft.title_id} and status='PENDING_OWNER_ACCEPTANCE' for update`;
+  const [license] = pendingLicense
+    ? await tx<{ id: string }>`update bridge_title_licenses set rights_grant_id=${grant.id},
+        owner_user_id=${actor.userId},status='OWNER_ACCEPTED',term_years=${termYears},
+        effective_at=${windowStart},expires_at=${windowEnd},agreement_version=${AGREEMENT_VERSION},
+        agreement_document_id=${documentId},owner_accepted_at=now(),owner_accepted_by=${actor.userId},
+        updated_at=now() where id=${pendingLicense.id} returning id`
+    : await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
     effective_at,expires_at,agreement_version,agreement_document_id,owner_accepted_at,owner_accepted_by,created_by
   ) values (${draft.title_id},${grant.id},${actor.userId},'OWNER_ACCEPTED',

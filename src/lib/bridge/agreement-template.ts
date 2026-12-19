@@ -3,7 +3,7 @@
 // A draft containing placeholders can be prepared and reviewed, but the
 // server refuses to send it to the owner or accept a signature on it.
 
-export const AGREEMENT_VERSION = "loop-tvod-licence-v1";
+export const AGREEMENT_VERSION = "jananam-digital-nonexclusive-tvod-80-20-v1";
 
 export type AgreementTerms = {
   filmTitle: string;
