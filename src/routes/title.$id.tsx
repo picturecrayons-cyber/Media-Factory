@@ -157,9 +157,19 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const internalView = Boolean(actor.internalRole);
   const plainStatus = distributionReady
     ? "Live on Loop"
-    : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
-      ? "Preparing your film"
-      : "With Bridge for review";
+    : title.status === "LIVE_FOR_BUYERS"
+      ? "Live"
+      : title.status === "IN_NEGOTIATION"
+        ? "In discussion"
+        : title.status === "LICENSED"
+          ? "Licensed"
+          : title.status === "DELIVERED"
+            ? "Delivered"
+            : title.status === "LICENSING_READY"
+              ? "Ready"
+              : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+                ? "Preparing your film"
+                : "With Bridge for review";
   const statusLabel = internalView ? title.status : plainStatus;
 
   return (
