@@ -1023,6 +1023,70 @@ export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
   });
 
 /**
+ * Owner-safe gate booleans for status chips, from the same predicates as
+ * the Publish to Loop checklist. Separate from getTitleWorkflow so that
+ * endpoint never queries restricted legal/QC data for ordinary readers;
+ * this returns booleans only, to the title owner or internal staff.
+ */
+export const getTitleGateSummary = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const [title] = await sql<{ owner_user_id: string }>`
+      select owner_user_id from bridge_titles where id = ${data.titleId} limit 1`;
+    const isOwner =
+      !actor.internalRole &&
+      ["studio", "independent_creator"].includes(actor.accountType) &&
+      title?.owner_user_id === actor.userId;
+    if (!title || (!actor.internalRole && !isOwner)) throw new Error("Not found");
+    const [row] = await sql<{
+      qc_current: boolean; legal_approved: boolean; valid_grant: boolean;
+      licence_accepted: boolean; licence_proposed: boolean; published: boolean | null;
+      ott_preparation_status: string | null; packaging_status: string | null;
+      curation_status: string | null; delivery_status: string | null;
+    }>`select
+        exists(select 1 from bridge_qc_cases q
+          where q.title_id = b.id and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = b.master_key
+            and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_current,
+        exists(select 1 from bridge_legal_cases lc
+          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+        exists(select 1 from bridge_rights_grants g
+          where g.title_id = b.id and g.status = 'VALID'
+            and g.territories @> '["WORLDWIDE"]'::jsonb
+            and (b.language is null or g.languages @> jsonb_build_array(b.language))
+            and g.window_start <= now() and g.window_end > now()) as valid_grant,
+        exists(select 1 from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+            and l.status in ('OWNER_ACCEPTED','APPROVED','AUTHORIZED')) as licence_accepted,
+        exists(select 1 from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+            and l.status = 'PENDING_OWNER_ACCEPTANCE') as licence_proposed,
+        g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+        lt.published
+      from bridge_titles b
+      left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join bridge_loop_publications p on p.bridge_title_id = b.id
+      left join loop_titles lt on lt.id = p.loop_title_id
+      where b.id = ${data.titleId} limit 1`;
+    return {
+      qcCurrent: Boolean(row?.qc_current),
+      legalApproved: Boolean(row?.legal_approved),
+      validGrant: Boolean(row?.valid_grant),
+      licenceAccepted: Boolean(row?.licence_accepted),
+      licenceProposed: Boolean(row?.licence_proposed),
+      published: Boolean(row?.published),
+      ottReady: row?.ott_preparation_status === "READY",
+      packagingComplete: row?.packaging_status === "COMPLETE",
+      curationApproved: row?.curation_status === "APPROVED",
+      deliveryReady: row?.delivery_status === "READY",
+    };
+  });
+
+/**
  * Internal (Super Admin / staff) view of the same publish gates the owner
  * sees, built from the identical predicates via buildPublishChecklist so
  * both views always agree. Read-only; certification actions live in

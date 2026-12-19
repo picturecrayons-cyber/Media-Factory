@@ -20,7 +20,7 @@ import {
   requestAssetDownload,
   requestAssetUpload,
 } from "@/lib/bridge/assets";
-import { getLoopPublication } from "@/lib/bridge/loop-publication";
+import { getLoopPublication, getTitleGateSummary } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
 import {
@@ -122,6 +122,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     enabled: Boolean(actor.internalRole),
   });
 
+  const gateSummaryQ = useQuery({
+    queryKey: ["title-gate-summary", id, actor.userId],
+    queryFn: () => getTitleGateSummary({ data: { titleId: id } }),
+    enabled: !buyerView,
+  });
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
@@ -143,7 +148,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   // Single source of truth: server gate booleans computed from the same
   // predicates as the Publish to Loop checklist, for every role.
-  const gates = reviewQ.data?.gates;
+  const gates = gateSummaryQ.data;
   const qcReady = Boolean(gates?.qcCurrent);
   const legalReady = Boolean(gates?.licenceAccepted);
   const rightsReady = Boolean(gates?.legalApproved && gates?.validGrant);
@@ -158,7 +163,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} />
+      <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
       {stage === "Business" ? (
         <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="business" />
       ) : stage === "Distribution" ? (

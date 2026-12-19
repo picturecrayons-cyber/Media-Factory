@@ -90,11 +90,24 @@ function safeDateLabel(value: string | null | undefined) {
 export const WORKFLOW_STAGES = ["Prepare", "Business", "Distribution", "Revenue"] as const;
 export type WorkflowStage = (typeof WORKFLOW_STAGES)[number];
 const stages = WORKFLOW_STAGES;
-export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChange }: {
+export type TitleGateSummary = {
+  qcCurrent: boolean;
+  legalApproved: boolean;
+  validGrant: boolean;
+  licenceAccepted: boolean;
+  licenceProposed: boolean;
+  published: boolean;
+  ottReady: boolean;
+  packagingComplete: boolean;
+  curationApproved: boolean;
+  deliveryReady: boolean;
+};
+export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChange, gates }: {
   title: BridgeTitle;
   actor: BridgeActor;
   stage?: WorkflowStage;
   onStageChange?: (stage: WorkflowStage) => void;
+  gates?: TitleGateSummary;
 }) {
   const [internalStage, setInternalStage] = useState<WorkflowStage>("Prepare");
   const stage = controlledStage ?? internalStage;
@@ -486,9 +499,9 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                 </>
               ) : !actor.internalRole ? (
                 <p className="text-sm text-muted">
-                  {workflow.data?.gates?.licenceProposed
+                  {gates?.licenceProposed
                     ? "A licence proposal is waiting for your acceptance below."
-                    : workflow.data?.gates?.licenceAccepted
+                    : gates?.licenceAccepted
                       ? "Your licence acceptance is recorded. Bridge legal review is the next step — waiting on Bridge."
                       : "No licence proposal yet — waiting on Bridge. Bridge will send the Loop licence proposal and notify you when it arrives; there is nothing for you to accept yet."}
                 </p>
@@ -690,16 +703,16 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               {!actor.internalRole ? (
                 <div className="space-y-2">
                   <p className="font-medium">
-                    {workflow.data?.gates?.published
+                    {gates?.published
                       ? "Published on Loop."
                       : "Not published on Loop yet."}
                   </p>
                   <p className="text-sm text-muted">
-                    {workflow.data?.gates?.published
+                    {gates?.published
                       ? "Your film is live in the Loop catalogue."
-                      : workflow.data?.gates?.licenceProposed
+                      : gates?.licenceProposed
                         ? "Next action is yours: accept the licence proposal under Business. Bridge then completes legal review and publication — you will be notified here."
-                        : workflow.data?.gates?.licenceAccepted
+                        : gates?.licenceAccepted
                           ? "Your acceptance is recorded. Bridge legal review, gate certification and final publication are next — waiting on Bridge. You will be notified here."
                           : "Waiting on Bridge to send the Loop licence proposal. There is nothing for you to accept yet — you will be notified here when it arrives."}
                   </p>
