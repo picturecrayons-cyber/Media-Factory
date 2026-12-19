@@ -4,6 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -43,6 +44,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <PrimaryNextStep title="Open your film" waitingOn="user"
         detail="Upload files, sign agreements and see what is next — in one place."
         actionLabel="Studio Titles" onAction={() => setSection("titles")} />
+      <FilmStatusCards />
       <NotificationsPanel actor={actor} />
       <SellingHero studio />
       <ManageList

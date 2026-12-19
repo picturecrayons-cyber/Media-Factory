@@ -30,3 +30,13 @@ test("title workspace: next step matches the primary, plain Agreement only", () 
   assert.ok(title.includes("First click: the dark button"));
   assert.ok(title.includes('!legalReady ? "Agreement"'));
 });
+
+test("film status lives on the dashboard landing, not in pages", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(card.includes("Your film status"));
+  assert.ok(card.includes("Your turn"));
+  assert.ok(!card.includes("RIGHTS_REVIEW") || card.includes("With Bridge for review"));
+  for (const route of ["../../routes/creator.tsx", "../../routes/studio.tsx"]) {
+    assert.ok(read(route).includes("<FilmStatusCards />"), route);
+  }
+});

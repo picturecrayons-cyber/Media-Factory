@@ -1,0 +1,153 @@
+import { useQuery } from "@tanstack/react-query";
+import { listTitles } from "@/lib/bridge/titles";
+import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
+import { hierarchy } from "@/components/bridge/ia-clarity";
+
+/**
+ * Film status on the dashboard landing itself (Abijith, 2026-12-19):
+ * status ariyam landing-il thanne, pages eduthu alla. One intelligent
+ * summary per film — where it stands, what is missing, where it is
+ * listed, and the single next step with who acts. Plain words only;
+ * internal gate names never reach the owner.
+ */
+
+function plainStatus(status: string): string {
+  switch (status) {
+    case "DRAFT":
+    case "UPLOADING":
+    case "PREPARING":
+      return "Preparing your film";
+    case "QC_REVIEW":
+    case "RIGHTS_REVIEW":
+      return "With Bridge for review";
+    case "LICENSING_READY":
+      return "Ready for licensing";
+    case "LIVE_FOR_BUYERS":
+      return "Live for buyers";
+    case "IN_NEGOTIATION":
+      return "In discussion";
+    case "LICENSED":
+      return "Licensed";
+    case "DELIVERED":
+      return "Delivered";
+    default:
+      return "With Bridge";
+  }
+}
+
+function nextStep(status: string, missing: string[]): { text: string; yours: boolean } {
+  if (status === "DRAFT") return { text: "Next: start uploading your film files.", yours: true };
+  if (status === "UPLOADING" || status === "PREPARING")
+    return {
+      text: missing.length
+        ? `Next: add ${missing.slice(0, 2).join(" and ")}.`
+        : "Next: finish uploading, then submit for review.",
+      yours: true,
+    };
+  if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
+    return { text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
+  return { text: "Nothing to do right now — Bridge is reviewing and will notify you.", yours: false };
+}
+
+export function FilmStatusCards() {
+  const titlesQ = useQuery({
+    queryKey: ["bridge-titles"],
+    queryFn: () => listTitles(),
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const channelQ = useQuery({
+    queryKey: ["own-channel-status"],
+    queryFn: () => listOwnChannelStatus(),
+    retry: 1,
+  });
+
+  if (titlesQ.isPending) {
+    return (
+      <section aria-label="Your film status" className="mb-5 rounded-3xl border border-line bg-surface p-5">
+        <p className={hierarchy.label}>Your film status</p>
+        <p className={`mt-1 ${hierarchy.caption}`}>Checking your films…</p>
+      </section>
+    );
+  }
+  const titles = (titlesQ.data?.titles ?? []).filter((t) => !t.archivedAt);
+  if (!titles.length) return null;
+
+  const channelById = new Map(
+    (channelQ.data?.available ? channelQ.data.titles : []).map((t) => [t.titleId, t]),
+  );
+
+  return (
+    <section aria-label="Your film status" className="mb-5">
+      <p className={hierarchy.label}>Your film status</p>
+      <h2 className="mt-0.5 font-display text-xl font-semibold">
+        {titles.length === 1 ? "Where your film stands" : `Where your ${titles.length} films stand`}
+      </h2>
+      <p className={hierarchy.caption}>No need to open pages — the full picture is here.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {titles.map((title) => {
+          const channel = channelById.get(title.id);
+          const missing = channel?.missing ?? [];
+          const step = nextStep(title.status, missing);
+          const listed = channel?.loopPublished
+            ? "Published on Crayons Loop"
+            : channel?.buyer.listed || channel?.investor.listed
+              ? "Being shown to the right audience"
+              : "Not listed yet — after review and agreement";
+          return (
+            <article key={title.id} className="flex flex-col rounded-3xl border border-line bg-surface p-5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h3 className="truncate font-display text-lg font-semibold">{title.name}</h3>
+                  <p className="text-xs text-muted">
+                    {title.language}
+                    {title.year ? ` · ${title.year}` : ""}
+                    {title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full border border-accent/50 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
+                  {plainStatus(title.status)}
+                </span>
+              </div>
+
+              {channel ? (
+                <div className="mt-3">
+                  <div className="flex items-center justify-between text-xs text-muted">
+                    <span>Submission complete</span>
+                    <span className="font-semibold text-fg">{channel.completenessPercent}%</span>
+                  </div>
+                  <div className="mt-1 h-2 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-label={`${title.name} submission completeness`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={channel.completenessPercent}>
+                    <div className="h-full rounded-full bg-accent" style={{ width: `${channel.completenessPercent}%` }} />
+                  </div>
+                  {missing.length ? (
+                    <p className="mt-1.5 text-xs text-muted">Missing: {missing.join(", ")}</p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <ul className="mt-3 space-y-1 text-sm">
+                <li className="text-muted">{listed}</li>
+                {channel && channel.enquiryCount > 0 ? (
+                  <li className="text-muted">
+                    {channel.enquiryCount} enquir{channel.enquiryCount === 1 ? "y" : "ies"} received
+                  </li>
+                ) : null}
+              </ul>
+
+              <p className="mt-3 flex-1 text-sm">
+                <span className={`mr-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${step.yours ? "border-accent/50 text-accent" : "border-line text-muted"}`}>
+                  {step.yours ? "Your turn" : "Bridge's turn"}
+                </span>
+                {step.text}
+              </p>
+
+              <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.secondary}`}>
+                Open film →
+              </a>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}

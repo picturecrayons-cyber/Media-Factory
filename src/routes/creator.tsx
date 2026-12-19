@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
@@ -44,6 +45,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <PrimaryNextStep title="Open your film" waitingOn="user"
         detail="Upload files and see what Bridge needs next — in one place."
         actionLabel="My Titles" onAction={() => setSection("titles")} />
+      <FilmStatusCards />
       <NotificationsPanel actor={actor} />
       <SellingHero story={storyAccessQ.data} />
       <MappedTitlesForMe heading="Mapped for you" />
