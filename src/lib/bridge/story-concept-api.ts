@@ -18,6 +18,19 @@ import {
   type CurationStatus,
   type StoryConceptSubmission,
 } from "./story-concept";
+import {
+  formatInrPaise,
+  storyConceptAccess,
+  storyConceptCreatorFeePaise,
+  storyConceptFeePendingConfirmation,
+  STORY_CONCEPT_PAYMENT_PURPOSE,
+} from "./story-concept-credits";
+import {
+  grantFromCapturedPayment,
+  razorpayFetch,
+  requireRazorpayKeys,
+} from "./payments";
+import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 
 type ConceptRow = {
   id: string;
@@ -117,6 +130,44 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     const slug = slugify(data.titleName, titleId);
     const sql = await getSql();
 
+    // Studio/internal: unchanged unpaid path. Independent creators must
+    // hold a paid submission credit; it is claimed atomically here and
+    // consumed only by this submission (released again if creation fails,
+    // so abandoning/failing the form never burns a paid credit).
+    const access = storyConceptAccess({
+      accountType: actor.accountType,
+      internalRole: actor.internalRole,
+      creditsAvailable: 0,
+    });
+    if (access.mode === "forbidden") throw new Error("Forbidden");
+    let claimedCredit: { id: string; payment_id: string } | null = null;
+    if (access.mode === "creator_pay" || access.mode === "creator_credit") {
+      const claimed = await sql<{ id: string; payment_id: string }>`
+        update bridge_story_concept_credits
+        set status = 'consumed', consumed_at = now(), updated_at = now()
+        where id = (
+          select id from bridge_story_concept_credits
+          where user_id = ${actor.userId} and status = 'available'
+          order by created_at asc
+          limit 1
+          for update skip locked
+        )
+        returning id, payment_id
+      `.catch((err) => migrationHint(err));
+      claimedCredit = claimed[0] ?? null;
+      if (!claimedCredit) {
+        throw new Error(
+          `A paid Story / Concept submission credit is required (${formatInrPaise(storyConceptCreatorFeePaise())} per submission). Pay on the Story / Concept page, then submit.`,
+        );
+      }
+    }
+    const submissionSource = claimedCredit
+      ? "creator_paid"
+      : actor.internalRole
+        ? "internal"
+        : "studio";
+
+    let conceptCreated = false;
     try {
       await sql`
         insert into bridge_titles (
@@ -145,7 +196,8 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
       const conceptRows = await sql<ConceptRow>`
         insert into bridge_story_concept_submissions (
           title_id, logline, synopsis, treatment_url, screenplay_url,
-          genre, estimated_budget_range, target_platforms, curation_status
+          genre, estimated_budget_range, target_platforms, curation_status,
+          credit_id, payment_id, submission_source
         ) values (
           ${titleId},
           ${data.logline},
@@ -155,27 +207,87 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
           ${data.genre},
           ${data.estimatedBudgetRange ?? null},
           ${data.targetPlatforms},
-          ${"PENDING"}
+          ${"PENDING"},
+          ${claimedCredit?.id ?? null},
+          ${claimedCredit?.payment_id ?? null},
+          ${submissionSource}
         )
         returning *
       `;
 
       const concept = conceptRows[0];
       if (!concept) throw new Error("Story concept create failed");
+      // From here the submission exists and the credit is spent, even if a
+      // later best-effort step (credit link, audit, notifications) fails.
+      // The catch below must not hand the credit back for a retry.
+      conceptCreated = true;
+
+      if (claimedCredit) {
+        await sql`
+          update bridge_story_concept_credits
+          set consumed_title_id = ${titleId}, consumed_concept_id = ${concept.id}, updated_at = now()
+          where id = ${claimedCredit.id}
+        `.catch(() => undefined);
+      }
 
       await writeAudit({
         actorUserId: actor.userId,
         action: "story_concept.create",
         entityType: "bridge_story_concept_submission",
         entityId: concept.id,
-        metadata: { titleId },
-      });
+        metadata: {
+          titleId,
+          submissionSource,
+          creditId: claimedCredit?.id ?? null,
+          paymentId: claimedCredit?.payment_id ?? null,
+        },
+      }).catch(() => undefined);
+
+      // Confirmation to the submitter + heads-up to Super Admin(s).
+      await sql`
+        insert into bridge_notifications (
+          event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+        ) values (
+          ${`story-concept-submitted:${concept.id}:submitter`}, ${actor.userId}, ${"story_concept"},
+          ${"Story / Concept submitted"},
+          ${`"${data.titleName}" was received and is pending Bridge review. Submission does not guarantee acceptance or production.`},
+          ${"/creator"}, ${"bridge_story_concept_submission"}, ${concept.id}
+        )
+        on conflict (event_key) do nothing
+      `.catch(() => undefined);
+      const superAdmins = await sql<{ user_id: string }>`
+        select user_id from bridge_profiles where internal_role = 'super_admin'
+      `.catch(() => [] as Array<{ user_id: string }>);
+      for (const admin of superAdmins) {
+        if (admin.user_id === actor.userId) continue;
+        await sql`
+          insert into bridge_notifications (
+            event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+          ) values (
+            ${`story-concept-submitted:${concept.id}:${admin.user_id}`}, ${admin.user_id}, ${"story_concept"},
+            ${"New Story / Concept submission"},
+            ${`"${data.titleName}" (${submissionSource === "creator_paid" ? "paid creator" : submissionSource}) is pending curation review.`},
+            ${"/admin/workstations"}, ${"bridge_story_concept_submission"}, ${concept.id}
+          )
+          on conflict (event_key) do nothing
+        `.catch(() => undefined);
+      }
 
       return {
         titleId,
         concept: mapConcept(concept),
       };
     } catch (err) {
+      if (claimedCredit && !conceptCreated) {
+        // Creation failed before any submission existed: hand the paid
+        // credit back. If the concept was created, the credit stays
+        // consumed so a retry cannot reuse the same payment.
+        await sql`
+          update bridge_story_concept_credits
+          set status = 'available', consumed_at = null, updated_at = now()
+          where id = ${claimedCredit.id} and consumed_concept_id is null
+        `.catch(() => undefined);
+      }
       migrationHint(err);
     }
   });
@@ -226,10 +338,26 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
 
     const sql = await getSql();
     try {
-      const rows = await sql<ConceptRow & { title_name: string; owner_user_id: string }>`
-        select c.*, t.name as title_name, t.owner_user_id
+      const rows = await sql<
+        ConceptRow & {
+          title_name: string;
+          owner_user_id: string;
+          submission_source: string | null;
+          payment_id: string | null;
+          payment_amount_paise: number | null;
+          payment_status: string | null;
+          provider_payment_id: string | null;
+          credit_status: string | null;
+        }
+      >`
+        select c.*, t.name as title_name, t.owner_user_id,
+          c.submission_source, c.payment_id,
+          p.amount_paise as payment_amount_paise, p.status as payment_status,
+          p.provider_payment_id, cr.status as credit_status
         from bridge_story_concept_submissions c
         join bridge_titles t on t.id = c.title_id
+        left join bridge_payments p on p.id = c.payment_id
+        left join bridge_story_concept_credits cr on cr.id = c.credit_id
         where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
         order by c.created_at asc
         limit 200
@@ -240,6 +368,12 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
           ...mapConcept(r),
           titleName: r.title_name,
           ownerUserId: r.owner_user_id,
+          submissionSource: r.submission_source,
+          paymentId: r.payment_id,
+          paymentAmountPaise: r.payment_amount_paise,
+          paymentStatus: r.payment_status,
+          providerPaymentId: r.provider_payment_id,
+          creditStatus: r.credit_status,
         })),
       };
     } catch (err) {
@@ -301,6 +435,278 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
       });
 
       return { concept: mapConcept(concept) };
+    } catch (err) {
+      migrationHint(err);
+    }
+  });
+
+/**
+ * Access + price + credit balance for the signed-in account. The fee is
+ * server-authoritative (single config point in story-concept-credits.ts);
+ * the client only displays what this returns.
+ */
+export const getStoryConceptAccess = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    let creditsAvailable = 0;
+    let creditsTableReady = true;
+    try {
+      const rows = await sql<{ count: number }>`
+        select count(*)::int as count from bridge_story_concept_credits
+        where user_id = ${actor.userId} and status = 'available'
+      `;
+      creditsAvailable = rows[0]?.count ?? 0;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/bridge_story_concept_credits|does not exist|undefined_table/i.test(msg)) {
+        throw err;
+      }
+      // Migration not applied yet: fail closed. Reporting enabled here
+      // would open Razorpay checkout for a credit that cannot be granted.
+      creditsTableReady = false;
+    }
+    const access = storyConceptAccess({
+      accountType: actor.accountType,
+      internalRole: actor.internalRole,
+      creditsAvailable,
+    });
+    const feePaise = storyConceptCreatorFeePaise();
+    return {
+      enabled: STORY_CONCEPT_ENABLED && creditsTableReady,
+      accountType: actor.accountType,
+      mode: access.mode,
+      canSubmit: access.canSubmit,
+      needsPayment: access.needsPayment,
+      creditsAvailable,
+      feePaise,
+      feeLabel: formatInrPaise(feePaise),
+      feePendingConfirmation: storyConceptFeePendingConfirmation(),
+      currency: "INR",
+    };
+  });
+
+/**
+ * Create a Razorpay order for one creator Story/Concept submission credit.
+ * Amount is fixed server-side; the client cannot tamper price or credit.
+ * Idempotent on (user, purpose, idempotencyKey) like license orders.
+ */
+export const createStoryConceptOrder = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ idempotencyKey: z.string().min(8).max(80) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    if (!STORY_CONCEPT_ENABLED) {
+      throw new Error("Story / Concept submissions are not enabled yet.");
+    }
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || actor.accountType !== "independent_creator") {
+      throw new Error("Paid Story / Concept submission is for creator accounts.");
+    }
+    assertPermission(actor, "title.create");
+    // Fail closed before checkout if the credits migration is not applied:
+    // a captured payment must never land without a grantable credit.
+    const probeSql = await getSql();
+    try {
+      await probeSql`select 1 from bridge_story_concept_credits limit 1`;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/bridge_story_concept_credits|does not exist|undefined_table/i.test(msg)) {
+        throw new Error("Story / Concept submissions are not enabled yet.");
+      }
+      throw err;
+    }
+    const amountPaise = storyConceptCreatorFeePaise();
+    const { keyId } = requireRazorpayKeys();
+    const sql = await getSql();
+
+    const existing = await sql<{
+      id: string;
+      provider_order_id: string | null;
+      amount_paise: number;
+      status: string;
+    }>`
+      select id, provider_order_id, amount_paise, status from bridge_payments
+      where user_id = ${actor.userId}
+        and purpose = ${STORY_CONCEPT_PAYMENT_PURPOSE}
+        and idempotency_key = ${data.idempotencyKey}
+      limit 1
+    `;
+    if (existing[0]?.provider_order_id) {
+      return {
+        orderId: existing[0].provider_order_id,
+        amountPaise: existing[0].amount_paise,
+        currency: "INR",
+        keyId,
+        paymentRecordId: existing[0].id,
+        alreadyCaptured: existing[0].status === "captured",
+      };
+    }
+
+    const rz = await razorpayFetch<{ id: string; amount: number; currency: string }>(
+      "/orders",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          amount: amountPaise,
+          currency: "INR",
+          receipt: data.idempotencyKey.slice(0, 40),
+          notes: { purpose: STORY_CONCEPT_PAYMENT_PURPOSE, userId: actor.userId },
+        }),
+      },
+    );
+
+    const id = randomBytes(16).toString("hex");
+    const inserted = await sql<{ id: string }>`
+      insert into bridge_payments (
+        id, user_id, title_id, purpose, provider_order_id, amount_paise, currency, status, idempotency_key
+      ) values (
+        ${id}, ${actor.userId}, ${null}, ${STORY_CONCEPT_PAYMENT_PURPOSE}, ${rz.id},
+        ${amountPaise}, ${"INR"}, ${"created"}, ${data.idempotencyKey}
+      )
+      on conflict (user_id, purpose, idempotency_key) do nothing
+      returning id
+    `;
+    if (!inserted[0]) {
+      const winner = await sql<{
+        id: string;
+        provider_order_id: string | null;
+        amount_paise: number;
+        status: string;
+      }>`
+        select id, provider_order_id, amount_paise, status from bridge_payments
+        where user_id = ${actor.userId}
+          and purpose = ${STORY_CONCEPT_PAYMENT_PURPOSE}
+          and idempotency_key = ${data.idempotencyKey}
+        limit 1
+      `;
+      if (!winner[0]?.provider_order_id) {
+        throw new Error("Story submission order is unavailable");
+      }
+      return {
+        orderId: winner[0].provider_order_id,
+        amountPaise: winner[0].amount_paise,
+        currency: "INR",
+        keyId,
+        paymentRecordId: winner[0].id,
+        alreadyCaptured: winner[0].status === "captured",
+      };
+    }
+
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "story_concept.order_created",
+      entityType: "bridge_payment",
+      entityId: id,
+      metadata: { amountPaise },
+    });
+
+    return {
+      orderId: rz.id,
+      amountPaise,
+      currency: "INR",
+      keyId,
+      paymentRecordId: id,
+      alreadyCaptured: false,
+    };
+  });
+
+/**
+ * Verify checkout payment server-side and grant the credit. The Razorpay
+ * webhook (payment.captured) reaches the same idempotent grant, so a
+ * closed tab after paying still receives the credit.
+ */
+export const verifyStoryConceptPayment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      orderId: z.string().min(4),
+      paymentId: z.string().min(4),
+      signature: z.string().min(8),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const { keySecret } = requireRazorpayKeys();
+    const ok = verifyRazorpaySignature({
+      secret: keySecret,
+      body: paymentVerifyBody(data.orderId, data.paymentId),
+      signature: data.signature,
+    });
+    if (!ok) throw new Error("Invalid payment signature");
+    return grantFromCapturedPayment({
+      orderId: data.orderId,
+      paymentId: data.paymentId,
+      actorUserId: actor.userId,
+    });
+  });
+
+/**
+ * Super Admin / curation staff: payment + credit + submission linkage for
+ * support and refund decisions. Recording only — no auto-refund.
+ */
+export const listStoryConceptPayments = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    requireCurationStaff(actor);
+    const sql = await getSql();
+    try {
+      const rows = await sql<{
+        payment_id: string;
+        user_id: string;
+        display_name: string | null;
+        email: string | null;
+        amount_paise: number;
+        currency: string;
+        payment_status: string;
+        provider_order_id: string | null;
+        provider_payment_id: string | null;
+        credit_id: string | null;
+        credit_status: string | null;
+        consumed_title_id: string | null;
+        consumed_concept_id: string | null;
+        title_name: string | null;
+        created_at: string | Date;
+      }>`
+        select p.id as payment_id, p.user_id, bp.display_name, bp.email,
+          p.amount_paise, p.currency, p.status as payment_status,
+          p.provider_order_id, p.provider_payment_id,
+          cr.id as credit_id, cr.status as credit_status,
+          cr.consumed_title_id, cr.consumed_concept_id,
+          t.name as title_name, p.created_at
+        from bridge_payments p
+        left join bridge_profiles bp on bp.user_id = p.user_id
+        left join bridge_story_concept_credits cr on cr.payment_id = p.id
+        left join bridge_titles t on t.id = cr.consumed_title_id
+        where p.purpose = ${STORY_CONCEPT_PAYMENT_PURPOSE}
+        order by p.created_at desc
+        limit 100
+      `;
+      return {
+        payments: rows.map((r) => ({
+          paymentId: r.payment_id,
+          userId: r.user_id,
+          displayName: r.display_name,
+          email: r.email,
+          amountPaise: r.amount_paise,
+          amountLabel: formatInrPaise(r.amount_paise),
+          currency: r.currency,
+          paymentStatus: r.payment_status,
+          providerOrderId: r.provider_order_id,
+          providerPaymentId: r.provider_payment_id,
+          creditId: r.credit_id,
+          creditStatus: r.credit_status,
+          consumedTitleId: r.consumed_title_id,
+          consumedConceptId: r.consumed_concept_id,
+          titleName: r.title_name,
+          createdAt: asIso(r.created_at) ?? "",
+        })),
+      };
     } catch (err) {
       migrationHint(err);
     }

@@ -10,17 +10,18 @@ import { assertPermission, canReadTitle } from "./rbac";
 import { loadTitle, recordTransition } from "./titles";
 import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
+import { STORY_CONCEPT_PAYMENT_PURPOSE } from "./story-concept-credits";
 import { assertNotDevUser } from "./guards";
 
 
-function requireRazorpayKeys() {
+export function requireRazorpayKeys() {
   const keyId = bridgeEnv.razorpayKeyId();
   const keySecret = bridgeEnv.razorpayKeySecret();
   if (!keyId || !keySecret) throw new Error("Razorpay is not configured");
   return { keyId, keySecret };
 }
 
-async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function razorpayFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { keyId, keySecret } = requireRazorpayKeys();
   const auth = Buffer.from(`${keyId}:${keySecret}`).toString("base64");
   const res = await fetch(`https://api.razorpay.com/v1${path}`, {
@@ -162,6 +163,48 @@ export async function grantFromCapturedPayment(opts: {
   }
   if (opts.actorUserId && opts.actorUserId !== payment.user_id) {
     throw new Error("Payment does not belong to this account");
+  }
+
+  // Paid Story / Concept submission (creator accounts): one captured
+  // payment grants exactly one submission credit. The credit table's
+  // unique payment_id makes this idempotent across checkout-verify
+  // retries and webhook replays — no double credit.
+  if (payment.purpose === STORY_CONCEPT_PAYMENT_PURPOSE) {
+    if (payment.provider !== "razorpay") {
+      throw new Error("Payment is not a Razorpay story submission order");
+    }
+    await sql`
+      update bridge_payments
+      set status = 'captured', provider_payment_id = ${opts.paymentId}, verified_at = now()
+      where id = ${payment.id} and status <> 'captured'
+    `;
+    const credit = await sql<{ id: string }>`
+      insert into bridge_story_concept_credits (user_id, payment_id, amount_paise, currency)
+      values (${payment.user_id}, ${payment.id}, ${payment.amount_paise}, ${payment.currency})
+      on conflict (payment_id) do nothing
+      returning id
+    `;
+    if (credit[0]) {
+      await writeAudit({
+        actorUserId: opts.actorUserId ?? payment.user_id,
+        action: "story_concept.credit_granted",
+        entityType: "bridge_story_concept_credit",
+        entityId: credit[0].id,
+        metadata: { paymentId: payment.id, amountPaise: payment.amount_paise },
+      });
+      await sql`
+        insert into bridge_notifications (
+          event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+        ) values (
+          ${`story-concept-credit:${payment.id}`}, ${payment.user_id}, ${"story_concept"},
+          ${"Story / Concept submission credit added"},
+          ${"Your payment was confirmed. One Story / Concept submission credit is available on your account."},
+          ${"/submit-concept"}, ${"bridge_story_concept_credit"}, ${credit[0].id}
+        )
+        on conflict (event_key) do nothing
+      `;
+    }
+    return { paymentId: payment.id, entitled: true, storyConceptCredit: true };
   }
 
   if (!payment.title_id) {
