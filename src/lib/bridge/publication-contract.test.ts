@@ -320,3 +320,51 @@ test("sealed-pointer source-key rows publish (Jananam shape) and duplicates do n
   const result = await h.authorize({ context, data });
   assert.equal((result as { status: string }).status, "AUTHORIZED");
 });
+
+test("publish fills Loop catalogue trailer, backdrop and ₹99 rent", async () => {
+  const mb = 1024 * 1024;
+  const assets = [
+    {
+      asset_version_id: "asset-master-version", kind: "master", s3_key: "titles/t1/master.mp4",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 100,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+    {
+      asset_version_id: "asset-poster-version", kind: "poster", s3_key: "titles/t1/poster.jpg",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 20,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+    {
+      // Trailer upload stored as a screener asset (Jananam shape).
+      asset_version_id: "asset-trailer-version", kind: "screener",
+      s3_key: "uploads/1793-TRAILER_FILM.mp4",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 170 * mb,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+    {
+      // Private buyer screener must never become the public trailer.
+      asset_version_id: "asset-screener-version", kind: "screener",
+      s3_key: "uploads/private-screener.mp4",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 170 * mb,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+  ];
+  const h = harness([grant], true, false, undefined, true, undefined, assets);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+  const loopTitle = h.writes.find((write) => write.query.includes("insert into loop_titles"));
+  assert.ok(loopTitle);
+  assert.match(loopTitle.query, /trailer_path/);
+  assert.match(loopTitle.query, /tvod_rental_price/);
+  assert.ok(loopTitle.values.includes("uploads/1793-TRAILER_FILM.mp4"));
+  assert.ok(!loopTitle.values.includes("uploads/private-screener.mp4"));
+  assert.ok(loopTitle.values.includes(99));
+});

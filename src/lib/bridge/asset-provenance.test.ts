@@ -4,6 +4,7 @@ import {
   assetMatchesTitlePointer,
   assetObjectKey,
   hasDitProvenance,
+  isPublicTrailerAsset,
   isPublishableAsset,
   isReferencedArchivedAsset,
   isSealedUploadAsset,
@@ -75,4 +76,17 @@ test("sealed title pointer matches source-key row and verifies the sealed object
   assert.equal(isPublishableAsset({ ...asset, storage_business_state: "ABANDONED" }), false);
   assert.equal(isReferencedArchivedAsset({ ...asset, storage_business_state: "ABANDONED", archived_at: "2026-12-19T00:00:00.000Z" }, pointer), true);
   assert.equal(isReferencedArchivedAsset({ ...asset, legal_hold: true, archived_at: "2026-12-19T00:00:00.000Z" }, pointer), false);
+});
+
+test("public trailer: trailer kind or trailer-named trailer-sized screener only", () => {
+  const mb = 1024 * 1024;
+  // Jananam shape: trailer upload stored as screener, key names the trailer.
+  assert.equal(isPublicTrailerAsset({ kind: "screener", s3_key: "uploads/1793-TRAILER_JANANAM_1947.mp4", byte_size: 170 * mb }), true);
+  assert.equal(isPublicTrailerAsset({ kind: "trailer", s3_key: "uploads/trailer.mp4", byte_size: 170 * mb }), true);
+  // Private buyer screener and film-sized files never qualify.
+  assert.equal(isPublicTrailerAsset({ kind: "screener", s3_key: "uploads/screener.mp4", byte_size: 170 * mb }), false);
+  assert.equal(isPublicTrailerAsset({ kind: "screener", s3_key: "uploads/TRAILER.mp4", byte_size: 600 * mb }), false);
+  assert.equal(isPublicTrailerAsset({ kind: "master", s3_key: "uploads/TRAILER.mp4", byte_size: 170 * mb }), false);
+  assert.equal(isPublicTrailerAsset({ kind: "trailer", s3_key: "uploads/trailer.mp4", byte_size: 0 }), false);
+  assert.equal(isPublicTrailerAsset(undefined), false);
 });

@@ -25,6 +25,7 @@
  */
 export type ProvenanceAsset = {
   id?: string | null;
+  kind?: string | null;
   asset_version_id?: string | null;
   s3_key?: string | null;
   verified_object_key?: string | null;
@@ -153,4 +154,28 @@ export function isPublishableAsset(asset: ProvenanceAsset | undefined | null): b
 
 export function needsLiveOciVerification(asset: ProvenanceAsset | undefined | null): boolean {
   return isPublishableAsset(asset) && !hasDitProvenance(asset);
+}
+
+/** Public trailers are capped so a full-film screener can never pose as one. */
+export const MAX_PUBLIC_TRAILER_BYTES = 512 * 1024 * 1024;
+
+/**
+ * Is this asset the title's public trailer? Trailer uploads are stored as
+ * `screener` assets in Bridge (the upload slot is "Trailer"), so a screener
+ * counts only when its object key names it a trailer and it is trailer-sized.
+ * A private buyer screener (no trailer in the key, or film-sized) never
+ * qualifies, and neither does the master.
+ */
+export function isPublicTrailerAsset(
+  asset: ProvenanceAsset | undefined | null,
+): boolean {
+  if (!asset || !assetObjectKey(asset)) return false;
+  const kind = String(asset.kind ?? "").toLowerCase();
+  const byteSize = Number(asset.byte_size);
+  if (!Number.isFinite(byteSize) || byteSize <= 0 || byteSize > MAX_PUBLIC_TRAILER_BYTES) {
+    return false;
+  }
+  if (kind === "trailer") return true;
+  if (kind !== "screener") return false;
+  return /trailer/i.test(asset.s3_key || "") || /trailer/i.test(asset.verified_object_key || "");
 }
