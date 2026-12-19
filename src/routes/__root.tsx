@@ -15,11 +15,7 @@ export const Route = createRootRoute({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-      { name: "application-name", content: APP_NAME },
-      { name: "apple-mobile-web-app-capable", content: "yes" },
-      { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
-      { name: "apple-mobile-web-app-title", content: APP_NAME },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: APP_NAME },
       { name: "theme-color", content: "#0b1220" },
       {
@@ -41,11 +37,11 @@ export const Route = createRootRoute({
       { property: "og:url", content: "https://bridge.crayonspictures.in/" },
       {
         property: "og:image",
-        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219c",
+        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219d",
       },
       {
         property: "og:image:secure_url",
-        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219c",
+        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219d",
       },
       { property: "og:image:type", content: "image/jpeg" },
       { property: "og:image:width", content: "1200" },
@@ -67,7 +63,7 @@ export const Route = createRootRoute({
       },
       {
         name: "twitter:image",
-        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219c",
+        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219d",
       },
       {
         name: "twitter:image:alt",
@@ -77,8 +73,6 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
-      { rel: "apple-touch-icon", href: "/logo/crayons-bridge-logo-3d.png" },
-      { rel: "manifest", href: "/site.webmanifest" },
       { rel: "stylesheet", href: appCss },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       {
