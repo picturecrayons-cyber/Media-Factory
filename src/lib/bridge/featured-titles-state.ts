@@ -39,11 +39,17 @@ export const getFeaturedTitleStates = createServerFn({ method: "GET" }).handler(
             select 1 from bridge_legal_cases l
             where l.title_id = t.id and l.status = 'APPROVED'
           ) as legal_approved,
-          exists(
-            select 1 from bridge_qc_cases q
-            where q.title_id = t.id and q.status = 'PASSED'
-          ) as qc_passed
+          coalesce((
+            select q.status = 'PASSED'
+              and q.reviewer_findings->0->>'masterKey' = bt.master_key
+              and q.reviewer_findings->0->>'posterKey' = bt.poster_key
+            from bridge_qc_cases q
+            where q.title_id = t.id
+            order by q.created_at desc
+            limit 1
+          ), false) as qc_passed
         from unnest(${ids}::text[]) as t(id)
+        left join bridge_titles bt on bt.id = t.id
       `;
       const states = { ...fallback };
       for (const row of rows) {

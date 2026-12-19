@@ -73,12 +73,12 @@ function LicensingCtas({ title, tabbable = true }: { title: FeaturedTitle; tabba
   return (
     <div className="flex flex-wrap gap-3">
       <Link to="/contact" search={{ title: title.title }} tabIndex={tabbable ? undefined : -1}>
-        <Button className="h-11 rounded-full px-6 text-sm font-semibold">
+        <Button tabIndex={tabbable ? undefined : -1} className="h-11 rounded-full px-6 text-sm font-semibold">
           Licensing enquiry
         </Button>
       </Link>
       <Link to="/signup" search={{ role: "buyer" }} tabIndex={tabbable ? undefined : -1}>
-        <Button variant="outline" className="h-11 rounded-full px-6 text-sm font-semibold">
+        <Button tabIndex={tabbable ? undefined : -1} variant="outline" className="h-11 rounded-full px-6 text-sm font-semibold">
           Request Buyer Access
         </Button>
       </Link>
