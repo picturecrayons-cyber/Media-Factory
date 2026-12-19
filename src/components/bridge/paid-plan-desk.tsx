@@ -4,6 +4,12 @@ import { getMyPaidPlan, listPaidPlanUsers, markPaidPlan } from "@/lib/bridge/pai
 
 const inr = (paise: number) => "₹" + Math.round(paise / 100).toLocaleString("en-IN");
 
+/** Parse a rupee input, tolerating commas/spaces/₹ (e.g. "₹50,000" -> 50000). NaN if empty/invalid. */
+const parseRupees = (v: string) => {
+  const cleaned = v.replace(/[₹,\s]/g, "");
+  return cleaned === "" ? NaN : Number(cleaned);
+};
+
 /** Super Admin: mark a user who paid offline (amount + GST + date). */
 export function PaidPlanDesk() {
   const qc = useQueryClient();
@@ -14,9 +20,17 @@ export function PaidPlanDesk() {
   const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState("");
   const [msg, setMsg] = useState("");
+  const amountRupees = parseRupees(amount);
+  const gstRupees = gst.trim() === "" ? 0 : parseRupees(gst);
+  const amountValid = Number.isFinite(amountRupees) && amountRupees > 0;
+  const gstValid = Number.isFinite(gstRupees) && gstRupees >= 0;
   const mutation = useMutation({
-    mutationFn: () => markPaidPlan({ data: { email, planName: "Bridge paid plan",
-      amountRupees: Number(amount) || 0, gstRupees: Number(gst) || 0, paidOn, note } }),
+    mutationFn: () => {
+      if (!amountValid) throw new Error("Enter a valid amount greater than ₹0 (e.g. 50000 or 50,000).");
+      if (!gstValid) throw new Error("Enter a valid GST amount (e.g. 9000 or 9,000), or leave it blank for ₹0.");
+      return markPaidPlan({ data: { email, planName: "Bridge paid plan",
+        amountRupees, gstRupees, paidOn, note } });
+    },
     onSuccess: (r) => { setMsg(`✓ ${r.displayName} marked paid. Notification sent to the user.`);
       qc.invalidateQueries({ queryKey: ["paid-plan-users"] }); },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Failed. Retry."),
@@ -33,11 +47,16 @@ export function PaidPlanDesk() {
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="text-xs font-semibold">User email<input className={input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" /></label>
         <label className="text-xs font-semibold">Paid date<input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
-        <label className="text-xs font-semibold">Amount ₹<input inputMode="numeric" className={input} value={amount} onChange={(e) => { setAmount(e.target.value); setGst(String(Math.round((Number(e.target.value) || 0) * 0.18))); }} /></label>
+        <label className="text-xs font-semibold">Amount ₹<input inputMode="numeric" className={input} value={amount} onChange={(e) => { setAmount(e.target.value); setGst(String(Math.round((parseRupees(e.target.value) || 0) * 0.18))); }} /></label>
         <label className="text-xs font-semibold">GST ₹ (18%)<input inputMode="numeric" className={input} value={gst} onChange={(e) => setGst(e.target.value)} /></label>
         <label className="text-xs font-semibold sm:col-span-2">Note<input className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Bridge dashboard paid" /></label>
       </div>
-      <button type="button" disabled={!email || mutation.isPending} onClick={() => mutation.mutate()}
+      {!amountValid ? (
+        <p role="alert" className="mt-3 text-sm">Enter a valid amount greater than ₹0 (e.g. 50000 or 50,000).</p>
+      ) : !gstValid ? (
+        <p role="alert" className="mt-3 text-sm">Enter a valid GST amount (e.g. 9000 or 9,000), or leave it blank for ₹0.</p>
+      ) : null}
+      <button type="button" disabled={!email || !amountValid || !gstValid || mutation.isPending} onClick={() => mutation.mutate()}
         className="mt-4 inline-flex min-h-11 items-center rounded-full bg-accent px-5 text-sm font-semibold text-accent-fg disabled:opacity-60">
         {mutation.isPending ? "Marking…" : "Mark paid ✓"}
       </button>
