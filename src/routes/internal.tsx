@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
 
@@ -27,12 +29,13 @@ function Internal() {
       {(actor) => (
         <BridgeShell actor={actor} title="Distribution & Operations Desk">
           {actor.internalRole === "legal_reviewer" ? (
-            <LegalHome />
+            <LegalHome actor={actor} />
           ) : (
             <>
-              <p className="mb-6 text-xs text-muted">
+              <p className="mb-4 text-xs text-muted">
                 {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
               </p>
+              <NotificationsPanel actor={actor} />
               <InternalBody
                 canInvite={hasPermission(actor, "users.invite_internal")}
                 canPublish={hasPermission(actor, "loop.publish")}
@@ -46,7 +49,7 @@ function Internal() {
   );
 }
 
-function LegalHome() {
+function LegalHome({ actor }: { actor: BridgeActor }) {
   const cards = [
     { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
     { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
@@ -56,6 +59,8 @@ function LegalHome() {
     { title: "Account", description: "Manage your account.", to: "/account" },
   ];
   return (
+    <>
+    <NotificationsPanel actor={actor} />
     <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {cards.map((card) => (
         <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
@@ -63,6 +68,7 @@ function LegalHome() {
         </Link>
       ))}
     </section>
+    </>
   );
 }
 
