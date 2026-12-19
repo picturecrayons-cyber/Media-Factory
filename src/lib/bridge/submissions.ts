@@ -7,6 +7,7 @@ import { assertPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { notifySuperAdminOfSubmission } from "./channel-listings";
 
 const submissionSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -133,6 +134,10 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
         buyerChannels: data.buyerChannels,
       },
     });
+
+    // Super Admin is notified of every submission (in-app queue derives
+    // from the audit row above; email is best-effort).
+    await notifySuperAdminOfSubmission(sql, id, data.name).catch(() => undefined);
 
     return { titleId: id, status: "DRAFT" as const };
   });
