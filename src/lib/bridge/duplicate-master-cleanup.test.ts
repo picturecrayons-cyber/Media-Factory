@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  planDuplicateMasters,
+  type DuplicateMasterAsset,
+} from "./duplicate-master-cleanup.ts";
+
+const SIZE = 39675600000; // Jananam master, seen 3x at identical size
+
+function master(over: Partial<DuplicateMasterAsset>): DuplicateMasterAsset {
+  return {
+    id: "a",
+    titleId: "t1",
+    titleName: "Jananam 1947 Pranayam Thudarunnu",
+    kind: "master",
+    key: "k/a",
+    contentType: "video/mp4",
+    byteSize: SIZE,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    referencedAsMaster: false,
+    otherReferences: 0,
+    legalHold: false,
+    commercialHold: false,
+    storagePolicy: "AUTO_SAFE",
+    archivedAt: null,
+    headByteSize: SIZE,
+    headEtag: "etag-same",
+    ...over,
+  };
+}
+
+test("three identical masters: referenced one kept, two exact duplicates", () => {
+  const groups = planDuplicateMasters([
+    master({ id: "a", key: "k/a", createdAt: "2026-12-03T00:00:00.000Z" }),
+    master({ id: "b", key: "k/b", referencedAsMaster: true, createdAt: "2026-12-02T00:00:00.000Z" }),
+    master({ id: "c", key: "k/c", createdAt: "2026-12-01T00:00:00.000Z" }),
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].keep.id, "b");
+  assert.deepEqual(groups[0].duplicates.map((d) => d.asset.id), ["c", "a"]);
+  assert.ok(groups[0].duplicates.every((d) => d.exact));
+  assert.equal(groups[0].reclaimableBytes, SIZE * 2);
+});
+
+test("same size but different checksum is never eligible", () => {
+  const groups = planDuplicateMasters([
+    master({ id: "a", referencedAsMaster: true }),
+    master({ id: "b", key: "k/b", headEtag: "etag-different-cut" }),
+  ]);
+  assert.equal(groups[0].duplicates[0].exact, false);
+  assert.match(groups[0].duplicates[0].blockers.join(" "), /checksum\/ETag differs/);
+  assert.equal(groups[0].reclaimableBytes, 0);
+});
+
+test("holds, references, protected policy and unverified objects block", () => {
+  const groups = planDuplicateMasters([
+    master({ id: "keep", referencedAsMaster: true }),
+    master({ id: "held", key: "k/held", legalHold: true }),
+    master({ id: "ref", key: "k/ref", otherReferences: 1 }),
+    master({ id: "policy", key: "k/policy", storagePolicy: "NO_DELETE" }),
+    master({ id: "unverified", key: "k/unv", headByteSize: null, headEtag: null }),
+  ]);
+  assert.ok(groups[0].duplicates.every((d) => !d.exact && d.blockers.length > 0));
+  assert.equal(groups[0].reclaimableBytes, 0);
+});
+
+test("single master, other kinds and archived rows form no group", () => {
+  assert.deepEqual(planDuplicateMasters([master({ id: "only" })]), []);
+  assert.deepEqual(
+    planDuplicateMasters([
+      master({ id: "m" }),
+      master({ id: "s", kind: "screener", key: "k/s" }),
+      master({ id: "arch", key: "k/arch", archivedAt: "2026-12-19T00:00:00.000Z" }),
+    ]),
+    [],
+  );
+});
