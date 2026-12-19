@@ -238,7 +238,7 @@ function Onboarding() {
     try {
       let inviteToken: string | undefined;
       try { inviteToken = localStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
-      await completeOnboarding({
+      const onboarded = await completeOnboarding({
         data: {
           displayName: displayName.trim(),
           accountType,
@@ -247,7 +247,7 @@ function Onboarding() {
         },
       });
       try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
-      void navigate({ to: accountType === "buyer" ? "/buyer" : "/creator", replace: true });
+      void navigate({ to: (onboarded.home || (accountType === "buyer" ? "/buyer" : "/creator")) as never, replace: true });
     } catch (err) {
       setError(publicOnboardingError(err));
     } finally {
@@ -271,7 +271,7 @@ function Onboarding() {
       let inviteToken: string | undefined;
       try { inviteToken = localStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
 
-      await completeOnboarding({
+      const onboarded = await completeOnboarding({
         data: {
           displayName: displayName.trim(),
           accountType,
@@ -280,8 +280,12 @@ function Onboarding() {
         },
       });
 
-      if (accountType === "buyer") {
-        void navigate({ to: "/buyer", replace: true });
+      // Invited role wins server-side: buyer/investor invitees go straight
+      // to their workspace, never the creator title-submission path.
+      const effectiveType = onboarded.profile?.accountType ?? accountType;
+      if (inviteToken || effectiveType === "buyer" || effectiveType === "investor") {
+        try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+        void navigate({ to: (onboarded.home || "/buyer") as never, replace: true });
         return;
       }
 

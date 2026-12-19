@@ -524,7 +524,9 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
           exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
             and g.window_start is not null and g.window_start <= now()
             and g.window_end is not null and g.window_end > now()) as rights_valid,
-          exists(select 1 from bridge_legal_cases lc where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+          coalesce((select lc.status = 'APPROVED' from bridge_legal_cases lc
+            where lc.title_id = b.id
+            order by lc.reviewed_at desc nulls last, lc.created_at desc limit 1), false) as legal_approved,
           coalesce((select q.status = 'PASSED'
               and q.reviewer_findings->0->>'masterKey' = b.master_key
               and q.reviewer_findings->0->>'posterKey' = b.poster_key
