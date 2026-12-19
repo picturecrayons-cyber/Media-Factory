@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { isObviousTestTitle } from "./test-title";
 
 type TitleRow = {
   id: string;
@@ -37,6 +38,7 @@ type TitleRow = {
   credits: Array<{ role: string; name: string }>;
   created_at: string | Date;
   updated_at: string | Date;
+  archived_at?: string | Date | null;
 };
 
 function asIso(v: string | Date | null | undefined): string {
@@ -68,6 +70,7 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     credits: r.credits,
     createdAt: asIso(r.created_at),
     updatedAt: asIso(r.updated_at),
+    archivedAt: r.archived_at ? asIso(r.archived_at) : null,
   };
 }
 
@@ -84,11 +87,23 @@ async function hasTitleMergeColumn(sql: Sql): Promise<boolean> {
   return Boolean(rows[0]?.exists);
 }
 
+export async function hasTitleArchiveColumn(sql: Sql): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists (select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'bridge_titles' and column_name = 'archived_at') as exists`;
+  return Boolean(rows[0]?.exists);
+}
+
 async function listCatalog(sql: Sql): Promise<TitleRow[]> {
+  const archive = await hasTitleArchiveColumn(sql);
   if (!(await hasTitleMergeColumn(sql))) {
-    return sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
+    return archive
+      ? sql<TitleRow>`select * from bridge_titles where archived_at is null order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles order by updated_at desc limit 200`;
   }
-  return sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
+  return archive
+    ? sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null and archived_at is null order by updated_at desc limit 200`
+    : sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
 async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
@@ -343,7 +358,15 @@ export const listTitles = createServerFn({ method: "GET" })
       rows = await listCatalog(sql);
     } else if (actor.accountType === "buyer") {
       assertPermission(actor, "title.read_catalog");
-      if (await hasTitleMergeColumn(sql)) {
+      const archiveCol = await hasTitleArchiveColumn(sql);
+      if (archiveCol) {
+        rows = await sql<TitleRow>`
+          select t.* from bridge_titles t
+          where t.archived_at is null
+            and t.status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+            and public.bridge_title_buyer_visibility(t.id)
+          order by t.updated_at desc limit 200`;
+      } else if (await hasTitleMergeColumn(sql)) {
         rows = await sql<TitleRow>`
           select t.* from bridge_titles t
           where t.merged_into_title_id is null
@@ -363,9 +386,23 @@ export const listTitles = createServerFn({ method: "GET" })
       assertPermission(actor, "title.read_own");
       rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
     }
+    // One batched poster lookup for the whole library (was one assets
+    // request per card, leaving every card stuck on "Loading poster…").
+    const posterByTitle = new Map<string, string>();
+    try {
+      const titleIds = rows.map((row) => row.id);
+      if (titleIds.length > 0) {
+        const posters = await sql<{ id: string; title_id: string }>`
+          select distinct on (title_id) id, title_id from bridge_assets
+          where title_id = any(${titleIds}::text[])
+            and kind in ('poster_vertical','poster') and coalesce(byte_size,0) > 0
+          order by title_id, case kind when 'poster_vertical' then 0 else 1 end, created_at desc`;
+        for (const p of posters) posterByTitle.set(p.title_id, p.id);
+      }
+    } catch (error) { console.error("[bridge] poster batch lookup failed", error); }
     return { titles: rows.flatMap((row) => {
       try {
-        return [mapTitle(row)];
+        return [{ ...mapTitle(row), posterAssetId: posterByTitle.get(row.id) ?? null }];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -676,4 +713,59 @@ export const listAuditLogs = createServerFn({ method: "GET" })
         createdAt: asIso(r.created_at),
       })),
     };
+  });
+
+async function requireSuperAdmin(userId: string) {
+  const actor = await requireVerifiedActor(userId);
+  if (!actor.emailVerified || actor.internalRole !== "super_admin") throw new Error("Super Admin only");
+  return actor;
+}
+
+/** Archive obvious test/internal titles only. Reversible, never deletes.
+ * Server re-checks every name so real catalogue titles cannot be archived
+ * through this path even if the client list is tampered with. */
+export const archiveTestTitles = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleIds: z.array(z.string().min(8)).min(1).max(100), confirm: z.literal(true) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) throw new Error("Archive migration not applied yet (20261219120000_bridge_title_archive)");
+    const archived: string[] = [];
+    const skipped: string[] = [];
+    for (const id of data.titleIds) {
+      const title = await loadTitle(id);
+      if (!title || title.archivedAt || !isObviousTestTitle(title.name)) { skipped.push(title?.name ?? id); continue; }
+      await sql`update bridge_titles set archived_at = now(), archived_by = ${actor.userId}, updated_at = now() where id = ${id} and archived_at is null`;
+      await writeAudit({ actorUserId: actor.userId, action: "title.archived_test_cleanup", entityType: "bridge_title", entityId: id, metadata: { name: title.name, status: title.status } });
+      archived.push(title.name);
+    }
+    return { archived, skipped };
+  });
+
+export const listArchivedTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) return { titles: [] as BridgeTitle[], migrationApplied: false };
+    const rows = await sql<TitleRow>`select * from bridge_titles where archived_at is not null order by archived_at desc limit 200`;
+    return { titles: rows.map(mapTitle), migrationApplied: true };
+  });
+
+export const unarchiveTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) throw new Error("Archive migration not applied yet");
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Not found");
+    await sql`update bridge_titles set archived_at = null, archived_by = null, updated_at = now() where id = ${data.titleId}`;
+    await writeAudit({ actorUserId: actor.userId, action: "title.unarchived", entityType: "bridge_title", entityId: data.titleId, metadata: { name: title.name } });
+    return { ok: true, name: title.name };
   });

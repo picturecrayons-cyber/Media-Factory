@@ -27,7 +27,7 @@ function prettySize(bytes: number | null) {
 }
 
 
-export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
+export function AssetPosterSlot({ assets, titleName }: { assets: PreviewAsset[]; titleName?: string }) {
   const poster = assets.find((asset) =>
     asset.verified && ["poster_vertical", "poster"].includes(asset.kind) && isImage(asset)
   );
@@ -39,13 +39,14 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
     setUrl(null);
     setFailed(false);
     if (!poster) return () => { active = false; };
+    const timer = setTimeout(() => { if (active) setFailed(true); }, 8000);
     void requestAssetDownload({ data: { assetId: poster.id } })
       .then((signed) => {
         if (active && signed?.url) setUrl(previewUrlFor(signed.url, poster.kind, poster.contentType));
         else if (active) setFailed(true);
       })
       .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(timer); };
   }, [poster?.id]);
 
   return (
@@ -58,8 +59,11 @@ export function AssetPosterSlot({ assets }: { assets: PreviewAsset[] }) {
           onError={() => setFailed(true)}
         />
       ) : (
-        <div className="grid h-full place-items-center px-4 text-center text-xs text-muted">
-          {poster && !failed ? "Loading poster preview…" : poster ? "Poster preview unavailable" : "Add vertical poster"}
+        <div className="grid h-full place-items-center bg-gradient-to-b from-elevated to-surface px-4 text-center">
+          <div>
+            <p className="font-display text-2xl font-semibold text-accent" aria-hidden="true">{(titleName ?? "?").trim().slice(0, 1).toUpperCase() || "?"}</p>
+            <p className="mt-1 line-clamp-3 text-xs font-medium text-muted">{titleName ?? (poster ? "Poster unavailable" : "No poster yet")}</p>
+          </div>
         </div>
       )}
     </div>
