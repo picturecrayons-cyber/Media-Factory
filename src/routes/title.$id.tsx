@@ -640,6 +640,9 @@ function FilesPanel({
   const [declared, setDeclared] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageKind, setMessageKind] = useState<"status" | "success" | "error">("status");
+  // Separate error state: a queued/next upload announcing status must not
+  // remove the error modal before the user taps OK.
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<"default" | "granted" | "denied" | "unsupported">(() =>
     typeof window === "undefined" || !("Notification" in window) ? "unsupported" : Notification.permission,
   );
@@ -684,10 +687,26 @@ function FilesPanel({
   }, [assets, titleId, uploadingKinds]);
 
   function announce(text: string, kind: "status" | "success" | "error" = "status", desktop = false) {
-    setMessage(text);
-    setMessageKind(kind);
+    if (kind === "error") {
+      setErrorMessage(text);
+    } else {
+      setMessage(text);
+      setMessageKind(kind);
+    }
     if (desktop) notifyUpload(text);
   }
+
+  // Error modal: OK / Escape dismisses and the upload inputs are already reset
+  // (FileTypeCard clears its input on change), so the next file can be chosen
+  // immediately — the app is ready for the next upload as soon as OK is tapped.
+  useEffect(() => {
+    if (!errorMessage) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setErrorMessage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [errorMessage]);
 
   async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, phase: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1001,9 +1020,9 @@ function FilesPanel({
       const cancelled = cancelRequestedRef.current.has(kind);
       let detail = raw;
       if (raw.includes("STORAGE_UNAVAILABLE")) {
-        detail = "Storage service is currently unavailable. Check the isolated Preview configuration, then select the file again to retry.";
+        detail = "Storage is temporarily unavailable. Nothing was marked Ready. Please select the file again in a few minutes.";
       } else if (error instanceof TypeError) {
-        detail = "The browser could not reach OCI storage. Check the OCI bucket CORS rule for this Preview origin, PUT method and Content-Type header, then select the file again to retry.";
+        detail = "Connection to storage was interrupted. Nothing was marked Ready. Check your internet, then select the file again to retry.";
       } else if (raw.includes("Stored-object verification timed out")) {
         // A browser timeout cannot cancel server-side verification. Avoid claiming
         // the asset is unverified or encouraging a blind retry while that request runs.
@@ -1026,7 +1045,7 @@ function FilesPanel({
     if (queuedAt >= 0) {
       uploadQueueRef.current.splice(queuedAt, 1);
       setQueuedKinds((prev) => prev.filter((k) => k !== kind));
-      announce(`${kindLabel(kind)} removed from the upload queue.`, "error", true);
+      announce(`${kindLabel(kind)} removed from the upload queue.`, "status", true);
       return;
     }
     cancelRequestedRef.current.add(kind);
@@ -1039,7 +1058,7 @@ function FilesPanel({
       void abortAssetMultipart({ data: { assetId: session.assetId, partBaseUrl: session.partBaseUrl } }).catch(() => undefined);
     }
     setProgressFor(kind, null);
-    announce(`${kindLabel(kind)} upload cancelled. Completed parts from this attempt were discarded.`, "error", true);
+    announce(`${kindLabel(kind)} upload cancelled. You can choose a file again when ready.`, "status", true);
     setUploadingKinds((prev) => prev.filter((k) => k !== kind));
   }
 
@@ -1122,12 +1141,40 @@ function FilesPanel({
       ) : null}
       {message ? (
         <p
-          className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "error" ? "border-red-300 bg-red-50 text-red-700" : messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
-          role={messageKind === "error" ? "alert" : "status"}
-          aria-live={messageKind === "error" ? "assertive" : "polite"}
+          className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
+          role="status"
+          aria-live="polite"
         >
           {message}
         </p>
+      ) : null}
+      {errorMessage ? (
+        <div
+          className="fixed inset-0 z-[200] grid place-items-center bg-black/50 p-4"
+          role="presentation"
+          onClick={() => setErrorMessage(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Upload problem"
+            className="w-full max-w-sm rounded-2xl border border-line bg-surface p-5 text-center shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-2xl" aria-hidden="true">⚠️</p>
+            <h3 className="mt-2 font-display text-base font-semibold">Upload problem</h3>
+            <p className="mt-2 text-sm text-muted">{errorMessage}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setErrorMessage(null)}
+              className="mt-4 w-full rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-white"
+            >
+              OK
+            </button>
+            <p className="mt-2 text-xs text-muted">Tap OK — then choose the next file. Bridge is ready.</p>
+          </div>
+        </div>
       ) : null}
 
       <label className="mt-4 flex items-start gap-3 rounded-2xl border border-line bg-elevated p-4 text-sm">
