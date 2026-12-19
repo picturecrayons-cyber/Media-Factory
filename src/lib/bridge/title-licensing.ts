@@ -78,10 +78,10 @@ export async function saveLoopLicense(
     throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
   const [pending] = await tx<{ exists: boolean }>`select exists(
     select 1 from bridge_title_licenses
-    where title_id=${data.titleId} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED')
+    where title_id=${data.titleId} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED','APPROVED','AUTHORIZED','SUSPENDED')
   ) as exists`;
   if (pending?.exists)
-    throw new Error("A Loop rights-grant proposal is already pending for this title");
+    throw new Error("A Loop licence proposal/licence is already open for this title — nothing new was sent");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -101,12 +101,14 @@ export async function saveLoopLicense(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
     effective_at,expires_at,agreement_version,created_by,
     requested_rights_model,requested_term_type,requested_third_party_distribution_policy,
-    rights_owner_share_percent,distributor_share_percent
+    rights_owner_share_percent,distributor_share_percent,
+    approved_rights_model,approved_term_type,approved_third_party_distribution_policy
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
     'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
     ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId},
-    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',80,20
+    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',80,20,
+    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED'
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
@@ -143,8 +145,13 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
       result = await sql.transaction((tx) => saveLoopLicense(tx, actor, data));
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
-      if (/bridge_title_licenses|check constraint|violates/i.test(message))
-        throw new Error("The licence proposal could not be created because its agreement schedule was incomplete. Nothing was sent to the owner — please retry, and tell Don if it happens again.");
+      if (/bridge_title_licenses|check constraint|violates/i.test(message)) {
+        // Keep the real constraint name visible (server log + message) so a
+        // production schedule mismatch is diagnosable instead of generic.
+        console.error("submitLoopLicense schedule failure:", message);
+        const constraint = message.match(/constraint "([^"]+)"/)?.[1];
+        throw new Error(`The licence proposal could not be created because its agreement schedule was incomplete${constraint ? ` (${constraint})` : ""}. Nothing was sent to the owner — apply the Licence schedule database update, then retry.`);
+      }
       throw error;
     }
     // The in-app bridge_notifications entry is written inside the
