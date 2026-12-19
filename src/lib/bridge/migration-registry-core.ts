@@ -392,23 +392,6 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       policies: [],
     },
   },
-  {
-    id: "20261219190000_bridge_asset_duplicate_archive",
-    label: "Duplicate master archive",
-    feature: "Archive exact duplicate masters reversibly (same size + checksum), kept master untouched",
-    statements: [
-      "alter table public.bridge_assets add column if not exists archived_at timestamptz, add column if not exists archived_by text, add column if not exists archive_reason text, add column if not exists duplicate_of_asset_id text",
-      "create index if not exists bridge_assets_archived_idx on public.bridge_assets (archived_at) where archived_at is not null",
-      "comment on column public.bridge_assets.archived_at is 'Set when an exact duplicate master is archived (reversible). Storage object retained until a separate purge decision.'",
-      "comment on column public.bridge_assets.duplicate_of_asset_id is 'Kept master asset this archived duplicate was verified identical to (same byte size + storage checksum/ETag).'"
-    ],
-    verify: {
-      tables: ["bridge_assets"],
-      columns: [["bridge_assets", "archived_at"], ["bridge_assets", "duplicate_of_asset_id"]],
-      indexes: ["bridge_assets_archived_idx"],
-      policies: [],
-    },
-  },
 ];
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
