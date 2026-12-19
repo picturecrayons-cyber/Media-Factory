@@ -268,9 +268,19 @@ function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTi
               </div>
             </div>
             {blocked ? (
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
-              </ul>
+              <>
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
+                  {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                </ul>
+                <p className="mt-2 text-xs text-muted">
+                  To clear a rights-grant block:{" "}
+                  <a className="font-semibold text-accent hover:underline" href={"/title/" + title.id}>
+                    open this film's Business desk
+                  </a>{" "}
+                  → create the draft rights grant → owner accepts in their dashboard → legal reviewer approves
+                  (grant becomes VALID) → come back and Re-check gates.
+                </p>
+              </>
             ) : null}
             {result?.eligible && result.request && result.confirming && !published ? (
               <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
