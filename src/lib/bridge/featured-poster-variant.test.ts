@@ -37,3 +37,14 @@ test("variant parsing defaults to vertical", () => {
   assert.equal(parseFeaturedPosterVariant(null), "vertical");
   assert.equal(parseFeaturedPosterVariant("bogus"), "vertical");
 });
+
+test("newest replacement wins over older larger derivative", () => {
+  const ranked = rankFeaturedPosterAssets(
+    [
+      { kind: "poster_vertical", byte_size: 200_000, created_at: "2026-01-01" },
+      { kind: "poster_vertical", byte_size: 120_000, created_at: "2026-12-01" },
+    ],
+    "vertical",
+  );
+  assert.equal(ranked[0].byte_size, 120_000);
+});

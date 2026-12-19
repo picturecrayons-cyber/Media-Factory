@@ -48,13 +48,14 @@ export const Route = createFileRoute("/api/public/featured-poster")({
 
           const sql = await getSql();
           const rows = await sql<{
+            id: string;
             s3_key: string;
             kind: string;
             content_type: string | null;
             byte_size: number | string;
             created_at: string | Date | null;
           }>`
-            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.kind, a.content_type, a.byte_size, a.created_at
+            select a.id, coalesce(a.verified_object_key, a.s3_key) as s3_key, a.kind, a.content_type, a.byte_size, a.created_at
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
@@ -91,7 +92,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             return new Response(null, { status: 404 });
           }
 
-          const etag = `"${variant}-${asset.kind}-${asset.byte_size}"`;
+          const etag = `"${variant}-${asset.id}-${asset.byte_size}"`;
           if (request.headers.get("if-none-match") === etag) {
             return new Response(null, {
               status: 304,

@@ -62,8 +62,11 @@ export function rankFeaturedPosterAssets<T extends FeaturedPosterAsset>(
       const aRight = aBytes > 0 && aBytes <= RIGHT_SIZED_POSTER_BYTES;
       const bRight = bBytes > 0 && bBytes <= RIGHT_SIZED_POSTER_BYTES;
       if (aRight !== bRight) return aRight ? -1 : 1;
-      // Right-sized: largest first (most pixels for retina slots).
-      // Originals only: smallest first (least bandwidth, still sharp).
+      // Newest upload wins within the tier: a replacement poster must not
+      // be shadowed by an older, larger derivative of the same kind.
+      const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const bTime = b.created_at ? new Date(b.created_at).getTime() : 0;
+      if (aTime !== bTime) return bTime - aTime;
       if (aRight) return bBytes - aBytes;
       return aBytes - bBytes;
     });
