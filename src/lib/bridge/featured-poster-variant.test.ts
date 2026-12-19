@@ -1,0 +1,50 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  parseFeaturedPosterVariant,
+  rankFeaturedPosterAssets,
+} from "./featured-poster-variant.ts";
+
+const assets = [
+  { kind: "poster", byte_size: 18_607_442 },
+  { kind: "poster_vertical", byte_size: 136_000 },
+  { kind: "poster_horizontal", byte_size: 140_000 },
+  { kind: "thumbnail", byte_size: 122_000 },
+  { kind: "master", byte_size: 39_675_600_000 },
+];
+
+test("vertical slots get poster_vertical, never the 18 MB original or master", () => {
+  const ranked = rankFeaturedPosterAssets(assets, "vertical");
+  assert.equal(ranked[0].kind, "poster_vertical");
+  assert.ok(ranked.every((a) => a.kind !== "master"));
+});
+
+test("horizontal slots get poster_horizontal for hero/modal/backdrop", () => {
+  assert.equal(rankFeaturedPosterAssets(assets, "horizontal")[0].kind, "poster_horizontal");
+});
+
+test("falls back to the original poster when no derivative exists", () => {
+  const ranked = rankFeaturedPosterAssets(
+    [{ kind: "poster", byte_size: 18_607_442 }],
+    "horizontal",
+  );
+  assert.equal(ranked[0].kind, "poster");
+});
+
+test("variant parsing defaults to vertical", () => {
+  assert.equal(parseFeaturedPosterVariant("horizontal"), "horizontal");
+  assert.equal(parseFeaturedPosterVariant("HORIZONTAL"), "horizontal");
+  assert.equal(parseFeaturedPosterVariant(null), "vertical");
+  assert.equal(parseFeaturedPosterVariant("bogus"), "vertical");
+});
+
+test("newest replacement wins over older larger derivative", () => {
+  const ranked = rankFeaturedPosterAssets(
+    [
+      { kind: "poster_vertical", byte_size: 200_000, created_at: "2026-01-01" },
+      { kind: "poster_vertical", byte_size: 120_000, created_at: "2026-12-01" },
+    ],
+    "vertical",
+  );
+  assert.equal(ranked[0].byte_size, 120_000);
+});
