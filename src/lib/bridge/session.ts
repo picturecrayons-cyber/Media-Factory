@@ -131,9 +131,31 @@ export async function resolveBridgeUserId(authUserId: string): Promise<string> {
   return byEmail[0]?.bridge_user_id ?? authUserId;
 }
 
+// Actor resolution runs on every server function (auth-id mapping + profile
+// + optional studio membership = up to 4 sequential SQL round-trips). Dedupe
+// concurrent loads and cache briefly per warm instance; role/profile changes
+// take effect within the TTL.
+const ACTOR_CACHE_TTL_MS = 15_000;
+const actorCache = new Map<string, { actor: BridgeActor | null; expiresAt: number }>();
+const actorInFlight = new Map<string, Promise<BridgeActor | null>>();
+
 export async function loadActor(authUserId: string): Promise<BridgeActor | null> {
-  const bridgeUserId = await resolveBridgeUserId(authUserId);
-  return loadActorByBridgeUserId(bridgeUserId);
+  const cached = actorCache.get(authUserId);
+  if (cached && cached.expiresAt > Date.now()) return cached.actor;
+  const inFlight = actorInFlight.get(authUserId);
+  if (inFlight) return inFlight;
+  const promise = (async () => {
+    const bridgeUserId = await resolveBridgeUserId(authUserId);
+    return loadActorByBridgeUserId(bridgeUserId);
+  })()
+    .then((actor) => {
+      if (actorCache.size > 500) actorCache.clear();
+      actorCache.set(authUserId, { actor, expiresAt: Date.now() + ACTOR_CACHE_TTL_MS });
+      return actor;
+    })
+    .finally(() => actorInFlight.delete(authUserId));
+  actorInFlight.set(authUserId, promise);
+  return promise;
 }
 
 export async function requireActor(userId: string): Promise<BridgeActor> {
