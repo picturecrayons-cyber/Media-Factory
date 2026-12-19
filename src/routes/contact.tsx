@@ -7,7 +7,18 @@ import { getOwnFormPrefill } from "@/lib/bridge/form-prefill-api";
 import { applyFormPrefill, hasPrefillValues, type FormPrefill } from "@/lib/bridge/form-prefill";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
+const SERVICE_PREFILL = {
+  "cloud-storage": { enquiryType: "MEDIA_STORAGE", message: "Cloud storage quote request: please scope a storage plan for our masters/assets (library size, retention, transfer needs to confirm)." },
+  "dit-agent": { enquiryType: "MEDIA_SERVICES", message: "DIT Agent quote request: on-set camera-card ingest with checksum-verified backup and DIT sign-off (shoot dates, cameras/cards per day to confirm)." },
+  "post-production": { enquiryType: "MEDIA_SERVICES", message: "Post-production workflow quote request: edit, DI/colour, sound, subtitles, QC and delivery pipeline (runtime, stages needed, delivery destinations to confirm)." },
+} as const;
+
 export const Route = createFileRoute("/contact")({
+  validateSearch: (search: Record<string, unknown>): { service?: keyof typeof SERVICE_PREFILL } => ({
+    service: typeof search.service === "string" && search.service in SERVICE_PREFILL
+      ? (search.service as keyof typeof SERVICE_PREFILL)
+      : undefined,
+  }),
   head: () => ({ meta: [
     { title: "Contact Crayons Bridge | Business Enquiries" },
     { name: "description", content: "Send a film submission, buyer access, licensing, media services or storage enquiry to Crayons Bridge." },
@@ -18,7 +29,7 @@ export const Route = createFileRoute("/contact")({
 const ENQUIRY_TYPES = [
   ["FILM_SUBMISSION", "Film submission"], ["BUYER_ACCESS", "Buyer access"],
   ["FILM_LICENSING", "Film licensing"], ["MEDIA_SERVICES", "Media services"],
-  ["MEDIA_STORAGE", "Media storage"], ["DISTRIBUTION_PARTNERSHIP", "Distribution partnership"],
+  ["MEDIA_STORAGE", "Cloud / media storage"], ["DISTRIBUTION_PARTNERSHIP", "Distribution partnership"],
   ["OTHER", "Other business enquiry"],
 ] as const;
 const ACCOUNT_TYPES = [
@@ -33,9 +44,14 @@ type ContactForm = {
 };
 
 function Contact() {
+  const { service } = Route.useSearch();
+  const servicePrefill = service ? SERVICE_PREFILL[service] : undefined;
   const [form, setForm] = useState<ContactForm>({
-    category: "PRODUCER", enquiryType: "FILM_SUBMISSION", contactName: "",
-    email: "", companyName: "", phone: "", country: "India", message: "", website: "",
+    category: "PRODUCER",
+    enquiryType: servicePrefill?.enquiryType ?? "FILM_SUBMISSION",
+    contactName: "",
+    email: "", companyName: "", phone: "", country: "India",
+    message: servicePrefill?.message ?? "", website: "",
   });
   const [busy, setBusy] = useState(false);
   const [prefilled, setPrefilled] = useState(false);

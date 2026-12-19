@@ -33,6 +33,14 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
               <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Quote</span>
             </span>
             <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>
+            {p.stages ? (
+              <ol aria-label={`${p.name} stages`} className="mt-3 flex flex-wrap gap-1.5">
+                {p.stages.map((stage, i) => (
+                  <li key={stage} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${i === 0 ? "bg-accent text-accent-fg" : "border border-line text-muted"}`}>{stage}</li>
+                ))}
+              </ol>
+            ) : null}
+            {p.stages ? <p className="mt-2 text-xs text-muted">{sent[p.code] ? "Requested — Super Admin will scope your quote. Stage tracking starts once you accept it." : "Stage tracking starts once you accept the scoped quote."}</p> : null}
             <button
               type="button"
               disabled={sent[p.code] || mutation.isPending}

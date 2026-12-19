@@ -12,6 +12,13 @@ test("audiences see only their products", () => {
   assert.ok(revenueProductsFor("buyer").some((p) => p.code === "buyer_access_plus"));
   assert.ok(revenueProductsFor("investor").some((p) => p.code === "investor_access"));
   assert.ok(revenueProductsFor("studio").some((p) => p.code === "dit_ingest"));
+  for (const audience of ["creator", "studio"] as const) {
+    const codes = revenueProductsFor(audience).map((p) => p.code);
+    assert.ok(codes.includes("storage_plan"), `${audience} sees cloud storage`);
+    assert.ok(codes.includes("dit_ingest"), `${audience} sees DIT Agent`);
+    assert.ok(codes.includes("post_production"), `${audience} sees post-production`);
+  }
+  assert.deepEqual(revenueProductByCode("post_production")?.stages?.slice(-2), ["QC", "Delivery"]);
 });
 
 test("codes unique and lookup works", () => {
