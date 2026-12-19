@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listBridgeAgreementDrafts,
@@ -73,6 +73,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
 
   if (!isSuperAdmin && !isOwner) return null;
   const latest = drafts.data?.drafts?.[0];
+  useEffect(() => { setTypedName(""); setSignConfirm(false); setChangeNote(""); }, [latest?.id]);
 
   return (
     <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="agreement-desk">
@@ -85,6 +86,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
         </p>
       </div>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
+      {drafts.isError ? <p role="alert" className="text-sm text-red-600">Agreement load failed. Refresh cheyyuka.</p> : null}
 
       {isSuperAdmin ? (
         <div className="space-y-3">

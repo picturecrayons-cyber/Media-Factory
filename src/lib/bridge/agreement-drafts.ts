@@ -135,6 +135,8 @@ export async function sendAgreementDraft(tx: Sql, actor: Actor, input: z.infer<t
   const unresolved = unresolvedConfirmations(draft.terms);
   if (unresolved.length || hasPlaceholders(draft.agreement_text))
     throw new Error(`Resolve [CONFIRM] items before sending: ${unresolved.join("; ") || "placeholders remain in text"}`);
+  if (!draft.terms.windowStart || !draft.terms.windowEnd || draft.terms.windowEnd <= draft.terms.windowStart)
+    throw new Error("Agreement window end must be after start before sending");
   if (draft.terms.rightsOwnerSharePct !== 80 || draft.terms.distributorSharePct !== 20)
     throw new Error("The approved Loop template split is 80:20; confirm the split before sending");
   await tx`update bridge_agreement_drafts set status='SENT',sent_at=now(),updated_at=now() where id=${draft.id}`;
