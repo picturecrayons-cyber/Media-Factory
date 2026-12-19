@@ -101,11 +101,27 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
     setLoadingId(null);
   }
 
-  const mediaAssets = assets.filter((asset) => asset.verified && (isImage(asset) || isVideo(asset)));
+  const mediaAssets = assets.filter((asset) => asset.verified && (isImage(asset) || isVideo(asset) || ["censor_certificate", "subtitle"].includes(asset.kind)));
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let active = true;
+    const images = mediaAssets.filter((asset) => isImage(asset));
+    void Promise.all(images.map(async (asset) => {
+      try {
+        const signed = await requestAssetDownload({ data: { assetId: asset.id } });
+        return signed?.url ? [asset.id, previewUrlFor(signed.url, asset.kind, asset.contentType)] as const : null;
+      } catch { return null; }
+    })).then((entries) => {
+      if (active) setThumbs(Object.fromEntries(entries.filter(Boolean) as Array<readonly [string, string]>));
+    });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaAssets.map((a) => a.id).join(",")]);
+  const backdrop = mediaAssets.find((a) => a.kind === "thumbnail" || a.kind === "poster_horizontal");
 
   if (!mediaAssets.length) {
     return (
-      <section className="mt-6 rounded-2xl border border-line bg-surface p-5" aria-labelledby="asset-preview-heading">
+      <section className="mt-4 rounded-2xl border border-line bg-surface p-4" aria-labelledby="asset-preview-heading">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Preview Gallery</p>
         <h3 id="asset-preview-heading" className="mt-1 text-lg font-semibold">Videos and images</h3>
         <p className="mt-2 text-sm text-muted">Verified video and image assets will appear here when available.</p>
@@ -115,16 +131,16 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
 
   return (
     <>
-      <section className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6" aria-labelledby="asset-preview-heading">
+      <section className="mt-4 rounded-2xl border border-line bg-surface p-4" aria-labelledby="asset-preview-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Media</p>
-            <h3 id="asset-preview-heading" className="mt-1 text-xl font-semibold">Preview Gallery</h3>
+            <h3 id="asset-preview-heading" className="mt-0.5 text-lg font-semibold">Media</h3>
             <p className="mt-1 text-sm text-muted">Secure previews · Verified assets only</p>
           </div>
           <span className="text-xs text-muted">{mediaAssets.length} item{mediaAssets.length === 1 ? "" : "s"}</span>
         </div>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
           {mediaAssets.map((asset) => (
             <article key={asset.id} className="overflow-hidden rounded-xl border border-line bg-elevated/30">
               <button
@@ -134,14 +150,22 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                 className="group block w-full text-left disabled:cursor-wait"
                 aria-label={`Preview ${asset.kind.replaceAll("_", " ")}`}
               >
-                <div className={`grid place-items-center bg-black/5 ${isVideo(asset) ? "aspect-video" : "aspect-[4/3]"}`}>
-                  <span className="rounded-full border border-line bg-surface px-4 py-2 text-sm font-semibold group-hover:border-accent">
-                    {loadingId === asset.id ? "Loading preview…" : isVideo(asset) ? "▶ Play video" : "View image"}
-                  </span>
+                <div className="relative aspect-[4/3] overflow-hidden bg-black/5">
+                  {isImage(asset) && thumbs[asset.id] ? (
+                    <img src={thumbs[asset.id]} alt="" loading="lazy" className="h-full w-full object-cover" />
+                  ) : isVideo(asset) && backdrop && thumbs[backdrop.id] ? (
+                    <img src={thumbs[backdrop.id]} alt="" loading="lazy" className="h-full w-full object-cover opacity-80" />
+                  ) : (
+                    <div className="grid h-full place-items-center text-2xl text-muted" aria-hidden="true">{isVideo(asset) ? "▶" : isImage(asset) ? "▦" : "▤"}</div>
+                  )}
+                  {isVideo(asset) ? (
+                    <span className="absolute inset-0 grid place-items-center"><span className="grid h-10 w-10 place-items-center rounded-full bg-black/60 text-sm text-white">{loadingId === asset.id ? "…" : "▶"}</span></span>
+                  ) : null}
+                  <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">✓ Verified</span>
                 </div>
-                <div className="p-4">
-                  <p className="text-sm font-semibold capitalize">{asset.kind.replaceAll("_", " ")}</p>
-                  <p className="mt-1 text-xs text-muted">{prettySize(asset.byteSize)} · Storage verified</p>
+                <div className="px-2.5 py-2">
+                  <p className="truncate text-xs font-semibold capitalize">{asset.kind.replaceAll("_", " ")}</p>
+                  <p className="text-[11px] text-muted">{prettySize(asset.byteSize)}</p>
                 </div>
               </button>
             </article>
@@ -198,7 +222,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                   onError={() => setFailedId(selected.id)}
                 />
               ) : previewUrl ? (
-                <p className="text-sm text-white">Preview is not supported for this file type.</p>
+                <p className="text-sm text-white">Document stored and verified. Use Download in the package list to open it.</p>
               ) : null}
             </div>
           </div>
