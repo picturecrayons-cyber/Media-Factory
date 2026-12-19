@@ -9,6 +9,7 @@ export type BridgeNotificationItem = {
   // Internal queue items are not markable and carry an explicit flag.
   markable?: boolean;
   actionNeeded?: boolean;
+  ctaLabel?: string;
 };
 
 // Notifications whose title means the recipient must do something (accept a

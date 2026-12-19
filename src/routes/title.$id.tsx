@@ -52,6 +52,12 @@ import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
+  // Direct CTA deep-link: notification/command opens the exact stage.
+  validateSearch: (search: Record<string, unknown>): { stage?: WorkflowStage } => ({
+    stage: (["Prepare", "Business", "Distribution", "Revenue"] as const).includes(search.stage as WorkflowStage)
+      ? (search.stage as WorkflowStage)
+      : undefined,
+  }),
   component: TitlePage,
 });
 
@@ -167,7 +173,8 @@ function TitlePage() {
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
-  const [stage, setStage] = useState<WorkflowStage>("Prepare");
+  const search = Route.useSearch();
+  const [stage, setStage] = useState<WorkflowStage>(search.stage ?? "Prepare");
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
   // Each stage is its own page: switching opens at the top.
   useEffect(() => {
