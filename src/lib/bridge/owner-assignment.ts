@@ -8,6 +8,7 @@ import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { resolveBridgeCanonicalOrigin } from "./origin";
 import type { Actor } from "./rbac";
+import { APPROVED_LOOP_TVOD_TITLE_IDS } from "./workflow-policy";
 
 /**
  * Cinema-owner assignment workflow.
@@ -99,15 +100,49 @@ export async function claimPendingOwnerAssignments(
           and later.created_at > latest.created_at
       )
   `;
+  if (!pending.length) return 0;
+  // Reject staff profiles (except founder dual-capability) claiming invites.
+  const claimant = await sql<{ internal_role: string | null }>`
+    select internal_role from bridge_profiles where user_id = ${bridgeUserId} limit 1
+  `;
+  const role = claimant[0]?.internal_role ?? null;
+  if (role && !(role === "super_admin" && accountType === "independent_creator")) return 0;
   let organizationId: string | null = null;
   if (accountType === "studio") {
-    const profiles = await sql<{ organization_id: string | null }>`
-      select organization_id from bridge_profiles where user_id = ${bridgeUserId} limit 1
-    `;
-    organizationId = profiles[0]?.organization_id ?? null;
+    try {
+      const profiles = await sql<{ organization_id: string | null }>`
+        select organization_id from bridge_profiles where user_id = ${bridgeUserId} limit 1
+      `;
+      organizationId = profiles[0]?.organization_id ?? null;
+    } catch {
+      organizationId = null; // optional Studio organization schema absent
+    }
   }
   let claimed = 0;
   for (const row of pending) {
+    // Serialize against concurrent assignment: lock the title row, then
+    // re-verify this invite is still the latest with no later assignment.
+    await sql`select id from bridge_titles where id = ${row.entity_id} for update`;
+    const stillActive = await sql<{ entity_id: string }>`
+      select latest.entity_id
+      from (
+        select distinct on (entity_id) entity_id, created_at,
+               lower(metadata::jsonb->>'email') as invite_email
+        from bridge_audit_logs
+        where action = 'owner.assignment_pending'
+          and entity_type = 'bridge_title' and entity_id = ${row.entity_id}
+        order by entity_id, created_at desc
+      ) latest
+      where latest.invite_email = ${normalized}
+        and not exists (
+          select 1 from bridge_audit_logs later
+          where later.entity_type = 'bridge_title'
+            and later.entity_id = latest.entity_id
+            and later.action in ('owner.assigned', 'owner.assignment_claimed')
+            and later.created_at > latest.created_at
+        )
+    `;
+    if (!stillActive[0]) continue;
     const licence = await openLicenceOwner(sql, row.entity_id);
     if (licence && licence.owner_user_id !== bridgeUserId) continue;
     const updated = await sql<{ id: string }>`
@@ -143,6 +178,13 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     assertSuperAdmin(actor);
     const sql = await getSql();
+    const mergeColumn = await sql<{ exists: boolean }>`
+      select exists (
+        select 1 from information_schema.columns
+        where table_name = 'bridge_titles' and column_name = 'merged_into_title_id'
+      ) as exists
+    `;
+    const hasMergeColumn = Boolean(mergeColumn[0]?.exists);
     const rows = await sql<{
       title_id: string;
       title_name: string;
@@ -184,7 +226,7 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
                order by a.created_at desc limit 1) as pending_name
       from bridge_titles t
       left join bridge_profiles p on p.user_id = t.owner_user_id
-      where t.merged_into_title_id is null
+      where (${hasMergeColumn} = false or t.merged_into_title_id is null)
       order by t.updated_at desc
       limit 200
     `;
@@ -226,6 +268,11 @@ export const assignTitleOwner = createServerFn({ method: "POST" })
     `;
     const title = titles[0];
     if (!title) throw new Error("Title not found");
+    if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(data.titleId)) {
+      throw new Error(
+        "Cinema owner assignment is currently limited to the three production films with a Loop licence path",
+      );
+    }
 
     const profiles = await sql<{
       user_id: string;
@@ -233,7 +280,8 @@ export const assignTitleOwner = createServerFn({ method: "POST" })
       internal_role: string | null;
       organization_id: string | null;
     }>`
-      select user_id, account_type, internal_role, organization_id
+      select user_id, account_type, internal_role,
+             (to_jsonb(bridge_profiles)->>'organization_id') as organization_id
       from bridge_profiles where lower(email) = ${email} limit 1
     `;
     const profile = profiles[0];
