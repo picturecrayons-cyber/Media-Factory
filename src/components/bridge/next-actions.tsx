@@ -57,9 +57,9 @@ export function NextActionsPanel({
     organisationQueueCount: orgQ.data?.enabled
       ? orgQ.data.queue.reduce(
           (n: number, entry: { documents?: { status: string }[] }) =>
-            n + (entry.documents ?? []).filter((d) => d.status === "PENDING").length,
+            n + (entry.documents ?? []).filter((d) => d.status === "PENDING_REVIEW").length,
           0,
-        ) + orgQ.data.orphanDocuments.filter((e: { document: { status: string } }) => e.document.status === "PENDING").length
+        ) + orgQ.data.orphanDocuments.filter((e: { document: { status: string } }) => e.document.status === "PENDING_REVIEW").length
       : 0,
     organisationEnabled: Boolean(orgQ.data?.enabled),
     storyMigrationApplied: migrationQ.data ? migrationQ.data.applied : null,
