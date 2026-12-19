@@ -29,6 +29,9 @@ const STATIC_VERTICAL_POSTERS = new Map([
   ["jananam-1947-pranayam-thudarunnu", "/posters/jananam.jpg"],
   ["pranayam-1947", "/posters/pranayam-1947.jpg"],
 ]);
+// Orientation strict: no static vertical derivative in a horizontal slot.
+// Pranayam horizontal serves its real horizontal artwork until a
+// right-sized horizontal upload exists.
 const POSTER_CACHE_CONTROL =
   "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -88,14 +91,15 @@ export const Route = createFileRoute("/api/public/featured-poster")({
 
           const ranked = rankFeaturedPosterAssets(rows, variant);
           const asset = ranked[0];
-          const hasWebVertical = rows.some(
-            (row) =>
-              ["poster_vertical", "poster"].includes(row.kind) &&
-              Number(row.byte_size) > 0 &&
-              Number(row.byte_size) <= 3 * 1024 * 1024,
-          );
+          const hasWebKind = (kinds: string[]) =>
+            rows.some(
+              (row) =>
+                kinds.includes(row.kind) &&
+                Number(row.byte_size) > 0 &&
+                Number(row.byte_size) <= 3 * 1024 * 1024,
+            );
           const staticPoster =
-            variant === "vertical" && !hasWebVertical
+            variant === "vertical" && !hasWebKind(["poster_vertical", "poster"])
               ? STATIC_VERTICAL_POSTERS.get(slug)
               : undefined;
           if (staticPoster) {
