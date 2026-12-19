@@ -1,6 +1,8 @@
 import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { AgreementDesk } from "@/components/bridge/agreement-desk";
+import { usePersistedTick } from "@/components/bridge/persisted-tick";
+import { tickKey } from "@/lib/bridge/tick-persist";
 import { WorkflowDesk, type WorkflowStage } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import { createFileRoute } from "@tanstack/react-router";
@@ -370,7 +372,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       {ownerView && stage === "Prepare" ? (
         <>
         <OwnerLifecycleAction title={title} actor={actor} />
-        <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
+        <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} userId={actor.userId} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
         </>
       ) : buyerView || stage === "Prepare" ? (
       <>
@@ -432,6 +434,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
           titleId={id}
+          userId={actor.userId}
           assets={assets}
           onAssetsChanged={() => assetsQ.refetch()}
         />
@@ -633,12 +636,14 @@ function notifyUpload(message: string) {
 
 function FilesPanel({
   titleId,
+  userId,
   assets,
   onAssetsChanged,
   canUpload,
 }: {
   canUpload: boolean;
   titleId: string;
+  userId: string;
   assets: Array<{
     id: string;
     kind: string;
@@ -650,7 +655,8 @@ function FilesPanel({
 }) {
   const [uploadingKinds, setUploadingKinds] = useState<SimpleAssetKind[]>([]);
   const [queuedKinds, setQueuedKinds] = useState<SimpleAssetKind[]>([]);
-  const [declared, setDeclared] = useState(false);
+  // Owner declaration tick persists per user + title: tick once, marked.
+  const [declared, setDeclared] = usePersistedTick(tickKey(userId, titleId, "owner-declaration"));
   const [showMasterHelp, setShowMasterHelp] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageKind, setMessageKind] = useState<"status" | "success" | "error">("status");
