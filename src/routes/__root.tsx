@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
+import { AppUpdateBanner } from "@/components/app-update-banner";
 import { Toaster } from "sonner";
 import { Analytics } from "@vercel/analytics/react";
 import appCss from "../styles.css?url";
@@ -60,6 +61,7 @@ export const Route = createRootRoute({
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
             <Outlet />
+            <AppUpdateBanner />
             <Toaster theme="dark" position="bottom-center" />
           </AuthProvider>
         </QueryClientProvider>
