@@ -46,18 +46,31 @@ const STATUS_LABEL: Record<string, string> = {
   SUPERSEDED: "Replaced by a newer agreement",
 };
 
-export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
+export function AgreementDesk({ title, actor, prefillOwnerName, prefillChainNote }: {
+  title: BridgeTitle; actor: BridgeActor;
+  prefillOwnerName?: string; prefillChainNote?: string;
+}) {
   const qc = useQueryClient();
   const isSuperAdmin = actor.internalRole === "super_admin";
   const isOwner = !actor.internalRole;
   const defaults = defaultTermsForTitle(title.name, title.language);
   const confirmItems = [...new Set(defaults.confirmations)];
-  const [ownerName, setOwnerName] = useState(
-    defaults.ownerName.includes("[CONFIRM") ? "" : defaults.ownerName,
-  );
-  const [windowStart, setWindowStart] = useState("");
-  const [windowEnd, setWindowEnd] = useState("");
-  const [chainNote, setChainNote] = useState(defaults.chainOfTitleNote ?? "");
+  // Prefilled from records — Super Admin selects, never types (2026-12-19).
+  const ownerName = (prefillOwnerName?.trim() ||
+    (defaults.ownerName.includes("[CONFIRM") ? "" : defaults.ownerName)).trim();
+  const chainOptions = [...new Set([
+    prefillChainNote?.trim() ?? "",
+    defaults.chainOfTitleNote?.trim() ?? "",
+    "Verified chain-of-title document on file in Bridge",
+    "Censor certificate on file in Bridge",
+    "Owner declaration on file in Bridge",
+  ].filter(Boolean))];
+  const [chainNote, setChainNote] = useState(chainOptions[0] ?? "");
+  const [termYears, setTermYears] = useState(3);
+  const today = new Date();
+  const windowStart = today.toISOString().slice(0, 10);
+  const endDate = new Date(today); endDate.setFullYear(endDate.getFullYear() + termYears);
+  const windowEnd = endDate.toISOString().slice(0, 10);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const [typedName, setTypedName] = useState("");
   const [signConfirm, setSignConfirm] = useState(false);
@@ -88,9 +101,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
 
   const alreadySent = latest?.status === "SENT" || latest?.status === "SIGNED";
   const missing: string[] = [];
-  if (ownerName.trim().length < 2) missing.push("owner name");
-  if (!windowStart || !windowEnd) missing.push("licence dates");
-  else if (windowEnd <= windowStart) missing.push("end date after start date");
+  if (ownerName.length < 2) missing.push("assign owner first");
   if (!chainNote.trim()) missing.push("chain-of-title note");
   const unticked = confirmItems.filter((item) => !confirmed.includes(item));
   if (unticked.length) missing.push(`tick ${unticked.length} confirmation${unticked.length > 1 ? "s" : ""}`);
@@ -101,7 +112,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
       const prepared = await prepareBridgeAgreementDraft({
         data: {
           titleId: title.id,
-          ownerName: ownerName.trim(),
+          ownerName,
           windowStart,
           windowEnd,
           chainOfTitleNote: chainNote.trim(),
@@ -158,11 +169,32 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
         <div className="space-y-4">
           <div className="space-y-3">
             <p className={hierarchy.label}>1 · Check details</p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {field("Owner name (legal name)", ownerName, setOwnerName)}
-              {field("Chain-of-title note", chainNote, setChainNote)}
-              {field("Licence start date", windowStart, setWindowStart, "date")}
-              {field("Licence end date", windowEnd, setWindowEnd, "date")}
+            <p className="text-sm">Owner: <strong>{ownerName || "Not assigned yet — assign owner first"}</strong>
+              <span className="text-muted"> (records-il ninnu, type cheyyanda)</span></p>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Licence term select cheyyuka</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Licence term">
+                {[1, 3, 5].map((years) => (
+                  <button key={years} type="button" aria-pressed={termYears === years}
+                    onClick={() => setTermYears(years)}
+                    className={`${hierarchy.secondary} ${termYears === years ? "border-accent font-bold ring-2 ring-accent" : ""}`}>
+                    {years} year{years > 1 ? "s" : ""}
+                  </button>
+                ))}
+              </div>
+              <p className="text-sm text-muted">{windowStart} → {windowEnd} (today muthal)</p>
+            </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Chain-of-title basis select cheyyuka</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Chain-of-title basis">
+                {chainOptions.map((option) => (
+                  <button key={option} type="button" aria-pressed={chainNote === option}
+                    onClick={() => setChainNote(option)}
+                    className={`${hierarchy.secondary} ${chainNote === option ? "border-accent font-bold ring-2 ring-accent" : ""}`}>
+                    {option}
+                  </button>
+                ))}
+              </div>
             </div>
             <p className="text-xs text-muted">
               Terms fixed: WORLDWIDE · non-exclusive · {title.language || "original language"} ·
