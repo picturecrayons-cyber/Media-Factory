@@ -8,9 +8,10 @@ import {
 } from "@/lib/bridge/migration-desk";
 
 /**
- * Super Admin "Database updates" panel: every registered production
- * migration with its verified applied/pending status and an Apply +
- * Confirm button. Backend does the rest — no SQL Editor step.
+ * Super Admin "Database updates" panel: status only in normal operation.
+ * Registered migrations apply AUTOMATICALLY after a production deploy
+ * (first database use); the Apply button below is only a retry fallback
+ * if an automatic pass ever fails. No SQL Editor step, ever.
  */
 export function MigrationDeskPanel() {
   const queryClient = useQueryClient();
@@ -57,8 +58,8 @@ export function MigrationDeskPanel() {
             : statusQ.isError
               ? "Database update status unavailable."
               : pending === 0
-                ? "All database updates applied and verified."
-                : `${pending} database update${pending === 1 ? "" : "s"} pending. Apply here — no SQL Editor step needed.`}
+                ? "All database updates applied and verified. New updates apply automatically after deploy — nothing for you to click."
+                : `${pending} database update${pending === 1 ? "" : "s"} pending. They apply automatically; use Apply only to retry now.`}
         </p>
       </div>
       {migrations.map((migration) => (
