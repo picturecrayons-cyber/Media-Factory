@@ -29,7 +29,8 @@ function AdminBody({ actor }: { actor: any }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
   const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
   const requestsQ = useQuery({ queryKey: ["loop-publish-requests"], queryFn: () => listLoopPublishRequests(), retry: 1 });
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
+  const allTitles = titlesQ.data?.titles ?? [];
+  const titles = allTitles.filter((title) => PRODUCTION_TITLE_IDS.has(title.id));
   const publications = (publicationsQ.data?.titles ?? []).filter((item) => PRODUCTION_TITLE_IDS.has(item.id));
   const qcCount = titles.filter((title) => ["PREPARING", "QC_REVIEW"].includes(title.status)).length;
   const rightsCount = titles.filter((title) => title.status === "RIGHTS_REVIEW").length;
@@ -66,8 +67,8 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
-        <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
-        <OwnerWorkflow titles={titles} />
+        <ReleasePreflight titles={allTitles} publications={publicationsQ.data?.titles ?? []} requests={requestsQ.data?.requests ?? []} />
+        <OwnerWorkflow titles={allTitles} />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -215,7 +216,7 @@ function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTi
   return (
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Publish to Loop</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Submissions inbox — Publish to Loop</h3>
         <span className="text-[11px] text-muted">Rights, QC and legal gates are checked before publishing</span>
       </div>
       {titles.map((title) => {
