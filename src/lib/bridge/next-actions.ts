@@ -6,7 +6,14 @@
  * No fake items: every entry comes from a real record passed in.
  * Order = money / blocking impact first.
  */
+import { isObviousTestTitle } from "./test-title.ts";
+import type { ActorKind, FlowStage } from "./ia-clarity.ts";
+
 export type NextAction = {
+  /** Who must act next. */
+  actor: ActorKind;
+  /** Sent → waiting → returned, so nothing looks lost between desks. */
+  flow: FlowStage;
   id: string;
   /** 1 = do first. */
   priority: number;
@@ -65,7 +72,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
     const blocked = title && !title.ready && !title.published;
     actions.push({
       id: `publish-request-${req.titleId}`,
-      priority: 1,
+      priority: 1, actor: "super_admin", flow: "returned",
       what: `Decide publish request: ${req.titleName}`,
       why: blocked
         ? `Owner asked to publish on Loop, but it is blocked: ${title.blockers[0] ?? "gates pending"}. ${plainBlockerStep(title.blockers[0] ?? "")}`
@@ -76,10 +83,10 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
   }
 
   // 2. Paid story submissions waiting for review — money already collected.
-  for (const story of input.storyPending) {
+  for (const story of input.storyPending.filter((st) => !isObviousTestTitle(st.titleName))) {
     actions.push({
       id: `story-${story.id}`,
-      priority: story.paid ? 2 : 5,
+      priority: story.paid ? 2 : 5, actor: "super_admin", flow: "returned",
       what: `Review story: ${story.titleName}`,
       why: story.paid
         ? "Creator paid ₹999 and is waiting. Review it, then shortlist and map to buyers or reject with a reason."
@@ -91,7 +98,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
   if (input.storyPaymentsAwaitingSubmission > 0) {
     actions.push({
       id: "story-payments-awaiting",
-      priority: 6,
+      priority: 6, actor: "owner", flow: "waiting",
       what: `${input.storyPaymentsAwaitingSubmission} paid story credit(s) not submitted yet`,
       why: "Creators paid but have not submitted. No action needed unless they ask for help.",
       buttonLabel: "See payments",
@@ -105,7 +112,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
       if (!title.published) {
         actions.push({
           id: `publish-ready-${title.id}`,
-          priority: 1,
+          priority: 1, actor: "super_admin", flow: "returned",
           what: `Publish ${title.name} to Loop`,
           why: "All gates pass. Publishing starts rent income.",
           buttonLabel: "Open title",
@@ -119,7 +126,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
     if (!first) continue;
     actions.push({
       id: `title-blocked-${title.id}`,
-      priority: 3,
+      priority: 3, actor: "super_admin", flow: "not_sent",
       what: `Unblock ${title.name}`,
       why: `${first}. ${plainBlockerStep(first)}`,
       buttonLabel: "Open title",
@@ -131,7 +138,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
   for (const enquiry of input.newEnquiries.slice(0, 5)) {
     actions.push({
       id: `enquiry-${enquiry.id}`,
-      priority: 4,
+      priority: 4, actor: "super_admin", flow: "returned",
       what: `Reply to ${enquiry.category.toLowerCase()} enquiry from ${enquiry.contactName}`,
       why: "New lead waiting. Reply, qualify, or close it.",
       buttonLabel: "Open enquiries",
@@ -141,7 +148,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
   if (input.newEnquiries.length > 5) {
     actions.push({
       id: "enquiries-more",
-      priority: 4,
+      priority: 4, actor: "super_admin", flow: "returned",
       what: `${input.newEnquiries.length - 5} more new enquiries`,
       why: "New leads waiting for a reply.",
       buttonLabel: "Open enquiries",
@@ -153,11 +160,11 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
   if (input.organisationEnabled && input.organisationQueueCount > 0) {
     actions.push({
       id: "org-verification",
-      priority: 5,
+      priority: 5, actor: "super_admin", flow: "returned",
       what: `Verify ${input.organisationQueueCount} organisation document(s)`,
-      why: "Users cannot get invoices or payouts until their organisation is verified. Queue is below on this page.",
-      buttonLabel: "See queue below",
-      href: "#organisation-verification",
+      why: "Users cannot get invoices or payouts until their organisation is verified.",
+      buttonLabel: "Open Users desk",
+      href: "/admin/users",
     });
   }
 
@@ -165,11 +172,11 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
   if (input.storyMigrationApplied === false) {
     actions.push({
       id: "story-migration",
-      priority: 2,
+      priority: 2, actor: "super_admin", flow: "not_sent",
       what: "Apply the Story credits database update",
-      why: "Paid story submissions stay off until this is applied. Panel is below on this page.",
-      buttonLabel: "See panel below",
-      href: "#story-go-live",
+      why: "Paid story submissions stay off until this is applied.",
+      buttonLabel: "Open Database desk",
+      href: "/admin/database",
     });
   }
 

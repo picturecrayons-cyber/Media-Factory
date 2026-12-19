@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
@@ -39,6 +40,9 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       <NotificationsPanel actor={actor} />
+      <PrimaryNextStep title="Your next step" waitingOn="user"
+        detail="Submit a film or story, or open My Titles below. Anything Bridge sends you appears in Notifications above; anything waiting on Bridge is marked there."
+        actionLabel="Submit a film" href="/submit-film" />
       <MappedTitlesForMe heading="Mapped for you" />
       <SellingHero story={storyAccessQ.data} />
       <RevenueCatalogue audience="creator" />

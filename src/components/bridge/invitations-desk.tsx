@@ -14,6 +14,7 @@ import {
   unmapTitleAudience,
 } from "@/lib/bridge/invite-mapping";
 import { INVITE_ROLES, inviteRoleLabel, type InviteRole } from "@/lib/bridge/invite-mapping-logic";
+import { isObviousTestTitle } from "@/lib/bridge/test-title";
 
 /**
  * Super Admin one-click desk (Abijith, 2026-12-19): invite people,
@@ -80,6 +81,7 @@ export function InvitationsDesk() {
   }
 
   const channelAccounts = desk.accounts.filter((a) => a.accountType === mapChannel);
+  const realTitles = desk.titles.filter((t) => !isObviousTestTitle(t.name));
   const toggle = (list: string[], set: (v: string[]) => void, id: string) =>
     set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
@@ -110,13 +112,13 @@ export function InvitationsDesk() {
           <input aria-label="Invitee name" placeholder="Name (optional)" value={name}
             onChange={(e) => setName(e.target.value)} className={inputCls} />
         </div>
-        {(role === "buyer" || role === "investor" || role === "cinema_owner") && desk.titles.length ? (
+        {(role === "buyer" || role === "investor" || role === "cinema_owner") && realTitles.length ? (
           <fieldset className="mt-3">
             <legend className="text-xs font-semibold uppercase tracking-wider text-muted">
               Map titles to this person (optional)
             </legend>
             <div className="mt-2 flex flex-wrap gap-2">
-              {desk.titles.map((t) => (
+              {realTitles.map((t) => (
                 <button key={t.id} type="button" aria-pressed={inviteTitleIds.includes(t.id)}
                   onClick={() => toggle(inviteTitleIds, setInviteTitleIds, t.id)}
                   className={`${chipCls} min-h-11 px-3 ${inviteTitleIds.includes(t.id) ? "border-accent text-accent" : "text-muted"}`}>
@@ -173,7 +175,7 @@ export function InvitationsDesk() {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <select aria-label="Title to map" value={mapTitleId} onChange={(e) => setMapTitleId(e.target.value)} className={inputCls}>
             <option value="">Select title…</option>
-            {desk.titles.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.status}</option>)}
+            {realTitles.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.status}</option>)}
           </select>
           <div className="flex gap-2" role="group" aria-label="Channel">
             {(["buyer", "investor"] as const).map((c) => (
@@ -209,7 +211,7 @@ export function InvitationsDesk() {
         <Button className="mt-4 min-h-11 rounded-full px-6 font-semibold"
           disabled={busy || !mapTitleId || (mapScope === "account" && !mapUserIds.length)}
           onClick={() => {
-            const title = desk.titles.find((t) => t.id === mapTitleId);
+            const title = realTitles.find((t) => t.id === mapTitleId);
             if (!window.confirm(`Map "${title?.name}" to ${mapScope === "all_approved" ? `all approved ${mapChannel}s` : `${mapUserIds.length} ${mapChannel} account(s)`}? They will be notified and emailed.`)) return;
             void run(async () => {
               const r = await mapTitleToAudience({ data: { titleId: mapTitleId, channel: mapChannel, scope: mapScope, userIds: mapUserIds } });
@@ -249,7 +251,7 @@ export function InvitationsDesk() {
             onChange={(e) => setViewerName(e.target.value)} className={inputCls} />
           <select aria-label="Loop title (optional)" value={viewerTitleId} onChange={(e) => setViewerTitleId(e.target.value)} className={inputCls}>
             <option value="">Loop home (no specific film)</option>
-            {desk.titles.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {realTitles.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
           </select>
           <div className="flex items-center gap-2">
             <button type="button" aria-pressed={viewerAccess === "rent"} onClick={() => setViewerAccess("rent")}

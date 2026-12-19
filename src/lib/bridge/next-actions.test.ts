@@ -48,3 +48,20 @@ test("plain blocker steps name the exact tab", () => {
   assert.match(plainBlockerStep("OTT preparation is not certified READY"), /Distribution tab/);
   assert.match(plainBlockerStep("Legal approval must reference the active rights grant"), /Business tab/);
 });
+
+test("test stories hidden; every action names who acts next", () => {
+  const actions = buildNextActions({ ...empty,
+    storyPending: [{ id: "x", titleName: "test story", paid: false }, { id: "y", titleName: "Real Story", paid: true }] });
+  assert.deepEqual(actions.map((a) => a.id), ["story-y"]);
+  assert.equal(actions[0].actor, "super_admin");
+  assert.equal(actions[0].flow, "returned");
+});
+
+import { filmFlowSteps, filmWaitingOn } from "./ia-clarity.ts";
+test("film stepper: sent waits on owner, signed returns to Super Admin", () => {
+  const sent = filmFlowSteps({ licenceStatus: "PENDING_OWNER_ACCEPTANCE", published: false, ready: false });
+  assert.equal(filmWaitingOn(sent), "owner");
+  const signed = filmFlowSteps({ licenceStatus: "OWNER_ACCEPTED", published: false, ready: false });
+  assert.equal(filmWaitingOn(signed), "super_admin");
+  assert.equal(signed[2].state, "current");
+});
