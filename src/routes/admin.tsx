@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
@@ -12,6 +12,10 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminControlPlane() {
+  // /admin is the parent layout for every desk below it: child desks must
+  // render through the Outlet, only the exact /admin path shows Do next.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  if (pathname.replace(/\/$/, "") !== "/admin") return <Outlet />;
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
 

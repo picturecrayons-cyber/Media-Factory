@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
-import { archiveTestTitles, createTitle, listArchivedTitles, listTitles, unarchiveTitle } from "@/lib/bridge/titles";
+import { archiveDraftTitle, archiveTestTitles, createTitle, deleteArchivedTitle, listArchivedTitles, listTitles, unarchiveTitle } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { dedupeTitles } from "@/lib/bridge/clutter-cleanup";
 import { archiveDuplicateMasters, previewDuplicateMasters, restoreArchivedMaster } from "@/lib/bridge/duplicate-master-cleanup-api";
@@ -36,8 +36,24 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
   return <TitlePosterGallery titles={titles} />;
 }
 
-export function TitlePosterGallery({ titles: rawTitles }: { titles: BridgeTitle[] }) {
+const DELETABLE_DRAFT_STATUSES = new Set(["DRAFT", "PREPARING", "UPLOADING"]);
+const PROTECTED_TITLE_STATUSES = new Set(["QC_REVIEW", "RIGHTS_REVIEW", "LICENSING_READY", "PUBLISHED", "LIVE", "APPROVED"]);
+export function isDeletableDraftTitle(title: BridgeTitle): boolean {
+  if (PROTECTED_TITLE_STATUSES.has(title.status)) return false;
+  return DELETABLE_DRAFT_STATUSES.has(title.status) || isObviousTestTitle(title.name);
+}
+
+export function TitlePosterGallery({ titles: rawTitles, canDeleteDrafts = false }: { titles: BridgeTitle[]; canDeleteDrafts?: boolean }) {
+  const qc = useQueryClient();
   const [view, setView] = useState<"gallery" | "list">("gallery");
+  const deleteMut = useMutation({
+    mutationFn: (title: BridgeTitle) => archiveDraftTitle({ data: { titleId: title.id, confirm: true } }),
+    onSuccess: (res) => { toast(`Deleted “${res.name}” from the catalog — restore anytime from Archived titles`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-audit"] }); },
+    onError: (err) => toast(err instanceof Error ? err.message : "Delete failed"),
+  });
+  const confirmDelete = (title: BridgeTitle) => {
+    if (window.confirm(`Delete draft “${title.name}”?\n\nIt leaves the catalog now. Nothing is permanently erased — restore it anytime from Archived titles in Library cleanup.`)) deleteMut.mutate(title);
+  };
   // Only exact record duplicates collapse here — same-name titles are
   // independent records with their own uploads/licensing, listed in
   // the Library cleanup panel instead of hidden.
@@ -56,25 +72,31 @@ export function TitlePosterGallery({ titles: rawTitles }: { titles: BridgeTitle[
         </div>
       </div>
       {view === "gallery" ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}</div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} onDelete={canDeleteDrafts && isDeletableDraftTitle(title) ? () => confirmDelete(title) : undefined} deleting={deleteMut.isPending} />)}</div>
       ) : (
         <div className="divide-y divide-line rounded-xl border border-line">{titles.map((title) => (
-          <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="flex min-h-14 items-center justify-between gap-3 px-3 py-2 hover:bg-elevated/50" aria-label={`Open ${title.name}`}>
-            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{title.name}</span><span className="block truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</span></span>
+          <div key={title.id} className="flex min-h-14 items-center justify-between gap-3 px-3 py-2 hover:bg-elevated/50">
+            <Link to="/title/$id" params={{ id: title.id }} className="min-w-0 flex-1" aria-label={`Open ${title.name}`}>
+              <span className="block truncate text-sm font-semibold">{title.name}</span><span className="block truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</span>
+            </Link>
             <span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span>
-          </Link>
+            {canDeleteDrafts && isDeletableDraftTitle(title) ? <Button type="button" variant="outline" className="shrink-0" disabled={deleteMut.isPending} onClick={() => confirmDelete(title)}>Delete</Button> : null}
+          </div>
         ))}</div>
       )}
     </div>
   );
 }
 
-function TitleGalleryCard({ title }: { title: BridgeTitle }) {
+function TitleGalleryCard({ title, onDelete, deleting }: { title: BridgeTitle; onDelete?: () => void; deleting?: boolean }) {
   return (
-    <Link to="/title/$id" params={{ id: title.id }} className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent" aria-label={`Open ${title.name}`}>
-      <AssetPosterSlot titleName={title.name} assets={title.posterAssetId ? [{ id: title.posterAssetId, kind: "poster_vertical", contentType: "image/jpeg", byteSize: 1, verified: true }] : []} />
-      <div className="space-y-0.5 p-2.5"><p className="line-clamp-2 min-h-9 text-[13px] font-semibold leading-snug group-hover:text-accent">{title.name}</p><p className="truncate text-[11px] text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p><span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span></div>
-    </Link>
+    <div className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent">
+      <Link to="/title/$id" params={{ id: title.id }} aria-label={`Open ${title.name}`}>
+        <AssetPosterSlot titleName={title.name} assets={title.posterAssetId ? [{ id: title.posterAssetId, kind: "poster_vertical", contentType: "image/jpeg", byteSize: 1, verified: true }] : []} />
+        <div className="space-y-0.5 p-2.5"><p className="line-clamp-2 min-h-9 text-[13px] font-semibold leading-snug group-hover:text-accent">{title.name}</p><p className="truncate text-[11px] text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p><span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span></div>
+      </Link>
+      {onDelete ? <div className="px-2.5 pb-2.5"><Button type="button" variant="outline" className="w-full" disabled={deleting} onClick={onDelete}>{deleting ? "Deleting…" : "Delete draft"}</Button></div> : null}
+    </div>
   );
 }
 
@@ -95,14 +117,24 @@ export function TestTitleCleanup() {
     onSuccess: (res) => { toast(`Restored ${res.name}`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); },
     onError: (err) => toast(err instanceof Error ? err.message : "Restore failed"),
   });
+  const deleteOneMut = useMutation({
+    mutationFn: (title: BridgeTitle) => archiveDraftTitle({ data: { titleId: title.id, confirm: true } }),
+    onSuccess: (res) => { toast(`Deleted “${res.name}” from the catalog — restore anytime from Archived titles`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); },
+    onError: (err) => toast(err instanceof Error ? err.message : "Delete failed"),
+  });
+  const deletePermanentMut = useMutation({
+    mutationFn: (input: { title: BridgeTitle; confirmName: string }) => deleteArchivedTitle({ data: { titleId: input.title.id, confirm: true, confirmName: input.confirmName } }),
+    onSuccess: (res) => { toast(`Permanently deleted “${res.name}”`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); },
+    onError: (err) => toast(err instanceof Error ? err.message : "Permanent delete failed"),
+  });
   if (!candidates.length && !duplicateTitles.length && !showArchived) {
     return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicates in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div><DuplicateMasterCleanup /></div>;
   }
   return (
     <div className="space-y-3">
       {candidates.length ? <>
-        <p className="text-sm font-semibold">Test / internal titles ({candidates.length}) — archive only, nothing is deleted</p>
-        <ul className="list-inside list-disc text-sm text-muted">{candidates.map((t) => <li key={t.id}>{t.name} <span className="text-xs">({t.status.replaceAll("_", " ")})</span></li>)}</ul>
+        <p className="text-sm font-semibold">Test / internal titles ({candidates.length}) — delete from catalog, restore anytime from Archived</p>
+        <ul className="space-y-1 text-sm text-muted">{candidates.map((t) => <li key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2"><span>{t.name} <span className="text-xs">({t.status.replaceAll("_", " ")})</span></span><Button type="button" variant="outline" disabled={deleteOneMut.isPending} onClick={() => { if (window.confirm(`Delete “${t.name}” from the catalog? Restore anytime from Archived titles.`)) deleteOneMut.mutate(t); }}>Delete</Button></li>)}</ul>
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={archiveMut.isPending} onClick={() => { if (window.confirm(`Archive ${candidates.length} test title(s)? They can be restored anytime.`)) archiveMut.mutate(); }}>{archiveMut.isPending ? "Archiving…" : `Archive ${candidates.length} test titles`}</Button>
           <Button type="button" variant="outline" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
@@ -116,7 +148,7 @@ export function TestTitleCleanup() {
       {showArchived ? <div className="space-y-2">
         <p className="text-sm font-semibold">Archived titles</p>
         {archivedQ.isPending ? <p className="text-sm text-muted">Loading archived…</p> : archivedQ.data && !archivedQ.data.migrationApplied ? <p className="text-sm text-muted">Archive migration not applied yet.</p> : !(archivedQ.data?.titles.length) ? <p className="text-sm text-muted">None archived yet.</p> : archivedQ.data.titles.map((t) => (
-          <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm"><span>{t.name}</span><Button type="button" variant="outline" disabled={unarchiveMut.isPending} onClick={() => unarchiveMut.mutate(t.id)}>Restore</Button></div>
+          <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm"><span>{t.name} <span className="text-xs text-muted">({t.status.replaceAll("_", " ")})</span></span><span className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={unarchiveMut.isPending} onClick={() => unarchiveMut.mutate(t.id)}>Restore</Button>{isDeletableDraftTitle(t) ? <Button type="button" variant="outline" disabled={deletePermanentMut.isPending} onClick={() => { const typed = window.prompt(`Permanently delete “${t.name}”? This cannot be undone. Storage files are kept.\n\nType the exact title name to confirm:`); if (typed) deletePermanentMut.mutate({ title: t, confirmName: typed }); }}>Delete permanently</Button> : null}</span></div>
         ))}
       </div> : null}
       <DuplicateMasterCleanup />

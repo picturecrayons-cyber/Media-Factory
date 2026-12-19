@@ -37,6 +37,7 @@ function Internal() {
               </p>
               <NotificationsPanel actor={actor} />
               <InternalBody
+                canDeleteDrafts={actor.internalRole === "super_admin"}
                 canInvite={hasPermission(actor, "users.invite_internal")}
                 canPublish={hasPermission(actor, "loop.publish")}
                 canRevoke={hasPermission(actor, "loop.revoke")}
@@ -73,10 +74,12 @@ function LegalHome({ actor }: { actor: BridgeActor }) {
 }
 
 function InternalBody({
+  canDeleteDrafts,
   canInvite,
   canPublish,
   canRevoke,
 }: {
+  canDeleteDrafts: boolean;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
@@ -107,7 +110,7 @@ function InternalBody({
           </span>
         </div>
 
-        <TitlePosterGallery titles={titles} />
+        <TitlePosterGallery titles={titles} canDeleteDrafts={canDeleteDrafts} />
       </section>
 
       {/* 4. Immutable Audit Trail */}
