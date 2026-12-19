@@ -164,6 +164,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
   const [stage, setStage] = useState<WorkflowStage>("Prepare");
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+  // Each stage is its own page: switching opens at the top.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [stage]);
 
   const titleQ = useQuery({
     // The same title has a redacted Buyer DTO and a full internal DTO.
@@ -265,6 +269,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       ) : (
         <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
       )}
+      {stage !== "Prepare" ? (
+        <p className="text-sm text-muted">
+          <span className="font-semibold text-fg">{title.name}</span>
+          {title.language ? ` · ${title.language}` : ""}
+          {title.year ? ` · ${title.year}` : ""} · {statusLabel}
+        </p>
+      ) : null}
       {stage === "Business" ? (
         <>
           {ownerView ? (
@@ -284,7 +295,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       ) : stage === "Distribution" ? (
         <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="distribution" />
       ) : null}
-      {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
+      {assetsQ.isError && stage === "Prepare" ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
+      {stage === "Prepare" ? (
       <section className="rounded-2xl border border-line bg-surface p-4">
         <div className="grid grid-cols-[84px_1fr] gap-4 sm:grid-cols-[120px_1fr]">
           <AssetPosterSlot assets={assets} titleName={title.name} />
@@ -353,6 +365,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
         </div>
       </section>
+      ) : null}
 
       {ownerView && stage === "Prepare" ? (
         <>
@@ -434,7 +447,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       ) : null}
       </>
       ) : null}
-      {!buyerView ? (
+      {!buyerView && stage === "Prepare" ? (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <p className="min-w-0 truncate text-xs text-muted">
