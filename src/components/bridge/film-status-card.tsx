@@ -63,6 +63,23 @@ function nextStep(
   return { text: "Bridge is reviewing and will notify you of the next step.", yours: false };
 }
 
+/**
+ * Stage separations (Abijith, 2026-12-19): draft ethokke, submission
+ * ethokke, under review ethokke, licensed ethokke — separate sections
+ * with counts, so a user with many films understands fast. Journey
+ * order; empty stages hide. Plain words only.
+ */
+const STAGES = [
+  { id: "draft", heading: "Drafts", caption: "Not submitted yet — finish uploading when you are ready.", statuses: ["DRAFT"] },
+  { id: "submitted", heading: "Submitted", caption: "Sent to Bridge — files are being completed.", statuses: ["UPLOADING", "PREPARING"] },
+  { id: "under-review", heading: "Under review by Bridge", caption: "Bridge is checking your film, rights and agreement.", statuses: ["QC_REVIEW", "RIGHTS_REVIEW"] },
+  { id: "licensed", heading: "Ready & licensed", caption: "Cleared, live for buyers, licensed or delivered.", statuses: ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"] },
+] as const;
+
+function stageOf(status: string): string {
+  return STAGES.find((stage) => (stage.statuses as readonly string[]).includes(status))?.id ?? "under-review";
+}
+
 export function FilmStatusCards() {
   const titlesQ = useQuery({
     queryKey: ["bridge-titles"],
@@ -122,8 +139,29 @@ export function FilmStatusCards() {
           ? ` ${hiddenTestCount} test title${hiddenTestCount === 1 ? "" : "s"} hidden — find them under Studio Titles.`
           : ""}
       </p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        {titles.map((title) => {
+      <nav aria-label="Films by stage" className="mt-3 flex flex-wrap gap-2">
+        {STAGES.map((stage) => {
+          const count = titles.filter((t) => stageOf(t.status) === stage.id).length;
+          if (!count) return null;
+          return (
+            <a key={stage.id} href={`#film-stage-${stage.id}`} className="rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+              {stage.heading} · {count}
+            </a>
+          );
+        })}
+      </nav>
+      {STAGES.map((stage) => {
+        const groupTitles = titles.filter((t) => stageOf(t.status) === stage.id);
+        if (!groupTitles.length) return null;
+        return (
+          <div key={stage.id} id={`film-stage-${stage.id}`} className="mt-5 scroll-mt-24">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <h3 className="font-display text-base font-semibold">{stage.heading}</h3>
+              <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] font-semibold text-accent">{groupTitles.length}</span>
+            </div>
+            <p className={hierarchy.caption}>{stage.caption}</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
           const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
@@ -183,7 +221,7 @@ export function FilmStatusCards() {
                 {step.text}
               </p>
 
-              {rank(title) === 0 ? (
+              {title.id === titles.find((t) => rank(t) === 0)?.id ? (
                 // Channel data cannot tell "sent, awaiting signature" from
                 // "signed, awaiting legal approval", so never promise a
                 // signing action here — the agreement page shows the truth.
@@ -198,7 +236,10 @@ export function FilmStatusCards() {
             </article>
           );
         })}
-      </div>
+            </div>
+          </div>
+        );
+      })}
     </section>
   );
 }
