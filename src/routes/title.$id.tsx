@@ -526,23 +526,35 @@ function FilesPanel({
   }>;
   onAssetsChanged: () => Promise<unknown> | unknown;
 }) {
-  const [uploading, setUploading] = useState<SimpleAssetKind | null>(null);
+  const [uploadingKinds, setUploadingKinds] = useState<SimpleAssetKind[]>([]);
+  const [queuedKinds, setQueuedKinds] = useState<SimpleAssetKind[]>([]);
+  const [declared, setDeclared] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageKind, setMessageKind] = useState<"status" | "success" | "error">("status");
   const [notificationPermission, setNotificationPermission] = useState<"default" | "granted" | "denied" | "unsupported">(() =>
     typeof window === "undefined" || !("Notification" in window) ? "unsupported" : Notification.permission,
   );
-  const [progress, setProgress] = useState<UploadProgress | null>(null);
-  const uploadXhrRef = useRef<XMLHttpRequest | null>(null);
-  const cancelRequestedRef = useRef(false);
+  const [progressByKind, setProgressByKind] = useState<Partial<Record<SimpleAssetKind, UploadProgress>>>({});
+  const uploadXhrRef = useRef(new Map<SimpleAssetKind, XMLHttpRequest>());
+  const cancelRequestedRef = useRef(new Set<SimpleAssetKind>());
   // Invalidates any in-flight preparation/confirmation continuation after cancel or a newer attempt.
-  const uploadAttemptRef = useRef(0);
-  const activeMultipart = useRef<UploadSession | null>(null);
+  const uploadAttemptRef = useRef(new Map<SimpleAssetKind, number>());
+  const activeMultipart = useRef(new Map<SimpleAssetKind, UploadSession>());
+  const uploadQueueRef = useRef<Array<{ kind: SimpleAssetKind; file: File }>>([]);
+  const activeUploadsRef = useRef(0);
+  const MAX_PARALLEL_UPLOADS = 3;
+  function setProgressFor(kind: SimpleAssetKind, value: UploadProgress | null) {
+    setProgressByKind((prev) => {
+      const next = { ...prev };
+      if (value) next[kind] = value; else delete next[kind];
+      return next;
+    });
+  }
   const announcedPause = useRef<string | null>(null);
 
   useEffect(() => {
-    if (uploading) return;
     for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
+      if (uploadingKinds.includes(kind)) continue;
       const session = readUploadSession(titleId, kind);
       if (!session) continue;
       if (verifiedFor(assets, kind)) {
@@ -560,7 +572,7 @@ function FilesPanel({
       );
       return;
     }
-  }, [assets, titleId, uploading]);
+  }, [assets, titleId, uploadingKinds]);
 
   function announce(text: string, kind: "status" | "success" | "error" = "status", desktop = false) {
     setMessage(text);
@@ -585,7 +597,7 @@ function FilesPanel({
   function transferWithProgress(kind: SimpleAssetKind, url: string, method: string, file: File, contentType: string) {
     return new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      uploadXhrRef.current = xhr;
+      uploadXhrRef.current.set(kind, xhr);
       const startedAt = Date.now();
       xhr.open(method, url, true);
       xhr.setRequestHeader("content-type", contentType);
@@ -596,7 +608,7 @@ function FilesPanel({
         const elapsedSeconds = Math.max((Date.now() - startedAt) / 1000, 0.25);
         const bytesPerSecond = loaded / elapsedSeconds;
         const etaSeconds = bytesPerSecond > 0 ? Math.max(0, (total - loaded) / bytesPerSecond) : null;
-        setProgress({
+        setProgressFor(kind, {
           kind,
           phase: "transferring",
           percent: total > 0 ? Math.min(100, Math.floor((loaded / total) * 100)) : null,
@@ -606,21 +618,21 @@ function FilesPanel({
         });
       };
       xhr.onload = () => {
-        uploadXhrRef.current = null;
+        uploadXhrRef.current.delete(kind);
         if (xhr.status >= 200 && xhr.status < 300) resolve();
         else reject(new Error(`Upload failed (${xhr.status}). No Ready status was set; please retry.`));
       };
       xhr.onerror = () => {
-        uploadXhrRef.current = null;
+        uploadXhrRef.current.delete(kind);
         reject(new TypeError("The browser could not reach OCI storage. Check the OCI bucket CORS rule for this Preview origin, PUT method and Content-Type header."));
       };
       xhr.ontimeout = () => {
-        uploadXhrRef.current = null;
+        uploadXhrRef.current.delete(kind);
         reject(new Error("File transfer timed out. No Ready status was set; select the file again to retry."));
       };
       xhr.onabort = () => {
-        uploadXhrRef.current = null;
-        reject(new Error(cancelRequestedRef.current
+        uploadXhrRef.current.delete(kind);
+        reject(new Error(cancelRequestedRef.current.has(kind)
           ? "Upload cancelled. The asset was not marked Ready; select the file again to retry."
           : "File transfer was interrupted. The asset was not marked Ready; select the file again to retry."));
       };
@@ -628,10 +640,10 @@ function FilesPanel({
     });
   }
 
-  function putPart(url: string, blob: Blob, contentType: string, onLoaded: (loaded: number) => void) {
+  function putPart(kind: SimpleAssetKind, url: string, blob: Blob, contentType: string, onLoaded: (loaded: number) => void) {
     return new Promise<void>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      uploadXhrRef.current = xhr;
+      uploadXhrRef.current.set(kind, xhr);
       let stall: ReturnType<typeof setTimeout> | undefined;
       const bump = () => {
         if (stall) clearTimeout(stall);
@@ -646,19 +658,19 @@ function FilesPanel({
       };
       xhr.onload = () => {
         if (stall) clearTimeout(stall);
-        uploadXhrRef.current = null;
+        uploadXhrRef.current.delete(kind);
         if (xhr.status >= 200 && xhr.status < 300) resolve();
         else reject(new Error(`Part upload failed (${xhr.status}). Completed parts were kept. Choose the same file to continue.`));
       };
       xhr.onerror = () => {
         if (stall) clearTimeout(stall);
-        uploadXhrRef.current = null;
+        uploadXhrRef.current.delete(kind);
         reject(new TypeError("connection"));
       };
       xhr.onabort = () => {
         if (stall) clearTimeout(stall);
-        uploadXhrRef.current = null;
-        reject(new Error(cancelRequestedRef.current ? "cancelled" : "stalled"));
+        uploadXhrRef.current.delete(kind);
+        reject(new Error(cancelRequestedRef.current.has(kind) ? "cancelled" : "stalled"));
       };
       bump();
       xhr.send(blob);
@@ -673,7 +685,7 @@ function FilesPanel({
     let session = existing;
     if (!session) {
       const signed = await withTimeout(
-        requestAssetUpload({ data: { titleId, kind, filename: asciiUploadName(file.name), contentType, byteSize: file.size } }),
+        requestAssetUpload({ data: { titleId, kind, filename: asciiUploadName(file.name), contentType, byteSize: file.size, ownerDeclaration: true } }),
         20_000,
         "Upload URL preparation",
       );
@@ -702,10 +714,10 @@ function FilesPanel({
       };
       writeUploadSession(session);
     }
-    activeMultipart.current = session;
+    activeMultipart.current.set(kind, session);
     if (!session.committed) {
       const total = partCount(session.fileSize, session.partSize);
-      setProgress({
+      setProgressFor(kind, {
         kind,
         phase: "transferring",
         percent: Math.floor((loadedBytes(session.completedParts, session.fileSize, session.partSize) / session.fileSize) * 100),
@@ -722,9 +734,9 @@ function FilesPanel({
         for (let attempt = 1; attempt <= 4 && !sent; attempt += 1) {
           assertAttemptActive();
           try {
-            await putPart(session.partBaseUrl + String(part), file.slice(start, end), contentType, (loaded) => {
+            await putPart(kind, session.partBaseUrl + String(part), file.slice(start, end), contentType, (loaded) => {
               const transferred = Math.min(session!.fileSize, baseLoaded + loaded);
-              setProgress({
+              setProgressFor(kind, {
                 kind,
                 phase: "transferring",
                 percent: Math.floor((transferred / session!.fileSize) * 100),
@@ -745,7 +757,7 @@ function FilesPanel({
         }
         session = { ...session, completedParts: [...session.completedParts, part] };
         writeUploadSession(session);
-        activeMultipart.current = session;
+        activeMultipart.current.set(kind, session);
       }
       assertAttemptActive();
       await withTimeout(
@@ -755,13 +767,20 @@ function FilesPanel({
       );
       session = { ...session, committed: true };
       writeUploadSession(session);
-      activeMultipart.current = session;
+      activeMultipart.current.set(kind, session);
     }
     return session.assetId;
   }
 
-  async function uploadFile(kind: SimpleAssetKind, file: File) {
-    if (uploading) return;
+  function uploadFile(kind: SimpleAssetKind, file: File) {
+    if (!declared) {
+      announce("Please tick the owner declaration first — Bridge rule: only the rights owner or an authorised person may upload.", "error");
+      return;
+    }
+    if (uploadingKinds.includes(kind) || queuedKinds.includes(kind)) {
+      announce(`${kindLabel(kind)} is already uploading or queued. Other files can upload at the same time.`);
+      return;
+    }
     const filename = asciiUploadName(file.name);
     const contentType = file.type || "application/octet-stream";
     const validation = validateOttIngestFile({ kind, filename, contentType });
@@ -770,15 +789,37 @@ function FilesPanel({
       return;
     }
 
-    cancelRequestedRef.current = false;
-    const attemptId = ++uploadAttemptRef.current;
+    uploadQueueRef.current.push({ kind, file });
+    setQueuedKinds((prev) => [...prev, kind]);
+    announce(`${kindLabel(kind)} queued. Up to ${MAX_PARALLEL_UPLOADS} files upload at the same time.`);
+    pumpUploadQueue();
+  }
+
+  function pumpUploadQueue() {
+    while (activeUploadsRef.current < MAX_PARALLEL_UPLOADS && uploadQueueRef.current.length > 0) {
+      const next = uploadQueueRef.current.shift()!;
+      activeUploadsRef.current += 1;
+      setQueuedKinds((prev) => prev.filter((k) => k !== next.kind));
+      void runUpload(next.kind, next.file).finally(() => {
+        activeUploadsRef.current -= 1;
+        pumpUploadQueue();
+      });
+    }
+  }
+
+  async function runUpload(kind: SimpleAssetKind, file: File) {
+    const filename = asciiUploadName(file.name);
+    const contentType = file.type || "application/octet-stream";
+    cancelRequestedRef.current.delete(kind);
+    const attemptId = (uploadAttemptRef.current.get(kind) ?? 0) + 1;
+    uploadAttemptRef.current.set(kind, attemptId);
     const assertAttemptActive = () => {
-      if (cancelRequestedRef.current || uploadAttemptRef.current !== attemptId) {
+      if (cancelRequestedRef.current.has(kind) || uploadAttemptRef.current.get(kind) !== attemptId) {
         throw new Error("Upload cancelled. No further transfer or confirmation will be started by this attempt.");
       }
     };
-    setUploading(kind);
-    setProgress({ kind, phase: "preparing", percent: null, etaSeconds: null, loaded: 0, total: file.size });
+    setUploadingKinds((prev) => [...prev, kind]);
+    setProgressFor(kind, { kind, phase: "preparing", percent: null, etaSeconds: null, loaded: 0, total: file.size });
     announce(`Preparing ${kindLabel(kind)}.`);
     try {
       let assetId: string;
@@ -786,7 +827,7 @@ function FilesPanel({
         assetId = await runMultipart(kind, file, contentType, assertAttemptActive);
       } else {
       const signed = await withTimeout(
-        requestAssetUpload({ data: { titleId, kind, filename, contentType, byteSize: file.size } }),
+        requestAssetUpload({ data: { titleId, kind, filename, contentType, byteSize: file.size, ownerDeclaration: true } }),
         20_000,
         "Upload URL preparation",
       );
@@ -794,14 +835,14 @@ function FilesPanel({
       // Cancellation can happen while URL preparation is pending. Never start a PUT for a stale attempt.
       assertAttemptActive();
       // Use the OCI pre-authenticated URL verbatim; rewriting its encoded path can invalidate it.
-      setProgress({ kind, phase: "transferring", percent: 0, etaSeconds: null, loaded: 0, total: file.size });
+      setProgressFor(kind, { kind, phase: "transferring", percent: 0, etaSeconds: null, loaded: 0, total: file.size });
       announce(`Uploading ${kindLabel(kind)}…`);
       await transferWithProgress(kind, signed.url, signed.method, file, contentType);
       assertAttemptActive();
       assetId = signed.assetId;
       }
 
-      setProgress({ kind, phase: "verifying", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
+      setProgressFor(kind, { kind, phase: "verifying", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
       announce(`File received. Verifying ${kindLabel(kind)} before it can show Ready…`);
       assertAttemptActive();
       await withTimeout(
@@ -811,20 +852,20 @@ function FilesPanel({
       );
       assertAttemptActive();
 
-      setProgress({ kind, phase: "refreshing", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
+      setProgressFor(kind, { kind, phase: "refreshing", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
       announce("Storage verified. Refreshing the asset list…");
       await withTimeout(Promise.resolve(onAssetsChanged()), 15_000, "Asset refresh");
       assertAttemptActive();
       clearUploadSession(titleId, kind);
-      activeMultipart.current = null;
-      setProgress(null);
+      activeMultipart.current.delete(kind);
+      setProgressFor(kind, null);
       announce(`${kindLabel(kind)} is ready.`, "success", true);
     } catch (error) {
       // A cancelled/superseded attempt must not overwrite the status of a newer upload.
-      if (uploadAttemptRef.current !== attemptId) return;
+      if (uploadAttemptRef.current.get(kind) !== attemptId) return;
       const raw = error instanceof Error ? error.message : "Upload failed";
-      setProgress(null);
-      const cancelled = cancelRequestedRef.current;
+      setProgressFor(kind, null);
+      const cancelled = cancelRequestedRef.current.has(kind);
       let detail = raw;
       if (raw.includes("STORAGE_UNAVAILABLE")) {
         detail = "Storage service is currently unavailable. Check the isolated Preview configuration, then select the file again to retry.";
@@ -839,12 +880,34 @@ function FilesPanel({
       }
       announce(detail, "error", true);
     } finally {
-      if (uploadAttemptRef.current === attemptId) {
-        uploadXhrRef.current = null;
-        cancelRequestedRef.current = false;
-        setUploading(null);
+      if (uploadAttemptRef.current.get(kind) === attemptId) {
+        uploadXhrRef.current.delete(kind);
+        cancelRequestedRef.current.delete(kind);
+        setUploadingKinds((prev) => prev.filter((k) => k !== kind));
       }
     }
+  }
+
+  function cancelUpload(kind: SimpleAssetKind) {
+    const queuedAt = uploadQueueRef.current.findIndex((item) => item.kind === kind);
+    if (queuedAt >= 0) {
+      uploadQueueRef.current.splice(queuedAt, 1);
+      setQueuedKinds((prev) => prev.filter((k) => k !== kind));
+      announce(`${kindLabel(kind)} removed from the upload queue.`, "error", true);
+      return;
+    }
+    cancelRequestedRef.current.add(kind);
+    uploadAttemptRef.current.set(kind, (uploadAttemptRef.current.get(kind) ?? 0) + 1);
+    uploadXhrRef.current.get(kind)?.abort();
+    const session = activeMultipart.current.get(kind);
+    activeMultipart.current.delete(kind);
+    if (session) {
+      clearUploadSession(session.titleId, session.kind);
+      void abortAssetMultipart({ data: { assetId: session.assetId, partBaseUrl: session.partBaseUrl } }).catch(() => undefined);
+    }
+    setProgressFor(kind, null);
+    announce(`${kindLabel(kind)} upload cancelled. Completed parts from this attempt were discarded.`, "error", true);
+    setUploadingKinds((prev) => prev.filter((k) => k !== kind));
   }
 
   async function download(id: string) {
@@ -899,8 +962,17 @@ function FilesPanel({
         </div>
       </div>
 
-      {progress ? (
-        <div className="mt-5 rounded-2xl border border-accent/30 bg-accent-soft p-4" aria-label="Upload progress">
+      <label className="mt-4 flex items-start gap-3 rounded-2xl border border-line bg-elevated p-4 text-sm">
+        <input type="checkbox" checked={declared} onChange={(e) => setDeclared(e.target.checked)} className="mt-1 h-4 w-4" />
+        <span>
+          <strong>Owner declaration (Bridge rule).</strong> I confirm I am the rights owner of this film, or I am authorised by the owner to upload it.
+          I will provide the legal evidence (agreement / chain of title) when Bridge asks. This confirmation is recorded with the date, time and IP address for each upload.
+        </span>
+      </label>
+      <p className="mt-2 text-xs text-muted">You can upload files at the same time — up to {MAX_PARALLEL_UPLOADS} together, the rest wait in a queue. A connection drop keeps completed parts; choose the same file to continue.</p>
+
+      {Object.values(progressByKind).map((progress) => progress ? (
+        <div key={progress.kind} className="mt-4 rounded-2xl border border-accent/30 bg-accent-soft p-4" aria-label={`Upload progress ${kindLabel(progress.kind)}`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="text-base font-semibold">{kindLabel(progress.kind)}</p>
@@ -912,51 +984,22 @@ function FilesPanel({
                   : "Updating the file list…"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                cancelRequestedRef.current = true;
-                uploadAttemptRef.current += 1;
-                uploadXhrRef.current?.abort();
-                const session = activeMultipart.current;
-                activeMultipart.current = null;
-                if (session) {
-                  clearUploadSession(session.titleId, session.kind);
-                  void abortAssetMultipart({ data: { assetId: session.assetId, partBaseUrl: session.partBaseUrl } }).catch(() => undefined);
-                }
-                setProgress(null);
-                announce("Upload cancelled. Completed parts from this attempt were discarded.", "error", true);
-                if (!uploadXhrRef.current) setUploading(null);
-              }}
-              className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold"
-            >
-              Cancel
-            </button>
+            <button type="button" onClick={() => cancelUpload(progress.kind)} className="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold">Cancel</button>
           </div>
           <ol className="mt-3 flex flex-wrap gap-2">
             {phaseSteps.map(([phase, label]) => (
-              <li
-                key={phase}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${progress.phase === phase ? "bg-fg text-bg" : "bg-surface text-muted"}`}
-              >
-                {label}
-              </li>
+              <li key={phase} className={`rounded-full px-3 py-1 text-xs font-semibold ${progress.phase === phase ? "bg-fg text-bg" : "bg-surface text-muted"}`}>{label}</li>
             ))}
           </ol>
-          <div
-            className="mt-3 h-3 overflow-hidden rounded-full bg-white"
-            role="progressbar"
-            aria-label="Upload transfer progress"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress.phase === "transferring" ? progress.percent ?? 0 : undefined}
-          >
-            <div
-              className={`h-full rounded-full bg-accent transition-[width] duration-200 ${progress.percent === null ? "w-1/3 animate-pulse" : ""}`}
-              style={progress.percent === null ? undefined : { width: `${progress.percent}%` }}
-            />
+          <div className="mt-3 h-3 overflow-hidden rounded-full bg-white" role="progressbar" aria-label="Upload transfer progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.phase === "transferring" ? progress.percent ?? 0 : undefined}>
+            <div className={`h-full rounded-full bg-accent transition-[width] duration-200 ${progress.percent === null ? "w-1/3 animate-pulse" : ""}`} style={progress.percent === null ? undefined : { width: `${progress.percent}%` }} />
           </div>
         </div>
+      ) : null)}
+      {queuedKinds.length > 0 ? (
+        <p className="mt-3 text-sm text-muted">Queued: {queuedKinds.map((kind) => kindLabel(kind)).join(", ")} — starts automatically.{" "}
+          {queuedKinds.map((kind) => (<button key={kind} type="button" onClick={() => cancelUpload(kind)} className="ml-2 rounded-full border border-line px-2 py-0.5 text-xs font-semibold">Remove {kindLabel(kind)}</button>))}
+        </p>
       ) : null}
 
       <div className="mt-4 space-y-4">
@@ -975,10 +1018,10 @@ function FilesPanel({
                     kind={kind}
                     label={kindLabel(kind)}
                     status={verified ? "Ready" : empty}
-                    busy={uploading === kind}
-                    locked={uploading !== null && uploading !== kind}
+                    busy={uploadingKinds.includes(kind) || queuedKinds.includes(kind)}
+                    locked={false}
                     canUpload={canUpload}
-                    onFile={(file) => void uploadFile(kind, file)}
+                    onFile={(file) => uploadFile(kind, file)}
                     onDownload={verified ? () => void download(verified.id) : undefined}
                   />
                 );
