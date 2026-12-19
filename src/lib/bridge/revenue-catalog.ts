@@ -13,6 +13,8 @@ export type RevenueProduct = {
   audiences: RevenueAudience[];
   enquiryType: "MEDIA_SERVICES" | "MEDIA_STORAGE" | "BUYER_ACCESS" | "FILM_LICENSING" | "OTHER";
   priceStatus: "founder_to_confirm";
+  /** Honest workflow stages shown before a quote is accepted. */
+  stages?: string[];
 };
 
 export const REVENUE_PRODUCTS: RevenueProduct[] = [
@@ -22,8 +24,9 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
   { code: "subtitles", name: "Subtitles", benefit: "Subtitle creation/localisation per language, timed and checked.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "founder_to_confirm" },
   { code: "dubbing", name: "Dubbing coordination", benefit: "Language dubbing scoped, coordinated and QC-checked for delivery.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "founder_to_confirm" },
   { code: "delivery_package", name: "Delivery package", benefit: "OTT/buyer delivery package prepared to destination specifications.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "founder_to_confirm" },
-  { code: "storage_plan", name: "Media storage", benefit: "Master and asset storage with verified copies and transfer support.", audiences: ["creator", "studio"], enquiryType: "MEDIA_STORAGE", priceStatus: "founder_to_confirm" },
-  { code: "dit_ingest", name: "DIT ingest & verification", benefit: "Camera-card manifests, verified copies and DIT sign-off for productions.", audiences: ["studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "founder_to_confirm" },
+  { code: "storage_plan", name: "Cloud storage", benefit: "Master and asset cloud storage with verified Primary + Recovery vault copies and transfer support. Plan sized to your library.", audiences: ["creator", "studio"], enquiryType: "MEDIA_STORAGE", priceStatus: "founder_to_confirm" },
+  { code: "dit_ingest", name: "DIT Agent — on-set ingest", benefit: "On-set camera-card ingest: manifest, checksum-verified Primary + Recovery copies and DIT sign-off before cards are cleared.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "founder_to_confirm" },
+  { code: "post_production", name: "Post-production workflow", benefit: "Edit, DI/colour, sound, subtitles, QC and delivery run as one tracked pipeline — status visible here after your quote is accepted.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "founder_to_confirm", stages: ["Request", "Scoped quote", "Edit", "DI / Colour", "Sound", "Subtitles", "QC", "Delivery"] },
   { code: "featured_listing", name: "Featured listing", benefit: "Your title featured to approved buyers/investors and on Bridge marketing surfaces.", audiences: ["creator", "studio"], enquiryType: "FILM_LICENSING", priceStatus: "founder_to_confirm" },
   { code: "buyer_access_plus", name: "Buyer access", benefit: "Private catalogue access, mapped titles and licensing enquiry priority.", audiences: ["buyer"], enquiryType: "BUYER_ACCESS", priceStatus: "founder_to_confirm" },
   { code: "investor_access", name: "Investor access", benefit: "Private investment opportunities mapped to your account with enquiry priority.", audiences: ["investor"], enquiryType: "OTHER", priceStatus: "founder_to_confirm" },

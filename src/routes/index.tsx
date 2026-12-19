@@ -39,9 +39,33 @@ const SERVICES = [
   "Technical QC review",
   "Subtitles & dubbing",
   "Media delivery",
-  "Storage & transfer",
   "Film preparation",
 ];
+
+// Flagship production services (Abijith, 2026-12-19): cloud storage and
+// the DIT Agent already exist in Bridge (OCI Primary/Recovery vaults,
+// Studio DIT desk); post-production is scoped per project. All three are
+// quote-on-enquiry — no price is claimed until the founder sets one.
+const FLAGSHIP_SERVICES = [
+  {
+    name: "Cloud Storage",
+    service: "cloud-storage",
+    line: "Your masters and assets in verified cloud vaults — Primary + Recovery copies, checksum-checked, transfer support included.",
+    points: ["Primary + Recovery vault copies", "Checksum-verified", "Plan sized to your library"],
+  },
+  {
+    name: "DIT Agent",
+    service: "dit-agent",
+    line: "On-set ingest handled properly: camera-card manifest, verified copies and DIT sign-off before any card is cleared.",
+    points: ["Camera-card manifest", "Checksum-verified backup", "DIT sign-off record"],
+  },
+  {
+    name: "Post-production Workflow",
+    service: "post-production",
+    line: "Edit, DI/colour, sound, subtitles, QC and delivery as one tracked pipeline — status visible in your dashboard.",
+    points: ["Edit → DI → Sound → Subtitles", "QC before delivery", "Stage status in dashboard"],
+  },
+] as const;
 
 const WORKSPACES = [
   { label: "Creator", line: "Filmmakers & rights owners", role: "creator" },
@@ -241,7 +265,7 @@ function Home() {
                 Media Services
               </h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                Master, QC, subtitles, delivery and storage — scoped and priced
+                Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced
                 per project.
               </p>
               <Link to="/contact" className="mt-7">
@@ -345,7 +369,40 @@ function Home() {
           <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
             Media services
           </h2>
-          <ul className="mt-8 grid gap-x-10 gap-y-4 text-lg sm:grid-cols-2 lg:grid-cols-3">
+          <p className="mt-2 text-muted">
+            From set to screen — storage, DIT and post, scoped and priced per
+            project. Quote on enquiry, no surprises.
+          </p>
+          <div className="mt-8 grid gap-4 md:grid-cols-3">
+            {FLAGSHIP_SERVICES.map((service) => (
+              <article
+                key={service.name}
+                className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7"
+              >
+                <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+                  Quote on enquiry
+                </span>
+                <h3 className="mt-5 font-display text-2xl font-semibold">
+                  {service.name}
+                </h3>
+                <p className="mt-2 leading-7 text-muted">{service.line}</p>
+                <ul className="mt-4 flex-1 space-y-2 text-sm">
+                  {service.points.map((point) => (
+                    <li key={point} className="flex items-center gap-2">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                      {point}
+                    </li>
+                  ))}
+                </ul>
+                <Link to="/contact" search={{ service: service.service }} className="mt-7">
+                  <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
+                    Request quote
+                  </Button>
+                </Link>
+              </article>
+            ))}
+          </div>
+          <ul className="mt-10 grid gap-x-10 gap-y-4 text-lg sm:grid-cols-2 lg:grid-cols-3">
             {SERVICES.map((s) => (
               <li
                 key={s}
