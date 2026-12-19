@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { OrganizationVerificationQueue } from "@/components/bridge/organization-verification-queue";
+import { InvitationsDesk } from "@/components/bridge/invitations-desk";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
@@ -71,6 +72,7 @@ function AdminBody({ actor }: { actor: any }) {
         <MigrationDeskPanel />
 
         <OrganizationVerificationQueue />
+        <InvitationsDesk />
         <OwnerWorkflow titles={titles} />
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />

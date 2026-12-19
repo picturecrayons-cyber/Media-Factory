@@ -5,6 +5,7 @@ import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -38,6 +39,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       <NotificationsPanel actor={actor} />
+      <MappedTitlesForMe heading="Mapped for you" />
       <SellingHero story={storyAccessQ.data} />
       <RevenueCatalogue audience="creator" />
       <ManageList
