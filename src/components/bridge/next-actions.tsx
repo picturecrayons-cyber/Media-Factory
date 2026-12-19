@@ -6,6 +6,14 @@ import { listBusinessEnquiries } from "@/lib/bridge/business-enquiries";
 import { listOrganizationVerificationQueue } from "@/lib/bridge/organization-profile-api";
 import { getStoryCreditsMigrationStatus } from "@/lib/bridge/story-credits-migration";
 
+/** One slow list must never block the whole queue: cap each check at 8s. */
+function withTimeout<T>(fn: () => Promise<T>, ms = 8000): Promise<T> {
+  return Promise.race([
+    fn(),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error("check timed out")), ms)),
+  ]);
+}
+
 type TitleInput = {
   id: string;
   name: string;
@@ -30,11 +38,11 @@ export function NextActionsPanel({
   parentLoading?: boolean;
   parentError?: boolean;
 }) {
-  const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => listPendingStoryConcepts(), retry: 1 });
-  const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => listStoryConceptPayments(), retry: 1 });
-  const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => listBusinessEnquiries(), retry: 1 });
-  const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => listOrganizationVerificationQueue(), retry: 1 });
-  const migrationQ = useQuery({ queryKey: ["migration-desk", "story-credits-migration"], queryFn: () => getStoryCreditsMigrationStatus(), retry: 1 });
+  const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => withTimeout(() => listPendingStoryConcepts()), retry: false, staleTime: 30_000 });
+  const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => withTimeout(() => listStoryConceptPayments()), retry: false, staleTime: 30_000 });
+  const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => withTimeout(() => listBusinessEnquiries()), retry: false, staleTime: 30_000 });
+  const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => withTimeout(() => listOrganizationVerificationQueue()), retry: false, staleTime: 30_000 });
+  const migrationQ = useQuery({ queryKey: ["migration-desk", "story-credits-migration"], queryFn: () => withTimeout(() => getStoryCreditsMigrationStatus()), retry: false, staleTime: 30_000 });
 
   const queries = [storyQ, paymentsQ, enquiriesQ, orgQ, migrationQ];
   const loading = parentLoading || queries.some((q) => q.isPending);
@@ -74,9 +82,9 @@ export function NextActionsPanel({
           {loading ? "Checking…" : incomplete ? "Check incomplete" : actions.length ? `${actions.length} thing${actions.length === 1 ? "" : "s"} waiting` : "All caught up"}
         </span>
       </div>
-      {loading ? (
+      {loading && actions.length === 0 ? (
         <p className="text-sm text-muted">Checking what needs you…</p>
-      ) : actions.length === 0 && !incomplete ? (
+      ) : actions.length === 0 && !incomplete && !loading ? (
         <p className="text-sm text-muted">All caught up. Nothing needs your decision right now.</p>
       ) : (
         <ol className="space-y-2">
@@ -108,7 +116,10 @@ export function NextActionsPanel({
       ) : null}
       {incomplete ? (
         <p role="alert" className="text-xs text-accent">
-          Some lists could not be checked just now, so this queue may be incomplete.
+          Some lists could not be checked just now, so this queue may be incomplete.{" "}
+          <button type="button" className="font-semibold underline" onClick={() => queries.forEach((q) => void q.refetch())}>
+            Check again
+          </button>
         </p>
       ) : null}
     </section>

@@ -14,12 +14,17 @@ export const PRODUCTION_TITLE_IDS = new Set([
   "858f0ec5a11bc9acd2e9c20266541a3a",
 ]);
 
+/** Cap each fetch so a hanging request shows an error, never endless loading. */
+function withTimeout<T>(fn: () => Promise<T>, ms = 12000): Promise<T> {
+  return Promise.race([fn(), new Promise<never>((_, r) => setTimeout(() => r(new Error("timed out")), ms))]);
+}
+
 /** Shared production-film data for the separate Super Admin desk pages. */
 export function useProductionFilms() {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), retry: 1 });
-  const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => listLoopPublicationReadiness(), retry: 1 });
-  const requestsQ = useQuery({ queryKey: ["loop-publish-requests"], queryFn: () => listLoopPublishRequests(), retry: 1 });
-  const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => listTitleOwnerStatus(), retry: 1 });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => withTimeout(() => listTitles()), retry: false, staleTime: 30_000 });
+  const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => withTimeout(() => listLoopPublicationReadiness()), retry: false, staleTime: 30_000 });
+  const requestsQ = useQuery({ queryKey: ["loop-publish-requests"], queryFn: () => withTimeout(() => listLoopPublishRequests()), retry: false, staleTime: 30_000 });
+  const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => withTimeout(() => listTitleOwnerStatus()), retry: false, staleTime: 30_000 });
   const titles = (titlesQ.data?.titles ?? []).filter((t) => PRODUCTION_TITLE_IDS.has(t.id));
   const publications = (publicationsQ.data?.titles ?? []).filter((i) => PRODUCTION_TITLE_IDS.has(i.id));
   return { titlesQ, publicationsQ, requestsQ, ownersQ, titles, publications,
@@ -305,7 +310,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
 
 export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
   const queryClient = useQueryClient();
-  const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => listTitleOwnerStatus(), retry: 1 });
+  const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => withTimeout(() => listTitleOwnerStatus()), retry: false, staleTime: 30_000 });
   const [forms, setForms] = useState<Record<string, { email: string; name: string; company: string }>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
