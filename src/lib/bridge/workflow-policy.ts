@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+// The three production films covered by the approved non-exclusive 80/20 TVOD template.
+export const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
+  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
+  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
+  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
+]);
+
 export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
