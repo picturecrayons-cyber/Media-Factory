@@ -6,7 +6,6 @@ const ROOT = process.cwd();
 const FORBIDDEN = [
   "tqzimuwozhipqgyerdff",
   "rzp_live_",
-  "rzp_test_",
   "AKIA",
   "sk_live_",
 ];

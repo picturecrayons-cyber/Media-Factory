@@ -445,6 +445,81 @@ export const listOwnEntitlements = createServerFn({ method: "GET" })
     };
   });
 
+async function processNetworkSubmissionCapturedPayment(orderId: string, paymentId: string) {
+  const sql = await getSql();
+  const existing = await sql<{
+    submission_id: string;
+    owner_user_id: string;
+  }>`
+    select submission_id, owner_user_id
+    from bridge_network_submission_payments
+    where provider_order_id = ${orderId}
+    limit 1
+  `;
+  if (!existing[0]) return null;
+
+  const captured = await razorpayFetch<RzPayment>(`/payments/${encodeURIComponent(paymentId)}`);
+  if (captured.status !== "captured" || captured.order_id !== orderId) {
+    throw new Error("Network submission payment is not captured against this order");
+  }
+
+  return sql.transaction(async (tx) => {
+    const rows = await tx<{
+      submission_id: string;
+      owner_user_id: string;
+      amount_minor: number;
+      currency: string;
+      payment_status: string;
+      provider_payment_id: string | null;
+    }>`
+      select submission_id, owner_user_id, amount_minor, currency,
+             payment_status, provider_payment_id
+      from bridge_network_submission_payments
+      where provider_order_id = ${orderId}
+      for update
+    `;
+    const payment = rows[0];
+    if (!payment) throw new Error("Network submission payment disappeared");
+    if (captured.amount !== Number(payment.amount_minor) || captured.currency !== payment.currency || payment.currency !== "INR") {
+      throw new Error("Network submission payment amount or currency mismatch");
+    }
+    if (payment.payment_status === "CAPTURED") {
+      if (payment.provider_payment_id !== paymentId) {
+        throw new Error("Network submission order is already linked to another captured payment");
+      }
+      return { submissionId: payment.submission_id, alreadyCaptured: true };
+    }
+    if (payment.payment_status === "REFUNDED") {
+      throw new Error("A refunded network submission payment cannot be captured again");
+    }
+
+    await tx`
+      update bridge_network_submission_payments
+      set provider_payment_id = ${paymentId},
+          payment_status = 'CAPTURED',
+          signature_verified_at = coalesce(signature_verified_at, now()),
+          captured_at = coalesce(captured_at, now()),
+          updated_at = now()
+      where submission_id = ${payment.submission_id}
+    `;
+    await tx`
+      update bridge_story_concept_submissions
+      set payment_verified_at = coalesce(payment_verified_at, now()),
+          updated_at = now()
+      where id = ${payment.submission_id}
+    `;
+    await tx`
+      insert into bridge_network_submission_events
+        (submission_id, actor_user_id, action, from_status, to_status, reason, metadata)
+      values
+        (${payment.submission_id}, ${payment.owner_user_id}, 'PAYMENT_CAPTURED_WEBHOOK',
+         ${payment.payment_status}, 'CAPTURED', null,
+         jsonb_build_object('provider', 'RAZORPAY', 'paymentId', ${paymentId}, 'orderId', ${orderId}))
+    `;
+    return { submissionId: payment.submission_id, alreadyCaptured: false };
+  });
+}
+
 export async function ingestRazorpayWebhook(rawBody: string, signature: string | null) {
   const secret = bridgeEnv.razorpayWebhookSecret();
   if (!secret) throw new Error("Razorpay webhook is not configured");
@@ -487,10 +562,13 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
   if (!claim[0]) throw new Error("Webhook event is already processing");
   try {
     if (eventName === "payment.captured" && payment?.id && payment.order_id) {
-      await grantFromCapturedPayment({
-        orderId: payment.order_id,
-        paymentId: payment.id,
-      });
+      const networkPayment = await processNetworkSubmissionCapturedPayment(payment.order_id, payment.id);
+      if (!networkPayment) {
+        await grantFromCapturedPayment({
+          orderId: payment.order_id,
+          paymentId: payment.id,
+        });
+      }
     }
     const completed = await sql<{ event_id: string }>`
       update bridge_webhook_events
@@ -512,3 +590,194 @@ export async function ingestRazorpayWebhook(rawBody: string, signature: string |
     throw error;
   }
 }
+
+
+/**
+ * Network submission checkout is deliberately Test-Mode only. The amount is
+ * loaded from the server-certified fee table; clients never submit an amount.
+ * No order is created while the fee is disabled or uncertified.
+ */
+export const createNetworkSubmissionTestOrder = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ submissionId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole) throw new Error("Creator or Studio account required");
+    const { keyId } = requireRazorpayKeys();
+    if (!keyId.startsWith("rzp_test_")) {
+      throw new Error("Network submission checkout requires Razorpay Test Mode keys. Live checkout is disabled.");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const owners = await tx<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; network_submission_status: string }>`
+        select s.id, t.owner_user_id, t.owner_account_type, t.owner_organization_id,
+               s.network_submission_status
+        from bridge_story_concept_submissions s
+        join bridge_titles t on t.id = s.title_id
+        where s.id = ${data.submissionId}
+        for update of s
+      `;
+      const submission = owners[0];
+      if (!submission) throw new Error("Submission not found");
+      const owns = submission.owner_user_id === actor.userId ||
+        (submission.owner_account_type === "studio" && Boolean(actor.organizationId) &&
+         submission.owner_organization_id === actor.organizationId);
+      if (!owns) throw new Error("Forbidden");
+      if (!["DRAFT", "PAYMENT_PENDING"].includes(submission.network_submission_status)) {
+        throw new Error("This submission is not eligible for checkout");
+      }
+
+      const fees = await tx<{ amount_minor: number; currency: string; certified: boolean; enabled: boolean }>`
+        select amount_minor, currency, certified, enabled
+        from bridge_network_submission_fee_config
+        where code = 'STORY_CONCEPT_NETWORK_SUBMISSION'
+        limit 1
+      `;
+      const fee = fees[0];
+      if (!fee?.certified || !fee.enabled || !Number.isSafeInteger(Number(fee.amount_minor)) || Number(fee.amount_minor) <= 0) {
+        throw new Error("Submission checkout is disabled until Super Admin certifies and enables the fee.");
+      }
+      if (fee.currency !== "INR") throw new Error("Only INR submission fees are supported");
+
+      await tx`
+        insert into bridge_network_submission_payments
+          (submission_id, owner_user_id, amount_minor, currency, payment_status)
+        values (${data.submissionId}, ${actor.userId}, ${Number(fee.amount_minor)}, 'INR', 'PENDING')
+        on conflict (submission_id) do nothing
+      `;
+      const existing = await tx<{ provider_order_id: string | null; amount_minor: number; payment_status: string }>`
+        select provider_order_id, amount_minor, payment_status
+        from bridge_network_submission_payments
+        where submission_id = ${data.submissionId}
+        for update
+      `;
+      const payment = existing[0];
+      if (!payment || payment.amount_minor !== Number(fee.amount_minor)) {
+        throw new Error("Existing submission payment does not match the certified fee");
+      }
+      if (payment.payment_status === "CAPTURED") {
+        throw new Error("This submission has already been paid");
+      }
+      let orderId = payment.provider_order_id;
+      if (!orderId) {
+        const order = await razorpayFetch<{ id: string; amount: number; currency: string }>("/orders", {
+          method: "POST",
+          body: JSON.stringify({
+            amount: Number(fee.amount_minor),
+            currency: "INR",
+            receipt: `network-${data.submissionId.slice(0, 24)}`,
+            notes: { purpose: "network_submission", submission_id: data.submissionId, owner_user_id: actor.userId },
+          }),
+        });
+        if (!order.id || order.amount !== Number(fee.amount_minor) || order.currency !== "INR") {
+          throw new Error("Razorpay returned an order that does not match the certified fee");
+        }
+        orderId = order.id;
+        await tx`
+          update bridge_network_submission_payments
+          set provider_order_id = ${orderId}, updated_at = now()
+          where submission_id = ${data.submissionId} and provider_order_id is null
+        `;
+      }
+      await tx`
+        update bridge_story_concept_submissions
+        set network_submission_status = 'PAYMENT_PENDING',
+            fee_amount_minor = ${Number(fee.amount_minor)},
+            fee_currency = 'INR',
+            updated_at = now()
+        where id = ${data.submissionId}
+      `;
+      return { orderId, amount: Number(fee.amount_minor), currency: "INR" as const, keyId };
+    });
+  });
+
+export const verifyNetworkSubmissionTestPayment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    submissionId: z.string().uuid(),
+    orderId: z.string().min(8).max(80),
+    paymentId: z.string().min(8).max(80),
+    signature: z.string().min(32).max(256),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole) throw new Error("Creator or Studio account required");
+    const { keyId, keySecret } = requireRazorpayKeys();
+    if (!keyId.startsWith("rzp_test_")) {
+      throw new Error("Network submission payment verification is restricted to Razorpay Test Mode.");
+    }
+    if (!verifyRazorpaySignature({
+      secret: keySecret,
+      body: paymentVerifyBody(data.orderId, data.paymentId),
+      signature: data.signature,
+    })) throw new Error("Razorpay checkout signature verification failed");
+
+    const captured = await razorpayFetch<RzPayment>(`/payments/${encodeURIComponent(data.paymentId)}`);
+    if (captured.status !== "captured" || captured.order_id !== data.orderId) {
+      throw new Error("Razorpay payment is not captured against this order");
+    }
+
+    const sql = await getSql();
+    const result = await sql.transaction(async (tx) => {
+      const rows = await tx<{
+        owner_user_id: string; provider_order_id: string | null; amount_minor: number;
+        currency: string; payment_status: string;
+      }>`
+        select owner_user_id, provider_order_id, amount_minor, currency, payment_status
+        from bridge_network_submission_payments
+        where submission_id = ${data.submissionId}
+        for update
+      `;
+      const payment = rows[0];
+      if (!payment || payment.owner_user_id !== actor.userId) throw new Error("Payment record not found for this account");
+      if (payment.provider_order_id !== data.orderId) throw new Error("Payment order does not match this submission");
+      if (captured.amount !== Number(payment.amount_minor) || captured.currency !== payment.currency || payment.currency !== "INR") {
+        throw new Error("Captured payment amount or currency does not match the certified fee");
+      }
+      if (payment.payment_status === "CAPTURED") {
+        const linkedPayment = await tx<{ provider_payment_id: string | null }>`
+          select provider_payment_id
+          from bridge_network_submission_payments
+          where submission_id = ${data.submissionId}
+          limit 1
+        `;
+        if (linkedPayment[0]?.provider_payment_id !== data.paymentId) {
+          throw new Error("Submission is already linked to a different captured payment");
+        }
+        return { alreadyVerified: true };
+      }
+      await tx`
+        update bridge_network_submission_payments
+        set provider_payment_id = ${data.paymentId},
+            payment_status = 'CAPTURED',
+            signature_verified_at = now(),
+            captured_at = now(),
+            updated_at = now()
+        where submission_id = ${data.submissionId}
+      `;
+      await tx`
+        update bridge_story_concept_submissions
+        set payment_verified_at = now(), updated_at = now()
+        where id = ${data.submissionId}
+      `;
+      await tx`
+        insert into bridge_network_submission_events
+          (submission_id, actor_user_id, action, from_status, to_status, reason, metadata)
+        values
+          (${data.submissionId}, ${actor.userId}, 'PAYMENT_CAPTURE_VERIFIED',
+           'PENDING', 'CAPTURED', null,
+           jsonb_build_object('provider', 'RAZORPAY_TEST', 'paymentId', ${data.paymentId}))
+      `;
+      return { alreadyVerified: false };
+    });
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "network_submission.payment_captured",
+      entityType: "bridge_story_concept_submission",
+      entityId: data.submissionId,
+      metadata: { testMode: true, paymentId: data.paymentId, alreadyVerified: result.alreadyVerified },
+    });
+    return { verified: true, ...result };
+  });
