@@ -80,7 +80,7 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
-        actionLabel="Discover titles" href="#discover" />
+        actionLabel="Discover titles" onAction={() => setWorkspace("discover")} />
       <MappedTitlesForMe heading="Mapped for you" />
       <RevenueCatalogue audience="buyer" />
       <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

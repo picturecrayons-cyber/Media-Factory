@@ -39,8 +39,10 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Review opportunities mapped for you below. When you express interest it goes to Bridge; replies return in Notifications above."
-        actionLabel="See opportunities" href="#portfolio" />
-      <MappedTitlesForMe heading="Investment opportunities mapped for you" />
+        actionLabel="See opportunities" href="#opportunities" />
+      <div id="opportunities" className="scroll-mt-24">
+        <MappedTitlesForMe heading="Investment opportunities mapped for you" />
+      </div>
       <RevenueCatalogue audience="investor" />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
