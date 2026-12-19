@@ -151,8 +151,8 @@ function Home() {
 
       <main>
         <section className="bg-brand-navy text-white">
-          <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pb-24 lg:pt-20">
-            <div>
+          <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10 lg:pb-24 lg:pt-20">
+            <div className="order-2 lg:order-1">
               <p className="bridge-launch-badge">Now launching</p>
               <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
                 Film rights · Worldwide licensing · Media services
@@ -182,11 +182,14 @@ function Home() {
                 </Link>
               </div>
             </div>
-            <div className="grid grid-cols-3 gap-3" aria-hidden="true">
+            <div
+              className="order-1 grid grid-cols-3 gap-2.5 sm:gap-3 lg:order-2"
+              aria-hidden="true"
+            >
               {FEATURED.map((film, i) => (
                 <div
                   key={film.title}
-                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy ring-1 ring-white/10 ${i === 1 ? "bridge-hero-poster-delayed mt-8" : "bridge-hero-poster"}`}
+                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
                 >
                   <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
                     {film.title}
@@ -197,7 +200,7 @@ function Home() {
                       alt=""
                       width={480}
                       height={720}
-                      sizes="(max-width: 640px) 30vw, 220px"
+                      sizes="(max-width: 640px) 33vw, 220px"
                       style={{ objectPosition: film.focal }}
                       className="absolute inset-0 block h-full w-full object-cover"
                       loading="eager"
