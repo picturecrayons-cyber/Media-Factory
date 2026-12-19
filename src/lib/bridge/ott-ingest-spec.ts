@@ -157,3 +157,27 @@ export function validateOttIngestFile(args: {
 
   return { ok: true };
 }
+
+/** Artwork orientation is strict: vertical kinds need a portrait image,
+ * horizontal kinds a landscape image. Never map one into the other slot. */
+export function validateArtworkOrientation(args: {
+  kind: OttIngestKind;
+  width: number;
+  height: number;
+}): { ok: true } | { ok: false; message: string } {
+  const { kind, width, height } = args;
+  if (!width || !height) return { ok: true };
+  if ((kind === "poster_vertical" || kind === "poster") && width >= height) {
+    return {
+      ok: false,
+      message: `This image is horizontal (${width}×${height}). Vertical poster needs a portrait image (taller than wide, e.g. 480×720). Upload it under Horizontal artwork instead — nothing was uploaded.`,
+    };
+  }
+  if ((kind === "poster_horizontal" || kind === "thumbnail") && width <= height) {
+    return {
+      ok: false,
+      message: `This image is vertical (${width}×${height}). ${OTT_INGEST_SPEC[kind].label} needs a landscape image (wider than tall, e.g. 1280×720). Upload it under Vertical poster instead — nothing was uploaded.`,
+    };
+  }
+  return { ok: true };
+}

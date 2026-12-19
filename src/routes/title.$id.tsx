@@ -28,6 +28,7 @@ import { MASTER_LANGUAGES, type BridgeTitle, type MasterLanguage } from "@/lib/b
 import {
   OTT_INGEST_SPEC,
   getOttIngestAccept,
+  validateArtworkOrientation,
   validateOttIngestFile,
 } from "@/lib/bridge/ott-ingest-spec";
 import { asciiUploadName } from "@/lib/bridge/latin1";
@@ -969,7 +970,7 @@ function FilesPanel({
     return session.assetId;
   }
 
-  function uploadFile(kind: SimpleAssetKind, file: File) {
+  async function uploadFile(kind: SimpleAssetKind, file: File) {
     if (!declared) {
       announce("Please tick the owner declaration first — Bridge rule: only the rights owner or an authorised person may upload.", "error");
       return;
@@ -984,6 +985,22 @@ function FilesPanel({
     if (!validation.ok) {
       announce(validation.message, "error");
       return;
+    }
+    if (["poster_vertical", "poster_horizontal", "thumbnail"].includes(kind)) {
+      // Orientation check before upload: vertical slot = portrait image,
+      // horizontal/thumbnail = landscape. Never map one into the other.
+      try {
+        const bitmap = await createImageBitmap(file);
+        const orientation = validateArtworkOrientation({ kind, width: bitmap.width, height: bitmap.height });
+        bitmap.close();
+        if (!orientation.ok) {
+          announce(orientation.message, "error");
+          return;
+        }
+      } catch {
+        // Dimension unreadable in this browser: server/kind mapping still
+        // keeps slots strict; do not block a valid upload on the probe.
+      }
     }
     if (file.size > MAX_UPLOAD_BYTES) {
       announce(`This file is too large for Bridge upload (maximum ${MAX_UPLOAD_GB} GB). Export a smaller master (H.264/H.265) and try again — nothing was uploaded.`, "error");
