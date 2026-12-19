@@ -173,23 +173,24 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
       {drafts.isError ? <p role="alert" className="text-sm text-red-600">Agreement load failed. Refresh cheyyuka.</p> : null}
 
       {latest ? (() => {
+        const viewerIsOwner = isOwner || actor.userId === title.ownerUserId;
         const movement: { turn: NextTurn; action: string; detail: string } =
           latest.status === "SENT"
-            ? isOwner
+            ? viewerIsOwner
               ? { turn: "you", action: "Accept & sign the agreement", detail: "Read it below, type your legal name, tick, and sign. Nothing else is needed." }
               : { turn: "owner", action: "Owner signs the agreement", detail: "Sent to owner — waiting for signature. Super Admin: nothing to do now; you will be notified when signed." }
             : latest.status === "SIGNED"
               ? gatesQ.data?.published
                 ? { turn: "done", action: "Live on Loop 🎉", detail: "Agreement signed and film published. Nothing to do." }
                 : gatesQ.data?.legalApproved && gatesQ.data?.validGrant
-                  ? isOwner
+                  ? viewerIsOwner
                     ? { turn: "bridge", action: "Bridge is publishing your film", detail: "Legal approval done. Nothing to do — Bridge will notify you when live." }
                     : { turn: "super_admin", action: "Publish to Loop", detail: "Legal approval done. Finish any remaining gates in Distribution, then publish." }
                   : isOwner
                     ? { turn: "bridge", action: "Bridge legal approval", detail: `Signed by ${latest.signed_name ?? "owner"}. Nothing to do — Bridge will notify you.` }
                     : { turn: "super_admin", action: "Legal approve, then publish", detail: `Signed by ${latest.signed_name ?? "owner"}. Check the documents, legal-approve below, then Publish to Loop.` }
               : latest.status === "CHANGES_REQUESTED"
-                ? isOwner
+                ? viewerIsOwner
                   ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Your change request is with Bridge. Nothing to do — we will notify you." }
                   : { turn: "super_admin", action: "Fix the agreement and resend", detail: latest.change_note ? `Owner note: ${latest.change_note}` : "Owner asked for changes." }
                 : isOwner

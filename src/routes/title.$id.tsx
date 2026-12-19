@@ -255,38 +255,41 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   // Next movement: whose move is next, clear for Super Admin and owner
   // alike (Abijith, 2026-12-19). One banner at the very top of the title.
   const agreementStatus = agreementQ.data?.drafts?.[0]?.status;
+  // Solo operator: Super Admin may also be the registered owner — owner
+  // actions are then still "Your turn", never "nothing to do".
+  const ownerTurn = ownerView || title.ownerUserId === actor.userId;
   const preparing = ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status);
   const movement: { turn: NextTurn; action: string; detail: string } = distributionReady
     ? { turn: "done", action: "Live on Loop 🎉", detail: "Nothing to do — the film is streaming." }
       : agreementStatus === "SENT"
-        ? ownerView
+        ? ownerTurn
           ? { turn: "you", action: "Accept & sign the agreement", detail: "Open 2 · Agreement below, read it, and sign. That is the only next step." }
           : { turn: "owner", action: "Owner signs the agreement", detail: "Agreement sent — waiting for owner signature. Super Admin: nothing to do now; you will be notified when signed." }
         : agreementStatus === "CHANGES_REQUESTED"
-          ? ownerView
+          ? ownerTurn
             ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Nothing to do — Bridge will notify you when it is resent." }
             : { turn: "super_admin", action: "Fix the agreement and resend", detail: "Owner asked for changes. Open Business, fix, and send again." }
           : (agreementStatus === "SIGNED" || legalReady) && !rightsReady
-            ? ownerView
+            ? ownerTurn
               ? { turn: "bridge", action: "Bridge legal approval", detail: "You signed. Nothing to do — Bridge will notify you." }
               : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner accepted/signed. Check documents, legal-approve in Business, then Publish to Loop." }
             : gates?.licenceProposed && !legalReady
-              ? ownerView
+              ? ownerTurn
                 ? { turn: "you", action: "Accept the licence proposal", detail: "Bridge sent a proposal — open 2 · Agreement below and accept it. That is the only next step." }
                 : { turn: "owner", action: "Owner accepts the licence proposal", detail: "Proposal sent — waiting for owner acceptance. Super Admin: nothing to do now." }
               : preparing
-              ? ownerView
+              ? ownerTurn
                 ? { turn: "you", action: "Upload your film files", detail: "Main film first, then posters, then submit for review." }
                 : { turn: "owner", action: "Owner uploads the film files", detail: "Waiting on the owner. Super Admin: nothing to do now." }
             : !legalReady
-              ? ownerView
+              ? ownerTurn
                 ? { turn: "bridge", action: "Bridge will send the agreement", detail: "Nothing to do — you will be notified to sign." }
                 : { turn: "super_admin", action: "Send the agreement to owner", detail: "Open Business: check details, tick confirmations, Send to owner." }
               : packageReady
-                ? ownerView
+                ? ownerTurn
                   ? { turn: "bridge", action: "Bridge is publishing your film", detail: "Nothing to do — Bridge will notify you when live." }
                   : { turn: "super_admin", action: "Publish to Loop", detail: "Every gate passes. Publish at ₹99 rent from Distribution." }
-                : ownerView
+                : ownerTurn
                   ? { turn: "bridge", action: "Bridge is reviewing your film", detail: "Nothing to do right now. Bridge will notify you." }
                   : { turn: "super_admin", action: "Finish the release gates", detail: "Open Distribution and clear the remaining gates, then publish." };
 
