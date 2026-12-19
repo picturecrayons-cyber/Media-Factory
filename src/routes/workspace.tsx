@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { TitleList } from "@/components/bridge/title-desk";
+import { TestTitleCleanup, TitleList } from "@/components/bridge/title-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 
 export const Route = createFileRoute("/workspace")({ component: Workspace });
@@ -24,6 +24,7 @@ function Workspace() {
           </div>
           <input aria-label="Search titles" value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="Search titles…" className="mt-5 h-10 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm sm:max-w-md" />
         </section>
+        {actor.internalRole==="super_admin"?<section className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><h3 className="mb-3 font-display text-base font-semibold">Library cleanup</h3><TestTitleCleanup /></section>:null}
         <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6"><TitleList empty="No titles available for this workspace." query={search} /></section>
       </div>
     </BridgeShell>;
