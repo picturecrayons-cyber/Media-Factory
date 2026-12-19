@@ -377,13 +377,14 @@ function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
                 <p className="text-xs text-muted">
                   {status?.ownerEmail
                     ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") + (status.emailVerified ? " · verified" : " · unverified")
-                    : status?.pendingEmail
-                      ? "Invite pending: " + (status.pendingName ?? "—") + " · " + status.pendingEmail
-                      : "No owner account assigned yet"}
+                    : "No owner account assigned yet"}
+                  {status?.pendingEmail
+                    ? " · Invite pending: " + (status.pendingName ?? "—") + " · " + status.pendingEmail
+                    : ""}
                   {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
                 </p>
               </div>
-              {status?.pendingEmail && !status?.ownerEmail ? (
+              {status?.pendingEmail ? (
                 <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void assign(title, true)}>
                   {busyId === title.id ? "Sending…" : "Resend invite"}
                 </Button>
