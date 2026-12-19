@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { archiveTestTitles, createTitle, listArchivedTitles, listTitles, unarchiveTitle } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
+import { dedupeTitles } from "@/lib/bridge/clutter-cleanup";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
@@ -34,13 +35,14 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
   return <TitlePosterGallery titles={titles} />;
 }
 
-export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+export function TitlePosterGallery({ titles: rawTitles }: { titles: BridgeTitle[] }) {
   const [view, setView] = useState<"gallery" | "list">("gallery");
+  const { items: titles, hiddenDuplicates } = dedupeTitles(rawTitles);
   if (!titles.length) return null;
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-xs text-muted">{titles.length} title{titles.length === 1 ? "" : "s"}</p>
+        <p className="text-xs text-muted">{titles.length} title{titles.length === 1 ? "" : "s"}{hiddenDuplicates ? ` · ${hiddenDuplicates} duplicate/archived hidden` : ""}</p>
         <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="View">
           {(["gallery", "list"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`min-h-9 rounded-full px-3.5 text-xs font-semibold capitalize ${view === v ? "bg-fg text-bg" : "text-muted"}`}>{v === "gallery" ? "▦ Gallery" : "☰ List"}</button>
@@ -76,6 +78,7 @@ export function TestTitleCleanup() {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), staleTime: 30_000 });
   const archivedQ = useQuery({ queryKey: ["bridge-archived-titles"], queryFn: () => listArchivedTitles(), enabled: showArchived });
   const candidates = (titlesQ.data?.titles ?? []).filter((t) => isObviousTestTitle(t.name));
+  const duplicateTitles = dedupeTitles(titlesQ.data?.titles ?? []).items.filter((t) => t.duplicateCount > 0);
   const archiveMut = useMutation({
     mutationFn: () => archiveTestTitles({ data: { titleIds: candidates.map((t) => t.id), confirm: true } }),
     onSuccess: (res) => { toast(`Archived ${res.archived.length} test title(s)${res.skipped.length ? `, skipped ${res.skipped.length}` : ""}`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); },
@@ -86,8 +89,8 @@ export function TestTitleCleanup() {
     onSuccess: (res) => { toast(`Restored ${res.name}`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); },
     onError: (err) => toast(err instanceof Error ? err.message : "Restore failed"),
   });
-  if (!candidates.length && !showArchived) {
-    return <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No obvious test titles in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div>;
+  if (!candidates.length && !duplicateTitles.length && !showArchived) {
+    return <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicates in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div>;
   }
   return (
     <div className="space-y-3">
@@ -99,6 +102,10 @@ export function TestTitleCleanup() {
           <Button type="button" variant="outline" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
         </div>
       </> : null}
+      {duplicateTitles.length ? <div className="space-y-1">
+        <p className="text-sm font-semibold">Duplicate catalogue rows hidden from gallery ({duplicateTitles.reduce((n, t) => n + t.duplicateCount, 0)}) — records kept, nothing deleted</p>
+        <ul className="list-inside list-disc text-sm text-muted">{duplicateTitles.map((t) => <li key={t.id}>{t.name} <span className="text-xs">({t.duplicateCount} duplicate{t.duplicateCount === 1 ? "" : "s"} hidden)</span></li>)}</ul>
+      </div> : null}
       {showArchived ? <div className="space-y-2">
         <p className="text-sm font-semibold">Archived titles</p>
         {archivedQ.isPending ? <p className="text-sm text-muted">Loading archived…</p> : archivedQ.data && !archivedQ.data.migrationApplied ? <p className="text-sm text-muted">Archive migration not applied yet.</p> : !(archivedQ.data?.titles.length) ? <p className="text-sm text-muted">None archived yet.</p> : archivedQ.data.titles.map((t) => (

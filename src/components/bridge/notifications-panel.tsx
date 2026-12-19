@@ -10,6 +10,7 @@ import {
   unreadCount,
 } from "@/lib/bridge/notification-feed";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { dedupeNotifications } from "@/lib/bridge/clutter-cleanup";
 
 const VISIBLE_COUNT = 5;
 
@@ -43,7 +44,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     onSuccess: invalidate,
   });
 
-  const items = sortNotifications(inbox.data?.notifications ?? []);
+  const items = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items);
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
   const badge = actor.internalRole ? actionCount : unread;

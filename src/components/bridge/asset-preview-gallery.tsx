@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { requestAssetDownload } from "@/lib/bridge/assets";
 import { previewUrlFor } from "@/lib/bridge/preview-url";
+import { dedupeAssets } from "@/lib/bridge/clutter-cleanup";
 
 type PreviewAsset = {
   id: string;
   kind: string;
+  key?: string | null;
   contentType: string | null;
   byteSize: number | null;
   verified: boolean;
@@ -101,7 +103,9 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
     setLoadingId(null);
   }
 
-  const mediaAssets = assets.filter((asset) => asset.verified && (isImage(asset) || isVideo(asset) || ["censor_certificate", "subtitle"].includes(asset.kind)));
+  const verifiedAssets = assets.filter((asset) => asset.verified && (isImage(asset) || isVideo(asset) || ["censor_certificate", "subtitle"].includes(asset.kind)));
+  // Unwanted duplicates hidden, never deleted (same master 3x -> once).
+  const { items: mediaAssets, hiddenDuplicates } = dedupeAssets(verifiedAssets);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
   useEffect(() => {
     let active = true;
@@ -138,7 +142,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
             <h3 id="asset-preview-heading" className="mt-0.5 text-lg font-semibold">Media</h3>
             <p className="mt-1 text-sm text-muted">Secure previews · Verified assets only</p>
           </div>
-          <span className="text-xs text-muted">{mediaAssets.length} item{mediaAssets.length === 1 ? "" : "s"}</span>
+          <span className="text-xs text-muted">{mediaAssets.length} item{mediaAssets.length === 1 ? "" : "s"}{hiddenDuplicates ? ` · ${hiddenDuplicates} duplicate${hiddenDuplicates === 1 ? "" : "s"} hidden` : ""}</span>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
           {mediaAssets.map((asset) => (
@@ -165,7 +169,7 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                 </div>
                 <div className="px-2.5 py-2">
                   <p className="truncate text-xs font-semibold capitalize">{asset.kind.replaceAll("_", " ")}</p>
-                  <p className="text-[11px] text-muted">{prettySize(asset.byteSize)}</p>
+                  <p className="text-[11px] text-muted">{prettySize(asset.byteSize)}{asset.duplicateCount ? ` · ${asset.duplicateCount} duplicate${asset.duplicateCount === 1 ? "" : "s"} hidden` : ""}</p>
                 </div>
               </button>
             </article>
