@@ -40,3 +40,15 @@ test("film status lives on the dashboard landing, not in pages", () => {
     assert.ok(read(route).includes("<FilmStatusCards />"), route);
   }
 });
+
+test("studio dashboard cleanup: test titles hidden, agreement action first", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(card.includes("isObviousTestTitle"), "test titles hidden from landing");
+  assert.ok(card.includes("hiddenTestCount"), "hidden count is honest, nothing silently lost");
+  assert.ok(card.includes("Check & sign agreement"), "agreement is the primary click");
+  const studio = read("../../routes/studio.tsx");
+  assert.ok(
+    studio.indexOf("<NotificationsPanel") < studio.indexOf("<FilmStatusCards"),
+    "action notifications above the film list",
+  );
+});
