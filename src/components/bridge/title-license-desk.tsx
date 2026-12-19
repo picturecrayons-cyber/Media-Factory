@@ -21,12 +21,14 @@ export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
-    enabled,
+    enabled: enabled && section !== "distribution",
+    staleTime: 30_000,
   });
   const inbox = useQuery({
     queryKey: ["bridge-owner-notifications", actor.userId],
     queryFn: () => listOwnTitleNotifications(),
-    enabled,
+    enabled: enabled && section !== "distribution",
+    staleTime: 30_000,
   });
   const accept = useMutation({
     mutationFn: (licenseId: string) => acceptBridgeDigitalLicense({
@@ -45,7 +47,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
   const readiness = useQuery({
     queryKey: ["bridge-owner-loop-readiness", titleId, actor.userId],
     queryFn: () => getOwnLoopPublishReadiness({ data: { titleId } }),
-    enabled,
+    enabled: enabled && section !== "business",
+    staleTime: 30_000,
   });
   const requestPublish = useMutation({
     mutationFn: () => requestLoopPublication({ data: { titleId } }),
@@ -72,7 +75,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">Your licence proposals</h3>
         {licenses.isPending ? <p className="text-sm text-muted">Loading licence proposals…</p> : null}
-        {licenses.isError ? <p role="alert" className="text-sm">Licence proposals are unavailable.</p> : null}
+        {licenses.isError ? <p role="alert" className="text-sm">Licence proposals could not be loaded. <button type="button" className="underline" onClick={() => void licenses.refetch()}>Retry</button></p> : null}
         {licenses.data?.licenses.map((lic) => (
           <article key={lic.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -125,7 +128,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
       <div className="space-y-3 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Publish to Loop</h3>
         {readiness.isPending ? <p className="text-sm text-muted">Loading publish readiness…</p> : null}
-        {readiness.isError ? <p role="alert" className="text-sm">Publish readiness is unavailable.</p> : null}
+        {readiness.isError ? <p role="alert" className="text-sm">Publish readiness could not be loaded. <button type="button" className="underline" onClick={() => void readiness.refetch()}>Retry</button></p> : null}
         {readiness.data ? (
           <>
             <ul className="space-y-1 text-sm">

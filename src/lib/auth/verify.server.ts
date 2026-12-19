@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
 
 function trimKey(value: string | undefined): string | undefined {
@@ -35,8 +36,36 @@ export type VerifiedUser = {
   user_metadata?: Record<string, unknown>;
 };
 
+// Every server function verifies the bearer token with a network round-trip
+// to Supabase Auth; a title page fires 5-8 of them. Cache successful
+// verifications briefly (keyed by token hash, never the token) and dedupe
+// concurrent verifications of the same token. Trade-off: a revoked token may
+// be accepted for up to the TTL on a warm instance.
+const VERIFY_CACHE_TTL_MS = 30_000;
+const verifyCache = new Map<string, { user: VerifiedUser; expiresAt: number }>();
+const verifyInFlight = new Map<string, Promise<VerifiedUser | null>>();
+
 export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser | null> {
   if (!bearerToken) return null;
+  const cacheKey = createHash("sha256").update(bearerToken).digest("hex");
+  const cached = verifyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.user;
+  const inFlight = verifyInFlight.get(cacheKey);
+  if (inFlight) return inFlight;
+  const promise = verifySessionUserUncached(bearerToken)
+    .then((user) => {
+      if (user) {
+        if (verifyCache.size > 500) verifyCache.clear();
+        verifyCache.set(cacheKey, { user, expiresAt: Date.now() + VERIFY_CACHE_TTL_MS });
+      }
+      return user;
+    })
+    .finally(() => verifyInFlight.delete(cacheKey));
+  verifyInFlight.set(cacheKey, promise);
+  return promise;
+}
+
+async function verifySessionUserUncached(bearerToken: string): Promise<VerifiedUser | null> {
 
   try {
     const headers = new Headers();
