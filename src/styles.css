@@ -201,6 +201,17 @@ div[class~="fixed"][class~="bottom-0"] {
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
 }
 [data-sonner-toaster] { margin-bottom: env(safe-area-inset-bottom, 0px); }
+/* Edge-to-edge viewport (viewport-fit=cover): keep headers/controls clear
+   of the iPhone notch/status bar and landscape side insets. */
+body {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+header[class~="sticky"][class~="top-0"],
+div[class~="fixed"][class~="top-0"] {
+  top: env(safe-area-inset-top, 0px);
+}
 
 @media (max-width: 1023px) {
   /* Featured/dashboard card grids: 1 col phone, 2 col small tablet,
