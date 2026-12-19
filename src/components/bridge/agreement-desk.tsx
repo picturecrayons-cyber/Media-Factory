@@ -71,9 +71,9 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
     </label>
   );
 
-  if (!isSuperAdmin && !isOwner) return null;
   const latest = drafts.data?.drafts?.[0];
   useEffect(() => { setTypedName(""); setSignConfirm(false); setChangeNote(""); }, [latest?.id]);
+  if (!isSuperAdmin && !isOwner) return null;
 
   return (
     <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="agreement-desk">
