@@ -254,7 +254,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   );
   if (actor.accountType === "buyer" && !actor.internalRole) return null;
   return (
-    <section className="space-y-4 rounded-2xl border border-line bg-surface p-5">
+    <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       {actor.internalRoleAssignmentInvalid ? (
         <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
           This profile has a stored Super Admin assignment that does not match its Studio account type.
@@ -263,20 +263,22 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
           do not change title rights or evidence to work around this restriction.
         </p>
       ) : null}
-      <h2 className="font-display text-xl">Title operations</h2>
-      <nav className="flex flex-wrap gap-2" aria-label="Operational workflow">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-display text-base font-semibold">Title operations</h2>
+      <nav className="flex flex-wrap gap-1.5" aria-label="Operational workflow">
         {stages.map((s) => (
           <button
             type="button"
             key={s}
             aria-pressed={stage === s}
-            className={`rounded-full border border-line px-4 py-2 text-sm ${stage === s ? "bg-fg text-bg" : ""}`}
+            className={`min-h-11 rounded-full border border-line px-4 py-2 text-sm ${stage === s ? "bg-fg text-bg font-semibold" : ""}`}
             onClick={() => setStage(s)}
           >
             {s}
           </button>
         ))}
       </nav>
+      </div>
       {error ? (
         <p role="alert" className="text-sm text-red-500">
           {error}

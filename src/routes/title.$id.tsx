@@ -156,7 +156,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   );
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4 pb-20">
       <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
       {stage === "Business" ? (
         <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="business" />
@@ -164,16 +164,16 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="distribution" />
       ) : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
-      <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
-        <div className="grid gap-5 md:grid-cols-[180px_1fr]">
-          <AssetPosterSlot assets={assets} />
+      <section className="rounded-2xl border border-line bg-surface p-4">
+        <div className="grid grid-cols-[84px_1fr] gap-4 sm:grid-cols-[120px_1fr]">
+          <AssetPosterSlot assets={assets} titleName={title.name} />
           <div className="min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-accent">
                   Title
                 </p>
-                <h1 className="mt-1 font-display text-2xl font-semibold text-fg sm:text-3xl">
+                <h1 className="mt-0.5 font-display text-xl font-semibold text-fg sm:text-2xl">
                   {title.name}
                 </h1>
                 <p className="mt-1 text-sm text-muted">
@@ -187,9 +187,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               </span>
             </div>
             {title.synopsis ? (
-              <p className="mt-4 max-w-3xl text-sm leading-6 text-muted">{title.synopsis}</p>
+              <details className="mt-2 max-w-3xl"><summary className="cursor-pointer text-sm leading-6 text-muted line-clamp-2">{title.synopsis}</summary></details>
             ) : null}
-            <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {title.credits?.some((c) => c.role === "Director") ? (
                 <span>
                   <span className="text-muted">Director</span> ·{" "}
@@ -210,7 +210,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               ) : null}
             </div>
             {!buyerView ? (
-              <div className="mt-4 flex flex-wrap gap-2 text-xs" aria-label="Publish gate summary">
+              <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]" aria-label="Publish gate summary">
                 <span className="rounded-full border border-line px-3 py-1">QC {qcReady ? "READY" : "PENDING"}</span>
                 <span className="rounded-full border border-line px-3 py-1">Rights {rightsReady ? "READY" : "PENDING"}</span>
                 <span className="rounded-full border border-line px-3 py-1">Licensing {legalReady ? "READY" : "PENDING"}</span>
@@ -252,15 +252,15 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       </nav>
 
       {activeTab === "Overview" ? (
-        <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+        <section className="rounded-2xl border border-line bg-surface p-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
-              <h2 className="mt-1 font-display text-xl font-semibold">OTT title details</h2>
+              <h2 className="mt-0.5 font-display text-lg font-semibold">Title details</h2>
             </div>
             <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
           </div>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
             <Metric label="Content type" value={loopStageType(title.contentType)} />
             <Metric label="Language" value={title.language || "—"} />
@@ -306,14 +306,30 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       ) : null}
       </>
       ) : null}
+      {!buyerView ? (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur">
+          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+            <p className="min-w-0 truncate text-xs text-muted">
+              {distributionReady ? "Live on Loop" : !legalReady ? "Next: licence / agreement" : !packageReady ? "Next: finish release gates" : "Ready to publish"}
+            </p>
+            <button
+              type="button"
+              onClick={() => setStage(distributionReady || packageReady ? "Distribution" : !legalReady ? "Business" : "Distribution")}
+              className="shrink-0 rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg"
+            >
+              {distributionReady ? "View Loop status" : packageReady ? "Publish to Loop" : !legalReady ? "Open Business" : "Open Distribution"}
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl border border-line bg-elevated/40 p-4">
-      <p className="text-xs text-muted">{label}</p>
-      <p className="mt-1 text-sm font-semibold">{value}</p>
+    <div className="rounded-lg border border-line bg-elevated/40 px-3 py-2">
+      <p className="text-[11px] text-muted">{label}</p>
+      <p className="truncate text-sm font-semibold">{value}</p>
     </div>
   );
 }
@@ -362,7 +378,7 @@ function ProductionAssetsPanel({
   const documents = assets.filter((asset) => asset.category === "documents");
   const other = assets.filter((asset) => !["raw_video", "stills", "documents"].includes(asset.category));
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+    <section className="rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Production</p>
@@ -401,7 +417,7 @@ function ProductionAssetsPanel({
         </div>
       ) : null}
       {!loading && !error && assets.length > 0 ? (
-        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {[
             { label: "Video files", items: videos },
             { label: "Artwork & stills", items: artwork },
@@ -416,12 +432,12 @@ function ProductionAssetsPanel({
               {group.items.length === 0 ? (
                 <p className="rounded-lg border border-line p-3 text-xs text-muted">No files linked in this category.</p>
               ) : (
-                <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
                   {group.items.map((asset) => (
-                    <article key={asset.id} className="rounded-xl border border-line bg-elevated/30 p-3">
+                    <article key={asset.id} className="rounded-xl border border-line bg-elevated/30 p-2.5">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="break-all text-sm font-medium">{asset.fileName}</p>
+                          <p className="line-clamp-2 break-all text-xs font-medium">{asset.fileName}</p>
                           <p className="mt-1 text-xs text-muted">
                             {(asset.sourceKind || asset.category).replaceAll("_", " ")} · {formatProductionBytes(asset.fileSize)}
                             {asset.contentType ? ` · ${asset.contentType}` : ""}
@@ -855,11 +871,11 @@ function FilesPanel({
     .filter(([kind]) => verifiedFor(assets, kind)).length;
 
   return (
-    <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
+    <section className="rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Upload</p>
-          <h2 className="mt-1 font-display text-xl font-semibold">Package in three steps</h2>
+          <h2 className="mt-0.5 font-display text-lg font-semibold">Upload package</h2>
           <p className="mt-1 text-sm text-muted">{readyCount} of 7 files ready. A file is Ready only after storage verification.</p>
         </div>
       </div>
@@ -924,7 +940,7 @@ function FilesPanel({
         </div>
       ) : null}
 
-      <div className="mt-6 space-y-6">
+      <div className="mt-4 space-y-4">
         {groups.map((group) => (
           <div key={group.title}>
             <div className="mb-3">
@@ -1062,16 +1078,18 @@ function FileTypeCard({
   const spec = OTT_INGEST_SPEC[kind];
   const ready = status === "Ready";
   return (
-    <div className={`rounded-xl border p-4 ${ready ? "border-green-200 bg-green-50/60" : status === "Required" ? "border-line-strong bg-elevated/50" : "border-line"}`}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold">{label}</p>
-          <p className={`mt-1 text-xs font-semibold ${ready ? "text-green-700" : "text-muted"}`}>{ready ? "Ready" : status}</p>
-          <p className="mt-2 text-[11px] leading-5 text-muted">
+    <div className={`px-3 py-2.5 ${ready ? "bg-green-50/60" : ""}`}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-bold ${ready ? "bg-green-600 text-white" : "border border-line text-muted"}`}>{ready ? "✓" : "○"}</span>
+          <div className="min-w-0">
+          <p className="truncate text-sm font-semibold">{label} <span className={`ml-1 text-xs font-semibold ${ready ? "text-green-700" : "text-muted"}`}>{ready ? "Ready" : status}</span></p>
+          <p className="text-[11px] text-muted">
             {spec.extensions.map((ext) => ext.replace(".", "").toUpperCase()).join(", ")}
           </p>
+          </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <label className={`cursor-pointer rounded-full px-3 py-1.5 text-xs font-semibold ${ready ? "border border-line bg-surface" : "bg-fg text-bg"} ${busy || locked || !canUpload ? "pointer-events-none opacity-50" : ""}`}>
             {busy ? "Uploading…" : ready ? "Replace" : "Upload"}
             <input
