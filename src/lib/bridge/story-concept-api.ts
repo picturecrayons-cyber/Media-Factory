@@ -167,6 +167,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
         ? "internal"
         : "studio";
 
+    let conceptCreated = false;
     try {
       await sql`
         insert into bridge_titles (
@@ -216,13 +217,17 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
 
       const concept = conceptRows[0];
       if (!concept) throw new Error("Story concept create failed");
+      // From here the submission exists and the credit is spent, even if a
+      // later best-effort step (credit link, audit, notifications) fails.
+      // The catch below must not hand the credit back for a retry.
+      conceptCreated = true;
 
       if (claimedCredit) {
         await sql`
           update bridge_story_concept_credits
           set consumed_title_id = ${titleId}, consumed_concept_id = ${concept.id}, updated_at = now()
           where id = ${claimedCredit.id}
-        `;
+        `.catch(() => undefined);
       }
 
       await writeAudit({
@@ -236,7 +241,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
           creditId: claimedCredit?.id ?? null,
           paymentId: claimedCredit?.payment_id ?? null,
         },
-      });
+      }).catch(() => undefined);
 
       // Confirmation to the submitter + heads-up to Super Admin(s).
       await sql`
@@ -273,8 +278,10 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
         concept: mapConcept(concept),
       };
     } catch (err) {
-      if (claimedCredit) {
-        // Creation failed: hand the paid credit back.
+      if (claimedCredit && !conceptCreated) {
+        // Creation failed before any submission existed: hand the paid
+        // credit back. If the concept was created, the credit stays
+        // consumed so a retry cannot reuse the same payment.
         await sql`
           update bridge_story_concept_credits
           set status = 'available', consumed_at = null, updated_at = now()
@@ -445,6 +452,7 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
     let creditsAvailable = 0;
+    let creditsTableReady = true;
     try {
       const rows = await sql<{ count: number }>`
         select count(*)::int as count from bridge_story_concept_credits
@@ -456,6 +464,9 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
       if (!/bridge_story_concept_credits|does not exist|undefined_table/i.test(msg)) {
         throw err;
       }
+      // Migration not applied yet: fail closed. Reporting enabled here
+      // would open Razorpay checkout for a credit that cannot be granted.
+      creditsTableReady = false;
     }
     const access = storyConceptAccess({
       accountType: actor.accountType,
@@ -464,7 +475,7 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
     });
     const feePaise = storyConceptCreatorFeePaise();
     return {
-      enabled: STORY_CONCEPT_ENABLED,
+      enabled: STORY_CONCEPT_ENABLED && creditsTableReady,
       accountType: actor.accountType,
       mode: access.mode,
       canSubmit: access.canSubmit,
@@ -495,6 +506,18 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
       throw new Error("Paid Story / Concept submission is for creator accounts.");
     }
     assertPermission(actor, "title.create");
+    // Fail closed before checkout if the credits migration is not applied:
+    // a captured payment must never land without a grantable credit.
+    const probeSql = await getSql();
+    try {
+      await probeSql`select 1 from bridge_story_concept_credits limit 1`;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/bridge_story_concept_credits|does not exist|undefined_table/i.test(msg)) {
+        throw new Error("Story / Concept submissions are not enabled yet.");
+      }
+      throw err;
+    }
     const amountPaise = storyConceptCreatorFeePaise();
     const { keyId } = requireRazorpayKeys();
     const sql = await getSql();
