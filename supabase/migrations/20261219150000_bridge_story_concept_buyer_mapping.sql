@@ -30,7 +30,18 @@ create index if not exists bridge_story_mapping_buyer_idx
   on public.bridge_story_concept_buyer_mappings (buyer_user_id, status, created_at desc);
 create index if not exists bridge_story_views_concept_idx
   on public.bridge_story_concept_buyer_views (concept_id, viewed_at desc);
--- Reuse existing bridge_buyer_interest for Express interest (unique per buyer).
+-- Reuse bridge_buyer_interest for Express interest (create if the
+-- migrations/ ledger does not carry it yet; unique per buyer).
+create table if not exists public.bridge_buyer_interest (
+  id uuid primary key default gen_random_uuid(),
+  concept_submission_id uuid not null references public.bridge_story_concept_submissions(id) on delete cascade,
+  buyer_user_id text not null,
+  interest_level text not null default 'VIEWED'
+    check (interest_level in ('VIEWED','INTERESTED','REQUESTED_MATERIALS','PASSED')),
+  notes text,
+  created_at timestamptz not null default now()
+);
+
 create unique index if not exists bridge_buyer_interest_unique_idx
   on public.bridge_buyer_interest (concept_submission_id, buyer_user_id);
 alter table public.bridge_story_concept_buyer_mappings enable row level security;
