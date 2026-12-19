@@ -61,10 +61,13 @@ function Contact() {
       setForm((current) => applyFormPrefill(current, instant));
       setPrefilled(true);
     }
-    let alive = true;
+    const requestedFor = user.id;
     void getOwnFormPrefill()
       .then(({ prefill }) => {
-        if (!alive || !hasPrefillValues(prefill)) return;
+        // A same-user auth event re-runs this effect (early return above)
+        // and must not cancel this response; only drop it if a different
+        // user has since become the prefill target.
+        if (prefilledFor.current !== requestedFor || !hasPrefillValues(prefill)) return;
         setForm((current) => {
           const next = applyFormPrefill(current, prefill);
           if (prefill?.category && !categoryTouched.current) next.category = prefill.category;
@@ -73,7 +76,6 @@ function Contact() {
         setPrefilled(true);
       })
       .catch(() => undefined);
-    return () => { alive = false; };
   }, [user]);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
