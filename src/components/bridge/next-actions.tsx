@@ -42,7 +42,7 @@ export function NextActionsPanel({
     publishRequests,
     titles,
     storyPending: (storyQ.data?.concepts ?? [])
-      .filter((c) => c.curation_status === "PENDING" || c.curation_status === "UNDER_REVIEW")
+      .filter((c) => c.curation_status === "PENDING" || c.curation_status === "UNDER_REVIEW" || c.curation_status === "APPROVED")
       .map((c) => ({ id: c.id, titleName: c.titleName, paid: Boolean(c.paymentId) })),
     storyPaymentsAwaitingSubmission: (paymentsQ.data?.payments ?? []).filter(
       (p) => p.creditStatus === "available" && !p.consumedConceptId,
@@ -55,7 +55,11 @@ export function NextActionsPanel({
         contactName: e.contact_name,
       })),
     organisationQueueCount: orgQ.data?.enabled
-      ? orgQ.data.queue.length + orgQ.data.orphanDocuments.length
+      ? orgQ.data.queue.reduce(
+          (n: number, entry: { documents?: { status: string }[] }) =>
+            n + (entry.documents ?? []).filter((d) => d.status === "PENDING").length,
+          0,
+        ) + orgQ.data.orphanDocuments.filter((e: { document: { status: string } }) => e.document.status === "PENDING").length
       : 0,
     organisationEnabled: Boolean(orgQ.data?.enabled),
     storyMigrationApplied: migrationQ.data ? migrationQ.data.applied : null,
