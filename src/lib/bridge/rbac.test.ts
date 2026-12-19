@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canManageDeliveryJobs, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canViewOwnDeliveryStatus, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -307,5 +307,25 @@ describe("server-side reviewer data isolation", () => {
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+  });
+});
+
+describe("delivery job RBAC visibility", () => {
+  it("only internal delivery operators manage vendor jobs", () => {
+    assert.equal(canManageDeliveryJobs(admin()), true);
+    assert.equal(canManageDeliveryJobs(superAdmin()), true);
+    for (const actorValue of [creator(), studio(), buyer(), investor(), viewer(), qc, legal, finance]) {
+      assert.equal(canManageDeliveryJobs(actorValue), false);
+    }
+  });
+
+  it("creator/studio see own delivery status; buyer/investor/other internal see none", () => {
+    assert.equal(canViewOwnDeliveryStatus(creator()), true);
+    assert.equal(canViewOwnDeliveryStatus(studio()), true);
+    assert.equal(canViewOwnDeliveryStatus(admin()), true);
+    assert.equal(canViewOwnDeliveryStatus(superAdmin()), true);
+    for (const actorValue of [buyer(), investor(), viewer(), qc, legal, finance, creator(false)]) {
+      assert.equal(canViewOwnDeliveryStatus(actorValue), false);
+    }
   });
 });
