@@ -92,15 +92,17 @@ export function NextActionsPanel({
           {actions.slice(0, 5).map((action, index) => (
             <li
               key={action.id}
-              className="flex flex-col gap-2 rounded-xl border border-line bg-bg p-3 sm:flex-row sm:items-center sm:justify-between"
+              className={index === 0
+                ? "flex flex-col gap-2 rounded-xl border-2 border-accent/60 bg-bg p-4 sm:flex-row sm:items-center sm:justify-between"
+                : "flex flex-col gap-1 rounded-xl border border-line bg-bg px-3 py-2 opacity-80 sm:flex-row sm:items-center sm:justify-between"}
             >
               <div className="min-w-0">
-                <p className="text-sm font-semibold">
+                <p className={index === 0 ? "text-base font-semibold" : "text-sm font-medium"}>
                   <span className="mr-2 text-accent">{index + 1}.</span>
                   {action.what}
                 </p>
-                <p className="mt-1 text-sm text-muted">{action.why}</p>
-                <p className="mt-2 flex flex-wrap gap-2"><ActorBadge actor={action.actor} /><FlowBadge stage={action.flow} /></p>
+                {index === 0 ? <p className="mt-1 text-sm text-muted">{action.why}</p> : null}
+                <p className="mt-2 flex flex-wrap gap-2"><ActorBadge actor={action.actor} />{index === 0 ? <FlowBadge stage={action.flow} /> : null}</p>
               </div>
               <a
                 href={action.href}

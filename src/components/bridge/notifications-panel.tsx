@@ -55,7 +55,12 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
   const badge = actor.internalRole ? actionCount : unread;
-  const visible = showAll ? items : items.slice(0, VISIBLE_COUNT);
+  // Completed/read notifications leave the front (Abijith, 2026-12-19):
+  // only action-needed and unread stay prominent; the rest collapse
+  // into one muted line, tap to open. Nothing is deleted.
+  const activeItems = items.filter((item) => isActionNeeded(item) || (item.markable && !item.read_at));
+  const doneItems = items.filter((item) => !activeItems.includes(item));
+  const visible = showAll ? activeItems : activeItems.slice(0, VISIBLE_COUNT);
 
 
   return (
@@ -163,14 +168,32 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
         </ul>
       ) : null}
 
-      {items.length > VISIBLE_COUNT ? (
+      {activeItems.length > VISIBLE_COUNT ? (
         <button
           type="button"
           onClick={() => setShowAll((value) => !value)}
           className="mt-3 text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline"
         >
-          {showAll ? "Show fewer" : `Show all ${items.length} notifications`}
+          {showAll ? "Show fewer" : `Show all ${activeItems.length} needing attention`}
         </button>
+      ) : null}
+
+      {doneItems.length > 0 ? (
+        <details className="group mt-3">
+          <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
+            ✓ {doneItems.length} done / read — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
+          </summary>
+          <ul className="mt-2 space-y-1.5 opacity-70">
+            {doneItems.map((item) => (
+              <li key={item.id}>
+                <a href={safeTargetPath(item.target_path)} className="flex items-baseline justify-between gap-3 rounded-lg border border-line px-3 py-2 hover:border-accent">
+                  <span className="truncate text-sm text-muted">{item.title}</span>
+                  <span className="shrink-0 text-xs text-muted">{formatNotificationTime(item.created_at)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </section>
   );

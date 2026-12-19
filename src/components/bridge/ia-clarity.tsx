@@ -109,10 +109,36 @@ export function DeskHeader({ desk, purpose, whoNext, children }: {
   );
 }
 
-export function FilmStepper({ steps }: { steps: FilmStep[] }) {
+/**
+ * Completed work leaves the front (Abijith, 2026-12-19): done items
+ * collapse into one muted line, tap to open. Only the next step and
+ * what is still pending stay prominent — done and to-do never share
+ * the same weight on screen.
+ */
+export function DoneCollapse({ count, label, children }: {
+  count: number; label?: string; children: ReactNode;
+}) {
+  if (!count) return null;
   return (
+    <details className="group">
+      <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
+        ✓ {count} done{label ? ` · ${label}` : ""} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
+      </summary>
+      <div className="mt-1.5 opacity-70">{children}</div>
+    </details>
+  );
+}
+
+export function FilmStepper({ steps }: { steps: FilmStep[] }) {
+  const done = steps.filter((step) => step.state === "done");
+  const remaining = steps.filter((step) => step.state !== "done");
+  if (!remaining.length) {
+    return <p className="text-xs font-medium text-muted">✓ Done — nothing pending here.</p>;
+  }
+  return (
+    <div className="space-y-1.5">
     <ol aria-label="Film progress" className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {steps.map((step, i) => (
+      {remaining.map((step, i) => (
         <li key={step.key} className="flex items-center gap-2">
           {i > 0 ? <span aria-hidden="true" className="text-muted">→</span> : null}
           <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
@@ -124,6 +150,12 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
         </li>
       ))}
     </ol>
+    <DoneCollapse count={done.length}>
+      <p className="text-xs text-muted">
+        {done.map((step) => "✓ " + step.label).join(" · ")}
+      </p>
+    </DoneCollapse>
+    </div>
   );
 }
 
