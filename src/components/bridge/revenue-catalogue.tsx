@@ -23,8 +23,8 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   return (
     <section aria-label="Services and add-ons" className="mb-6">
       <MyPaidPlanBadge />
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        className="mb-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 text-left">
+      <button type="button" aria-expanded={open} onClick={(e) => { setOpen(!open); if (!open) e.currentTarget.scrollIntoView({ block: "start", behavior: "smooth" }); }}
+        className="mb-3 flex min-h-11 scroll-mt-24 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 text-left">
         <span className="font-display text-lg font-semibold">Services &amp; add-ons</span>
         <span className="text-xs text-muted">Quote on enquiry · {open ? "Hide ▲" : "Show ▼"}</span>
       </button>

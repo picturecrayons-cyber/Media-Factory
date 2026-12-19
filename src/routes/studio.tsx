@@ -39,10 +39,11 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
+      {section ? null : (<>
+      <PrimaryNextStep title="Open your film" waitingOn="user"
+        detail="Upload files, sign agreements and see what is next — in one place."
+        actionLabel="Studio Titles" onAction={() => setSection("titles")} />
       <NotificationsPanel actor={actor} />
-      <PrimaryNextStep title="Your next step" waitingOn="user"
-        detail="Submit a film, or open Studio Titles below. Licence proposals from Bridge appear in Notifications above — sign there and it returns to Bridge automatically."
-        actionLabel="Submit a film" href="/submit-film" />
       <SellingHero studio />
       <ManageList
         label="Manage your studio"
@@ -55,9 +56,10 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         ]}
       />
       <RevenueCatalogue audience="studio" />
+      </>)}
 
       {section ? (
-        <section className="mt-6 space-y-4" aria-live="polite">
+        <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>

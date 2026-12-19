@@ -74,7 +74,8 @@ export function MoreSection({ title, hint, children, defaultOpen = false }: {
   title: string; hint?: string; children: ReactNode; defaultOpen?: boolean;
 }) {
   return (
-    <details open={defaultOpen} className="group mb-4 rounded-2xl border border-line bg-surface">
+    <details open={defaultOpen} className="group mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface"
+      onToggle={(e) => { if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "start", behavior: "smooth" }); }}>
       <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
         <span><strong className="block text-sm">{title}</strong>{hint ? <span className="block text-xs text-muted">{hint}</span> : null}</span>
         <span aria-hidden="true" className="shrink-0 text-sm font-semibold text-accent group-open:hidden">Show ↓</span>
