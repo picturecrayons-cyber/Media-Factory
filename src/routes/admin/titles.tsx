@@ -19,9 +19,11 @@ function TitlesBody() {
   const live = publications.filter((i) => i.publication?.published).length;
   return (
     <section className="space-y-3">
-      <p className="text-xs text-muted">{publicationsQ.isPending ? "Loop status loading…" : live + " published on Loop"}</p>
+      <p className="text-xs text-muted">{publicationsQ.isPending ? "Loop status loading…" : publicationsQ.isError ? "Loop status unavailable" : live + " published on Loop"}</p>
       {titlesQ.isPending ? <p className="text-sm text-muted">Loading production titles…</p> : null}
-      {!titlesQ.isPending && !titles.length ? <p className="text-sm text-muted">No production title records returned.</p> : null}
+      {titlesQ.isError ? <p role="alert" className="text-sm text-accent">Production title data unavailable. No empty catalog is assumed.</p> : null}
+      {publicationsQ.isError ? <p role="alert" className="text-sm text-accent">Loop publication status unavailable. No publication state is assumed.</p> : null}
+      {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
       <TitlePosterGallery titles={titles} />
     </section>
   );
