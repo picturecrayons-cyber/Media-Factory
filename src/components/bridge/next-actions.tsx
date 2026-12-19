@@ -21,9 +21,13 @@ type TitleInput = {
 export function NextActionsPanel({
   titles,
   publishRequests,
+  parentLoading = false,
+  parentError = false,
 }: {
   titles: TitleInput[];
   publishRequests: { titleId: string; titleName: string }[];
+  parentLoading?: boolean;
+  parentError?: boolean;
 }) {
   const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => listPendingStoryConcepts(), retry: 1 });
   const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => listStoryConceptPayments(), retry: 1 });
@@ -32,8 +36,8 @@ export function NextActionsPanel({
   const migrationQ = useQuery({ queryKey: ["story-credits-migration"], queryFn: () => getStoryCreditsMigrationStatus(), retry: 1 });
 
   const queries = [storyQ, paymentsQ, enquiriesQ, orgQ, migrationQ];
-  const loading = queries.some((q) => q.isPending);
-  const incomplete = queries.some((q) => q.isError);
+  const loading = parentLoading || queries.some((q) => q.isPending);
+  const incomplete = parentError || queries.some((q) => q.isError);
   const actions = buildNextActions({
     publishRequests,
     titles,
@@ -41,7 +45,7 @@ export function NextActionsPanel({
       .filter((c) => c.curation_status === "PENDING" || c.curation_status === "UNDER_REVIEW")
       .map((c) => ({ id: c.id, titleName: c.titleName, paid: Boolean(c.paymentId) })),
     storyPaymentsAwaitingSubmission: (paymentsQ.data?.payments ?? []).filter(
-      (p) => p.creditStatus && p.creditStatus !== "CONSUMED" && !p.consumedConceptId,
+      (p) => p.creditStatus === "available" && !p.consumedConceptId,
     ).length,
     newEnquiries: (enquiriesQ.data?.enquiries ?? [])
       .filter((e: { status: string }) => e.status === "NEW")

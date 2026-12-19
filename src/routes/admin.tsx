@@ -56,6 +56,8 @@ function AdminBody({ actor }: { actor: any }) {
             blockers: item.blockers,
           }))}
           publishRequests={requestsQ.data?.requests ?? []}
+          parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
+          parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
 
         <section aria-label="Production status" className="grid gap-3 sm:grid-cols-3">
