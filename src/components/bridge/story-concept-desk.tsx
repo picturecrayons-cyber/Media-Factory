@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
   listPendingStoryConcepts,
+  listStoryConceptPayments,
   updateStoryConceptCuration,
 } from "@/lib/bridge/story-concept-api";
 import type { CurationStatus } from "@/lib/bridge/story-concept";
@@ -20,6 +21,11 @@ export function StoryConceptDesk() {
   const query = useQuery({
     queryKey: ["admin-story-concepts"],
     queryFn: () => listPendingStoryConcepts(),
+  });
+  const paymentsQ = useQuery({
+    queryKey: ["admin-story-concept-payments"],
+    queryFn: () => listStoryConceptPayments(),
+    retry: 1,
   });
 
   const update = useMutation({
@@ -80,6 +86,13 @@ export function StoryConceptDesk() {
                   {c.genre?.length ? (
                     <p className="mt-2 text-xs text-muted">{c.genre.join(" · ")}</p>
                   ) : null}
+                  <p className="mt-2 text-xs text-muted">
+                    {c.submissionSource === "creator_paid"
+                      ? `Paid creator submission${c.paymentAmountPaise ? ` · ₹${(c.paymentAmountPaise / 100).toLocaleString("en-IN")}` : ""}${c.paymentStatus ? ` · payment ${c.paymentStatus}` : ""}${c.creditStatus ? ` · credit ${c.creditStatus}` : ""}${c.providerPaymentId ? ` · ${c.providerPaymentId}` : ""}`
+                      : c.submissionSource === "internal"
+                        ? "Internal submission"
+                        : "Studio submission"}
+                  </p>
                 </div>
                 <Link
                   to="/title/$id"
@@ -149,6 +162,37 @@ export function StoryConceptDesk() {
           ))}
         </div>
       )}
+
+      <div className="pt-2">
+        <h4 className="font-display text-lg font-semibold">Creator submission payments & credits</h4>
+        <p className="mt-1 text-sm text-muted">
+          Payment, credit and submission linkage for support and refund decisions. Refunds are recorded manually — nothing auto-refunds.
+        </p>
+        {paymentsQ.isPending ? (
+          <p className="mt-3 text-sm text-muted">Loading payments…</p>
+        ) : paymentsQ.isError ? (
+          <p className="mt-3 text-sm text-muted">Payments unavailable (migration may not be applied yet).</p>
+        ) : !paymentsQ.data.payments.length ? (
+          <p className="mt-3 rounded-2xl border border-dashed border-line p-4 text-sm text-muted">No creator story payments yet.</p>
+        ) : (
+          <div className="mt-3 space-y-2">
+            {paymentsQ.data.payments.map((pay) => (
+              <article key={pay.paymentId} className="rounded-xl border border-line bg-surface p-4 text-sm">
+                <p className="font-medium">
+                  {pay.amountLabel} · {pay.paymentStatus}
+                  {pay.creditStatus ? ` · credit ${pay.creditStatus}` : " · no credit granted"}
+                </p>
+                <p className="mt-1 text-xs text-muted">
+                  {pay.displayName ?? pay.userId}{pay.email ? ` · ${pay.email}` : ""}
+                  {pay.providerPaymentId ? ` · ${pay.providerPaymentId}` : ""}
+                  {pay.titleName ? ` · submitted: ${pay.titleName}` : pay.creditStatus === "available" ? " · credit not yet used" : ""}
+                  {pay.createdAt ? ` · ${new Date(pay.createdAt).toLocaleString()}` : ""}
+                </p>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
