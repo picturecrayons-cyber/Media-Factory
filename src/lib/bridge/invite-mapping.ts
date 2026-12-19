@@ -521,9 +521,15 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
     try {
       const rows = await sql<any>`
         select distinct b.id, b.name, b.synopsis, b.language, b.year, b.runtime_minutes, b.status,
-          exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID') as rights_valid,
+          exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+            and g.window_start is not null and g.window_start <= now()
+            and g.window_end is not null and g.window_end > now()) as rights_valid,
           exists(select 1 from bridge_legal_cases lc where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
-          exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED') as qc_passed
+          coalesce((select q.status = 'PASSED'
+              and q.reviewer_findings->0->>'masterKey' = b.master_key
+              and q.reviewer_findings->0->>'posterKey' = b.poster_key
+            from bridge_qc_cases q where q.title_id = b.id
+            order by q.reviewed_at desc nulls last, q.created_at desc limit 1), false) as qc_passed
         from bridge_title_audience_maps m
         join bridge_titles b on b.id = m.title_id
         where m.channel = ${channel} and m.status = 'active'
