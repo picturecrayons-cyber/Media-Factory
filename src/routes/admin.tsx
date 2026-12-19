@@ -421,8 +421,8 @@ function metricValue(pending: boolean, failed: boolean, value: number) {
 
 function Command({ href, title, detail, badge }: { href: string; title: string; detail: string; badge?: string }) {
   return (
-    <Link
-      to={href as never}
+    <a
+      href={href}
       aria-label={title + " — " + detail}
       className="group flex min-h-20 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
@@ -434,7 +434,7 @@ function Command({ href, title, detail, badge }: { href: string; title: string; 
         <span className="mt-1 block text-xs text-muted">{detail}</span>
       </span>
       <span aria-hidden="true" className="shrink-0 text-lg text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent">→</span>
-    </Link>
+    </a>
   );
 }
 
