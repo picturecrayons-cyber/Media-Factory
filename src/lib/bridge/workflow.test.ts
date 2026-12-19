@@ -660,7 +660,7 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
   }
 });
 
-test("solo operator: legal approval still requires agreement and chain-of-title references", async () => {
+test("solo operator: legal approval still requires a genuine chain-of-title document", async () => {
   const { f, grantId, licenseId } = await soloLicenceFixture([
     { agreementReference: "agreement-123", commercialTerms: soloEvidence[0].commercialTerms },
   ]);
@@ -672,6 +672,10 @@ test("solo operator: legal approval still requires agreement and chain-of-title 
         agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
       }),
     );
+    // No chain-of-title document on file: references alone never approve.
+    await f.sql.query(
+      `delete from bridge_title_document_links where document_id='ownership-doc-1'`,
+    );
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.approveLicense(tx, superAdmin, {
@@ -680,7 +684,7 @@ test("solo operator: legal approval still requires agreement and chain-of-title 
           legalConfirmation: true,
         }),
       ),
-      /references are required before legal approval/,
+      /Chain-of-title document is missing/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>(
@@ -688,6 +692,37 @@ test("solo operator: legal approval still requires agreement and chain-of-title 
       ))[0].status,
       "DRAFT",
     );
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("legal approve: one click auto-attaches verified agreement and chain-of-title evidence", async () => {
+  const { f, grantId, licenseId } = await soloLicenceFixture([
+    { commercialTerms: soloEvidence[0].commercialTerms },
+  ]);
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) =>
+      f.acceptLicense(tx, owner, {
+        licenseId,
+        agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+      }),
+    );
+    const result = (await f.sql.transaction((tx) =>
+      f.approveLicense(tx, superAdmin, {
+        licenseId,
+        note: "Executed agreement and chain of title reviewed",
+        legalConfirmation: true,
+      }),
+    )) as { status: string };
+    assert.equal(result.status, "APPROVED");
+    const rows = await f.sql.query<{ status: string; evidence: string }>(
+      `select status, evidence::text as evidence from bridge_rights_grants where id='${grantId}'`,
+    );
+    assert.equal(rows[0].status, "VALID");
+    assert.match(rows[0].evidence, /agreement-doc-1/);
+    assert.match(rows[0].evidence, /ownership-doc-1/);
   } finally {
     await f.db.close();
   }
