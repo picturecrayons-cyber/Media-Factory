@@ -3,14 +3,14 @@ import type { TitleStatus } from "@/lib/bridge/types";
 import { cn } from "@/lib/cn";
 
 const LABELS: Record<TitleStatus, string> = {
-  DRAFT: "Draft",
-  UPLOADING: "Uploading",
+  DRAFT: "Preparing",
+  UPLOADING: "Preparing",
   PREPARING: "Preparing",
-  QC_REVIEW: "QC",
-  RIGHTS_REVIEW: "Rights",
+  QC_REVIEW: "With Bridge for review",
+  RIGHTS_REVIEW: "With Bridge for review",
   LICENSING_READY: "Ready",
   LIVE_FOR_BUYERS: "Live",
-  IN_NEGOTIATION: "Deal",
+  IN_NEGOTIATION: "In discussion",
   LICENSED: "Licensed",
   DELIVERED: "Delivered",
 };
@@ -42,7 +42,7 @@ export function StatusRail({ status }: { status: TitleStatus }) {
 export function StatusChip({ status }: { status: TitleStatus }) {
   return (
     <span className="inline-flex items-center rounded-sm border border-line-strong px-2 py-1 font-mono text-[11px] uppercase tracking-[0.16em] text-accent">
-      {status.replaceAll("_", " ")}
+      {LABELS[status] ?? "With Bridge for review"}
     </span>
   );
 }
