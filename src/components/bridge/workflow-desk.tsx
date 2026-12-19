@@ -929,10 +929,6 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                         ))}
                       </ul>
                     )}
-                    <div className="flex flex-wrap gap-2">
-                      {button("Go to Business desk (grant / legal)", async () => setStage("Business"))}
-                      {button("Go to Prepare (QC / assets)", async () => setStage("Prepare"))}
-                    </div>
                     {hasPermission(actor, "title.approve") ? (
                       <div className="space-y-3 border-t border-line pt-3">
                         <h4 className="text-sm font-semibold">Release gates</h4>

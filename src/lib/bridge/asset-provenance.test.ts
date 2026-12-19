@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assetMatchesTitlePointer,
   assetObjectKey,
   hasDitProvenance,
   isPublishableAsset,
+  isReferencedArchivedAsset,
   isSealedUploadAsset,
   needsLiveOciVerification,
+  publishObjectKey,
 } from "./asset-provenance.ts";
 
 const base = {
@@ -59,4 +62,17 @@ test("legacy verified asset needs live OCI verification; holds and empty rows fa
   assert.equal(isPublishableAsset({ ...legacy, legal_hold: true }), false);
   assert.equal(isPublishableAsset({ ...legacy, storage_business_state: "ARCHIVED" }), false);
   assert.equal(isPublishableAsset(undefined), false);
+});
+
+test("sealed title pointer matches source-key row and verifies the sealed object", () => {
+  const asset = { ...base, id: "asset-9", s3_key: "titles/t1/master.mp4" };
+  const pointer = "titles/t1/master.mp4.verified/asset-9";
+  assert.equal(assetMatchesTitlePointer(asset, pointer), true);
+  assert.equal(assetMatchesTitlePointer(asset, "titles/t1/master.mp4"), true);
+  assert.equal(assetMatchesTitlePointer(asset, "titles/t1/other.mp4.verified/asset-9"), false);
+  assert.equal(publishObjectKey(asset, pointer), pointer);
+  assert.equal(isPublishableAsset({ ...asset, storage_business_state: "STREAMING", restore_state: "AVAILABLE" }), true);
+  assert.equal(isPublishableAsset({ ...asset, storage_business_state: "ABANDONED" }), false);
+  assert.equal(isReferencedArchivedAsset({ ...asset, storage_business_state: "ABANDONED", archived_at: "2026-12-19T00:00:00.000Z" }, pointer), true);
+  assert.equal(isReferencedArchivedAsset({ ...asset, legal_hold: true, archived_at: "2026-12-19T00:00:00.000Z" }, pointer), false);
 });
