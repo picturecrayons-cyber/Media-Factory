@@ -943,11 +943,31 @@ function FilesPanel({
       setProgressFor(kind, { kind, phase: "verifying", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
       announce(`File received. Verifying ${kindLabel(kind)} before it can show Ready…`);
       assertAttemptActive();
-      await withTimeout(
-        confirmAssetUpload({ data: { assetId, expectedByteSize: file.size } }),
-        55_000,
-        "Stored-object verification",
-      );
+      // Large files copy inside OCI for minutes. Confirmation is idempotent,
+      // so keep retrying while the server reports pending (or a single
+      // attempt times out) instead of showing a false error.
+      const verifyDeadline = Date.now() + 15 * 60_000;
+      for (;;) {
+        assertAttemptActive();
+        let result: { verified: boolean; pending?: boolean } | null = null;
+        try {
+          result = await withTimeout(
+            confirmAssetUpload({ data: { assetId, expectedByteSize: file.size } }),
+            280_000,
+            "Stored-object verification",
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (!message.includes("Stored-object verification timed out")) throw error;
+        }
+        if (result?.verified) break;
+        if (Date.now() > verifyDeadline) {
+          throw new Error("Verification is taking longer than usual. The file is stored safely — refresh the asset list in a few minutes to see it Ready. Do not upload it again.");
+        }
+        announce(`Still verifying ${kindLabel(kind)} in storage — large files take a few minutes. You can keep this page open.`);
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        void Promise.resolve(onAssetsChanged()).catch(() => undefined);
+      }
       assertAttemptActive();
 
       setProgressFor(kind, { kind, phase: "refreshing", percent: null, etaSeconds: null, loaded: file.size, total: file.size });

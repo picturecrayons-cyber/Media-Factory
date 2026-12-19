@@ -288,14 +288,22 @@ export async function verifyObject(key: string, expectedContentType?: string | n
   };
 }
 
+export class OciCopyInProgressError extends Error {
+  readonly code = "OCI_COPY_IN_PROGRESS";
+  constructor(lastStatus: string) {
+    super(`OCI copy still in progress (last status: ${lastStatus})`);
+    this.name = "OciCopyInProgressError";
+  }
+}
+
 async function pollWorkRequest(
   cfg: OciConfig,
   workRequestId: string,
-  opts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
+  opts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number; timeoutMs?: number },
 ) {
   const url = new URL(`/workRequests/${encodeURIComponent(workRequestId)}`, endpoint(cfg.region));
   const startTime = Date.now();
-  const deadline = startTime + 45_000;
+  const deadline = startTime + (opts?.timeoutMs ?? 45_000);
   const propagationGraceMs = opts?.propagationGracePeriodMs ?? 10_000;
   const pollIntervalMs = opts?.pollIntervalMs ?? 1_000;
   let lastStatus = "unknown";
@@ -341,7 +349,10 @@ async function pollWorkRequest(
       await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, remainingAfterPoll)));
     }
   }
-  throw new Error(`OCI object copy did not complete within 45 seconds (last status: ${lastStatus})`);
+  // Large files (multi-GB trailers/masters) legitimately copy for longer than
+  // one request window. Report pending, not failure: the caller retries the
+  // idempotent confirmation until the sealed copy is verified.
+  throw new OciCopyInProgressError(lastStatus);
 }
 
 /** Copy a verified upload into an immutable destination key. */
@@ -349,7 +360,7 @@ export async function sealVerifiedObject(
   sourceKey: string,
   destinationKey: string,
   expectedEtag: string,
-  pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
+  pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number; timeoutMs?: number },
   destinationBucket?: string,
 ) {
   const cfg = config();

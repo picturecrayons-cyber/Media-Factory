@@ -212,7 +212,28 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     // leads to a duplicate confirmation while the first server call is still running,
     // both attempts target the same sealed object instead of creating orphan copies.
     const sealedKey = `${asset.s3_key}.verified/${asset.id}`;
-    const sealed = await sealVerifiedObject(asset.s3_key, sealedKey, object.etag);
+    // Resume: a previous confirmation may have started (or finished) the OCI
+    // copy before timing out. If the sealed copy already exists with the
+    // right size, verify it directly instead of copying multi-GB again.
+    let sealed: Awaited<ReturnType<typeof verifyObject>> | null = null;
+    try {
+      const existing = await verifyObject(sealedKey);
+      if (existing.byteSize === object.byteSize && existing.etag) sealed = existing;
+    } catch {
+      sealed = null;
+    }
+    if (!sealed) {
+      try {
+        sealed = await sealVerifiedObject(asset.s3_key, sealedKey, object.etag, { timeoutMs: 240_000, pollIntervalMs: 2_000 });
+      } catch (error) {
+        if ((error as { code?: string })?.code === "OCI_COPY_IN_PROGRESS") {
+          // Not a failure: the copy is still running in OCI. The client
+          // auto-retries this idempotent confirmation until it verifies.
+          return { assetId: asset.id, byteSize: object.byteSize, verified: false, pending: true };
+        }
+        throw error;
+      }
+    }
     if (sealed.byteSize !== object.byteSize || !sealed.etag) {
       throw new Error("Verified copy differs from the uploaded object");
     }
