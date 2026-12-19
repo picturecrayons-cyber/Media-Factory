@@ -22,7 +22,8 @@ export function formatBrandedEmailHtml(title: string, bodyHtml: string, cta?: { 
     <tr><td align="center">
       <table width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border:1px solid #dce3e8;border-radius:18px;overflow:hidden;">
         <tr><td style="padding:28px 32px 18px;border-bottom:1px solid #e7edf1;">
-          <div style="font-size:22px;line-height:1.2;font-weight:700;color:#172033;">Crayons <span style="color:#10b5ea;">Bridge</span></div>
+          <img src="https://bridge.crayonspictures.in/logo/crayons-bridge-logo-3d.png" alt="Crayons Bridge" width="190" style="display:block;max-width:190px;height:auto;border:0;">
+          <div style="margin-top:8px;font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#0072bc;">Your film. A confirmed stage. Worldwide buyers.</div>
         </td></tr>
         <tr><td style="padding:30px 32px;">
           <h1 style="margin:0 0 14px;font-size:24px;line-height:1.3;color:#111827;">${title}</h1>
@@ -31,7 +32,7 @@ export function formatBrandedEmailHtml(title: string, bodyHtml: string, cta?: { 
         </td></tr>
         <tr><td style="padding:22px 32px;background:#f9fbfc;border-top:1px solid #e7edf1;font-size:12px;line-height:1.6;color:#7a8793;">
           <p style="margin:0 0 4px;"><strong>${PRODUCT_NAME}</strong> · ${LEGAL_OWNER}</p>
-          <p style="margin:0 0 4px;">Media Supply Chain · Rights · Licensing · Delivery</p>
+          <p style="margin:0 0 4px;">Film rights · Worldwide licensing · Media services</p>
           <p style="margin:0;">Support: <a href="mailto:${TRANSACTIONAL_FROM}" style="color:#52606d;">${TRANSACTIONAL_FROM}</a></p>
         </td></tr>
       </table>

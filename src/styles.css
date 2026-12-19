@@ -201,6 +201,17 @@ div[class~="fixed"][class~="bottom-0"] {
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
 }
 [data-sonner-toaster] { margin-bottom: env(safe-area-inset-bottom, 0px); }
+/* Edge-to-edge viewport (viewport-fit=cover): keep headers/controls clear
+   of the iPhone notch/status bar and landscape side insets. */
+body {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+header[class~="sticky"][class~="top-0"],
+div[class~="fixed"][class~="top-0"] {
+  top: env(safe-area-inset-top, 0px);
+}
 
 @media (max-width: 1023px) {
   /* Featured/dashboard card grids: 1 col phone, 2 col small tablet,
@@ -264,4 +275,21 @@ div[class~="fixed"][class~="bottom-0"] {
   /* Tablet touch: keep primary controls comfortably tappable. */
   button, [role="button"] { min-height: 44px; }
   .bridge-nav-item { min-height: 44px; }
+}
+
+
+/* ---- Launch branding: logo always live, never noisy ---- */
+@keyframes bridge-logo-sheen { 0%,58% { left:-70%; opacity:0; } 66% { opacity:.85; } 84%,100% { left:135%; opacity:0; } }
+@keyframes bridge-logo-glow { 0%,100% { filter:drop-shadow(0 3px 8px rgba(0,114,188,.14)); } 50% { filter:drop-shadow(0 5px 16px rgba(0,169,224,.30)); } }
+.bridge-brandmark { border-radius:14px; }
+.bridge-brandmark__stage { position:relative; display:inline-flex; isolation:isolate; overflow:hidden; border-radius:12px; }
+.bridge-brandmark .bridge-logo { position:relative; z-index:1; animation:bridge-logo-glow 7s ease-in-out infinite; }
+.bridge-brandmark__sheen { position:absolute; z-index:2; inset:0; overflow:hidden; pointer-events:none; mix-blend-mode:screen; }
+.bridge-brandmark__sheen::after { content:""; position:absolute; top:-25%; bottom:-25%; left:-70%; width:38%; transform:skewX(-18deg); background:linear-gradient(90deg,transparent,rgba(255,255,255,.10) 30%,rgba(255,255,255,.55) 50%,rgba(0,169,224,.18) 70%,transparent); filter:blur(2px); animation:bridge-logo-sheen 9s cubic-bezier(.2,.7,.2,1) infinite; }
+.bridge-brandmark:hover .bridge-logo { filter:drop-shadow(0 6px 18px rgba(0,169,224,.38)); }
+.bridge-launch-badge { display:inline-flex; align-items:center; gap:.45rem; border:1px solid rgba(0,169,224,.45); background:rgba(0,169,224,.12); color:#7dd7f5; border-radius:999px; padding:.32rem .75rem; font-size:.72rem; font-weight:700; letter-spacing:.14em; text-transform:uppercase; }
+.bridge-launch-badge::before { content:""; width:.45rem; height:.45rem; border-radius:999px; background:#00a9e0; box-shadow:0 0 0 0 rgba(0,169,224,.55); animation:bridge-launch-pulse 2.4s ease-out infinite; }
+@keyframes bridge-launch-pulse { 70% { box-shadow:0 0 0 7px rgba(0,169,224,0); } 100% { box-shadow:0 0 0 0 rgba(0,169,224,0); } }
+@media (prefers-reduced-motion: reduce) {
+  .bridge-brandmark .bridge-logo, .bridge-brandmark__sheen::after, .bridge-launch-badge::before { animation:none !important; }
 }

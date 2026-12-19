@@ -113,13 +113,7 @@ function Home() {
     <div className="min-h-screen bg-white text-fg antialiased selection:bg-accent/20">
       <header className="sticky top-0 z-50 border-b border-line bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6">
-          <Link
-            to="/"
-            aria-label="Crayons Bridge home"
-            className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-          >
-            <BrandMark />
-          </Link>
+          <BrandMark />
           <nav
             aria-label="Main navigation"
             className="hidden items-center gap-6 text-sm font-medium text-muted md:flex"
@@ -156,7 +150,8 @@ function Home() {
         <section className="bg-brand-navy text-white">
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pb-24 lg:pt-20">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
+              <p className="bridge-launch-badge">Now launching</p>
+              <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
                 Film rights · Worldwide licensing · Media services
               </p>
               <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
@@ -474,10 +469,10 @@ function Home() {
 
       <footer className="border-t border-line px-5 py-10 text-sm text-muted sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-5 sm:flex-row">
-          <p>
-            <span className="font-semibold text-fg">Crayons Bridge</span> · © 2026 StreamVista OPC
-            Pvt Ltd.
-          </p>
+          <div className="flex flex-col items-center gap-2 sm:items-start">
+            <BrandMark />
+            <p>© 2026 StreamVista OPC Pvt Ltd.</p>
+          </div>
           <nav aria-label="Footer links" className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <a
               href="https://crayonsloop.in/"
