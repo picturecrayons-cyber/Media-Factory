@@ -31,7 +31,9 @@ export function NextActionsPanel({
   const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => listOrganizationVerificationQueue(), retry: 1 });
   const migrationQ = useQuery({ queryKey: ["story-credits-migration"], queryFn: () => getStoryCreditsMigrationStatus(), retry: 1 });
 
-  const loading = storyQ.isPending || enquiriesQ.isPending;
+  const queries = [storyQ, paymentsQ, enquiriesQ, orgQ, migrationQ];
+  const loading = queries.some((q) => q.isPending);
+  const incomplete = queries.some((q) => q.isError);
   const actions = buildNextActions({
     publishRequests,
     titles,
@@ -60,12 +62,12 @@ export function NextActionsPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-display text-lg font-semibold">Do next</h3>
         <span className="rounded-full border border-line px-2.5 py-1 text-xs font-semibold">
-          {loading ? "Checking…" : actions.length ? `${actions.length} thing${actions.length === 1 ? "" : "s"} waiting` : "All caught up"}
+          {loading ? "Checking…" : incomplete ? "Check incomplete" : actions.length ? `${actions.length} thing${actions.length === 1 ? "" : "s"} waiting` : "All caught up"}
         </span>
       </div>
       {loading ? (
         <p className="text-sm text-muted">Checking what needs you…</p>
-      ) : actions.length === 0 ? (
+      ) : actions.length === 0 && !incomplete ? (
         <p className="text-sm text-muted">All caught up. Nothing needs your decision right now.</p>
       ) : (
         <ol className="space-y-2">
@@ -91,7 +93,7 @@ export function NextActionsPanel({
           ))}
         </ol>
       )}
-      {storyQ.isError || enquiriesQ.isError ? (
+      {incomplete ? (
         <p role="alert" className="text-xs text-accent">
           Some lists could not be checked just now, so this queue may be incomplete.
         </p>

@@ -85,7 +85,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
         ? "Creator paid ₹999 and is waiting. Review it, then shortlist and map to buyers or reject with a reason."
         : "Story submission waiting for review. Shortlist and map to buyers or reject with a reason.",
       buttonLabel: "Review stories",
-      href: "/admin/workstations",
+      href: "/admin/workstations?tab=Concepts",
     });
   }
   if (input.storyPaymentsAwaitingSubmission > 0) {
@@ -95,7 +95,7 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
       what: `${input.storyPaymentsAwaitingSubmission} paid story credit(s) not submitted yet`,
       why: "Creators paid but have not submitted. No action needed unless they ask for help.",
       buttonLabel: "See payments",
-      href: "/admin/workstations",
+      href: "/admin/workstations?tab=Concepts",
     });
   }
 
