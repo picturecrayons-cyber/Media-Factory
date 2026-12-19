@@ -5,6 +5,8 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
 import { PrivateListings } from "@/components/bridge/private-listings";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/investor")({ component: Investor });
 
@@ -13,14 +15,15 @@ function Investor() {
     <RequireBridge allow="investor">
       {(actor) => (
         <BridgeShell actor={actor} title="Investor dashboard">
-          <InvestorHome userId={actor.userId} />
+          <InvestorHome actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function InvestorHome({ userId }: { userId: string }) {
+function InvestorHome({ actor }: { actor: BridgeActor }) {
+  const userId = actor.userId;
   const [showPortfolio, setShowPortfolio] = useState(false);
   const [showOpportunities, setShowOpportunities] = useState(false);
   const cards = [
@@ -32,6 +35,7 @@ function InvestorHome({ userId }: { userId: string }) {
   ];
   return (
     <div className="mx-auto max-w-6xl">
+      <NotificationsPanel actor={actor} />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <button key={card.title} type="button" disabled={!card.active} onClick={() => card.title === "Investment Opportunities" ? setShowOpportunities(true) : setShowPortfolio(true)}

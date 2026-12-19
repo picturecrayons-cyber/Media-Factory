@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   decideChannelAccess,
   listChannelBoard,
+  setChannelEnquiryStatus,
   setChannelListing,
   type ChannelAccessRequest,
   type ChannelBoardTitle,
@@ -41,6 +42,12 @@ export function ChannelBoard() {
       }),
     onSuccess: () => { setError(null); void refresh(); },
     onError: (e) => setError(e instanceof Error ? e.message : "Listing update failed"),
+  });
+  const enquiryStatus = useMutation({
+    mutationFn: (input: { enquiryId: string; status: "acknowledged" | "closed" }) =>
+      setChannelEnquiryStatus({ data: input }),
+    onSuccess: () => { setError(null); void refresh(); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Enquiry update failed"),
   });
   const decide = useMutation({
     mutationFn: (input: { userId: string; channel: "buyer" | "investor"; decision: "approved" | "rejected" }) =>
@@ -175,10 +182,30 @@ export function ChannelBoard() {
         <div className="space-y-2 border-t border-line pt-3">
           <p className="text-sm font-semibold">Recent channel enquiries</p>
           {board.enquiries.slice(0, 10).map((enquiry: ChannelEnquiry) => (
-            <p key={enquiry.id} className="text-xs text-muted">
-              <strong className="text-fg">{enquiry.titleName}</strong> · {enquiry.channel} ·{" "}
-              {enquiry.enquirerName ?? enquiry.enquirerEmail ?? "Account"} — {enquiry.message}
-            </p>
+            <div key={enquiry.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+              <span>
+                <strong className="text-fg">{enquiry.titleName}</strong> · {enquiry.channel} ·{" "}
+                {enquiry.enquirerName ?? enquiry.enquirerEmail ?? "Account"} — {enquiry.message}
+                {" "}· {enquiry.status}
+              </span>
+              {enquiry.status === "new" ? (
+                <span className="flex gap-2">
+                  <Button type="button" size="sm" variant="outline" disabled={enquiryStatus.isPending}
+                    onClick={() => enquiryStatus.mutate({ enquiryId: enquiry.id, status: "acknowledged" })}>
+                    Acknowledge
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" disabled={enquiryStatus.isPending}
+                    onClick={() => enquiryStatus.mutate({ enquiryId: enquiry.id, status: "closed" })}>
+                    Close
+                  </Button>
+                </span>
+              ) : enquiry.status === "acknowledged" ? (
+                <Button type="button" size="sm" variant="outline" disabled={enquiryStatus.isPending}
+                  onClick={() => enquiryStatus.mutate({ enquiryId: enquiry.id, status: "closed" })}>
+                  Close
+                </Button>
+              ) : null}
+            </div>
           ))}
         </div>
       ) : null}

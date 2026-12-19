@@ -601,3 +601,36 @@ export const listOwnChannelStatus = createServerFn({ method: "GET" })
       throw error;
     }
   });
+
+/** Super Admin moves an enquiry out of `new` so queues clear. */
+export const setChannelEnquiryStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    enquiryId: z.string().uuid(),
+    status: z.enum(["acknowledged", "closed"]),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    let updated: { id: string; title_id: string }[];
+    try {
+      updated = await sql<{ id: string; title_id: string }>`
+        update bridge_channel_enquiries
+        set status = ${data.status}, updated_at = now()
+        where id = ${data.enquiryId}
+        returning id, title_id
+      `;
+    } catch (error) {
+      if (isMissingChannelSchema(error)) throw new Error("Channel enquiries are not enabled yet (migration pending).", { cause: error });
+      throw error;
+    }
+    if (!updated[0]) throw new Error("Enquiry not found");
+    await writeAudit({
+      actorUserId: actor.userId, action: `channel.enquiry_${data.status}`,
+      entityType: "bridge_title", entityId: updated[0].title_id,
+      metadata: { enquiryId: data.enquiryId },
+    });
+    return { enquiryId: data.enquiryId, status: data.status };
+  });
