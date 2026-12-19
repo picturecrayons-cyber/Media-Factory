@@ -20,7 +20,6 @@ import {
   listTitleAssets,
   listProductionAssets,
   requestAssetDownload,
-  requestAssetReplacement,
   requestAssetUpload,
 } from "@/lib/bridge/assets";
 import { getLoopPublication, getTitleGateSummary } from "@/lib/bridge/loop-publication";
@@ -29,6 +28,7 @@ import { MASTER_LANGUAGES, type BridgeTitle, type MasterLanguage } from "@/lib/b
 import {
   OTT_INGEST_SPEC,
   getOttIngestAccept,
+  validateArtworkOrientation,
   validateOttIngestFile,
 } from "@/lib/bridge/ott-ingest-spec";
 import { asciiUploadName } from "@/lib/bridge/latin1";
@@ -208,7 +208,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
-  const replacementPending = assetsQ.data?.replacementPending ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
   const activeTab: WorkspaceTab = buyerView
@@ -423,7 +422,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       {ownerView && stage === "Prepare" ? (
         <>
         <OwnerLifecycleAction title={title} actor={actor} />
-        <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && (["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) || replacementPending.length > 0)} replacementPending={replacementPending} allUploadsOpen={["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} isSuperAdmin={actor.internalRole === "super_admin"} titleName={title.name} titleId={id} userId={actor.userId} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
+        <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} userId={actor.userId} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
         </>
       ) : buyerView || stage === "Prepare" ? (
       <>
@@ -482,12 +481,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <FilesPanel
           canUpload={
             canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
-            (["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) || replacementPending.length > 0)
+            ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
           }
-          replacementPending={replacementPending}
-          allUploadsOpen={["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)}
-          isSuperAdmin={actor.internalRole === "super_admin"}
-          titleName={title.name}
           titleId={id}
           userId={actor.userId}
           assets={assets}
@@ -692,21 +687,13 @@ function notifyUpload(message: string) {
 function FilesPanel({
   titleId,
   userId,
-  titleName,
   assets,
   onAssetsChanged,
   canUpload,
-  replacementPending = [],
-  allUploadsOpen = false,
-  isSuperAdmin = false,
 }: {
   canUpload: boolean;
   titleId: string;
   userId: string;
-  titleName?: string;
-  replacementPending?: readonly string[];
-  allUploadsOpen?: boolean;
-  isSuperAdmin?: boolean;
   assets: Array<{
     id: string;
     kind: string;
@@ -720,13 +707,6 @@ function FilesPanel({
   const [queuedKinds, setQueuedKinds] = useState<SimpleAssetKind[]>([]);
   // Owner declaration tick persists per user + title: tick once, marked.
   const [declared, setDeclared] = usePersistedTick(tickKey(userId, titleId, "owner-declaration"));
-  const replaceMut = useMutation({
-    mutationFn: () =>
-      requestAssetReplacement({
-        data: { titleId, kinds: ["trailer", "vertical_poster"], confirm: true },
-      }),
-    onSuccess: () => void Promise.resolve(onAssetsChanged()).catch(() => undefined),
-  });
   const [showMasterHelp, setShowMasterHelp] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageKind, setMessageKind] = useState<"status" | "success" | "error">("status");
@@ -990,7 +970,7 @@ function FilesPanel({
     return session.assetId;
   }
 
-  function uploadFile(kind: SimpleAssetKind, file: File) {
+  async function uploadFile(kind: SimpleAssetKind, file: File) {
     if (!declared) {
       announce("Please tick the owner declaration first — Bridge rule: only the rights owner or an authorised person may upload.", "error");
       return;
@@ -1005,6 +985,22 @@ function FilesPanel({
     if (!validation.ok) {
       announce(validation.message, "error");
       return;
+    }
+    if (["poster_vertical", "poster_horizontal", "thumbnail"].includes(kind)) {
+      // Orientation check before upload: vertical slot = portrait image,
+      // horizontal/thumbnail = landscape. Never map one into the other.
+      try {
+        const bitmap = await createImageBitmap(file);
+        const orientation = validateArtworkOrientation({ kind, width: bitmap.width, height: bitmap.height });
+        bitmap.close();
+        if (!orientation.ok) {
+          announce(orientation.message, "error");
+          return;
+        }
+      } catch {
+        // Dimension unreadable in this browser: server/kind mapping still
+        // keeps slots strict; do not block a valid upload on the probe.
+      }
     }
     if (file.size > MAX_UPLOAD_BYTES) {
       announce(`This file is too large for Bridge upload (maximum ${MAX_UPLOAD_GB} GB). Export a smaller master (H.264/H.265) and try again — nothing was uploaded.`, "error");
@@ -1216,38 +1212,6 @@ function FilesPanel({
         </div>
       </div>
 
-      {replacementPending.length > 0 ? (
-        <div className="mt-4 rounded-2xl border border-accent/40 bg-accent-soft p-4 text-sm" role="status">
-          <p className="font-semibold">Fresh {replacementPending.map((k) => (k === "trailer" ? "trailer" : "vertical poster")).join(" + ")} needed</p>
-          <p className="mt-1 text-muted">Bridge archived the old file. Upload the fresh file below — upload is open for exactly this.</p>
-        </div>
-      ) : null}
-      {isSuperAdmin ? (
-        <div className="mt-4 rounded-2xl border border-line bg-elevated p-4 text-sm">
-          <p className="font-semibold">Super Admin · Replace trailer / poster</p>
-          <p className="mt-1 text-muted">Archives the current trailer + vertical poster (storage object retained, not deleted) and notifies the owner to upload fresh files.</p>
-          <button
-            type="button"
-            disabled={replaceMut.isPending}
-            onClick={() => {
-              if (window.confirm(`Archive current trailer + vertical poster for ${titleName ?? "this film"} and notify the owner to upload fresh files?`))
-                replaceMut.mutate();
-            }}
-            className="mt-3 min-h-11 rounded-full border border-line-strong px-5 text-sm font-semibold disabled:opacity-60"
-          >
-            {replaceMut.isPending ? "Please wait…" : "Request fresh trailer + vertical poster"}
-          </button>
-          {replaceMut.isSuccess ? (
-            <p className="mt-2 text-muted" role="status">
-              Done — archived {replaceMut.data.archivedCount} file(s), owner notified{replaceMut.data.ownerEmailSent ? " (email sent)" : " in-app; email not confirmed — inform the owner directly"}.
-            </p>
-          ) : null}
-          {replaceMut.isError ? (
-            <p className="mt-2 text-red-500" role="alert">{replaceMut.error instanceof Error ? replaceMut.error.message : "Could not request replacement."}</p>
-          ) : null}
-        </div>
-      ) : null}
-
       {backgroundVerifying ? (
         <div className="mt-4 flex items-start gap-3 rounded-2xl border border-accent/40 bg-accent-soft p-4" role="status" aria-live="polite">
           <span className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden="true" />
@@ -1374,12 +1338,7 @@ function FilesPanel({
                     status={verified ? "Ready" : empty}
                     busy={uploadingKinds.includes(kind) || queuedKinds.includes(kind)}
                     locked={false}
-                    canUpload={
-                      canUpload &&
-                      (allUploadsOpen ||
-                        (kind === "screener" && replacementPending.includes("trailer")) ||
-                        (kind === "poster_vertical" && replacementPending.includes("vertical_poster")))
-                    }
+                    canUpload={canUpload}
                     onFile={(file) => uploadFile(kind, file)}
                     onDownload={verified ? () => void download(verified.id) : undefined}
                   />
