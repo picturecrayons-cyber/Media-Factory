@@ -1,4 +1,4 @@
-export type OttIngestKind = "master" | "poster" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "technical" | "censor_certificate";
+export type OttIngestKind = "master" | "poster" | "poster_vertical" | "poster_horizontal" | "backdrop_horizontal" | "thumbnail" | "subtitle" | "screener" | "technical" | "censor_certificate";
 
 type OttIngestRule = {
   label: string;
@@ -30,7 +30,7 @@ export const OTT_INGEST_SPEC: Record<OttIngestKind, OttIngestRule> = {
     },
   },
   poster_vertical: {
-    label: "Vertical Poster",
+    label: "Poster — vertical 2:3 (1000×1500+)",
     extensions: [".png", ".jpg", ".jpeg", ".webp"],
     mimeTypes: ["image/png", "image/jpeg", "image/webp"],
     mimeByExtension: {
@@ -41,7 +41,18 @@ export const OTT_INGEST_SPEC: Record<OttIngestKind, OttIngestRule> = {
     },
   },
   poster_horizontal: {
-    label: "Horizontal Artwork",
+    label: "Horizontal poster 16:9 (with title text OK)",
+    extensions: [".png", ".jpg", ".jpeg", ".webp"],
+    mimeTypes: ["image/png", "image/jpeg", "image/webp"],
+    mimeByExtension: {
+      ".png": ["image/png"],
+      ".jpg": ["image/jpeg"],
+      ".jpeg": ["image/jpeg"],
+      ".webp": ["image/webp"],
+    },
+  },
+  backdrop_horizontal: {
+    label: "Backdrop — clean 16:9, NO text (1920×1080)",
     extensions: [".png", ".jpg", ".jpeg", ".webp"],
     mimeTypes: ["image/png", "image/jpeg", "image/webp"],
     mimeByExtension: {
@@ -52,7 +63,7 @@ export const OTT_INGEST_SPEC: Record<OttIngestKind, OttIngestRule> = {
     },
   },
   thumbnail: {
-    label: "Thumbnail",
+    label: "Thumbnail 16:9 (640×360+)",
     extensions: [".png", ".jpg", ".jpeg", ".webp"],
     mimeTypes: ["image/png", "image/jpeg", "image/webp"],
     mimeByExtension: {

@@ -12,7 +12,7 @@
 // original so a card never downloads an 18 MB master poster; if only the
 // original exists it is still served (sharp beats pixelated) and cached.
 
-export type FeaturedPosterVariant = "vertical" | "horizontal";
+export type FeaturedPosterVariant = "vertical" | "horizontal" | "backdrop";
 
 export interface FeaturedPosterAsset {
   kind: string;
@@ -21,14 +21,17 @@ export interface FeaturedPosterAsset {
 }
 
 const KIND_PREFERENCE: Record<FeaturedPosterVariant, string[]> = {
-  vertical: ["poster_vertical", "poster", "thumbnail", "poster_horizontal"],
-  horizontal: ["poster_horizontal", "thumbnail", "poster", "poster_vertical"],
+  // Strict slot mapping: a poster is never stretched into a backdrop slot.
+  vertical: ["poster_vertical", "poster"],
+  horizontal: ["poster_horizontal", "thumbnail"],
+  backdrop: ["backdrop_horizontal"],
 };
 
 export const FEATURED_POSTER_KINDS = [
   "poster",
   "poster_vertical",
   "poster_horizontal",
+  "backdrop_horizontal",
   "thumbnail",
 ] as const;
 
@@ -38,9 +41,8 @@ export const RIGHT_SIZED_POSTER_BYTES = 3 * 1024 * 1024;
 export function parseFeaturedPosterVariant(
   value: string | null | undefined,
 ): FeaturedPosterVariant {
-  return value?.toLowerCase().trim() === "horizontal"
-    ? "horizontal"
-    : "vertical";
+  const v = value?.toLowerCase().trim();
+  return v === "horizontal" || v === "backdrop" ? v : "vertical";
 }
 
 export function rankFeaturedPosterAssets<T extends FeaturedPosterAsset>(
@@ -53,7 +55,7 @@ export function rankFeaturedPosterAssets<T extends FeaturedPosterAsset>(
     return i === -1 ? preference.length : i;
   };
   return [...assets]
-    .filter((a) => FEATURED_POSTER_KINDS.includes(a.kind as never))
+    .filter((a) => preference.includes(a.kind))
     .sort((a, b) => {
       const byKind = kindRank(a.kind) - kindRank(b.kind);
       if (byKind !== 0) return byKind;
