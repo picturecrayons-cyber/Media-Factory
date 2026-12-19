@@ -314,8 +314,8 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
   async function assign(title: BridgeTitle, resend = false) {
     const form = forms[title.id] ?? { email: "", name: "", company: "" };
     const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-    const email = (resend ? status?.pendingEmail || form.email : form.email || status?.ownerEmail || status?.pendingEmail || "").trim();
-    const name = (resend ? status?.pendingName || form.name : form.name || status?.ownerName || status?.pendingName || "").trim();
+    const email = (form.email || status?.pendingEmail || status?.ownerEmail || "").trim();
+    const name = (form.name || status?.pendingName || status?.ownerName || "").trim();
     if (!email || !name) { setError("Owner email and name are required for " + title.name); return; }
     setBusyId(title.id); setError(null); setMessage(null);
     try {
