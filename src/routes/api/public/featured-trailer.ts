@@ -14,6 +14,13 @@ const FEATURED_TITLES = new Map([
   ["pranayam-1947", "f15e0a5385aaf8365f6ad730de747da0"],
   ["malayalakkara-residency", "858f0ec5a11bc9acd2e9c20266541a3a"],
 ]);
+// Trailer assets may sit on a duplicate title record for the same film;
+// match the exact film title as well as id/slug (allowlist still applies).
+const FEATURED_TITLE_NAMES = new Map([
+  ["jananam-1947-pranayam-thudarunnu", "jananam 1947 pranayam thudarunnu"],
+  ["pranayam-1947", "pranayam 1947"],
+  ["malayalakkara-residency", "malayalakkara residency"],
+]);
 
 const MAX_TRAILER_BYTES = 512 * 1024 * 1024;
 const ALLOWED_VIDEO_TYPES = new Set([
@@ -33,6 +40,7 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             .toLowerCase()
             .trim();
           const titleId = FEATURED_TITLES.get(slug);
+          const titleName = FEATURED_TITLE_NAMES.get(slug) ?? "";
           if (!titleId) return new Response(null, { status: 404 });
 
           const range = parseSingleByteRange(request.headers.get("range"));
@@ -50,7 +58,7 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
               on a.title_id = t.id
              and lower(a.kind) like '%trailer%'
              and coalesce(a.byte_size, 0) <= ${MAX_TRAILER_BYTES}
-            where (t.id = ${titleId} or lower(t.slug) = ${slug})
+            where (t.id = ${titleId} or lower(t.slug) = ${slug} or lower(t.name) = ${titleName})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by
               (a.verified_object_key is not null) desc,
