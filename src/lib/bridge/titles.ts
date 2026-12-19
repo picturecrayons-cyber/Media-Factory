@@ -780,8 +780,10 @@ export const unarchiveTitle = createServerFn({ method: "POST" })
 /** Draft/test titles Super Admin may delete from the catalog. Review,
  * licensing and published titles are never eligible through this path. */
 const DELETABLE_DRAFT_STATUSES = new Set(["DRAFT", "PREPARING", "UPLOADING"]);
+const PROTECTED_TITLE_STATUSES = new Set(["QC_REVIEW", "RIGHTS_REVIEW", "LICENSING_READY", "PUBLISHED", "LIVE", "APPROVED"]);
 function isDeletableDraft(title: BridgeTitle): boolean {
-  return isObviousTestTitle(title.name) || DELETABLE_DRAFT_STATUSES.has(title.status);
+  if (PROTECTED_TITLE_STATUSES.has(title.status)) return false;
+  return DELETABLE_DRAFT_STATUSES.has(title.status) || isObviousTestTitle(title.name);
 }
 
 /** Delete one draft/test title from the catalog (soft delete / archive).
@@ -801,7 +803,8 @@ export const archiveDraftTitle = createServerFn({ method: "POST" })
     if (!isDeletableDraft(title)) {
       throw new Error("Only draft or test titles can be deleted here. Titles in review, licensing or published stay in the catalog.");
     }
-    await sql`update bridge_titles set archived_at = now(), archived_by = ${actor.userId}, updated_at = now() where id = ${data.titleId} and archived_at is null`;
+    const updated = await sql<{ id: string }>`update bridge_titles set archived_at = now(), archived_by = ${actor.userId}, updated_at = now() where id = ${data.titleId} and archived_at is null and status = ${title.status} and name = ${title.name} returning id`;
+    if (!updated.length) throw new Error("This title changed just now. Refresh and check it again before deleting.");
     await writeAudit({
       actorUserId: actor.userId,
       action: "title.deleted_draft_archive",
@@ -836,7 +839,8 @@ export const deleteArchivedTitle = createServerFn({ method: "POST" })
         if ((licences[0]?.n ?? 0) > 0) throw new Error("This title has licence records, so it cannot be permanently deleted. It stays archived.");
         const publications = await tx<{ n: number }>`select count(*)::int as n from bridge_loop_publications where bridge_title_id = ${data.titleId}`;
         if ((publications[0]?.n ?? 0) > 0) throw new Error("This title has a Loop publication record, so it cannot be permanently deleted. It stays archived.");
-        await tx`delete from bridge_titles where id = ${data.titleId} and archived_at is not null`;
+        const deleted = await tx<{ id: string }>`delete from bridge_titles where id = ${data.titleId} and archived_at is not null and status = ${title.status} and name = ${title.name} returning id`;
+        if (!deleted.length) throw new Error("This title changed just now. Refresh and check it again before deleting.");
         await writeAudit(
           {
             actorUserId: actor.userId,
@@ -850,7 +854,7 @@ export const deleteArchivedTitle = createServerFn({ method: "POST" })
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
-      if (/licence records|Loop publication record/.test(message)) throw err;
+      if (/licence records|Loop publication record|changed just now/.test(message)) throw err;
       throw new Error("This title has linked records, so it cannot be permanently deleted. It stays archived and can be restored.");
     }
     return { ok: true, name: title.name };

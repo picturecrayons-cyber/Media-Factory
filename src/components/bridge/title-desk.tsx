@@ -37,8 +37,10 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
 }
 
 const DELETABLE_DRAFT_STATUSES = new Set(["DRAFT", "PREPARING", "UPLOADING"]);
+const PROTECTED_TITLE_STATUSES = new Set(["QC_REVIEW", "RIGHTS_REVIEW", "LICENSING_READY", "PUBLISHED", "LIVE", "APPROVED"]);
 export function isDeletableDraftTitle(title: BridgeTitle): boolean {
-  return isObviousTestTitle(title.name) || DELETABLE_DRAFT_STATUSES.has(title.status);
+  if (PROTECTED_TITLE_STATUSES.has(title.status)) return false;
+  return DELETABLE_DRAFT_STATUSES.has(title.status) || isObviousTestTitle(title.name);
 }
 
 export function TitlePosterGallery({ titles: rawTitles, canDeleteDrafts = false }: { titles: BridgeTitle[]; canDeleteDrafts?: boolean }) {
