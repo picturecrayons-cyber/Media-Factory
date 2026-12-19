@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -13,6 +14,7 @@ function Dashboard() {
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin dashboard">
           <div className="mx-auto max-w-6xl">
+            <NotificationsPanel actor={actor} />
             <section aria-label="Super Admin navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Command to="/admin" title="Dashboard" description="Admin overview and controls." />
               <Command to="/internal" title="Users & Organizations" description="People, roles and organization operations." />
