@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { markOwnTitleNotificationRead } from "@/lib/bridge/title-licensing";
-import { getRoleNotifications } from "@/lib/bridge/notifications";
+import { getRoleNotifications, markAllOwnNotificationsRead } from "@/lib/bridge/notifications";
 import {
   formatNotificationTime,
   isActionNeeded,
@@ -36,11 +36,9 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     onSuccess: invalidate,
   });
   const markAllRead = useMutation({
-    mutationFn: async (notificationIds: string[]) => {
-      await Promise.all(
-        notificationIds.map((notificationId) => markOwnTitleNotificationRead({ data: { notificationId } })),
-      );
-    },
+    // One bulk server update for the whole inbox — no per-row fan-out,
+    // and it also covers unread items beyond the latest page.
+    mutationFn: () => markAllOwnNotificationsRead(),
     onSuccess: invalidate,
   });
 
@@ -69,11 +67,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
           <button
             type="button"
             disabled={markAllRead.isPending}
-            onClick={() =>
-              markAllRead.mutate(
-                items.filter((item) => item.markable && !item.read_at).map((item) => item.id),
-              )
-            }
+            onClick={() => markAllRead.mutate()}
             className="text-sm font-semibold text-accent hover:underline disabled:opacity-50"
           >
             {markAllRead.isPending ? "Marking…" : "Mark all read"}
@@ -109,8 +103,20 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
               <li key={item.id}>
                 <a
                   href={safeTargetPath(item.target_path)}
-                  onClick={() => {
-                    if (item.markable && !item.read_at) markRead.mutate(item.id);
+                  onClick={(event) => {
+                    if (!item.markable || item.read_at) return;
+                    // Let modified clicks (new tab/window) behave normally.
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    // Wait for the mark-read request before navigating, so
+                    // page unload cannot cancel it and leave the item unread.
+                    event.preventDefault();
+                    const target = safeTargetPath(item.target_path);
+                    void markRead
+                      .mutateAsync(item.id)
+                      .catch(() => undefined)
+                      .finally(() => {
+                        window.location.href = target;
+                      });
                   }}
                   className={`block rounded-lg border p-3 transition hover:border-accent ${
                     highlighted ? "border-accent/50 bg-accent-soft/60" : "border-line opacity-80"
