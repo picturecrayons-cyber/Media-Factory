@@ -69,15 +69,15 @@ function Badge({ titleId, states }: { titleId: string; states: Record<string, ty
   );
 }
 
-function LicensingCtas({ title }: { title: FeaturedTitle }) {
+function LicensingCtas({ title, tabbable = true }: { title: FeaturedTitle; tabbable?: boolean }) {
   return (
     <div className="flex flex-wrap gap-3">
-      <Link to="/contact" search={{ title: title.title }}>
+      <Link to="/contact" search={{ title: title.title }} tabIndex={tabbable ? undefined : -1}>
         <Button className="h-11 rounded-full px-6 text-sm font-semibold">
           Licensing enquiry
         </Button>
       </Link>
-      <Link to="/signup" search={{ role: "buyer" }}>
+      <Link to="/signup" search={{ role: "buyer" }} tabIndex={tabbable ? undefined : -1}>
         <Button variant="outline" className="h-11 rounded-full px-6 text-sm font-semibold">
           Request Buyer Access
         </Button>
@@ -183,7 +183,7 @@ export function FeaturedTitlesSlider() {
                   <p className="text-xs leading-5 text-muted">
                     {featuredTitleBadge(states[title.titleId] ?? UNKNOWN_FEATURED_STATE).detail}
                   </p>
-                  <LicensingCtas title={title} />
+                  <LicensingCtas title={title} tabbable={i === index} />
                 </div>
               </article>
             ))}
