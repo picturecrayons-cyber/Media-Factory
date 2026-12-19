@@ -390,12 +390,15 @@ export const listTitles = createServerFn({ method: "GET" })
     // request per card, leaving every card stuck on "Loading poster…").
     const posterByTitle = new Map<string, string>();
     try {
-      const posters = await sql<{ id: string; title_id: string }>`
-        select distinct on (title_id) id, title_id from bridge_assets
-        where kind in ('poster_vertical','poster') and coalesce(byte_size,0) > 0
-        order by title_id, case kind when 'poster_vertical' then 0 else 1 end, created_at desc
-        limit 1000`;
-      for (const p of posters) posterByTitle.set(p.title_id, p.id);
+      const titleIds = rows.map((row) => row.id);
+      if (titleIds.length > 0) {
+        const posters = await sql<{ id: string; title_id: string }>`
+          select distinct on (title_id) id, title_id from bridge_assets
+          where title_id in ${sql(titleIds)}
+            and kind in ('poster_vertical','poster') and coalesce(byte_size,0) > 0
+          order by title_id, case kind when 'poster_vertical' then 0 else 1 end, created_at desc`;
+        for (const p of posters) posterByTitle.set(p.title_id, p.id);
+      }
     } catch (error) { console.error("[bridge] poster batch lookup failed", error); }
     return { titles: rows.flatMap((row) => {
       try {
