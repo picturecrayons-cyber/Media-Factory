@@ -535,11 +535,24 @@ async function soloLicenceFixture(evidence: unknown) {
      values ('${SOLO_TITLE_ID}','creator_document','agreement-doc-1','ACCEPTED_AS_EVIDENCE','super-admin')`,
   );
   await f.sql.query(
+    `insert into bridge_creator_documents(id,document_type,file_name,status,verified_at,owner_user_id)
+     values ('ownership-doc-1','OWNERSHIP_CHAIN_OF_TITLE','chain-of-title.pdf','VERIFIED',now(),'owner')`,
+  );
+  await f.sql.query(
+    `insert into bridge_title_document_links(document_id,title_id,evidence_type)
+     values ('ownership-doc-1','${SOLO_TITLE_ID}','OWNERSHIP_CHAIN_OF_TITLE')`,
+  );
+  await f.sql.query(
+    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id)
+     values ('${SOLO_TITLE_ID}','creator_document','ownership-doc-1','ACCEPTED_AS_EVIDENCE','super-admin')`,
+  );
+  await f.sql.query(
     `update bridge_title_licenses set agreement_document_id='agreement-doc-1' where id='${licenseId}'`,
   );
   return { f, grantId, licenseId };
 }
 const soloEvidence = [
+  { type: "OWNERSHIP_CHAIN_OF_TITLE", documentId: "ownership-doc-1" },
   {
     agreementReference: "agreement-123",
     ownershipReference: "ownership-123",
