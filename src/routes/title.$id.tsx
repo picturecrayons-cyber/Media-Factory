@@ -187,7 +187,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               </span>
             </div>
             {title.synopsis ? (
-              <details className="mt-2 max-w-3xl"><summary className="cursor-pointer text-sm leading-6 text-muted line-clamp-2">{title.synopsis}</summary></details>
+              <details className="group mt-2 max-w-3xl"><summary className="cursor-pointer text-sm leading-6 text-muted line-clamp-2 group-open:line-clamp-none">{title.synopsis}</summary></details>
             ) : null}
             <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
               {title.credits?.some((c) => c.role === "Director") ? (
