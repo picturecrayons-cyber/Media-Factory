@@ -92,6 +92,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261214133000_bridge_business_enquiries_service_availability.sql",
   "20261219110000_bridge_story_concept_paid_creator_credits.sql",
   "20261219113000_bridge_organization_billing_profile.sql",
+  "20261219120000_bridge_title_archive.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(

@@ -13,14 +13,15 @@ import type { BridgeActor } from "@/lib/bridge/session";
 
 const VISIBLE_COUNT = 5;
 
-// At-a-glance, role-aware notifications at the top of the dashboard home.
+// Prominent, role-aware notifications panel — always the first thing
+// on every dashboard home (Abijith: notifications front-il thanne).
 // Creator / cinema owner: their own bridge_notifications inbox (licence
 // proposals, publish decisions, title updates), markable as read.
 // Internal roles (Super Admin, QC, legal, admin): live action queues
 // (publish requests, QC/rights/legal pending, waiting acceptances, new
 // submissions) that clear when the underlying action is done.
 // Real records only, scoped server-side to the signed-in account/role.
-export function NotificationsPanel({ actor, compactEmpty = false }: { actor: BridgeActor; compactEmpty?: boolean }) {
+export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   const qc = useQueryClient();
   const [showAll, setShowAll] = useState(false);
   const inbox = useQuery({
@@ -48,32 +49,25 @@ export function NotificationsPanel({ actor, compactEmpty = false }: { actor: Bri
   const badge = actor.internalRole ? actionCount : unread;
   const visible = showAll ? items : items.slice(0, VISIBLE_COUNT);
 
-  // Selling-first homes: an empty inbox collapses to one line so products
-  // get the space; anything needing action still renders the full panel.
-  if (compactEmpty && !inbox.isPending && !inbox.isError && items.length === 0) {
-    return (
-      <section id="notifications" aria-label="Notifications" className="mb-4 scroll-mt-28 rounded-xl border border-line bg-surface px-4 py-2.5">
-        <p className="text-sm text-muted">
-          <strong className="font-semibold text-fg">Notifications</strong> · No notifications yet — licence proposals and publish decisions will appear here.
-        </p>
-      </section>
-    );
-  }
 
   return (
     <section
       id="notifications"
       aria-label="Notifications"
-      className="mb-4 scroll-mt-28 rounded-xl border border-line bg-surface p-4"
+      className={`mb-5 scroll-mt-28 rounded-xl border-2 bg-surface p-4 shadow-sm ${badge > 0 ? "border-accent" : "border-line"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex items-center gap-2 font-semibold">
+        <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
           Notifications
           {badge > 0 ? (
-            <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-semibold text-accent-fg">
+            <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
               {actor.internalRole ? `${badge} need action` : `${badge} new`}
             </span>
-          ) : null}
+          ) : (
+            <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">
+              All caught up
+            </span>
+          )}
         </h2>
         {unread > 0 ? (
           <button
