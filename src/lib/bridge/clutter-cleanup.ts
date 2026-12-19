@@ -9,7 +9,12 @@ export type DedupeResult<T> = {
   hiddenDuplicates: number;
 };
 
-function groupBy<T>(items: T[], keyOf: (item: T) => string): DedupeResult<T> {
+function groupBy<T>(
+  items: T[],
+  keyOf: (item: T) => string,
+  prefer?: (candidate: T, current: T) => boolean,
+): DedupeResult<T> {
+  // Group order follows first appearance — dedupe never reorders lists.
   const groups = new Map<string, { item: T; count: number; ids: string[] }>();
   for (const item of items) {
     const key = keyOf(item);
@@ -17,6 +22,7 @@ function groupBy<T>(items: T[], keyOf: (item: T) => string): DedupeResult<T> {
     if (existing) {
       existing.count += 1;
       existing.ids.push((item as { id: string }).id);
+      if (prefer?.(item, existing.item)) existing.item = item;
     } else groups.set(key, { item, count: 1, ids: [(item as { id: string }).id] });
   }
   const deduped = [...groups.values()].map(({ item, count, ids }) => ({
@@ -108,13 +114,12 @@ const TITLE_RANK: Record<string, number> = {
 // resurface through dedupe.
 export function dedupeTitles<T extends ClutterTitle>(titles: T[]): DedupeResult<T> {
   const live = titles.filter((title) => !title.archivedAt);
-  const sorted = [...live].sort(
-    (a, b) => (TITLE_RANK[b.status ?? ""] ?? -1) - (TITLE_RANK[a.status ?? ""] ?? -1),
-  );
   const result = groupBy(
-    sorted,
+    live,
     (title) =>
       `${title.name.trim().toLowerCase().replace(/\s+/g, " ")}|${(title.language ?? "").toLowerCase()}|${title.year ?? ""}|${title.ownerUserId ?? ""}|${(title.contentType ?? "").toLowerCase()}`,
+    (candidate, current) =>
+      (TITLE_RANK[candidate.status ?? ""] ?? -1) > (TITLE_RANK[current.status ?? ""] ?? -1),
   );
   return {
     items: result.items,
