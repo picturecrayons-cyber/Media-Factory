@@ -175,7 +175,12 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
         qc.invalidateQueries({ queryKey: ["title-revenue", title.id] }),
       ]);
     },
-    onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
+    onError: async (e) => {
+      setError(e instanceof Error ? e.message : "Action failed");
+      // Combined certify+publish: gates may have saved before publish
+      // failed — refresh so saved gates show done, retry is publish-only.
+      await qc.invalidateQueries({ queryKey: ["title-publish-gates", title.id] });
+    },
   });
   const [selectedGrantByAgreement, setSelectedGrantByAgreement] = useState<Record<string, string>>({});
   function downloadStatement() {
