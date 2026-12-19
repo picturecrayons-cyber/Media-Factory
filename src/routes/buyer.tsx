@@ -4,16 +4,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
+import type { BridgeActor } from "@/lib/bridge/session";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
 import { OriginalConceptsForBuyer } from "@/components/bridge/original-concepts";
+import { PrivateListings } from "@/components/bridge/private-listings";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
-import { PrivateListings } from "@/components/bridge/private-listings";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
-import type { BridgeActor } from "@/lib/bridge/session";
 import {
   createLicenseOrder,
   listOwnEntitlements,
@@ -78,6 +79,9 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
+      <PrimaryNextStep title="Your next step" waitingOn="user"
+        detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
+        actionLabel="Discover titles" onAction={() => setWorkspace("discover")} />
       <MappedTitlesForMe heading="Mapped for you" />
       <RevenueCatalogue audience="buyer" />
       <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

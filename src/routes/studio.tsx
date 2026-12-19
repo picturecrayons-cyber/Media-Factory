@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
@@ -39,6 +40,9 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       <NotificationsPanel actor={actor} />
+      <PrimaryNextStep title="Your next step" waitingOn="user"
+        detail="Submit a film, or open Studio Titles below. Licence proposals from Bridge appear in Notifications above — sign there and it returns to Bridge automatically."
+        actionLabel="Submit a film" href="/submit-film" />
       <SellingHero studio />
       <RevenueCatalogue audience="studio" />
       <ManageList
