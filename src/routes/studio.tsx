@@ -37,7 +37,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
-      <NotificationsPanel actor={actor} compactEmpty />
+      <NotificationsPanel actor={actor} />
       <SellingHero studio />
       <ManageList
         label="Manage your studio"
