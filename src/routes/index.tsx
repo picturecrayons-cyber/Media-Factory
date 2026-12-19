@@ -157,12 +157,12 @@ function Home() {
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pb-24 lg:pt-20">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
-                Film rights · Licensing · Media services
+                Film rights · Worldwide licensing · Media services
               </p>
               <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
-                Your film.
+                Your film. A confirmed stage.
                 <br />
-                The right audience.
+                Worldwide buyers.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
                 Submit a film or story. We review it, then take it to Crayons Loop, buyers and
@@ -305,7 +305,8 @@ function Home() {
                   Featured films
                 </h2>
                 <p className="mt-2 text-white/60">
-                  Licensing enquiries open. Terms confirmed during enquiry.
+                  On the Bridge stage — licensing enquiries open to buyers worldwide. Terms
+                  confirmed during enquiry.
                 </p>
               </div>
               <Link
@@ -439,7 +440,10 @@ function Home() {
               />
               <div>
                 <h2 className="font-display text-2xl font-semibold">Crayons Loop</h2>
-                <p className="mt-1 text-white/60">Our streaming destination.</p>
+                <p className="mt-1 text-white/60">
+                  One destination on the Bridge stage — our own streaming home, alongside worldwide
+                  buyer licensing.
+                </p>
               </div>
             </div>
             <a
@@ -453,7 +457,7 @@ function Home() {
           </div>
           <div className="mt-16 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Ready when you are.
+              Your stage is waiting.
             </h2>
             <Link to="/signup" className="mt-7 inline-block">
               <Button className="h-12 rounded-full px-8 text-base font-semibold">
