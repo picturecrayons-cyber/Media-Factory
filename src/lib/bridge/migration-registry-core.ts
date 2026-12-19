@@ -1,0 +1,329 @@
+/**
+ * Unified Super Admin migration registry (pure logic; server fns in
+ * migration-desk.ts).
+ *
+ * Every production migration that a feature needs before it can go live is
+ * registered here with its hardcoded, idempotent statements — identical in
+ * effect to its supabase/migrations/<id>.sql file — plus a verification
+ * spec (tables / columns / indexes / deny policies) read back from the
+ * database to decide applied vs pending. The client can only send a
+ * registered migration id + literal confirm; no arbitrary SQL ever runs.
+ *
+ * When a new feature PR adds a migration, register it here in the same PR
+ * so it appears in /admin -> Database updates automatically.
+ */
+import {
+  STORY_CREDITS_MIGRATION_ID,
+  STORY_CREDITS_MIGRATION_STATEMENTS,
+} from "./story-credits-migration-core.ts";
+
+export interface MigrationVerifySpec {
+  tables: readonly string[];
+  /** [table, column] pairs that must exist. */
+  columns: readonly (readonly [string, string])[];
+  indexes: readonly string[];
+  policies: readonly string[];
+}
+
+export interface RegisteredMigration {
+  id: string;
+  label: string;
+  /** What goes live once this is applied. */
+  feature: string;
+  statements: readonly string[];
+  verify: MigrationVerifySpec;
+}
+
+export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
+  {
+    id: STORY_CREDITS_MIGRATION_ID,
+    label: "Story / Concept paid credits",
+    feature: "Creator Pay \u20b9999 story submission credits",
+    statements: STORY_CREDITS_MIGRATION_STATEMENTS,
+    verify: {
+      tables: ["bridge_story_concept_credits"],
+      columns: [
+        ["bridge_story_concept_submissions", "credit_id"],
+        ["bridge_story_concept_submissions", "payment_id"],
+        ["bridge_story_concept_submissions", "submission_source"],
+      ],
+      indexes: [
+        "bridge_story_concept_credits_user_status_idx",
+        "bridge_story_concept_credits_consumed_concept_idx",
+      ],
+      policies: ["deny_anon_authenticated_bridge_story_concept_credits"],
+    },
+  },
+  {
+    id: "20261219113000_bridge_organization_billing_profile",
+    label: "Organisation / GST / payout profile",
+    feature: "Account organisation section + Super Admin verification queue",
+    statements: [
+  "create table if not exists public.bridge_organization_profiles (\n  user_id text primary key references public.bridge_profiles(user_id) on delete cascade,\n  organization_id uuid references public.bridge_organizations(id) on delete set null,\n  banner_name text,\n  entity_type text check (entity_type is null or entity_type in (\n    'individual','proprietorship','partnership','llp','private_limited',\n    'public_limited','trust','society','other'\n  )),\n  legal_name text,\n  signatory_name text,\n  signatory_role text,\n  registered_address text,\n  state text,\n  pin_code text check (pin_code is null or pin_code ~ '^[1-9][0-9]{5}$'),\n  phone text,\n  billing_email text,\n  gst_registered boolean not null default false,\n  gstin text check (gstin is null or gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$'),\n  pan text check (pan is null or pan ~ '^[A-Z]{5}[0-9]{4}[A-Z]$'),\n  registration_number text,\n  payout_account_holder text,\n  payout_account_number text check (payout_account_number is null or payout_account_number ~ '^[0-9]{6,20}$'),\n  payout_ifsc text check (payout_ifsc is null or payout_ifsc ~ '^[A-Z]{4}0[A-Z0-9]{6}$'),\n  payout_bank_name text,\n  payout_branch text,\n  payout_upi text,\n  payout_updated_at timestamptz,\n  payout_updated_by text references public.bridge_profiles(user_id) on delete set null,\n  verification_status text not null default 'not_submitted'\n    check (verification_status in ('not_submitted','pending','verified','rejected')),\n  verified_by text references public.bridge_profiles(user_id) on delete set null,\n  verified_at timestamptz,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  constraint bridge_organization_profiles_gstin_when_registered\n    check (not gst_registered or gstin is not null)\n)",
+  "create index if not exists bridge_organization_profiles_verification_idx\n  on public.bridge_organization_profiles (verification_status, updated_at desc)",
+  "create index if not exists bridge_organization_profiles_organization_idx\n  on public.bridge_organization_profiles (organization_id)\n  where organization_id is not null",
+  "create table if not exists public.bridge_organization_documents (\n  id text primary key,\n  user_id text not null references public.bridge_profiles(user_id) on delete cascade,\n  document_type text not null check (document_type in (\n    'GST_CERTIFICATE','PAN_CARD','INCORPORATION_OR_REGISTRATION',\n    'SIGNATORY_ID','CANCELLED_CHEQUE','OTHER'\n  )),\n  file_name text not null,\n  content_type text not null check (content_type in (\n    'application/pdf','image/jpeg','image/png','image/webp'\n  )),\n  byte_size bigint check (byte_size is null or (byte_size > 0 and byte_size <= 10485760)),\n  storage_key text not null unique,\n  status text not null default 'PENDING_UPLOAD'\n    check (status in ('PENDING_UPLOAD','PENDING_REVIEW','VERIFIED','REJECTED')),\n  review_note text,\n  reviewed_by text references public.bridge_profiles(user_id) on delete set null,\n  reviewed_at timestamptz,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n)",
+  "create index if not exists bridge_organization_documents_user_idx\n  on public.bridge_organization_documents (user_id, created_at desc)",
+  "create index if not exists bridge_organization_documents_queue_idx\n  on public.bridge_organization_documents (status, created_at)\n  where status = 'PENDING_REVIEW'",
+  "alter table public.bridge_organization_profiles enable row level security",
+  "alter table public.bridge_organization_documents enable row level security",
+  "revoke all on public.bridge_organization_profiles from public, anon, authenticated",
+  "revoke all on public.bridge_organization_documents from public, anon, authenticated",
+  "grant select, insert, update, delete on public.bridge_organization_profiles to service_role",
+  "grant select, insert, update, delete on public.bridge_organization_documents to service_role",
+  "drop policy if exists deny_anon_authenticated_bridge_organization_profiles\n  on public.bridge_organization_profiles",
+  "create policy deny_anon_authenticated_bridge_organization_profiles\n  on public.bridge_organization_profiles for all to anon, authenticated\n  using (false) with check (false)",
+  "drop policy if exists deny_anon_authenticated_bridge_organization_documents\n  on public.bridge_organization_documents",
+  "create policy deny_anon_authenticated_bridge_organization_documents\n  on public.bridge_organization_documents for all to anon, authenticated\n  using (false) with check (false)",
+  "comment on table public.bridge_organization_profiles is\n  'Legal/billing/payout identity of the organisation behind a Bridge account. Server-runtime only; PAN/bank masked in all responses and audit records.'",
+  "comment on table public.bridge_organization_documents is\n  'Private KYC documents (GST/PAN/registration/signatory ID/bank proof) verified by Super Admin. Server-runtime only; signed download for owner and Super Admin only.'"
+],
+    verify: {
+      tables: [
+  "bridge_organization_profiles",
+  "bridge_organization_documents"
+],
+      columns: [],
+      indexes: [
+  "bridge_organization_profiles_verification_idx",
+  "bridge_organization_profiles_organization_idx",
+  "bridge_organization_documents_user_idx",
+  "bridge_organization_documents_queue_idx"
+],
+      policies: [
+  "deny_anon_authenticated_bridge_organization_profiles",
+  "deny_anon_authenticated_bridge_organization_documents"
+],
+    },
+  },
+  {
+    id: "20261219120000_bridge_title_archive",
+    label: "Title archive (test-title cleanup)",
+    feature: "Library cleanup archive/restore buttons",
+    statements: [
+  "alter table public.bridge_titles add column if not exists archived_at timestamptz",
+  "alter table public.bridge_titles add column if not exists archived_by text",
+  "create index if not exists bridge_titles_archived_at_idx on public.bridge_titles (archived_at) where archived_at is not null"
+],
+    verify: {
+      tables: [],
+      columns: [
+  [
+    "bridge_titles",
+    "archived_at"
+  ],
+  [
+    "bridge_titles",
+    "archived_by"
+  ]
+],
+      indexes: [
+  "bridge_titles_archived_at_idx"
+],
+      policies: [],
+    },
+  },
+  {
+    id: "20261219120000_bridge_agreement_drafts",
+    label: "Agreement drafts + owner signature",
+    feature: "Prepare agreement draft / owner Accept & sign",
+    statements: [
+  "create table if not exists public.bridge_agreement_drafts (\n  id uuid primary key default gen_random_uuid(),\n  title_id text not null references public.bridge_titles(id) on delete restrict,\n  owner_user_id text not null references public.bridge_profiles(user_id) on delete restrict,\n  status text not null default 'DRAFT'\n    check (status in ('DRAFT','SENT','CHANGES_REQUESTED','SIGNED','SUPERSEDED')),\n  agreement_version text not null,\n  terms jsonb not null,\n  agreement_text text not null,\n  agreement_text_sha256 text not null,\n  created_by text not null references public.bridge_profiles(user_id) on delete restrict,\n  sent_at timestamptz,\n  change_note text,\n  signed_name text,\n  signed_at timestamptz,\n  signed_ip text,\n  document_id text,\n  rights_grant_id uuid,\n  license_id uuid,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  constraint bridge_agreement_drafts_signed_check\n    check (status <> 'SIGNED' or (signed_name is not null and signed_at is not null))\n)",
+  "create index if not exists bridge_agreement_drafts_title_idx\n  on public.bridge_agreement_drafts(title_id, created_at desc)",
+  "create index if not exists bridge_agreement_drafts_owner_idx\n  on public.bridge_agreement_drafts(owner_user_id, status)",
+  "alter table public.bridge_agreement_drafts enable row level security",
+  "revoke all on public.bridge_agreement_drafts from public, anon, authenticated",
+  "grant select, insert, update on public.bridge_agreement_drafts to service_role",
+  "drop policy if exists bridge_agreement_drafts_deny_browser on public.bridge_agreement_drafts",
+  "create policy bridge_agreement_drafts_deny_browser\n  on public.bridge_agreement_drafts for all to anon, authenticated\n  using (false) with check (false)"
+],
+    verify: {
+      tables: [
+  "bridge_agreement_drafts"
+],
+      columns: [],
+      indexes: [
+  "bridge_agreement_drafts_title_idx",
+  "bridge_agreement_drafts_owner_idx"
+],
+      policies: [
+  "bridge_agreement_drafts_deny_browser"
+],
+    },
+  },
+  {
+    id: "20261219130000_bridge_channel_listings",
+    label: "Submission channels (Buyers/Investors private)",
+    feature: "Channel listings, access approvals, enquiries",
+    statements: [
+  "create table if not exists public.bridge_channel_listings (\n  id uuid primary key default gen_random_uuid(),\n  title_id text not null references public.bridge_titles(id) on delete cascade,\n  channel text not null check (channel in ('buyer', 'investor')),\n  status text not null default 'unlisted' check (status in ('listed', 'unlisted')),\n  headline text,\n  terms_note text,\n  ask_amount_paise bigint check (ask_amount_paise is null or ask_amount_paise >= 0),\n  listed_by text,\n  listed_at timestamptz,\n  unlisted_at timestamptz,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  unique (title_id, channel)\n)",
+  "create table if not exists public.bridge_channel_access (\n  user_id text not null,\n  channel text not null check (channel in ('buyer', 'investor')),\n  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),\n  note text,\n  requested_at timestamptz not null default now(),\n  decided_by text,\n  decided_at timestamptz,\n  updated_at timestamptz not null default now(),\n  primary key (user_id, channel)\n)",
+  "create table if not exists public.bridge_channel_enquiries (\n  id uuid primary key default gen_random_uuid(),\n  title_id text not null references public.bridge_titles(id) on delete cascade,\n  channel text not null check (channel in ('buyer', 'investor')),\n  enquirer_user_id text not null,\n  message text not null check (char_length(message) between 1 and 2000),\n  status text not null default 'new' check (status in ('new', 'acknowledged', 'closed')),\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n)",
+  "create index if not exists bridge_channel_listings_channel_status_idx\n  on public.bridge_channel_listings (channel, status, updated_at desc)",
+  "create index if not exists bridge_channel_access_status_idx\n  on public.bridge_channel_access (channel, status, requested_at desc)",
+  "create index if not exists bridge_channel_enquiries_title_idx\n  on public.bridge_channel_enquiries (title_id, channel, created_at desc)",
+  "create index if not exists bridge_channel_enquiries_status_idx\n  on public.bridge_channel_enquiries (status, created_at desc)",
+  "alter table public.bridge_channel_listings enable row level security",
+  "alter table public.bridge_channel_access enable row level security",
+  "alter table public.bridge_channel_enquiries enable row level security",
+  "revoke all on public.bridge_channel_listings from public, anon, authenticated",
+  "revoke all on public.bridge_channel_access from public, anon, authenticated",
+  "revoke all on public.bridge_channel_enquiries from public, anon, authenticated",
+  "grant select, insert, update, delete on public.bridge_channel_listings to service_role",
+  "grant select, insert, update, delete on public.bridge_channel_access to service_role",
+  "grant select, insert, update, delete on public.bridge_channel_enquiries to service_role",
+  "drop policy if exists deny_anon_authenticated_bridge_channel_listings on public.bridge_channel_listings",
+  "create policy deny_anon_authenticated_bridge_channel_listings\n  on public.bridge_channel_listings for all to anon, authenticated\n  using (false) with check (false)",
+  "drop policy if exists deny_anon_authenticated_bridge_channel_access on public.bridge_channel_access",
+  "create policy deny_anon_authenticated_bridge_channel_access\n  on public.bridge_channel_access for all to anon, authenticated\n  using (false) with check (false)",
+  "drop policy if exists deny_anon_authenticated_bridge_channel_enquiries on public.bridge_channel_enquiries",
+  "create policy deny_anon_authenticated_bridge_channel_enquiries\n  on public.bridge_channel_enquiries for all to anon, authenticated\n  using (false) with check (false)",
+  "comment on table public.bridge_channel_listings is\n  'Super Admin private listings of a title to approved buyers or investors. Loop (public) publication is separate and keeps its existing gates.'",
+  "comment on table public.bridge_channel_access is\n  'Super Admin approval for a buyer/investor account to see private channel listings.'",
+  "comment on table public.bridge_channel_enquiries is\n  'Buyer/investor enquiries on private listings; notifies Super Admin and the title owner.'"
+],
+    verify: {
+      tables: [
+  "bridge_channel_listings",
+  "bridge_channel_access",
+  "bridge_channel_enquiries"
+],
+      columns: [],
+      indexes: [
+  "bridge_channel_listings_channel_status_idx",
+  "bridge_channel_access_status_idx",
+  "bridge_channel_enquiries_title_idx",
+  "bridge_channel_enquiries_status_idx"
+],
+      policies: [
+  "deny_anon_authenticated_bridge_channel_listings",
+  "deny_anon_authenticated_bridge_channel_access",
+  "deny_anon_authenticated_bridge_channel_enquiries"
+],
+    },
+  },
+  {
+    id: "20261219140000_bridge_invites_mapping",
+    label: "Invitations + buyer/investor mapping + Loop viewer invites",
+    feature: "Invitations & Mapping desk",
+    statements: [
+  "create table if not exists public.bridge_role_invites (\n  id text primary key,\n  email text not null,\n  display_name text,\n  invite_role text not null check (invite_role in ('creator','studio','buyer','investor','cinema_owner')),\n  title_ids text[] not null default '{}',\n  token_hash text not null unique,\n  invited_by text not null,\n  expires_at timestamptz not null,\n  accepted_at timestamptz,\n  accepted_user_id text,\n  revoked_at timestamptz,\n  email_sent_at timestamptz,\n  email_error text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n)",
+  "create table if not exists public.bridge_title_audience_maps (\n  id uuid primary key default gen_random_uuid(),\n  title_id text not null references public.bridge_titles(id) on delete cascade,\n  channel text not null check (channel in ('buyer','investor','owner')),\n  audience_scope text not null default 'account' check (audience_scope in ('account','all_approved')),\n  user_id text,\n  status text not null default 'active' check (status in ('active','unmapped')),\n  mapped_by text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  check ((audience_scope = 'account' and user_id is not null)\n      or (audience_scope = 'all_approved' and user_id is null))\n)",
+  "create unique index if not exists bridge_title_audience_maps_account_uq\n  on public.bridge_title_audience_maps (title_id, channel, user_id)\n  where audience_scope = 'account'",
+  "create unique index if not exists bridge_title_audience_maps_all_uq\n  on public.bridge_title_audience_maps (title_id, channel)\n  where audience_scope = 'all_approved'",
+  "create table if not exists public.bridge_loop_viewer_invites (\n  id text primary key,\n  email text not null,\n  display_name text,\n  title_id text references public.bridge_titles(id) on delete set null,\n  access_kind text not null default 'rent' check (access_kind in ('rent','comp_preview')),\n  comp_hours integer check (comp_hours is null or comp_hours between 1 and 168),\n  token_hash text not null unique,\n  invited_by text not null,\n  expires_at timestamptz not null,\n  accepted_at timestamptz,\n  revoked_at timestamptz,\n  email_sent_at timestamptz,\n  email_error text,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now(),\n  check (access_kind = 'rent' or comp_hours is not null)\n)",
+  "create index if not exists bridge_role_invites_email_idx\n  on public.bridge_role_invites (lower(email), created_at desc)",
+  "create index if not exists bridge_role_invites_status_idx\n  on public.bridge_role_invites (accepted_at, revoked_at, expires_at)",
+  "create index if not exists bridge_title_audience_maps_title_idx\n  on public.bridge_title_audience_maps (title_id, channel, status)",
+  "create index if not exists bridge_title_audience_maps_user_idx\n  on public.bridge_title_audience_maps (user_id, channel, status)",
+  "create index if not exists bridge_loop_viewer_invites_email_idx\n  on public.bridge_loop_viewer_invites (lower(email), created_at desc)",
+  "alter table public.bridge_role_invites enable row level security",
+  "alter table public.bridge_title_audience_maps enable row level security",
+  "alter table public.bridge_loop_viewer_invites enable row level security",
+  "revoke all on public.bridge_role_invites from public, anon, authenticated",
+  "revoke all on public.bridge_title_audience_maps from public, anon, authenticated",
+  "revoke all on public.bridge_loop_viewer_invites from public, anon, authenticated",
+  "grant select, insert, update, delete on public.bridge_role_invites to service_role",
+  "grant select, insert, update, delete on public.bridge_title_audience_maps to service_role",
+  "grant select, insert, update, delete on public.bridge_loop_viewer_invites to service_role",
+  "drop policy if exists deny_anon_authenticated_bridge_role_invites on public.bridge_role_invites",
+  "create policy deny_anon_authenticated_bridge_role_invites\n  on public.bridge_role_invites for all to anon, authenticated\n  using (false) with check (false)",
+  "drop policy if exists deny_anon_authenticated_bridge_title_audience_maps on public.bridge_title_audience_maps",
+  "create policy deny_anon_authenticated_bridge_title_audience_maps\n  on public.bridge_title_audience_maps for all to anon, authenticated\n  using (false) with check (false)",
+  "drop policy if exists deny_anon_authenticated_bridge_loop_viewer_invites on public.bridge_loop_viewer_invites",
+  "create policy deny_anon_authenticated_bridge_loop_viewer_invites\n  on public.bridge_loop_viewer_invites for all to anon, authenticated\n  using (false) with check (false)",
+  "comment on table public.bridge_role_invites is\n  'Super Admin email invitations for creator/studio/buyer/investor/cinema-owner accounts, optional title mapping applied on accept.'",
+  "comment on table public.bridge_title_audience_maps is\n  'Super Admin mapping of a title to specific buyer/investor/owner accounts or all approved accounts of a channel. Private; honest rights badge derived live.'",
+  "comment on table public.bridge_loop_viewer_invites is\n  'Super Admin invitations for real viewers to Crayons Loop. Rent by default; comp_preview only by explicit Super Admin choice with audit.'"
+],
+    verify: {
+      tables: [
+  "bridge_role_invites",
+  "bridge_title_audience_maps",
+  "bridge_loop_viewer_invites"
+],
+      columns: [],
+      indexes: [
+  "bridge_title_audience_maps_account_uq",
+  "bridge_title_audience_maps_all_uq",
+  "bridge_role_invites_email_idx",
+  "bridge_role_invites_status_idx",
+  "bridge_title_audience_maps_title_idx",
+  "bridge_title_audience_maps_user_idx",
+  "bridge_loop_viewer_invites_email_idx"
+],
+      policies: [
+  "deny_anon_authenticated_bridge_role_invites",
+  "deny_anon_authenticated_bridge_title_audience_maps",
+  "deny_anon_authenticated_bridge_loop_viewer_invites"
+],
+    },
+  },
+];
+
+export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
+
+export function findMigration(id: string): RegisteredMigration | null {
+  return MIGRATION_REGISTRY.find((m) => m.id === id) ?? null;
+}
+
+export interface MigrationStatus {
+  id: string;
+  label: string;
+  feature: string;
+  applied: boolean;
+  checks: { tables: number; columns: number; indexes: number; policies: number; rls: number };
+  expected: { tables: number; columns: number; indexes: number; policies: number; rls: number };
+}
+
+/** Pure assessment of verification counts; unit-tested without a database. */
+export function assessMigration(
+  migration: RegisteredMigration,
+  counts: { tables: number; columns: number; indexes: number; policies: number; rls: number },
+): MigrationStatus {
+  const expected = {
+    tables: migration.verify.tables.length,
+    columns: migration.verify.columns.length,
+    indexes: migration.verify.indexes.length,
+    policies: migration.verify.policies.length,
+    // Tables guarded by deny policies must also have RLS actually enabled;
+    // policies existing with RLS disabled must not read as applied.
+    rls: migration.verify.policies.length > 0 ? migration.verify.tables.length : 0,
+  };
+  return {
+    id: migration.id,
+    label: migration.label,
+    feature: migration.feature,
+    applied:
+      counts.tables >= expected.tables &&
+      counts.columns >= expected.columns &&
+      counts.indexes >= expected.indexes &&
+      counts.policies >= expected.policies &&
+      counts.rls >= expected.rls,
+    checks: counts,
+    expected,
+  };
+}
+
+/** Pure authz rule; unit-tested. Verified Super Admin only. */
+export function canApplyMigrations(actor: {
+  internalRole: string | null;
+  emailVerified: boolean;
+}): boolean {
+  return actor.internalRole === "super_admin" && actor.emailVerified;
+}
+
+/**
+ * Statement safety guard (unit-tested): registered statements must be
+ * idempotent DDL only — no data writes, no drops of tables/columns, no
+ * transaction control. Policy drops are allowed only as drop-if-exists
+ * immediately recreated by the same migration.
+ */
+export function isSafeMigrationStatement(statement: string): boolean {
+  const s = statement.trim().toLowerCase();
+  if (/^(insert|update|delete|truncate|copy|vacuum|begin|commit|rollback)\b/.test(s)) return false;
+  if (/^drop\s+(table|column|index|schema|database)\b/.test(s)) return false;
+  if (/\bdrop\s+column\b/.test(s)) return false;
+  if (/^drop\s+policy\s+if\s+exists\b/.test(s)) return true;
+  return /^(create table if not exists|create (unique )?index if not exists|alter table|revoke|grant|create policy|comment on)\b/.test(s);
+}
