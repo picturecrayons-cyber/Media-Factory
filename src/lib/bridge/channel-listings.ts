@@ -246,7 +246,7 @@ export const setChannelListing = createServerFn({ method: "POST" })
           updated_at = now()
       `;
     } catch (error) {
-      if (isMissingChannelSchema(error)) throw new Error("Channel listings are not enabled yet (migration pending).");
+      if (isMissingChannelSchema(error)) throw new Error("Channel listings are not enabled yet (migration pending).", { cause: error });
       throw error;
     }
     await writeAudit({
@@ -358,7 +358,7 @@ export const requestChannelAccess = createServerFn({ method: "POST" })
           decided_by = null, decided_at = null, updated_at = now()
       `;
     } catch (error) {
-      if (isMissingChannelSchema(error)) throw new Error("Private channel access is not enabled yet (migration pending).");
+      if (isMissingChannelSchema(error)) throw new Error("Private channel access is not enabled yet (migration pending).", { cause: error });
       throw error;
     }
     await writeAudit({
@@ -397,7 +397,7 @@ export const decideChannelAccess = createServerFn({ method: "POST" })
         returning user_id
       `;
     } catch (error) {
-      if (isMissingChannelSchema(error)) throw new Error("Channel access is not enabled yet (migration pending).");
+      if (isMissingChannelSchema(error)) throw new Error("Channel access is not enabled yet (migration pending).", { cause: error });
       throw error;
     }
     if (!updated[0]) throw new Error("Access request not found");
@@ -468,7 +468,7 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
       `;
       enquiryId = row.id;
     } catch (error) {
-      if (isMissingChannelSchema(error)) throw new Error("Private channel enquiries are not enabled yet (migration pending).");
+      if (isMissingChannelSchema(error)) throw new Error("Private channel enquiries are not enabled yet (migration pending).", { cause: error });
       throw error;
     }
     await writeAudit({
