@@ -85,6 +85,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  let sameOperator = false;
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
@@ -105,14 +106,30 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
+      window_start: string;
       window_end: string;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      evidence: Array<{ agreementReference?: string; ownershipReference?: string }>;
+    }>`select status,window_start,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
+    // Solo-operator mode: only the verified Super Admin (holder of every
+    // internal role) may approve a draft he created, as a separate action.
+    sameOperator = grant.created_by === actor.userId;
+    if (sameOperator && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    if (data.decision === "APPROVE") {
+      const grantEvidence = Array.isArray(grant.evidence) ? grant.evidence : [];
+      if (
+        !grantEvidence.some((entry) => entry.agreementReference?.trim()) ||
+        !grantEvidence.some((entry) => entry.ownershipReference?.trim())
+      )
+        throw new Error(
+          "Executed agreement and ownership/chain-of-title references are required before legal approval",
+        );
+      if (!(new Date(grant.window_start) < new Date(grant.window_end)))
+        throw new Error("License window must end after it starts");
+      if (new Date(grant.window_end) <= new Date()) throw new Error("License has expired");
+    }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
@@ -131,7 +148,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     actor.userId,
     data.titleId,
     `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
+    {
+      grantId: data.grantId ?? null,
+      internalRole: actor.internalRole,
+      actedAsRole: data.stage === "QC" ? "qc_reviewer" : "legal_reviewer",
+      sameOperator,
+    },
   );
   return { status: next };
 }

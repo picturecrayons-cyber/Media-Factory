@@ -85,7 +85,19 @@ async function fixture() {
     );
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
-    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);`);
+    create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
+    create table bridge_notifications(
+      id uuid primary key default gen_random_uuid(), event_key text unique,
+      recipient_user_id text, category text, title text, message text,
+      target_path text, source_type text, source_id text,
+      read_at timestamptz, created_at timestamptz default now());
+    create table bridge_title_licenses(
+      id uuid primary key, title_id text, rights_grant_id uuid, owner_user_id text,
+      status text, scope text, exclusivity text, revenue_share_percent numeric,
+      term_years numeric, effective_at timestamptz, expires_at timestamptz,
+      agreement_version text, created_by text, owner_accepted_at timestamptz,
+      owner_accepted_by text, approved_at timestamptz, approved_by text,
+      updated_at timestamptz);`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -141,7 +153,29 @@ async function fixture() {
         },
       },
     );
-    return { db, sql, save: exports.saveLoopLicense, review: exports.reviewWorkflow };
+    const licensingExports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+    runInNewContext(
+      transpileModule(
+        readFileSync(new URL("./title-licensing.ts", import.meta.url), "utf8"),
+        { compilerOptions: { module: ModuleKind.CommonJS } },
+      ).outputText,
+      {
+        exports: licensingExports,
+        Date,
+        require: (name: string) => {
+          assert.ok(name in modules, name);
+          return modules[name];
+        },
+      },
+    );
+    return {
+      db,
+      sql,
+      save: exports.saveLoopLicense,
+      review: exports.reviewWorkflow,
+      acceptLicense: licensingExports.acceptDigitalLicense,
+      approveLicense: licensingExports.approveDigitalLicense,
+    };
   } catch (error) {
     await db.close();
     throw error;
@@ -339,6 +373,11 @@ test("verified Super Admin can approve their own license draft as the single Bri
     assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
     assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
     assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    const legalAudit = await f.sql.query<{ metadata: string }>(
+      "select metadata from bridge_audit_logs where action='workflow.legal.approve'",
+    );
+    assert.match(legalAudit[0].metadata, /"actedAsRole":"legal_reviewer"/);
+    assert.match(legalAudit[0].metadata, /"sameOperator":true/);
   } finally {
     await f.db.close();
   }
@@ -419,6 +458,138 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
         "select * from bridge_qc_cases where title_id='qc-submit-title'",
       )).length,
       0,
+    );
+  } finally {
+    await f.db.close();
+  }
+});
+
+const SOLO_TITLE_ID = "cb8c141dc72d727a53a4f35d8851e100"; // Jananam 1947 (approved TVOD template title)
+async function soloLicenceFixture(evidence: unknown) {
+  const f = await fixture();
+  const grantId = randomUUID();
+  const licenseId = randomUUID();
+  await f.sql.query(
+    `insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
+     values ('${SOLO_TITLE_ID}','owner','RIGHTS_REVIEW','sealed/master','sealed/poster',now())`,
+  );
+  await f.sql.query(
+    `insert into bridge_rights_grants(id,title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
+     values ('${grantId}','${SOLO_TITLE_ID}','DISTRIBUTION','["WORLDWIDE"]'::jsonb,'["Malayalam"]'::jsonb,
+       '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,'2026-01-01T00:00:00.000Z','2031-01-01T00:00:00.000Z',
+       'NON_EXCLUSIVE','${JSON.stringify(evidence).replaceAll("'", "''")}'::jsonb,'DRAFT','super-admin')`,
+  );
+  await f.sql.query(
+    `insert into bridge_title_licenses(id,title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,
+       revenue_share_percent,term_years,effective_at,expires_at,agreement_version,created_by)
+     values ('${licenseId}','${SOLO_TITLE_ID}','${grantId}','owner','PENDING_OWNER_ACCEPTANCE',
+       'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,5,'2026-01-01T00:00:00.000Z','2031-01-01T00:00:00.000Z',
+       'jananam-digital-nonexclusive-tvod-80-20-v1','super-admin')`,
+  );
+  return { f, grantId, licenseId };
+}
+const soloEvidence = [
+  {
+    agreementReference: "agreement-123",
+    ownershipReference: "ownership-123",
+    commercialTerms: {
+      rightsOwnerSharePct: 80,
+      distributorSharePct: 20,
+      exploitationModel: "TVOD",
+      agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+    },
+  },
+];
+
+test("solo operator: Super Admin approves own owner-accepted licence with explicit legal confirmation", async () => {
+  const { f, grantId, licenseId } = await soloLicenceFixture(soloEvidence);
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const note = "Executed agreement and chain of title reviewed";
+    // Owner acceptance stays an external owner action, before any legal approval.
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.approveLicense(tx, superAdmin, { licenseId, note, legalConfirmation: true }),
+      ),
+      /Owner acceptance is required/,
+    );
+    await f.sql.transaction((tx) =>
+      f.acceptLicense(tx, owner, {
+        licenseId,
+        agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+      }),
+    );
+    // No confirmation, no approval -- even for the Super Admin.
+    await assert.rejects(
+      f.sql.transaction((tx) => f.approveLicense(tx, superAdmin, { licenseId, note })),
+    );
+    // A non-Super-Admin internal role still cannot approve its own draft.
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.approveLicense(
+          tx,
+          { ...superAdmin, internalRole: "legal_reviewer" as const },
+          { licenseId, note, legalConfirmation: true },
+        ),
+      ),
+      /Only the verified Super Admin may approve their own licence draft/,
+    );
+    // Ordinary creator/owner accounts cannot self-approve at all.
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.approveLicense(tx, owner, { licenseId, note, legalConfirmation: true }),
+      ),
+      /Forbidden/,
+    );
+    const result = (await f.sql.transaction((tx) =>
+      f.approveLicense(tx, superAdmin, { licenseId, note, legalConfirmation: true }),
+    )) as { status: string };
+    assert.equal(result.status, "APPROVED");
+    assert.equal(
+      (await f.sql.query<{ status: string }>(
+        `select status from bridge_rights_grants where id='${grantId}'`,
+      ))[0].status,
+      "VALID",
+    );
+    const auditRows = await f.sql.query<{ metadata: string }>(
+      "select metadata from bridge_audit_logs where action='license.digital_approved'",
+    );
+    assert.equal(auditRows.length, 1);
+    assert.match(auditRows[0].metadata, /"actedAsRole":"legal_reviewer"/);
+    assert.match(auditRows[0].metadata, /"sameOperator":true/);
+    assert.match(auditRows[0].metadata, /"legalConfirmation":true/);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("solo operator: legal approval still requires agreement and chain-of-title references", async () => {
+  const { f, grantId, licenseId } = await soloLicenceFixture([
+    { agreementReference: "agreement-123", commercialTerms: soloEvidence[0].commercialTerms },
+  ]);
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    await f.sql.transaction((tx) =>
+      f.acceptLicense(tx, owner, {
+        licenseId,
+        agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
+      }),
+    );
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.approveLicense(tx, superAdmin, {
+          licenseId,
+          note: "Executed agreement and chain of title reviewed",
+          legalConfirmation: true,
+        }),
+      ),
+      /references are required before legal approval/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>(
+        `select status from bridge_rights_grants where id='${grantId}'`,
+      ))[0].status,
+      "DRAFT",
     );
   } finally {
     await f.db.close();

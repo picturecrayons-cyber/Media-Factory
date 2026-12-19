@@ -93,6 +93,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [statementRef, setStatementRef] = useState("");
   const [settlementAmount, setSettlementAmount] = useState("");
   const [note, setNote] = useState("");
+  const [legalConfirmation, setLegalConfirmation] = useState(false);
   const [error, setError] = useState("");
   const qc = useQueryClient();
   const workflow = useQuery({
@@ -265,7 +266,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     note,
                     setNote,
                   )}
-                  {button("Approve QC", () =>
+                  {button("Approve QC as QC Reviewer", () =>
                     reviewTitleWorkflow({
                       data: { titleId: title.id, stage: "QC", decision: "APPROVE", note },
                     }),
@@ -358,6 +359,21 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   ? `Enter at least 8 characters (${note.trim().length}/8).`
                   : "Review note meets the minimum length."}
               </p>
+              {hasPermission(actor, "title.rights_review") ? (
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={legalConfirmation}
+                    onChange={(event) => setLegalConfirmation(event.target.checked)}
+                    className="mt-1"
+                  />
+                  <span>
+                    I have reviewed the executed agreement and chain of title for this title.
+                    Legal approval is a separate action, recorded in the audit trail under my
+                    legal reviewer role.
+                  </span>
+                </label>
+              ) : null}
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
@@ -506,11 +522,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             hasPermission(actor, "title.rights_review") ? (
                               <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                                 {button(
-                                  "Approve owner-accepted title licence",
+                                  "Approve owner-accepted licence as Legal Reviewer",
                                   () => approveBridgeDigitalLicense({
-                                    data: { licenseId: titleLicense.id, note },
+                                    data: { licenseId: titleLicense.id, note, legalConfirmation: true },
                                   }),
-                                  note.trim().length < 8,
+                                  note.trim().length < 8 || !legalConfirmation,
                                 )}
                               </div>
                             ) : null;
@@ -520,7 +536,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                         hasPermission(actor, "title.rights_review") ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Review existing rights grant",
+                              "Approve existing rights grant as Legal Reviewer",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
@@ -531,7 +547,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                     grantId: selectedGrant.id,
                                   },
                                 }),
-                              note.trim().length < 8,
+                              note.trim().length < 8 || !legalConfirmation,
                             )}
                           </div>
                         ) : null}
