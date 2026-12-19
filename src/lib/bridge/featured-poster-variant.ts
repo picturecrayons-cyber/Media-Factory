@@ -8,9 +8,11 @@
 // the variant matching its aspect ratio instead of one image for everything:
 //   variant=vertical   -> 2:3 cards (poster_vertical first)
 //   variant=horizontal -> 16:9 hero/modal/backdrop (poster_horizontal first)
-// Within the preferred kind, a right-sized file (<= 3 MB) beats a multi-MB
-// original so a card never downloads an 18 MB master poster; if only the
-// original exists it is still served (sharp beats pixelated) and cached.
+// A right-sized web derivative (<= 3 MB) beats a multi-MB original even
+// when it is a neighbouring artwork kind: a 273 KB thumbnail cropped by the
+// slot focal point is usable immediately, while an 18 MB print poster looks
+// missing for seconds on mobile. Kind preference decides within the
+// right-sized tier; if no derivative exists the smallest original is served.
 
 export type FeaturedPosterVariant = "vertical" | "horizontal";
 
@@ -55,13 +57,15 @@ export function rankFeaturedPosterAssets<T extends FeaturedPosterAsset>(
   return [...assets]
     .filter((a) => FEATURED_POSTER_KINDS.includes(a.kind as never))
     .sort((a, b) => {
-      const byKind = kindRank(a.kind) - kindRank(b.kind);
-      if (byKind !== 0) return byKind;
       const aBytes = Number(a.byte_size) || 0;
       const bBytes = Number(b.byte_size) || 0;
       const aRight = aBytes > 0 && aBytes <= RIGHT_SIZED_POSTER_BYTES;
       const bRight = bBytes > 0 && bBytes <= RIGHT_SIZED_POSTER_BYTES;
+      // Speed tier first: never make a card/hero download a print original
+      // when any verified web derivative of the same film exists.
       if (aRight !== bRight) return aRight ? -1 : 1;
+      const byKind = kindRank(a.kind) - kindRank(b.kind);
+      if (byKind !== 0) return byKind;
       // Newest upload wins within the tier: a replacement poster must not
       // be shadowed by an older, larger derivative of the same kind.
       const aTime = a.created_at ? new Date(a.created_at).getTime() : 0;

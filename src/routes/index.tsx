@@ -334,7 +334,7 @@ function Home() {
                       controls
                       autoPlay
                       playsInline
-                      preload="metadata"
+                      preload="auto"
                       aria-label={`${film.title} trailer`}
                       className="block aspect-video w-full bg-black object-contain"
                     />
@@ -351,7 +351,7 @@ function Home() {
                         sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
                         style={{ objectPosition: film.focal }}
                         className="absolute inset-0 block h-full w-full object-cover"
-                        loading="eager"
+                        loading="lazy"
                         decoding="async"
                       />
                     </div>

@@ -21,6 +21,16 @@ const FEATURED_TITLES = new Map([
 ]);
 
 const MAX_POSTER_BYTES = 20 * 1024 * 1024;
+// Right-sized 480x720 marketing derivatives already in public/. They are
+// used only when the owner has not uploaded a web-sized vertical poster:
+// serving the 17-18 MB print original made posters look missing on mobile.
+// A future right-sized poster_vertical upload automatically takes over.
+const STATIC_VERTICAL_POSTERS = new Map([
+  ["jananam-1947-pranayam-thudarunnu", "/posters/jananam.jpg"],
+  ["pranayam-1947", "/posters/pranayam-1947.jpg"],
+]);
+const POSTER_CACHE_CONTROL =
+  "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
 const ALLOWED_IMAGE_TYPES = new Set([
   "image/jpeg",
   "image/png",
@@ -76,7 +86,28 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             limit 24
           `;
 
-          const asset = rankFeaturedPosterAssets(rows, variant)[0];
+          const ranked = rankFeaturedPosterAssets(rows, variant);
+          const asset = ranked[0];
+          const hasWebVertical = rows.some(
+            (row) =>
+              ["poster_vertical", "poster"].includes(row.kind) &&
+              Number(row.byte_size) > 0 &&
+              Number(row.byte_size) <= 3 * 1024 * 1024,
+          );
+          const staticPoster =
+            variant === "vertical" && !hasWebVertical
+              ? STATIC_VERTICAL_POSTERS.get(slug)
+              : undefined;
+          if (staticPoster) {
+            return new Response(null, {
+              status: 302,
+              headers: {
+                Location: staticPoster,
+                "Cache-Control": POSTER_CACHE_CONTROL,
+                "Cross-Origin-Resource-Policy": "cross-origin",
+              },
+            });
+          }
           // Stored content_type can be null for verified poster uploads;
           // poster kinds default to image/jpeg (same rule as preview-url).
           const assetType = (
@@ -98,8 +129,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
               status: 304,
               headers: {
                 ETag: etag,
-                "Cache-Control":
-                  "public, max-age=86400, stale-while-revalidate=604800",
+                "Cache-Control": POSTER_CACHE_CONTROL,
                 "Cross-Origin-Resource-Policy": "cross-origin",
               },
             });
@@ -133,7 +163,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             headers: {
               "Content-Type": servedType,
               "Content-Length": String(asset.byte_size),
-              "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+              "Cache-Control": POSTER_CACHE_CONTROL,
               "Cross-Origin-Resource-Policy": "cross-origin",
               "X-Content-Type-Options": "nosniff",
               ETag: etag,

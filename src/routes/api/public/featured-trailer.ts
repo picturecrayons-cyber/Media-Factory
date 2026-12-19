@@ -48,11 +48,12 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
 
           const sql = await getSql();
           const rows = await sql<{
+            id: string;
             s3_key: string;
             content_type: string | null;
             byte_size: number | string;
           }>`
-            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, coalesce(a.byte_size, 0) as byte_size
+            select a.id, coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, coalesce(a.byte_size, 0) as byte_size
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
@@ -79,6 +80,20 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             Number(asset.byte_size) > MAX_TRAILER_BYTES
           ) {
             return new Response(null, { status: 404 });
+          }
+
+          const etag = `"trailer-${asset.id}-${asset.byte_size}"`;
+          if (!range && request.headers.get("if-none-match") === etag) {
+            return new Response(null, {
+              status: 304,
+              headers: {
+                ETag: etag,
+                "Cache-Control":
+                  "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+                "Access-Control-Allow-Origin": "*",
+              },
+            });
           }
 
           const upstream = await fetchObjectResponse(
@@ -118,7 +133,11 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           const headers = new Headers({
             "Content-Type": servedType,
             "Accept-Ranges": "bytes",
-            "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+            // CDN-cache the public trailer (Range responses included where
+            // the CDN supports them); ETag revalidates a replaced trailer.
+            "Cache-Control":
+              "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+            ETag: etag,
             "Cross-Origin-Resource-Policy": "cross-origin",
             "Access-Control-Allow-Origin": "*",
             "X-Content-Type-Options": "nosniff",
