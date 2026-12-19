@@ -21,6 +21,7 @@ const FEATURED = [
     meta: "Malayalam · 2024 · Drama",
     poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
     focal: "50% 30%",
+    trailerAvailable: false,
   },
   {
     title: "Pranayam 1947",
@@ -28,6 +29,7 @@ const FEATURED = [
     meta: "Telugu · Drama",
     poster: "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
     focal: "50% 38%",
+    trailerAvailable: false,
   },
   {
     title: "Malayalakkara Residency",
@@ -38,6 +40,7 @@ const FEATURED = [
     poster: "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as
       string | null,
     focal: "58% 42%",
+    trailerAvailable: true,
   },
 ];
 
@@ -183,8 +186,11 @@ function Home() {
               {FEATURED.map((film, i) => (
                 <div
                   key={film.title}
-                  className={`bridge-poster overflow-hidden rounded-2xl bg-white/10 ring-1 ring-white/10 ${i === 1 ? "bridge-hero-poster-delayed mt-8" : "bridge-hero-poster"}`}
+                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy ring-1 ring-white/10 ${i === 1 ? "bridge-hero-poster-delayed mt-8" : "bridge-hero-poster"}`}
                 >
+                  <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
+                    {film.title}
+                  </span>
                   {film.poster ? (
                     <img
                       src={film.poster}
@@ -193,8 +199,8 @@ function Home() {
                       height={720}
                       sizes="(max-width: 640px) 30vw, 220px"
                       style={{ objectPosition: film.focal }}
-                      className="aspect-[2/3] w-full object-cover"
-                      loading={i === 0 ? "eager" : "lazy"}
+                      className="absolute inset-0 block h-full w-full object-cover"
+                      loading="eager"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       decoding="async"
                     />
@@ -316,9 +322,9 @@ function Home() {
               {FEATURED.map((film) => (
                 <article
                   key={film.title}
-                  className="bridge-card bridge-reveal w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
+                  className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
                 >
-                  {trailerSlug === film.slug ? (
+                  {trailerSlug === film.slug && film.trailerAvailable ? (
                     <video
                       src={`/api/public/featured-trailer?slug=${film.slug}`}
                       poster={film.poster ?? undefined}
@@ -327,20 +333,25 @@ function Home() {
                       playsInline
                       preload="metadata"
                       aria-label={`${film.title} trailer`}
-                      className="aspect-[2/3] w-full bg-black object-contain sm:aspect-[4/5]"
+                      className="block aspect-video w-full bg-black object-contain"
                     />
                   ) : film.poster ? (
-                    <img
-                      src={film.poster}
-                      alt={`${film.title} poster`}
-                      width={480}
-                      height={720}
-                      sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
-                      style={{ objectPosition: film.focal }}
-                      className="aspect-[2/3] w-full object-cover sm:aspect-[4/5]"
-                      loading="lazy"
-                      decoding="async"
-                    />
+                    <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy sm:aspect-[4/5]">
+                      <span className="absolute inset-0 grid place-items-center p-6 text-center font-display text-2xl font-semibold leading-tight text-white/80">
+                        {film.title}
+                      </span>
+                      <img
+                        src={film.poster}
+                        alt={`${film.title} poster`}
+                        width={480}
+                        height={720}
+                        sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
+                        style={{ objectPosition: film.focal }}
+                        className="absolute inset-0 block h-full w-full object-cover"
+                        loading="eager"
+                        decoding="async"
+                      />
+                    </div>
                   ) : (
                     <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6 sm:aspect-[4/5]">
                       <span className="font-display text-3xl font-semibold leading-tight">
@@ -357,6 +368,7 @@ function Home() {
                       Licensing enquiries open
                     </span>
                     <div className="mt-5 flex flex-wrap items-center gap-3">
+                      {film.trailerAvailable ? (
                       <button
                         type="button"
                         onClick={() => setTrailerSlug(trailerSlug === film.slug ? null : film.slug)}
@@ -365,6 +377,7 @@ function Home() {
                       >
                         {trailerSlug === film.slug ? "Close trailer" : "▶ Watch trailer"}
                       </button>
+                      ) : null}
                       <Link
                         to="/contact"
                         className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
