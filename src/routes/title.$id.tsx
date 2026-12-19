@@ -638,6 +638,7 @@ function FilesPanel({
   const [uploadingKinds, setUploadingKinds] = useState<SimpleAssetKind[]>([]);
   const [queuedKinds, setQueuedKinds] = useState<SimpleAssetKind[]>([]);
   const [declared, setDeclared] = useState(false);
+  const [showMasterHelp, setShowMasterHelp] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageKind, setMessageKind] = useState<"status" | "success" | "error">("status");
   // Separate error state: a queued/next upload announcing status must not
@@ -1221,7 +1222,25 @@ function FilesPanel({
           <div key={group.title}>
             <div className="mb-3">
               <h3 className="text-sm font-semibold">{group.title}</h3>
-              <p className="text-xs text-muted">{group.hint}</p>
+              <p className="text-xs text-muted">
+                {group.hint}
+                {group.title.startsWith("1") ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowMasterHelp((v) => !v)}
+                    aria-expanded={showMasterHelp}
+                    title="Master export tip: use H.265 (HEVC) for a smaller file with streaming quality kept."
+                    className="ml-2 inline-flex h-5 w-5 items-center justify-center rounded-full border border-line bg-surface text-[11px] font-bold text-accent"
+                  >
+                    i
+                  </button>
+                ) : null}
+              </p>
+              {group.title.startsWith("1") && showMasterHelp ? (
+                <div className="mt-2 rounded-xl border border-accent/30 bg-accent-soft p-3 text-xs leading-5 text-fg" role="note">
+                  <strong>Master export tip:</strong> export the main film as <strong>H.265 (HEVC)</strong> MP4/MOV at high quality, keeping the original resolution, frame rate and audio. The file becomes much smaller, and streaming quality is kept when the bitrate is high (about 20–40 Mbps for 1080p, 50–100 Mbps for 4K). Avoid huge uncompressed masters — Bridge accepts up to {MAX_UPLOAD_GB} GB.
+                </div>
+              ) : null}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               {group.items.map(([kind, empty]) => {
