@@ -8,6 +8,7 @@ import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { applyStoryCreditsMigration, getStoryCreditsMigrationStatus, STORY_CREDITS_MIGRATION_ID } from "@/lib/bridge/story-credits-migration";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -65,6 +66,8 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
+        <StoryCreditsMigrationPanel />
+
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
 
         <section className="space-y-3">
@@ -83,6 +86,81 @@ function AdminBody({ actor }: { actor: any }) {
   );
 }
 
+
+function StoryCreditsMigrationPanel() {
+  const queryClient = useQueryClient();
+  const statusQ = useQuery({
+    queryKey: ["story-credits-migration"],
+    queryFn: () => getStoryCreditsMigrationStatus(),
+    retry: 1,
+  });
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function apply() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const result = await applyStoryCreditsMigration({
+        data: { migrationId: STORY_CREDITS_MIGRATION_ID, confirm: true },
+      });
+      setMessage(
+        result.alreadyApplied
+          ? "Already applied and verified. No change made."
+          : "Migration applied and verified: credits table, link columns, RLS and indexes are in place.",
+      );
+      setConfirming(false);
+      await queryClient.invalidateQueries({ queryKey: ["story-credits-migration"] });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Migration failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const applied = statusQ.data?.applied;
+  return (
+    <section aria-label="Story Concept go-live" className="space-y-3 rounded-xl border border-border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-semibold">Story / Concept go-live</h3>
+          <p className="text-sm text-muted">
+            {statusQ.isPending
+              ? "Checking credits migration status…"
+              : statusQ.isError
+                ? "Migration status unavailable."
+                : applied
+                  ? "Credits migration applied and verified. Next: enable the Story feature flag."
+                  : "Credits migration not applied yet. Apply it here — no SQL Editor step needed."}
+          </p>
+        </div>
+        {!applied && !statusQ.isPending && !statusQ.isError ? (
+          confirming ? (
+            <div className="flex gap-2">
+              <Button disabled={busy} onClick={apply}>
+                {busy ? "Applying…" : "Confirm apply migration"}
+              </Button>
+              <Button variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+            </div>
+          ) : (
+            <Button onClick={() => setConfirming(true)}>Apply credits migration</Button>
+          )
+        ) : null}
+      </div>
+      {confirming && !applied ? (
+        <p className="text-sm text-muted">
+          This runs only the fixed, idempotent Story credits migration
+          (credits table + submission link columns + RLS) in one transaction,
+          verifies it, and writes an audit record. It cannot run other SQL.
+        </p>
+      ) : null}
+      {message ? <p role="status" className="text-sm">{message}</p> : null}
+    </section>
+  );
+}
 
 type PublicationReadinessItem = {
   id: string;
