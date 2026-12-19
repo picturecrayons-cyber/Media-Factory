@@ -169,7 +169,23 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  const valid = grants.find(
+    (g) =>
+      g.status === "VALID" &&
+      g.territories?.includes("WORLDWIDE") &&
+      (!title.language || g.languages?.includes(title.language)) &&
+      new Date(g.window_start) <= new Date() &&
+      new Date(g.window_end) > new Date(),
+  );
+  const pendingProposal =
+    (workflow.data?.licenses ?? []).some((l) =>
+      ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED"].includes(l.status),
+    ) || grants.some((g) => g.status === "DRAFT");
+  const eligibleForLoopTemplate = [
+    "cb8c141dc72d727a53a4f35d8851e100",
+    "f15e0a5385aaf8365f6ad730de747da0",
+    "858f0ec5a11bc9acd2e9c20266541a3a",
+  ].includes(title.id);
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -357,7 +373,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ) : null}
 
 
-              {!valid && hasPermission(actor, "title.license") ? (
+              {!valid && !pendingProposal && eligibleForLoopTemplate && hasPermission(actor, "title.license") ? (
                 <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-rights-grant">
                   <div>
                     <h3 id="create-rights-grant" className="font-semibold">Create Loop rights grant (draft licence proposal)</h3>
