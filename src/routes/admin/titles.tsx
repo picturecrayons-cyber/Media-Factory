@@ -24,7 +24,7 @@ function TitlesBody() {
       {titlesQ.isError ? <p role="alert" className="text-sm text-accent">Production title data unavailable. No empty catalog is assumed.</p> : null}
       {publicationsQ.isError ? <p role="alert" className="text-sm text-accent">Loop publication status unavailable. No publication state is assumed.</p> : null}
       {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
-      <TitlePosterGallery titles={titles} />
+      <TitlePosterGallery titles={titles} canDeleteDrafts />
     </section>
   );
 }
