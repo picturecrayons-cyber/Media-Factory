@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, requestOwnerDocuments, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
@@ -119,17 +119,14 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
   const [settlementAmount, setSettlementAmount] = useState("");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState("Reviewed the owner-supplied executed agreement and chain-of-title documents for this title.");
   const [legalConfirmation, setLegalConfirmation] = useState(false);
   // Confirmation is per-title: never carry a checked box across titles when
   // navigating client-side between title records.
   useEffect(() => {
     setLegalConfirmation(false);
   }, [title.id]);
-  const [agreementRef, setAgreementRef] = useState("");
-  const [ownershipRef, setOwnershipRef] = useState("");
-  const [windowStart, setWindowStart] = useState("");
-  const [windowEnd, setWindowEnd] = useState("");
+  const [termYears, setTermYears] = useState(5);
   const [error, setError] = useState("");
   const [legalEvidenceConfirm, setLegalEvidenceConfirm] = useState(false);
   const [certConfirm, setCertConfirm] = useState(false);
@@ -449,40 +446,51 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       which marks the grant VALID. Creating this draft does not approve rights or publish the film.
                     </p>
                   </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {input("Executed agreement reference (min 8 characters)", agreementRef, setAgreementRef)}
-                    {input("Ownership / chain-of-title reference (min 8 characters)", ownershipRef, setOwnershipRef)}
-                    {input("Rights window start", windowStart, setWindowStart, "date")}
-                    {input("Rights window end", windowEnd, setWindowEnd, "date")}
+                  <p className="text-sm">
+                    References are generated automatically by the backend from the owner documents — you do not type them.
+                    The owner must upload the executed agreement and chain-of-title document, or sign the agreement draft,
+                    in their dashboard. Legal approval still requires those real documents.
+                  </p>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Rights term">
+                    {[1, 3, 5].map((years) => (
+                      <button key={years} type="button" onClick={() => setTermYears(years)}
+                        className={`rounded-lg border px-3 py-2 text-sm ${termYears === years ? "border-accent font-semibold" : "border-line"}`}>
+                        {years} year{years > 1 ? "s" : ""}
+                      </button>
+                    ))}
+                    <span className="self-center text-xs text-muted">80% owner / 20% Loop · WORLDWIDE · TVOD · non-exclusive</span>
                   </div>
                   {button(
-                    "Create draft rights grant for owner acceptance",
-                    () =>
-                      submitLoopLicense({
+                    "Send licence proposal to owner",
+                    () => {
+                      const start = new Date();
+                      const end = new Date(start); end.setFullYear(end.getFullYear() + termYears);
+                      return submitLoopLicense({
                         data: {
                           titleId: title.id,
                           territories: ["WORLDWIDE"],
                           languages: [title.language],
-                          windowStart: new Date(windowStart + "T00:00:00.000Z").toISOString(),
-                          windowEnd: new Date(windowEnd + "T23:59:59.000Z").toISOString(),
+                          windowStart: start.toISOString(),
+                          windowEnd: end.toISOString(),
                           exclusivity: "NON_EXCLUSIVE" as const,
-                          agreementReference: agreementRef.trim(),
-                          ownershipReference: ownershipRef.trim(),
                           rightsOwnerSharePct: 80 as const,
                           distributorSharePct: 20 as const,
                         },
-                      }),
-                    agreementRef.trim().length < 8 ||
-                      ownershipRef.trim().length < 8 ||
-                      !windowStart ||
-                      !windowEnd ||
-                      windowEnd <= windowStart ||
-                      !title.language,
+                      });
+                    },
+                    !title.language,
                   )}
                   <p className="text-xs text-muted">
-                    After creation, the owner sees this proposal under Licensing in their dashboard and must accept
-                    the exact terms. Attach verified agreement/ownership documents to the draft below when available.
+                    The owner sees this proposal under Licensing, uploads/signs the documents, and accepts the exact terms. You then view the documents, accept as legal evidence, and approve.
                   </p>
+                </section>
+              ) : null}
+              {!valid && hasPermission(actor, "title.license") ? (
+                <section className="space-y-2 rounded-xl border border-line p-4">
+                  <h3 className="font-semibold">Owner documents</h3>
+                  <p className="text-sm text-muted">Waiting on owner documents if the executed agreement or chain-of-title is missing. References are auto-generated.</p>
+                  {button("Remind owner to upload documents", () =>
+                    requestOwnerDocuments({ data: { titleId: title.id } }))}
                 </section>
               ) : null}
               {hasPermission(actor, "title.rights_review") ? (
@@ -517,6 +525,16 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   </label>
                 </>
               ) : !actor.internalRole ? (
+                <section className="space-y-2 rounded-xl border border-line p-4">
+                  <h3 className="font-semibold">Documents Bridge needs from you</h3>
+                  <ul className="list-disc space-y-1 pl-5 text-sm">
+                    <li>Executed agreement — your signed distribution/licence agreement for this film (PDF/photo). No agreement yet? Sign the agreement draft Bridge sends you.</li>
+                    <li>Ownership / chain-of-title — document proving you hold the rights (producer agreement, assignment, or rights transfer).</li>
+                  </ul>
+                  <p className="text-xs text-muted">Upload from Upload Files in this title workspace. References are created automatically — you do not type any reference numbers. Bridge legal review and Loop publishing wait for these documents.</p>
+                </section>
+              ) : null}
+              {!hasPermission(actor, "title.rights_review") && !actor.internalRole ? (
                 <p className="text-sm text-muted">
                   {gates?.licenceProposed
                     ? "A licence proposal is waiting for your acceptance below."
