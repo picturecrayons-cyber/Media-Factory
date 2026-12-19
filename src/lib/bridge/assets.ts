@@ -42,16 +42,42 @@ async function hasAssetArchiveColumn(sql: SqlClient): Promise<boolean> {
  */
 async function replacementPendingKinds(sql: SqlClient, titleId: string): Promise<ReplacementKind[]> {
   if (!(await hasAssetArchiveColumn(sql))) return [];
+  // Latest replacement request per kind from the audit record. This also
+  // covers a kind with no existing asset to archive: the request itself
+  // opens the upload slot until a fresh asset arrives after it.
+  const requestedAt = new Map<ReplacementKind, Date>();
+  const audits = await sql<{ created_at: string | Date; metadata: unknown }>`
+    select created_at, metadata from bridge_audit_logs
+    where entity_type = 'bridge_title' and entity_id = ${titleId}
+      and action = 'asset.replacement_requested'
+    order by created_at desc limit 20`.catch(() => []);
+  for (const audit of audits) {
+    let metadata: { kinds?: unknown } = {};
+    try {
+      metadata = typeof audit.metadata === "string" ? JSON.parse(audit.metadata) : (audit.metadata as { kinds?: unknown }) ?? {};
+    } catch {
+      metadata = {};
+    }
+    const kinds = Array.isArray(metadata.kinds) ? metadata.kinds : [];
+    for (const kind of REPLACEMENT_KINDS) {
+      if (kinds.includes(kind) && !requestedAt.has(kind)) requestedAt.set(kind, new Date(audit.created_at));
+    }
+  }
   const pending: ReplacementKind[] = [];
   for (const kind of REPLACEMENT_KINDS) {
     const assetKinds = REPLACEMENT_ASSET_KINDS[kind];
-    const rows = await sql<{ archived: number; active: number }>`
+    const since = requestedAt.get(kind) ?? null;
+    const rows = await sql<{ archived: number; active: number; fresh: number }>`
       select
         count(*) filter (where archived_at is not null and archive_reason like 'replacement_requested%')::int as archived,
-        count(*) filter (where archived_at is null and byte_size > 0)::int as active
+        count(*) filter (where archived_at is null and byte_size > 0)::int as active,
+        count(*) filter (where archived_at is null and byte_size > 0 and ${since}::timestamptz is not null and created_at > ${since}::timestamptz)::int as fresh
       from bridge_assets
       where title_id = ${titleId} and kind = any(${[...assetKinds]})`;
-    if (Number(rows[0]?.archived ?? 0) > 0 && Number(rows[0]?.active ?? 0) === 0) pending.push(kind);
+    const archived = Number(rows[0]?.archived ?? 0);
+    const active = Number(rows[0]?.active ?? 0);
+    const fresh = Number(rows[0]?.fresh ?? 0);
+    if (since ? fresh === 0 : archived > 0 && active === 0) pending.push(kind);
   }
   return pending;
 }
@@ -561,7 +587,7 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
         update loop_media_migration_queue
         set status = 'PENDING_REUPLOAD', target_path = null, updated_at = now()
         where title_id = ${title.id}
-          and asset_kind = any(${kinds.map((k) => (k === "trailer" ? "TRAILER" : "POSTER_VERTICAL"))})`
+          and asset_kind = any(${kinds.flatMap((k) => (k === "trailer" ? ["TRAILER"] : ["POSTER", "POSTER_VERTICAL"]))})`
         .catch(() => undefined);
       const message = replacementOwnerMessage(title.name, kinds);
       await tx`
