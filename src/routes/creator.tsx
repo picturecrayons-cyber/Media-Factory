@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -49,6 +50,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-4 text-sm text-muted">{actor.displayName}</p>
+      <NotificationsPanel actor={actor} />
       <section aria-label="Creator navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => card.to ? (
           <Link key={card.title} to={card.to} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
