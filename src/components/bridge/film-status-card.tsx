@@ -184,8 +184,11 @@ export function FilmStatusCards() {
               </p>
 
               {rank(title) === 0 ? (
+                // Channel data cannot tell "sent, awaiting signature" from
+                // "signed, awaiting legal approval", so never promise a
+                // signing action here — the agreement page shows the truth.
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.primary}`}>
-                  Check & sign agreement →
+                  Check agreement →
                 </a>
               ) : (
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.secondary}`}>
