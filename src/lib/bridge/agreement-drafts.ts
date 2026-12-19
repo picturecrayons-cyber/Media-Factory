@@ -80,6 +80,9 @@ export async function prepareAgreementDraft(tx: Sql, actor: Actor, input: z.infe
   }>`select name,language,year,owner_user_id,owner_account_type,owner_organization_id
      from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Title not found");
+  const [openLicence] = await tx<{ id: string }>`select id from bridge_title_licenses
+    where title_id=${data.titleId} and status in ('APPROVED','AUTHORIZED','SUSPENDED') limit 1`;
+  if (openLicence) throw new Error("This title already has an approved licence; a new agreement cannot be prepared");
   const defaults = defaultTermsForTitle(title.name, title.language);
   const terms: AgreementTerms = {
     ...defaults,

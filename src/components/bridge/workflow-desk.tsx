@@ -358,7 +358,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     Reference type cheyyanda — backend auto-generate cheyyum.
                   </p>
                 </div>
-                <AgreementDesk title={title} actor={actor} />
+                <AgreementDesk key={title.id} title={title} actor={actor} />
               </section>
               {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
                 <details className="space-y-3 rounded-xl border border-line p-4">
