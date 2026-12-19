@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { Button } from "@/components/ui/button";
+import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import { getPublicSiteContent, updateHomepageContent } from "@/lib/bridge/site-content";
 
 export const Route = createFileRoute("/admin-cms")({ component: BridgeCms });
@@ -35,6 +35,7 @@ function CmsEditor() {
   });
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     if (!contentQ.data) return;
@@ -55,6 +56,7 @@ function CmsEditor() {
       await updateHomepageContent({ data: form });
       await contentQ.refetch();
       setStatus("Homepage content saved.");
+      setEditing(false);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not save homepage content.");
     } finally {
@@ -83,16 +85,16 @@ function CmsEditor() {
           <label key={key} className="block text-sm font-medium">
             {label}
             {key === "heroBody" ? (
-              <textarea required maxLength={max} rows={4} value={form[key]} onChange={(e) => setForm((v) => ({ ...v, [key]: e.target.value }))} className="mt-2 w-full rounded-xl border border-line-strong bg-elevated px-3 py-3" />
+              <textarea required maxLength={max} rows={4} value={form[key]} onChange={(e) => setForm((v) => ({ ...v, [key]: e.target.value }))} disabled={!editing} className="mt-2 w-full rounded-xl border border-line-strong bg-elevated px-3 py-3 disabled:opacity-70" />
             ) : (
-              <input required maxLength={max} value={form[key]} onChange={(e) => setForm((v) => ({ ...v, [key]: e.target.value }))} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3" />
+              <input required maxLength={max} value={form[key]} onChange={(e) => setForm((v) => ({ ...v, [key]: e.target.value }))} disabled={!editing} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 disabled:opacity-70" />
             )}
           </label>
         ))}
       </div>
       {status ? <p role="status" className="mt-5 text-sm text-muted">{status}</p> : null}
       <div className="mt-6 flex items-center gap-3">
-        <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save homepage"}</Button>
+        <SaveEditActions editing={editing} saving={saving} saveLabel="Save homepage" onEdit={() => setEditing(true)} />
         <a href="/" target="_blank" rel="noreferrer" className="text-sm font-semibold text-accent hover:underline">View public site ↗</a>
       </div>
     </form>
