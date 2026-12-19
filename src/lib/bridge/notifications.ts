@@ -1,0 +1,189 @@
+import { createServerFn } from "@tanstack/react-start";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { assertNotDevUser } from "./guards";
+import { hasPermission } from "./rbac";
+import { requireVerifiedActor } from "./session";
+
+export type RoleNotification = {
+  id: string;
+  category: string;
+  title: string;
+  message: string;
+  target_path: string;
+  read_at: string | null;
+  created_at: string;
+  // Internal queue items clear themselves once the underlying action is
+  // done, so they carry no read state and cannot be marked read.
+  markable: boolean;
+  actionNeeded: boolean;
+};
+
+function iso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+// Role-aware at-a-glance feed.
+// - Creator / cinema owner (external): their own bridge_notifications inbox,
+//   scoped to recipient_user_id = signed-in user.
+// - Internal roles (Super Admin, admin, QC, legal, ...): action queues
+//   derived live from real records, each gated by the same permission that
+//   guards the underlying work. Nothing is shown for a queue the role
+//   cannot act on, and no other user's inbox is ever read.
+export const getRoleNotifications = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+
+    if (!actor.internalRole) {
+      const rows = await sql<{
+        id: string; category: string; title: string; message: string;
+        target_path: string; read_at: string | Date | null; created_at: string | Date;
+      }>`select id,category,title,message,target_path,read_at,created_at
+        from bridge_notifications where recipient_user_id=${actor.userId}
+        order by created_at desc limit 100`;
+      return {
+        notifications: rows.map((row): RoleNotification => ({
+          id: row.id,
+          category: row.category,
+          title: row.title,
+          message: row.message,
+          target_path: row.target_path,
+          read_at: row.read_at ? iso(row.read_at) : null,
+          created_at: iso(row.created_at),
+          markable: true,
+          actionNeeded: false,
+        })),
+      };
+    }
+
+    const items: RoleNotification[] = [];
+    const push = (item: Omit<RoleNotification, "read_at" | "markable">) =>
+      items.push({ ...item, read_at: null, markable: false });
+
+    if (hasPermission(actor, "loop.publish")) {
+      const requests = await sql<{
+        title_id: string; title_name: string; requested_at: string | Date; metadata: string | null;
+      }>`
+        select distinct on (a.entity_id)
+          a.entity_id as title_id, b.name as title_name,
+          a.created_at as requested_at, a.metadata
+        from bridge_audit_logs a
+        join bridge_titles b on b.id = a.entity_id
+        where a.entity_type = 'bridge_title' and a.action = 'loop.publish_requested'
+          and not exists (
+            select 1 from bridge_audit_logs later
+            where later.entity_type = 'bridge_title' and later.entity_id = a.entity_id
+              and later.action in ('loop.publish_request_rejected', 'distribution.authorize_loop')
+              and later.created_at > a.created_at
+          )
+        order by a.entity_id, a.created_at desc
+        limit 20`;
+      for (const row of requests) {
+        let note: string | null = null;
+        try { note = (JSON.parse(row.metadata || "{}") as { note?: string }).note ?? null; } catch { note = null; }
+        push({
+          id: `publish-request:${row.title_id}`,
+          category: "PUBLISH REQUEST",
+          title: `Publish to Loop requested: ${row.title_name}`,
+          message: note
+            ? `Cinema owner requested publishing. Note: ${note}`
+            : "Cinema owner requested publishing — waiting for the Super Admin decision.",
+          target_path: "/admin",
+          created_at: iso(row.requested_at),
+          actionNeeded: true,
+        });
+      }
+    }
+
+    if (hasPermission(actor, "title.qc_review")) {
+      const rows = await sql<{ id: string; name: string; updated_at: string | Date }>`
+        select id,name,updated_at from bridge_titles
+        where status='QC_REVIEW' order by updated_at desc limit 20`;
+      for (const row of rows) {
+        push({
+          id: `qc-review:${row.id}`,
+          category: "QC REVIEW",
+          title: `QC review pending: ${row.name}`,
+          message: "This title is in QC review and needs a QC decision.",
+          target_path: "/admin/workstations",
+          created_at: iso(row.updated_at),
+          actionNeeded: true,
+        });
+      }
+    }
+
+    if (hasPermission(actor, "title.rights_review")) {
+      const accepted = await sql<{ id: string; title_id: string; title_name: string; updated_at: string | Date }>`
+        select l.id,l.title_id,t.name as title_name,l.updated_at
+        from bridge_title_licenses l
+        join bridge_titles t on t.id = l.title_id
+        where l.status='OWNER_ACCEPTED' order by l.updated_at desc limit 20`;
+      for (const row of accepted) {
+        push({
+          id: `legal-approval:${row.id}`,
+          category: "LEGAL APPROVAL",
+          title: `Legal approval pending: ${row.title_name}`,
+          message: "The owner accepted the licence. Legal approval is still pending before the rights grant becomes VALID.",
+          target_path: `/title/${row.title_id}?tab=licensing`,
+          created_at: iso(row.updated_at),
+          actionNeeded: true,
+        });
+      }
+      const rights = await sql<{ id: string; name: string; updated_at: string | Date }>`
+        select id,name,updated_at from bridge_titles
+        where status='RIGHTS_REVIEW' order by updated_at desc limit 20`;
+      for (const row of rights) {
+        push({
+          id: `rights-review:${row.id}`,
+          category: "RIGHTS REVIEW",
+          title: `Rights review pending: ${row.name}`,
+          message: "This title is in rights review — rights grant / chain-of-title clearance is still open.",
+          target_path: "/admin/workstations",
+          created_at: iso(row.updated_at),
+          actionNeeded: true,
+        });
+      }
+    }
+
+    if (hasPermission(actor, "title.license")) {
+      const waiting = await sql<{ id: string; title_id: string; title_name: string; updated_at: string | Date }>`
+        select l.id,l.title_id,t.name as title_name,l.updated_at
+        from bridge_title_licenses l
+        join bridge_titles t on t.id = l.title_id
+        where l.status='PENDING_OWNER_ACCEPTANCE' order by l.updated_at desc limit 20`;
+      for (const row of waiting) {
+        push({
+          id: `owner-acceptance:${row.id}`,
+          category: "LICENSING",
+          title: `Waiting for owner acceptance: ${row.title_name}`,
+          message: "A licence draft was created; the cinema owner still has to accept the exact terms.",
+          target_path: `/title/${row.title_id}?tab=licensing`,
+          created_at: iso(row.updated_at),
+          actionNeeded: false,
+        });
+      }
+      const preparing = await sql<{ id: string; name: string; created_at: string | Date }>`
+        select id,name,created_at from bridge_titles
+        where status in ('UPLOADING','PREPARING') order by created_at desc limit 20`;
+      for (const row of preparing) {
+        push({
+          id: `submission:${row.id}`,
+          category: "SUBMISSION",
+          title: `New submission in preparation: ${row.name}`,
+          message: "A submitted title is still in upload/preparation, before QC review.",
+          target_path: `/title/${row.id}`,
+          created_at: iso(row.created_at),
+          actionNeeded: false,
+        });
+      }
+    }
+
+    items.sort((a, b) => {
+      if (a.actionNeeded !== b.actionNeeded) return a.actionNeeded ? -1 : 1;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+    return { notifications: items };
+  });

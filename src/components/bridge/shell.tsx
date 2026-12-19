@@ -2,8 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { UserButton } from "@/lib/auth/gates";
-import { listOwnTitleNotifications } from "@/lib/bridge/title-licensing";
-import { unreadCount } from "@/lib/bridge/notification-feed";
+import { getRoleNotifications } from "@/lib/bridge/notifications";
+import { isActionNeeded, unreadCount } from "@/lib/bridge/notification-feed";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { cn } from "@/lib/cn";
 
@@ -30,18 +30,23 @@ function NavLink({ item }: { item: NavItem }) {
   );
 }
 
-// Unread badge for creator / cinema-owner accounts; links to the
-// notifications panel at the top of their dashboard home.
+// Role-aware badge: unread count for creator / cinema-owner accounts,
+// pending-action count for internal roles. Links to the notifications
+// panel at the top of the signed-in role's dashboard home.
 function NotificationBell({ actor, home }: { actor: BridgeActor; home: string }) {
-  const enabled = !actor.internalRole
-    && (actor.accountType === "independent_creator" || actor.accountType === "studio");
+  const enabled = Boolean(actor.internalRole)
+    || actor.accountType === "independent_creator"
+    || actor.accountType === "studio";
   const inbox = useQuery({
-    queryKey: ["bridge-owner-notifications", actor.userId],
-    queryFn: () => listOwnTitleNotifications(),
+    queryKey: ["bridge-role-notifications", actor.userId],
+    queryFn: () => getRoleNotifications(),
     enabled,
   });
   if (!enabled) return null;
-  const unread = unreadCount(inbox.data?.notifications ?? []);
+  const items = inbox.data?.notifications ?? [];
+  const unread = actor.internalRole
+    ? items.filter((item) => isActionNeeded(item)).length
+    : unreadCount(items.filter((item) => item.markable));
   return (
     <a
       href={`${home}#notifications`}

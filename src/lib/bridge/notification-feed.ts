@@ -6,6 +6,9 @@ export type BridgeNotificationItem = {
   target_path: string;
   read_at: string | Date | null;
   created_at: string | Date;
+  // Internal queue items are not markable and carry an explicit flag.
+  markable?: boolean;
+  actionNeeded?: boolean;
 };
 
 // Notifications whose title means the recipient must do something (accept a
@@ -21,6 +24,7 @@ const ACTION_TITLE_PATTERNS = [
 ];
 
 export function isActionNeeded(item: BridgeNotificationItem): boolean {
+  if (item.markable === false) return Boolean(item.actionNeeded);
   return !item.read_at && ACTION_TITLE_PATTERNS.some((pattern) => pattern.test(item.title));
 }
 
