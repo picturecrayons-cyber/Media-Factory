@@ -41,7 +41,12 @@ function Field({
   );
 }
 
-export function OrganizationProfileSection() {
+export function OrganizationProfileSection({
+  accountPrefill,
+}: {
+  /** Known account details used only to seed a first-time (unsaved) profile. */
+  accountPrefill?: { displayName: string; email: string; organizationName: string | null };
+} = {}) {
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["organization-profile"],
@@ -53,6 +58,19 @@ export function OrganizationProfileSection() {
 
   const profile = query.data?.profile ?? null;
   useEffect(() => {
+    // First-time profile: seed what the account already knows (organisation,
+    // signatory, billing email) instead of a blank form. Editable; nothing
+    // is saved until the user reviews and submits.
+    if (!profile && query.data && accountPrefill) {
+      setForm((prev) => ({
+        ...prev,
+        bannerName: prev.bannerName || accountPrefill.organizationName || "",
+        legalName: prev.legalName || accountPrefill.organizationName || "",
+        signatoryName: prev.signatoryName || accountPrefill.displayName || "",
+        billingEmail: prev.billingEmail || accountPrefill.email || "",
+      }));
+      return;
+    }
     if (!profile) return;
     setForm((prev) => ({
       ...prev,
@@ -82,7 +100,7 @@ export function OrganizationProfileSection() {
     }));
     // Only seed once per loaded profile identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile?.updatedAt]);
+  }, [profile?.updatedAt, query.data ? "loaded" : "loading"]);
 
   const save = useMutation({
     mutationFn: () => saveOrganizationProfile({ data: form }),
