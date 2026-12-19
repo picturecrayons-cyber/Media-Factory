@@ -46,9 +46,9 @@ const STATUS_LABEL: Record<string, string> = {
   SUPERSEDED: "Replaced by a newer agreement",
 };
 
-export function AgreementDesk({ title, actor, prefillOwnerName, prefillChainNote }: {
+export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOptions, prefillChainNote }: {
   title: BridgeTitle; actor: BridgeActor;
-  prefillOwnerName?: string; prefillChainNote?: string;
+  prefillOwnerName?: string; prefillOwnerOptions?: string[]; prefillChainNote?: string;
 }) {
   const qc = useQueryClient();
   const isSuperAdmin = actor.internalRole === "super_admin";
@@ -56,8 +56,9 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillChainNote
   const defaults = defaultTermsForTitle(title.name, title.language);
   const confirmItems = [...new Set(defaults.confirmations)];
   // Prefilled from records — Super Admin selects, never types (2026-12-19).
-  const ownerName = (prefillOwnerName?.trim() ||
-    (defaults.ownerName.includes("[CONFIRM") ? "" : defaults.ownerName)).trim();
+  const ownerOptions = [...new Set([...(prefillOwnerOptions ?? []), prefillOwnerName ?? "",
+    defaults.ownerName.includes("[CONFIRM") ? "" : defaults.ownerName].map((v) => v.trim()).filter(Boolean))];
+  const [ownerName, setOwnerName] = useState(ownerOptions[0] ?? "");
   const chainOptions = [...new Set([
     prefillChainNote?.trim() ?? "",
     defaults.chainOfTitleNote?.trim() ?? "",
@@ -67,10 +68,11 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillChainNote
   ].filter(Boolean))];
   const [chainNote, setChainNote] = useState(chainOptions[0] ?? "");
   const [termYears, setTermYears] = useState(3);
+  const localIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const today = new Date();
-  const windowStart = today.toISOString().slice(0, 10);
+  const windowStart = localIso(today);
   const endDate = new Date(today); endDate.setFullYear(endDate.getFullYear() + termYears);
-  const windowEnd = endDate.toISOString().slice(0, 10);
+  const windowEnd = localIso(endDate);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const [typedName, setTypedName] = useState("");
   const [signConfirm, setSignConfirm] = useState(false);
@@ -169,8 +171,20 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillChainNote
         <div className="space-y-4">
           <div className="space-y-3">
             <p className={hierarchy.label}>1 · Check details</p>
-            <p className="text-sm">Owner: <strong>{ownerName || "Not assigned yet — assign owner first"}</strong>
-              <span className="text-muted"> (records-il ninnu, type cheyyanda)</span></p>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Owner legal name select cheyyuka <span className="font-normal text-muted">(records-il ninnu, type cheyyanda)</span></p>
+              {ownerOptions.length ? (
+                <div className="flex flex-wrap gap-2" role="group" aria-label="Owner legal name">
+                  {ownerOptions.map((option) => (
+                    <button key={option} type="button" aria-pressed={ownerName === option}
+                      onClick={() => setOwnerName(option)}
+                      className={`${hierarchy.secondary} ${ownerName === option ? "border-accent font-bold ring-2 ring-accent" : ""}`}>
+                      {option}
+                    </button>
+                  ))}
+                </div>
+              ) : <p className="text-sm text-amber-600">Not assigned yet — assign owner first</p>}
+            </div>
             <div className="space-y-2">
               <p className="text-sm font-medium">Licence term select cheyyuka</p>
               <div className="flex flex-wrap gap-2" role="group" aria-label="Licence term">

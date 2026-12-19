@@ -360,6 +360,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                 </div>
                 <AgreementDesk key={title.id} title={title} actor={actor}
                   prefillOwnerName={workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || ""}
+                  prefillOwnerOptions={[workflow.data?.owner?.organization_name ?? "", workflow.data?.owner?.display_name ?? ""]}
                   prefillChainNote={latestGrantEvidence.ownershipDocument ? `Verified chain-of-title document on file: ${latestGrantEvidence.ownershipDocument.file_name}` : ""} />
               </section>
               {!valid && hasPermission(actor, "title.license") ? (
