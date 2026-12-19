@@ -200,9 +200,9 @@ export function StoryConceptForm() {
       </label>
 
       <div className="rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted sm:col-span-2">
-        Submitting places this concept in the admin curation queue. It does not publish to
-        Loop or the public buyer catalog. Payment gate remains locked until the fee is
-        certified.
+        Submitting places this concept in the Bridge curation queue for review. It does
+        not publish to Loop or the public buyer catalog, and submission does not
+        guarantee acceptance or production.
       </div>
 
       <div className="sm:col-span-2">
