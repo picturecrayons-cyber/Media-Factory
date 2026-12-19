@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BrandMark } from "@/components/bridge/shell";
@@ -16,16 +17,19 @@ export const Route = createFileRoute("/")({ component: Home });
 const FEATURED = [
   {
     title: "Jananam 1947 Pranayam Thudarunnu",
+    slug: "jananam-1947-pranayam-thudarunnu",
     meta: "Malayalam · 2024 · Drama",
     poster: "/posters/jananam.jpg",
   },
   {
     title: "Pranayam 1947",
+    slug: "pranayam-1947",
     meta: "Telugu · Drama",
     poster: "/posters/pranayam-1947.jpg",
   },
   {
     title: "Malayalakkara Residency",
+    slug: "malayalakkara-residency",
     meta: "Malayalam · 2014 · Comedy",
     // Verified owner poster artwork served by the allowlisted public
     // featured-poster route (no public static asset exists yet).
@@ -74,6 +78,7 @@ const WORKSPACES = [
 ] as const;
 
 function Home() {
+  const [trailerSlug, setTrailerSlug] = useState<string | null>(null);
   const { user, isPending } = useCurrentUserState();
   const storyFeeQ = useQuery({
     queryKey: ["public-story-fee"],
@@ -160,7 +165,7 @@ function Home() {
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
                 Film rights · Licensing · Media services
               </p>
-              <h1 className="mt-5 font-display text-5xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
+              <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
                 Your film.
                 <br />
                 The right audience.
@@ -169,7 +174,7 @@ function Home() {
                 Submit a film or story. We review it, then take it to Crayons
                 Loop, buyers and investors.
               </p>
-              <div className="mt-9 flex flex-wrap gap-3">
+              <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <Link to="/signup" search={{ role: "creator" }}>
                   <Button className="h-12 rounded-full px-7 text-base font-semibold">
                     Submit a film
@@ -278,32 +283,35 @@ function Home() {
               </Link>
             </article>
           </div>
-          <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 text-sm">
+          <nav
+            aria-label="Workspaces"
+            className="-mx-5 mt-8 flex snap-x gap-2.5 overflow-x-auto px-5 pb-1 sm:mx-0 sm:flex-wrap sm:px-0"
+          >
             {WORKSPACES.map((w) => (
               <Link
                 key={w.role}
                 to="/signup"
                 search={{ role: w.role }}
-                className="font-semibold text-accent hover:underline"
+                className="flex min-h-11 shrink-0 snap-start items-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm transition hover:border-accent hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
-                {w.label} workspace{" "}
-                <span className="font-normal text-muted">— {w.line} →</span>
+                <span className="font-semibold text-fg">{w.label}</span>
+                <span className="hidden text-muted min-[420px]:inline">{w.line}</span>
+                <span aria-hidden="true" className="text-accent">→</span>
               </Link>
             ))}
             <Link
               to="/contact"
-              className="font-semibold text-accent hover:underline"
+              className="flex min-h-11 shrink-0 snap-start items-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm transition hover:border-accent hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
-              Request Investor Access{" "}
-              <span className="font-normal text-muted">
-                — reviewed access →
-              </span>
+              <span className="font-semibold text-fg">Investor</span>
+              <span className="hidden text-muted min-[420px]:inline">Reviewed access</span>
+              <span aria-hidden="true" className="text-accent">→</span>
             </Link>
-          </div>
+          </nav>
         </section>
 
         <section id="films" className="bg-brand-navy text-white">
-          <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
+          <div className="mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
@@ -321,40 +329,67 @@ function Home() {
                 Request buyer access →
               </Link>
             </div>
-            <div className="mt-9 grid gap-4 sm:grid-cols-3">
+            <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
               {FEATURED.map((film) => (
                 <article
                   key={film.title}
-                  className="bridge-card bridge-reveal overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10"
+                  className="bridge-card bridge-reveal w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
                 >
-                  {film.poster ? (
+                  {trailerSlug === film.slug ? (
+                    <video
+                      src={`/api/public/featured-trailer?slug=${film.slug}`}
+                      poster={film.poster ?? undefined}
+                      controls
+                      autoPlay
+                      playsInline
+                      preload="metadata"
+                      aria-label={`${film.title} trailer`}
+                      className="aspect-[2/3] w-full bg-black object-contain sm:aspect-[4/5]"
+                    />
+                  ) : film.poster ? (
                     <img
                       src={film.poster}
                       alt={`${film.title} poster`}
-                      className="aspect-[2/3] w-full object-cover"
+                      className="aspect-[2/3] w-full object-cover sm:aspect-[4/5]"
                       loading="lazy"
                     />
                   ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6">
+                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6 sm:aspect-[4/5]">
                       <span className="font-display text-3xl font-semibold leading-tight">
                         {film.title}
                       </span>
                     </div>
                   )}
                   <div className="p-6">
-                    <h3 className="font-display text-xl font-semibold leading-snug">
+                    <h3 className="font-display text-2xl font-semibold leading-snug">
                       {film.title}
                     </h3>
                     <p className="mt-1 text-sm text-white/60">{film.meta}</p>
                     <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
                       Licensing enquiries open
                     </span>
-                    <Link
-                      to="/contact"
-                      className="mt-5 block text-sm font-semibold text-brand-cyan hover:underline"
-                    >
-                      Licensing enquiry →
-                    </Link>
+                    <div className="mt-5 flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setTrailerSlug(
+                            trailerSlug === film.slug ? null : film.slug,
+                          )
+                        }
+                        aria-expanded={trailerSlug === film.slug}
+                        className="min-h-11 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      >
+                        {trailerSlug === film.slug
+                          ? "Close trailer"
+                          : "▶ Watch trailer"}
+                      </button>
+                      <Link
+                        to="/contact"
+                        className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
+                      >
+                        Licensing enquiry →
+                      </Link>
+                    </div>
                   </div>
                 </article>
               ))}
@@ -467,21 +502,14 @@ function Home() {
             aria-label="Footer links"
             className="flex flex-wrap justify-center gap-x-6 gap-y-2"
           >
-            <Link to="/for-film-owners" className="hover:text-fg">
-              Film Owners
-            </Link>
-            <Link to="/for-studios" className="hover:text-fg">
-              Studios
-            </Link>
-            <Link to="/for-buyers" className="hover:text-fg">
-              Buyers
-            </Link>
-            <Link to="/film-licensing" className="hover:text-fg">
-              Licensing
-            </Link>
-            <Link to="/media-storage" className="hover:text-fg">
-              Storage
-            </Link>
+            <a
+              href="https://crayonsloop.in/"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-fg"
+            >
+              Crayons Loop ↗
+            </a>
             <Link to="/privacy" className="hover:text-fg">
               Privacy
             </Link>
