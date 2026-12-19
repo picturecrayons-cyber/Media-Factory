@@ -116,25 +116,22 @@ export const Route = createFileRoute("/api/loop/media")({
             ? { master_key: null, poster_key: comingSoonPosterKey }
             : publications[0] ?? { master_key: null, poster_key: null }) as (typeof publications)[number];
           const now = Date.now();
-          if (!isComingSoon && !publication)
-            return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
-          if (!isComingSoon && (
-            !publication ||
+          if (!isComingSoon) {
+          if (
             !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
             !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase()) ||
             publication.revoked_at || !publication.approved_at ||
             !publication.window_start ||
             new Date(String(publication.window_start)).getTime() > now ||
             (publication.window_end && new Date(String(publication.window_end)).getTime() <= now)
-          )) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
+          ) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
 
-          if (!isComingSoon && (
+          if (
             !covers(publication.territories, input.territory, ["WORLDWIDE", "GLOBAL", "ALL", "*"]) ||
             !covers(publication.languages, publication.language, ["ALL", "*"]) ||
             !covers(publication.exploitation_models, "TVOD")
-          )) return Response.json({ error: "Publication does not authorize this territory or access model" }, { status: 403 });
+          ) return Response.json({ error: "Publication does not authorize this territory or access model" }, { status: 403 });
 
-          if (!isComingSoon) {
           const grants = await sql<{
             id: string;
             status: string;
