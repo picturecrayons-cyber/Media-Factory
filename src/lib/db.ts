@@ -1,5 +1,9 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
 import { resolveBridgeDatabaseUrl } from "./bridge/database-binding";
+import {
+  autoMigrationRetryDue,
+  shouldAutoApplyMigrations,
+} from "./bridge/migration-auto-core";
 
 /** Which database backend is active. */
 export type DbSource = "postgres" | "pglite";
@@ -270,15 +274,83 @@ async function createSql(): Promise<Sql> {
  * Get the shared, **server-only** SQL client. Postgres when `DATABASE_URL`/`POSTGRES_URL` is set,
  * otherwise the local PGLite fallback. Memoized — safe to call per request.
  *
- * Schema comes from `migrations/*.sql`, auto-applied before the first query on
- * both backends — define tables there, never inline in server functions.
+ * Registered production migrations (bridge/migration-registry-core.ts) are
+ * auto-applied before the first query in production — define schema there
+ * (plus its supabase/migrations file), never inline in server functions,
+ * and never leave a manual Apply step for a human.
  */
-export function getSql(): Promise<Sql> {
+/**
+ * Automatic registered migrations (founder rule: the app handles database
+ * updates itself — no human Apply click after a deploy). On the first
+ * database use in a production process, pending registered migrations
+ * are applied (advisory-locked, transactional, audited; see
+ * bridge/migration-auto.ts) before the caller gets the client, so a
+ * feature and its schema go live together. Preview/development never
+ * auto-apply; `BRIDGE_AUTO_MIGRATIONS=off` is the kill switch.
+ *
+ * A failed pass does not take the site down: it is logged, retried after
+ * a cooldown on a later request, and the Super Admin Database Updates
+ * desk remains as a manual fallback.
+ */
+const autoMigrationState = globalThis as typeof globalThis & {
+  __bridgeAutoMigrationsDone__?: boolean;
+  __bridgeAutoMigrationsPromise__?: Promise<void>;
+  __bridgeAutoMigrationsLastFailure__?: number;
+};
+
+async function ensureAutoMigrations(sql: Sql): Promise<void> {
+  if (dbSource !== "postgres") return;
+  if (typeof process === "undefined") return;
+  if (!shouldAutoApplyMigrations(process.env)) return;
+  if (autoMigrationState.__bridgeAutoMigrationsDone__) return;
+  if (autoMigrationState.__bridgeAutoMigrationsPromise__) {
+    return autoMigrationState.__bridgeAutoMigrationsPromise__;
+  }
+  if (
+    !autoMigrationRetryDue(
+      autoMigrationState.__bridgeAutoMigrationsLastFailure__ ?? null,
+      Date.now(),
+    )
+  ) {
+    return;
+  }
+  const pass = (async () => {
+    // Dynamic import: migration-auto.ts type-imports Sql from this module;
+    // loading it lazily keeps module init cycle-free.
+    const { applyPendingRegisteredMigrations } = await import(
+      "./bridge/migration-auto"
+    );
+    const result = await applyPendingRegisteredMigrations(sql);
+    autoMigrationState.__bridgeAutoMigrationsDone__ = true;
+    if (result.appliedNow.length > 0) {
+      console.log(
+        `[db] auto-migrations applied: ${result.appliedNow.join(", ")}`,
+      );
+    }
+  })()
+    .catch((err) => {
+      autoMigrationState.__bridgeAutoMigrationsLastFailure__ = Date.now();
+      console.error(
+        "[db] auto-migration pass failed (will retry after cooldown; " +
+          "manual fallback: /admin Database Updates):",
+        err,
+      );
+    })
+    .finally(() => {
+      autoMigrationState.__bridgeAutoMigrationsPromise__ = undefined;
+    });
+  autoMigrationState.__bridgeAutoMigrationsPromise__ = pass;
+  return pass;
+}
+
+export async function getSql(): Promise<Sql> {
   sqlPromise ??= createSql().catch((err) => {
     sqlPromise = null; // don't memoize failures — let the next call retry
     throw err;
   });
-  return sqlPromise;
+  const sql = await sqlPromise;
+  await ensureAutoMigrations(sql);
+  return sql;
 }
 
 /**

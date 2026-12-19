@@ -9,8 +9,10 @@
  * database to decide applied vs pending. The client can only send a
  * registered migration id + literal confirm; no arbitrary SQL ever runs.
  *
- * When a new feature PR adds a migration, register it here in the same PR
- * so it appears in /admin -> Database updates automatically.
+ * When a new feature PR adds a migration, register it here in the same PR.
+ * Registered migrations are applied AUTOMATICALLY by the app on the first
+ * database use after a production deploy (migration-auto.ts) — no human
+ * Apply click. /admin -> Database updates remains as status + fallback.
  */
 import {
   STORY_CREDITS_MIGRATION_ID,
@@ -23,6 +25,18 @@ export interface MigrationVerifySpec {
   columns: readonly (readonly [string, string])[];
   indexes: readonly string[];
   policies: readonly string[];
+  /**
+   * Constraints that must exist with a definition containing the given
+   * text. Needed when a migration REPLACES a constraint on an existing
+   * table: table/columns already exist, so without this the migration
+   * would read as applied while the old constraint still blocks writes
+   * (the 2026-12-19 licence-schedule sign error).
+   */
+  constraints?: readonly {
+    table: string;
+    name: string;
+    definitionIncludes: string;
+  }[];
 }
 
 export interface RegisteredMigration {
@@ -352,6 +366,13 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       columns: [["bridge_title_licenses", "requested_rights_model"], ["bridge_title_licenses", "approved_rights_model"], ["bridge_title_licenses", "rights_owner_share_percent"]],
       indexes: ["bridge_title_licenses_schedule_idx"],
       policies: [],
+      constraints: [
+        {
+          table: "bridge_title_licenses",
+          name: "bridge_title_licenses_require_agreement_schedule",
+          definitionIncludes: "PENDING_OWNER_ACCEPTANCE",
+        },
+      ],
     },
   },
 ];
@@ -367,14 +388,21 @@ export interface MigrationStatus {
   label: string;
   feature: string;
   applied: boolean;
-  checks: { tables: number; columns: number; indexes: number; policies: number; rls: number };
-  expected: { tables: number; columns: number; indexes: number; policies: number; rls: number };
+  checks: { tables: number; columns: number; indexes: number; policies: number; rls: number; constraints: number };
+  expected: { tables: number; columns: number; indexes: number; policies: number; rls: number; constraints: number };
 }
 
 /** Pure assessment of verification counts; unit-tested without a database. */
 export function assessMigration(
   migration: RegisteredMigration,
-  counts: { tables: number; columns: number; indexes: number; policies: number; rls: number },
+  counts: {
+    tables: number;
+    columns: number;
+    indexes: number;
+    policies: number;
+    rls: number;
+    constraints?: number;
+  },
 ): MigrationStatus {
   const expected = {
     tables: migration.verify.tables.length,
@@ -384,7 +412,9 @@ export function assessMigration(
     // Tables guarded by deny policies must also have RLS actually enabled;
     // policies existing with RLS disabled must not read as applied.
     rls: migration.verify.policies.length > 0 ? migration.verify.tables.length : 0,
+    constraints: migration.verify.constraints?.length ?? 0,
   };
+  const checks = { ...counts, constraints: counts.constraints ?? 0 };
   return {
     id: migration.id,
     label: migration.label,
@@ -394,8 +424,9 @@ export function assessMigration(
       counts.columns >= expected.columns &&
       counts.indexes >= expected.indexes &&
       counts.policies >= expected.policies &&
-      counts.rls >= expected.rls,
-    checks: counts,
+      counts.rls >= expected.rls &&
+      checks.constraints >= expected.constraints,
+    checks,
     expected,
   };
 }
