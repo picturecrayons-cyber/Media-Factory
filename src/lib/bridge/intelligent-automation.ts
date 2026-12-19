@@ -47,11 +47,12 @@ export function filmProgress(input: {
   published: boolean;
 }): FilmProgress {
   const accepted = ["OWNER_ACCEPTED", "APPROVED", "ACTIVE"].includes(input.licenceStatus ?? "");
+  const legalApproved = ["APPROVED", "ACTIVE"].includes(input.licenceStatus ?? "");
   const steps = [
     { label: "Owner assigned", done: input.ownerAssigned },
     { label: "Proposal sent", done: Boolean(input.licenceStatus) },
     { label: "Owner signed / accepted", done: accepted || input.published },
-    { label: "Legal approved (VALID)", done: input.published },
+    { label: "Legal approved (VALID)", done: legalApproved || input.published },
     { label: "Published on Loop", done: input.published },
   ];
   const done = steps.filter((s) => s.done).length;
@@ -63,7 +64,9 @@ export function filmProgress(input: {
         ? "Super Admin: send proposal (one click, prefilled)"
         : !accepted
           ? "Owner: sign / accept in dashboard"
-          : "Super Admin: legal approve, then publish";
+          : legalApproved
+            ? "Super Admin: publish to Loop"
+            : "Super Admin: legal approve, then publish";
   return { percent: Math.round((done / steps.length) * 100), steps, nextActor };
 }
 

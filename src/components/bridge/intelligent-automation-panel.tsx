@@ -28,6 +28,7 @@ export function IntelligentAutomationPanel({
   const [termYears, setTermYears] = useState(3);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [reminded, setReminded] = useState(false);
 
   const migrationsQ = useQuery({ queryKey: ["migration-desk"], queryFn: () => getMigrationDeskStatus(), retry: 1 });
   const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => listTitleOwnerStatus(), retry: 1 });
@@ -40,7 +41,7 @@ export function IntelligentAutomationPanel({
   const next = chooseNextAction({
     pendingMigrations: pendingMigrations.length,
     proposalsToSend: proposalsToSend.length,
-    ownersToRemind: titles.length,
+    ownersToRemind: reminded ? 0 : titles.filter((t) => ownerOf(t.id)?.licenceStatus === "PENDING_OWNER_ACCEPTANCE").length,
     testTitlesToArchive: testTitles.length,
   });
 
@@ -103,6 +104,7 @@ export function IntelligentAutomationPanel({
 
   const remindAll = () =>
     run("remind", async () => {
+      setReminded(true);
       const results: string[] = [];
       for (const title of titles) {
         const r = await requestOwnerDocuments({ data: { titleId: title.id } });

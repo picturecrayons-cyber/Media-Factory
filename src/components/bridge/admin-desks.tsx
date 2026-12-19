@@ -314,12 +314,12 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
   async function assign(title: BridgeTitle, resend = false) {
     const form = forms[title.id] ?? { email: "", name: "", company: "" };
     const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-    const email = (form.email || status?.pendingEmail || "").trim();
-    const name = (form.name || status?.pendingName || "").trim();
+    const email = (form.email || status?.ownerEmail || status?.pendingEmail || "").trim();
+    const name = (form.name || status?.ownerName || status?.pendingName || "").trim();
     if (!email || !name) { setError("Owner email and name are required for " + title.name); return; }
     setBusyId(title.id); setError(null); setMessage(null);
     try {
-      const result = await assignTitleOwner({ data: { titleId: title.id, email, name, company: form.company.trim() || undefined, resend } });
+      const result = await assignTitleOwner({ data: { titleId: title.id, email, name, company: form.company.trim() || status?.ownerCompany || undefined, resend } });
       setMessage(result.status === "assigned"
         ? title.name + " assigned to " + email + " — owner can sign in and open the film in their dashboard."
         : "Invite sent to " + email + " for " + title.name + " — film appears in their dashboard after signup with that email.");
