@@ -37,7 +37,11 @@ export const Route = createRootRoute({
       { property: "og:url", content: "https://bridge.crayonspictures.in/" },
       {
         property: "og:image",
-        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219b",
+        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219c",
+      },
+      {
+        property: "og:image:secure_url",
+        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219c",
       },
       { property: "og:image:type", content: "image/jpeg" },
       { property: "og:image:width", content: "1200" },
@@ -59,7 +63,7 @@ export const Route = createRootRoute({
       },
       {
         name: "twitter:image",
-        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219b",
+        content: "https://bridge.crayonspictures.in/api/public/og.jpg?v=20261219c",
       },
       {
         name: "twitter:image:alt",
