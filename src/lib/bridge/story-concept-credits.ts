@@ -5,17 +5,17 @@
  * and shared by the server functions. Studio accounts keep their existing
  * (unpaid) access; independent creators pay per submission.
  *
- * PRICE: single config point. `STORY_CONCEPT_CREATOR_FEE_PAISE` (server env)
- * overrides the preview default of ₹499. The default is PENDING Abijith's
- * confirmation — do not scatter hardcoded amounts elsewhere; always read
+ * PRICE: single config point. ₹999 per submission, confirmed by Abijith
+ * (2026-12-19). `STORY_CONCEPT_CREATOR_FEE_PAISE` (server env) can override
+ * it — do not scatter hardcoded amounts elsewhere; always read
  * the fee through storyConceptCreatorFeePaise() on the server and pass the
  * resulting amount to the client. The client never sets the price.
  */
 
 export const STORY_CONCEPT_PAYMENT_PURPOSE = "story_concept_submission";
 
-/** Preview default: ₹499 per submission. Pending Abijith's confirmation. */
-export const STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE = 49_900;
+/** ₹999 per submission, confirmed by Abijith (2026-12-19). */
+export const STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE = 99_900;
 
 export function storyConceptCreatorFeePaise(
   env: Record<string, string | undefined> = typeof process !== "undefined"
@@ -32,13 +32,9 @@ export function storyConceptCreatorFeePaise(
   return STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE;
 }
 
-/** True while the fee is still the unconfirmed preview default. */
-export function storyConceptFeePendingConfirmation(
-  env: Record<string, string | undefined> = typeof process !== "undefined"
-    ? process.env
-    : {},
-): boolean {
-  return !env.STORY_CONCEPT_CREATOR_FEE_PAISE?.trim();
+/** Price confirmed by Abijith (₹999, 2026-12-19); no longer pending. */
+export function storyConceptFeePendingConfirmation(): boolean {
+  return false;
 }
 
 export function formatInrPaise(amountPaise: number): string {

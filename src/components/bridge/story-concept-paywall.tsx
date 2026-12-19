@@ -200,11 +200,6 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
         {access.feeLabel}
         <span className="ml-2 text-sm font-normal text-muted">per submission</span>
       </p>
-      {access.feePendingConfirmation ? (
-        <p className="mt-1 text-xs text-muted">
-          Introductory preview price — final price to be confirmed by Crayons.
-        </p>
-      ) : null}
       <div className="mt-4 rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted">
         The fee covers submission and review consideration by the Bridge
         curation team. It does not guarantee acceptance, production,

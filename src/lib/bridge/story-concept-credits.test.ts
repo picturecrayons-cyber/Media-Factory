@@ -16,24 +16,24 @@ import {
 } from "./razorpay-crypto.ts";
 
 describe("story concept creator fee config", () => {
-  it("defaults to the ₹499 preview price, flagged pending confirmation", () => {
-    assert.equal(storyConceptCreatorFeePaise({}), 49_900);
-    assert.equal(STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE, 49_900);
-    assert.equal(storyConceptFeePendingConfirmation({}), true);
-    assert.equal(formatInrPaise(49_900), "₹499");
+  it("defaults to the confirmed ₹999 price", () => {
+    assert.equal(storyConceptCreatorFeePaise({}), 99_900);
+    assert.equal(STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE, 99_900);
+    assert.equal(storyConceptFeePendingConfirmation(), false);
+    assert.equal(formatInrPaise(99_900), "₹999");
   });
 
   it("server env overrides the price from the single config point", () => {
-    const env = { STORY_CONCEPT_CREATOR_FEE_PAISE: "99900" };
-    assert.equal(storyConceptCreatorFeePaise(env), 99_900);
-    assert.equal(storyConceptFeePendingConfirmation(env), false);
+    const env = { STORY_CONCEPT_CREATOR_FEE_PAISE: "149900" };
+    assert.equal(storyConceptCreatorFeePaise(env), 149_900);
+    assert.equal(storyConceptFeePendingConfirmation(), false);
   });
 
   it("rejects tampered/invalid configured amounts back to the default", () => {
     for (const bad of ["0", "-100", "abc", "10.5", "99999999999"]) {
       assert.equal(
         storyConceptCreatorFeePaise({ STORY_CONCEPT_CREATOR_FEE_PAISE: bad }),
-        49_900,
+        99_900,
         bad,
       );
     }
