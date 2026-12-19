@@ -102,7 +102,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             headers: {
               "Content-Type": upstreamType,
               "Content-Length": String(asset.byte_size),
-              "Cache-Control": "public, max-age=86400",
+              "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
               "Cross-Origin-Resource-Policy": "cross-origin",
               "X-Content-Type-Options": "nosniff",
             },
