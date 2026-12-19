@@ -5,7 +5,7 @@ import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle } from "./rbac";
+import { assertPermission, canManageDeliveryJobs, canViewOwnDeliveryStatus } from "./rbac";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
 
@@ -33,26 +33,28 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     const actor = await actorFor(context.userId);
     const sql = await getSql();
-    const internal = Boolean(actor.internalRole && (actor.internalRole === "admin" || actor.internalRole === "super_admin"));
-    if (!internal && !actor.organizationId && !["independent_creator", "studio"].includes(actor.accountType)) {
-      throw new Error("Delivery workspace access required");
+    const internal = canManageDeliveryJobs(actor);
+    if (!canViewOwnDeliveryStatus(actor)) {
+      throw new Error("Delivery status is not available for this account");
     }
     const rows = internal
       ? await sql<{
-          id: string; title_id: string; job_type: string; status: string; assigned_vendor: string | null;
+          id: string; title_id: string; title_name: string | null; job_type: string; status: string; assigned_vendor: string | null;
           delivery_receipt_url: string | null; admin_sign_off: boolean; request_note: string | null;
           requested_by: string | null; created_at: string | Date; updated_at: string | Date;
         }>`
-          select id, title_id, job_type, status, assigned_vendor, delivery_receipt_url,
-            admin_sign_off, request_note, requested_by, created_at, updated_at
-          from bridge_delivery_jobs order by created_at desc limit 200
+          select j.id, j.title_id, t.name as title_name, j.job_type, j.status, j.assigned_vendor, j.delivery_receipt_url,
+            j.admin_sign_off, j.request_note, j.requested_by, j.created_at, j.updated_at
+          from bridge_delivery_jobs j
+          left join bridge_titles t on t.id = j.title_id
+          order by j.created_at desc limit 200
         `
       : await sql<{
-          id: string; title_id: string; job_type: string; status: string; assigned_vendor: string | null;
+          id: string; title_id: string; title_name: string | null; job_type: string; status: string; assigned_vendor: string | null;
           delivery_receipt_url: string | null; admin_sign_off: boolean; request_note: string | null;
           requested_by: string | null; created_at: string | Date; updated_at: string | Date;
         }>`
-          select j.id, j.title_id, j.job_type, j.status, j.assigned_vendor, j.delivery_receipt_url,
+          select j.id, j.title_id, t.name as title_name, j.job_type, j.status, j.assigned_vendor, j.delivery_receipt_url,
             j.admin_sign_off, j.request_note, j.requested_by, j.created_at, j.updated_at
           from bridge_delivery_jobs j
           join bridge_titles t on t.id = j.title_id
@@ -77,11 +79,14 @@ export const listBridgeDeliveryJobs = createServerFn({ method: "GET" })
         titleId: row.title_id,
         type: uiType[row.job_type] ?? row.job_type,
         state: row.status,
-        assignedVendor: row.assigned_vendor,
-        receiptUrl: row.delivery_receipt_url,
+        titleName: row.title_name ?? "Your film",
+        // Vendor identity, receipts and requester are internal operations
+        // data. Owners receive status only.
+        assignedVendor: internal ? row.assigned_vendor : null,
+        receiptUrl: internal ? row.delivery_receipt_url : null,
         signedOff: row.admin_sign_off,
-        note: row.request_note ?? "",
-        requestedBy: row.requested_by,
+        note: internal ? row.request_note ?? "" : "",
+        requestedBy: internal ? row.requested_by : null,
         createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
         updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
       })),
@@ -97,15 +102,13 @@ export const requestBridgeDeliveryJob = createServerFn({ method: "POST" })
   }))
   .handler(async ({ context, data }) => {
     const actor = await actorFor(context.userId);
+    // Vendor jobs are created by Bridge operations, never by creator,
+    // studio, owner, buyer or investor accounts.
+    if (!canManageDeliveryJobs(actor)) {
+      throw new Error("Delivery work is arranged by the Bridge team");
+    }
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Title not found");
-    const canManage = Boolean(actor.internalRole && hasDeliveryPermission(actor));
-    if (!canManage && (!canReadTitle(actor, title) || actor.internalRole)) {
-      throw new Error("You can request delivery services only for titles you are authorized to access");
-    }
-    if (!canManage && !["independent_creator", "studio"].includes(actor.accountType)) {
-      throw new Error("Delivery requests are not enabled for this account type");
-    }
     const id = randomUUID();
     const sql = await getSql();
     await sql`
@@ -118,10 +121,6 @@ export const requestBridgeDeliveryJob = createServerFn({ method: "POST" })
     });
     return { id, status: "requested" as const };
   });
-
-function hasDeliveryPermission(actor: Awaited<ReturnType<typeof actorFor>>) {
-  try { assertPermission(actor, "title.deliver"); return true; } catch { return false; }
-}
 
 export const assignBridgeDeliveryJob = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
