@@ -896,7 +896,7 @@ function FilesPanel({
       return;
     }
 
-    if (file.type.startsWith("image/")) {
+    if (["poster_vertical","poster_horizontal","backdrop_horizontal","thumbnail"].includes(kind)) {
       void createImageBitmap(file).then((bmp) => {
         const dims = validateArtworkDimensions(kind, bmp.width, bmp.height);
         bmp.close();
