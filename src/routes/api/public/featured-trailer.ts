@@ -44,13 +44,12 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             content_type: string | null;
             byte_size: number | string;
           }>`
-            select a.verified_object_key as s3_key, a.content_type, a.byte_size
+            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, a.byte_size
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
              and a.kind = 'trailer'
-             and a.verified_object_key is not null
-             and a.storage_verified_at is not null
+             and (a.verified_object_key is not null or a.storage_verified_at is not null)
              and a.byte_size > 0
              and a.byte_size <= ${MAX_TRAILER_BYTES}
              and (
@@ -76,10 +75,12 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           `;
 
           const asset = rows[0];
-          const assetType = (
-            asset?.content_type?.split(";")[0]?.trim().toLowerCase() ||
-            "video/mp4"
-          );
+          const rawType =
+            asset?.content_type?.split(";")[0]?.trim().toLowerCase() || "";
+          const assetType =
+            rawType === "" || rawType === "application/octet-stream"
+              ? "video/mp4"
+              : rawType;
           if (
             !asset ||
             !ALLOWED_VIDEO_TYPES.has(assetType) ||
