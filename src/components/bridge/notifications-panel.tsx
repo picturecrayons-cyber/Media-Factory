@@ -36,9 +36,11 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   const markRead = useMutation({
     // A collapsed duplicate group marks every hidden row read too.
     mutationFn: async (notificationIds: string[]) => {
-      for (const notificationId of notificationIds) {
-        await markOwnTitleNotificationRead({ data: { notificationId } });
-      }
+      await Promise.all(
+        notificationIds.map((notificationId) =>
+          markOwnTitleNotificationRead({ data: { notificationId } }),
+        ),
+      );
     },
     onSuccess: invalidate,
   });
