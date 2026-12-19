@@ -69,6 +69,11 @@ function Home() {
                 <Link to="/signup" search={{ role: "buyer" }}><Button variant="outline" className="h-11 rounded-full px-6 text-sm font-semibold">Buyer Access</Button></Link>
                 <a href="#services" className="px-3 py-3 text-sm font-semibold text-muted hover:text-fg">Explore Media Services ↓</a>
               </div>
+              <div className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-3 text-left sm:grid-cols-3" aria-label="Products and pricing">
+                <Link to="/signup" search={{ role: "creator" }} className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Story / Concept</strong><span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">₹999 / submission</span></span><span className="mt-1 block text-xs leading-5 text-muted">Creators: one payment, one submission credit for Bridge review.</span></Link>
+                <Link to="/signup" search={{ role: "creator" }} className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Submit Finished Film</strong><span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Review-based</span></span><span className="mt-1 block text-xs leading-5 text-muted">Super Admin review, then Loop, Buyers and Investors.</span></Link>
+                <a href="#services" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Media Services</strong><span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Quote on enquiry</span></span><span className="mt-1 block text-xs leading-5 text-muted">Master, QC, subtitles, delivery and storage, priced per project.</span></a>
+              </div>
               <p className="mt-5 text-xs text-muted">Platform access and service fulfilment are subject to eligibility, review, availability and applicable agreements.</p>
             </div>
           </div>

@@ -1,8 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
@@ -32,31 +33,21 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const cards: Array<{ title: string; description: string; to?: "/deliveries" | "/submit-film" | "/submit-concept" | "/account"; action?: () => void }> = [
-    { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
-    { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
-    { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
-    { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
-    { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
-    { title: "Story / Concept", description: "Submit a story or concept.", to: "/submit-concept" as const },
-    { title: "Account", description: "Manage the studio account.", to: "/account" as const },
-  ];
-
   return (
     <div className="mx-auto max-w-6xl">
-      <p className="mb-4 text-sm text-muted">{actor.organizationName || actor.displayName}</p>
-      <NotificationsPanel actor={actor} />
-      <section aria-label="Studio navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => card.to ? (
-          <Link key={card.title} to={card.to} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </Link>
-        ) : (
-          <button key={card.title} type="button" onClick={card.action} className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </button>
-        ))}
-      </section>
+      <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
+      <NotificationsPanel actor={actor} compactEmpty />
+      <SellingHero studio />
+      <ManageList
+        label="Manage your studio"
+        items={[
+          { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
+          { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
+          { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
+          { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
+          { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
+        ]}
+      />
 
       {section ? (
         <section className="mt-6 space-y-4" aria-live="polite">
