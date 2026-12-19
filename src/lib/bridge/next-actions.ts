@@ -101,8 +101,8 @@ export function buildNextActions(input: NextActionsInput): NextAction[] {
 
   // 3. Films blocked from Loop — one clear next step per film.
   for (const title of input.titles) {
-    if (title.published || title.ready) {
-      if (title.ready && !title.published) {
+    if (title.published || title.ready || title.blockers.length === 0) {
+      if (!title.published) {
         actions.push({
           id: `publish-ready-${title.id}`,
           priority: 1,

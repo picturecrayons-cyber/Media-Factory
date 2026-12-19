@@ -33,7 +33,7 @@ export function NextActionsPanel({
   const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => listStoryConceptPayments(), retry: 1 });
   const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => listBusinessEnquiries(), retry: 1 });
   const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => listOrganizationVerificationQueue(), retry: 1 });
-  const migrationQ = useQuery({ queryKey: ["story-credits-migration"], queryFn: () => getStoryCreditsMigrationStatus(), retry: 1 });
+  const migrationQ = useQuery({ queryKey: ["migration-desk", "story-credits-migration"], queryFn: () => getStoryCreditsMigrationStatus(), retry: 1 });
 
   const queries = [storyQ, paymentsQ, enquiriesQ, orgQ, migrationQ];
   const loading = parentLoading || queries.some((q) => q.isPending);
