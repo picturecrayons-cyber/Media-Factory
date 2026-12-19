@@ -8,28 +8,60 @@ import {
   signBridgeAgreementDraft,
 } from "@/lib/bridge/agreement-drafts";
 import { defaultTermsForTitle } from "@/lib/bridge/agreement-template";
+import { hierarchy } from "./ia-clarity";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
-// Agreement draft + owner signature desk (Business stage).
-// Super Admin: Prepare agreement draft (terms form) -> review text ->
-// Send to owner (blocked while [CONFIRM] items remain).
-// Owner: read agreement -> Accept & sign (typed name + confirmation) or
-// Request changes. Signing auto-creates the draft rights grant; legal
-// approval remains a separate Super Admin action.
+// Agreement desk, kept to one clear path (Abijith, 2026-12-19: "kurachu
+// confusing aanu"):
+//   Super Admin: 1 check details -> 2 tick confirmations -> 3 ONE primary
+//   "Send to owner" (prepares + sends digitally; no download needed).
+//   Owner: read -> ONE primary "Accept & sign"; changes are collapsed.
+// Confirmations are plain checkboxes, never pre-ticked: ticking one is the
+// Super Admin stating that item is genuinely confirmed. The server still
+// refuses to send while any [CONFIRM] placeholder remains.
+
+const PLAIN_CONFIRM: Array<[RegExp, string]> = [
+  [/owner legal name and signing authority/i, "Owner name below is correct, and that person can sign for the owner"],
+  [/executed-agreement basis|manoramaMAX/i, "Old agreement / MoU position is clear — nothing in it blocks this licence"],
+  [/licence window start and end dates/i, "Licence dates below are the agreed dates"],
+  [/split 80:20 is the agreed split/i, "Split is agreed: 80% owner / 20% Loop"],
+  [/chain of title formalised/i, "Chain-of-title document is formalised and ready"],
+  [/signing authority for/i, "The signer can sign for the owner company"],
+  [/telugu-language scope/i, "The Telugu version is the version being licensed"],
+  [/split: 80:20 or 79:21/i, "Split is agreed — this agreement uses 80% owner / 20% Loop"],
+  [/window: .* or one year/i, "Licence dates below are the agreed window"],
+  [/aha\/arha licence does not block/i, "The Aha/Arha licence does not block Loop"],
+];
+
+function plainConfirm(item: string) {
+  return PLAIN_CONFIRM.find(([pattern]) => pattern.test(item))?.[1] ?? item;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Not sent yet",
+  SENT: "Sent to owner — waiting for signature",
+  CHANGES_REQUESTED: "Owner asked for changes",
+  SIGNED: "Signed by owner",
+  SUPERSEDED: "Replaced by a newer agreement",
+};
+
 export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
   const qc = useQueryClient();
   const isSuperAdmin = actor.internalRole === "super_admin";
   const isOwner = !actor.internalRole;
   const defaults = defaultTermsForTitle(title.name, title.language);
-  const [ownerName, setOwnerName] = useState(defaults.ownerName);
+  const confirmItems = [...new Set(defaults.confirmations)];
+  const [ownerName, setOwnerName] = useState(
+    defaults.ownerName.includes("[CONFIRM") ? "" : defaults.ownerName,
+  );
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
-  const [confirmations, setConfirmations] = useState(defaults.confirmations.join("\n"));
+  const [chainNote, setChainNote] = useState(defaults.chainOfTitleNote ?? "");
+  const [confirmed, setConfirmed] = useState<string[]>([]);
   const [typedName, setTypedName] = useState("");
   const [signConfirm, setSignConfirm] = useState(false);
   const [changeNote, setChangeNote] = useState("");
-  const [chainNote, setChainNote] = useState("");
   const [error, setError] = useState("");
   const [showText, setShowText] = useState<string | null>(null);
 
@@ -49,16 +81,36 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
   });
-  const btn = (label: string, run: () => Promise<unknown>, disabled = false) => (
-    <button
-      type="button"
-      className="rounded-lg border border-line px-4 py-2 text-sm disabled:opacity-50"
-      disabled={action.isPending || disabled}
-      onClick={() => action.mutate(run)}
-    >
-      {label}
-    </button>
-  );
+
+  const latest = drafts.data?.drafts?.[0];
+  useEffect(() => { setTypedName(""); setSignConfirm(false); setChangeNote(""); }, [latest?.id]);
+  if (!isSuperAdmin && !isOwner) return null;
+
+  const alreadySent = latest?.status === "SENT" || latest?.status === "SIGNED";
+  const missing: string[] = [];
+  if (ownerName.trim().length < 2) missing.push("owner name");
+  if (!windowStart || !windowEnd) missing.push("licence dates");
+  else if (windowEnd <= windowStart) missing.push("end date after start date");
+  if (!chainNote.trim()) missing.push("chain-of-title note");
+  const unticked = confirmItems.filter((item) => !confirmed.includes(item));
+  if (unticked.length) missing.push(`tick ${unticked.length} confirmation${unticked.length > 1 ? "s" : ""}`);
+  const canSend = missing.length === 0;
+
+  const sendToOwner = () =>
+    action.mutate(async () => {
+      const prepared = await prepareBridgeAgreementDraft({
+        data: {
+          titleId: title.id,
+          ownerName: ownerName.trim(),
+          windowStart,
+          windowEnd,
+          chainOfTitleNote: chainNote.trim(),
+          confirmations: [],
+        },
+      });
+      await sendBridgeAgreementDraft({ data: { draftId: prepared.draftId } });
+    });
+
   const field = (label: string, value: string, set: (v: string) => void, type = "text") => (
     <label className="grid gap-1 text-sm">
       {label}
@@ -66,83 +118,105 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
         type={type}
         value={value}
         onChange={(e) => set(e.target.value)}
-        className="rounded-lg border border-line bg-elevated p-2"
+        className="min-h-11 rounded-lg border border-line bg-elevated p-2 text-base"
       />
     </label>
   );
-
-  const latest = drafts.data?.drafts?.[0];
-  useEffect(() => { setTypedName(""); setSignConfirm(false); setChangeNote(""); }, [latest?.id]);
-  if (!isSuperAdmin && !isOwner) return null;
+  const secondary = (label: string, run: () => Promise<unknown>, disabled = false) => (
+    <button
+      type="button"
+      className={hierarchy.secondary}
+      disabled={action.isPending || disabled}
+      onClick={() => action.mutate(run)}
+    >
+      {label}
+    </button>
+  );
 
   return (
-    <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="agreement-desk">
+    <section className="space-y-4" aria-labelledby="agreement-desk">
       <div>
         <h3 id="agreement-desk" className="font-semibold">Loop licence agreement</h3>
-        <p className="text-xs text-muted">
+        <p className="text-sm text-muted">
           {isSuperAdmin
-            ? "Prepare the agreement draft, resolve every [CONFIRM] item, then send it to the owner for signature. Signing auto-creates the draft rights grant; your legal approval remains separate."
-            : "When Bridge sends the Loop licence agreement, read it here and Accept & sign, or request changes."}
+            ? "Digital aanu — download venda. Details check cheyyuka, confirmations tick cheyyuka, pinne Send to owner. Owner dashboard-il sign cheyyum."
+            : "Bridge ayacha agreement vaayichu Accept & sign cheyyuka. Download venda."}
         </p>
       </div>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       {drafts.isError ? <p role="alert" className="text-sm text-red-600">Agreement load failed. Refresh cheyyuka.</p> : null}
 
-      {isSuperAdmin ? (
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            {field("Rights owner legal name", ownerName, setOwnerName)}
-            {field("Window start", windowStart, setWindowStart, "date")}
-            {field("Window end", windowEnd, setWindowEnd, "date")}
-            {field("Chain-of-title note (document / basis)", chainNote, setChainNote)}
+      {latest ? (
+        <p className="rounded-lg bg-elevated p-3 text-sm font-medium" role="status">
+          {STATUS_LABEL[latest.status] ?? latest.status}
+          {latest.signed_name ? ` · Signed by ${latest.signed_name}` : ""}
+          {latest.change_note ? <span className="mt-1 block font-normal">Owner note: {latest.change_note}</span> : null}
+        </p>
+      ) : null}
+
+      {isSuperAdmin && !alreadySent ? (
+        <div className="space-y-4">
+          <div className="space-y-3">
+            <p className={hierarchy.label}>1 · Check details</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {field("Owner name (legal name)", ownerName, setOwnerName)}
+              {field("Chain-of-title note", chainNote, setChainNote)}
+              {field("Licence start date", windowStart, setWindowStart, "date")}
+              {field("Licence end date", windowEnd, setWindowEnd, "date")}
+            </div>
+            <p className="text-xs text-muted">
+              Terms fixed: WORLDWIDE · non-exclusive · {title.language || "original language"} ·
+              TVOD ₹99/48h · 80% owner / 20% Loop.
+            </p>
           </div>
-          <label className="grid gap-1 text-sm">
-            Unresolved [CONFIRM] items (one per line — clear a line only when confirmed)
-            <textarea
-              value={confirmations}
-              onChange={(e) => setConfirmations(e.target.value)}
-              rows={4}
-              className="rounded-lg border border-line bg-elevated p-2"
-            />
-          </label>
-          <p className="text-xs text-muted">
-            Terms: WORLDWIDE, non-exclusive, {title.language || "original language"}, TVOD ₹99/48h,
-            split 80% rights holder / 20% Loop.
-          </p>
-          {btn("Prepare agreement draft", () =>
-            prepareBridgeAgreementDraft({
-              data: {
-                titleId: title.id,
-                ownerName: ownerName.trim(),
-                windowStart: windowStart || null,
-                windowEnd: windowEnd || null,
-                chainOfTitleNote: chainNote.trim() || undefined,
-                confirmations: confirmations.split("\n").map((s) => s.trim()).filter(Boolean),
-              },
-            }),
-          )}
+
+          <div className="space-y-2">
+            <p className={hierarchy.label}>2 · Tick only what is truly confirmed</p>
+            {confirmItems.map((item) => (
+              <label key={item} className="flex min-h-11 items-start gap-3 rounded-lg border border-line p-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-5 w-5 shrink-0"
+                  checked={confirmed.includes(item)}
+                  onChange={(e) =>
+                    setConfirmed((current) =>
+                      e.target.checked ? [...current, item] : current.filter((c) => c !== item),
+                    )
+                  }
+                />
+                <span>{plainConfirm(item)}</span>
+              </label>
+            ))}
+          </div>
+
+          <div className="space-y-2">
+            <p className={hierarchy.label}>3 · Send</p>
+            <button
+              type="button"
+              className={`${hierarchy.primary} w-full sm:w-auto`}
+              disabled={action.isPending || !canSend}
+              onClick={sendToOwner}
+            >
+              {action.isPending ? "Sending…" : "Send to owner"}
+            </button>
+            {!canSend ? (
+              <p className="text-sm text-amber-600">Still needed: {missing.join(" · ")}</p>
+            ) : (
+              <p className="text-sm text-muted">
+                Owner-ku notification pokum. Sign cheythaal ningalkku notification varum.
+              </p>
+            )}
+          </div>
         </div>
       ) : null}
 
       {latest ? (
-        <article className="space-y-2 rounded-lg bg-elevated p-3">
-          <p className="text-sm font-medium">
-            Agreement status: {latest.status}
-            {latest.signed_name ? ` · Signed by ${latest.signed_name}` : ""}
-          </p>
-          {latest.unresolved.length ? (
-            <p className="text-xs text-amber-600">
-              To confirm: {latest.unresolved.join("; ")}
-            </p>
-          ) : null}
-          {latest.change_note ? (
-            <p className="text-xs">Owner requested changes: {latest.change_note}</p>
-          ) : null}
+        <div className="space-y-3">
           <div className="flex flex-wrap gap-2">
-            {btn(showText === latest.id ? "Hide agreement" : "Read agreement", async () =>
+            {secondary(showText === latest.id ? "Hide agreement" : "Read agreement", async () =>
               setShowText(showText === latest.id ? null : latest.id),
             )}
-            {btn("Download agreement (.md)", async () => {
+            {secondary("Download copy", async () => {
               const url = URL.createObjectURL(
                 new Blob([latest.agreement_text], { type: "text/markdown;charset=utf-8" }),
               );
@@ -152,13 +226,6 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
               link.click();
               URL.revokeObjectURL(url);
             })}
-            {isSuperAdmin && (latest.status === "DRAFT" || latest.status === "CHANGES_REQUESTED")
-              ? btn(
-                  "Send to owner for signature",
-                  () => sendBridgeAgreementDraft({ data: { draftId: latest.id } }),
-                  latest.unresolved.length > 0,
-                )
-              : null}
           </div>
           {showText === latest.id ? (
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-3 text-xs">
@@ -166,54 +233,65 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
             </pre>
           ) : null}
 
-          {latest.status === "SENT" ? (
+          {isOwner && latest.status === "SENT" ? (
             <div className="space-y-3 border-t border-line pt-3">
               {field("Type your full legal name to sign", typedName, setTypedName)}
-              <label className="flex items-start gap-2 text-sm">
+              <label className="flex items-start gap-3 text-sm">
                 <input
                   type="checkbox"
                   checked={signConfirm}
                   onChange={(e) => setSignConfirm(e.target.checked)}
-                  className="mt-1"
+                  className="mt-0.5 h-5 w-5 shrink-0"
                 />
                 <span>
                   I have read this agreement, I am authorised to bind the rights owner, and I agree
                   to its terms including the chain-of-title warranty.
                 </span>
               </label>
-              {btn(
-                "Accept & sign agreement",
-                () =>
-                  signBridgeAgreementDraft({
-                    data: { draftId: latest.id, typedName: typedName.trim(), signConfirmation: true },
-                  }),
-                typedName.trim().length < 2 || !signConfirm,
-              )}
-              <label className="grid gap-1 text-sm">
-                Or request changes
-                <textarea
-                  value={changeNote}
-                  onChange={(e) => setChangeNote(e.target.value)}
-                  rows={3}
-                  className="rounded-lg border border-line bg-surface p-2"
-                />
-              </label>
-              {btn(
-                "Request changes",
-                () =>
-                  requestBridgeAgreementChanges({
-                    data: { draftId: latest.id, note: changeNote.trim() },
-                  }),
-                changeNote.trim().length < 8,
-              )}
+              <button
+                type="button"
+                className={`${hierarchy.primary} w-full sm:w-auto`}
+                disabled={action.isPending || typedName.trim().length < 2 || !signConfirm}
+                onClick={() =>
+                  action.mutate(() =>
+                    signBridgeAgreementDraft({
+                      data: { draftId: latest.id, typedName: typedName.trim(), signConfirmation: true },
+                    }),
+                  )
+                }
+              >
+                Accept &amp; sign
+              </button>
+              <details className="rounded-lg border border-line p-3">
+                <summary className="cursor-pointer text-sm font-semibold">
+                  Something wrong? Request changes
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <label className="grid gap-1 text-sm">
+                    What should change?
+                    <textarea
+                      value={changeNote}
+                      onChange={(e) => setChangeNote(e.target.value)}
+                      rows={3}
+                      className="rounded-lg border border-line bg-surface p-2 text-base"
+                    />
+                  </label>
+                  {secondary(
+                    "Send change request",
+                    () =>
+                      requestBridgeAgreementChanges({
+                        data: { draftId: latest.id, note: changeNote.trim() },
+                      }),
+                    changeNote.trim().length < 8,
+                  )}
+                </div>
+              </details>
             </div>
           ) : null}
-        </article>
-      ) : (
-        <p className="text-sm text-muted">
-          {isSuperAdmin ? "No agreement draft yet." : "No agreement sent yet — waiting on Bridge."}
-        </p>
-      )}
+        </div>
+      ) : !isSuperAdmin ? (
+        <p className="text-sm text-muted">No agreement sent yet — waiting on Bridge. We will notify you.</p>
+      ) : null}
     </section>
   );
 }

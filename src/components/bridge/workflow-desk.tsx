@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, requestOwnerDocuments, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, requestOwnerDocuments } from "@/lib/bridge/title-licensing";
 import { setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
@@ -127,7 +127,6 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   useEffect(() => {
     setLegalConfirmation(false);
   }, [title.id]);
-  const [termYears, setTermYears] = useState(5);
   const [error, setError] = useState("");
   const [legalEvidenceConfirm, setLegalEvidenceConfirm] = useState(false);
   const [certConfirm, setCertConfirm] = useState(false);
@@ -219,14 +218,6 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
       new Date(g.window_start) <= new Date() &&
       new Date(g.window_end) > new Date(),
   );
-  const pendingProposal = (workflow.data?.licenses ?? []).some((l) =>
-    ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED"].includes(l.status),
-  );
-  const eligibleForLoopTemplate = [
-    "cb8c141dc72d727a53a4f35d8851e100",
-    "f15e0a5385aaf8365f6ad730de747da0",
-    "858f0ec5a11bc9acd2e9c20266541a3a",
-  ].includes(title.id);
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -357,8 +348,8 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   {actor.internalRole ? (
                     <p className="text-sm text-muted">
                       Owner: {workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || "owner account"}.
-                      Prepare the agreement draft, send it to the owner to sign, then approve after documents are checked.
-                      Reference type cheyyanda — backend auto-generate cheyyum.
+                      1 details check, 2 confirmations tick, 3 Send to owner. Owner sign cheythaal
+                      legal approval. Reference type cheyyanda — backend auto-generate cheyyum.
                     </p>
                   ) : (
                     <p className="text-sm text-muted">
@@ -369,146 +360,6 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                 </div>
                 <AgreementDesk key={title.id} title={title} actor={actor} />
               </section>
-              {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
-                <details className="space-y-3 rounded-xl border border-line p-4">
-                  <summary className="cursor-pointer font-semibold">Recorded details &amp; evidence history (tap to open)</summary>
-                  <div>
-                    <h3 id="auto-rights-snapshot" className="font-semibold">Automatically loaded title and rights record</h3>
-                    <p className="text-xs text-muted">Read-only snapshot from the canonical title, rights-grant and reviewer records. Missing evidence stays pending.</p>
-                  </div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {[
-                      ["Film title", title.name || "Pending", "Canonical title record", Boolean(title.name)],
-                      ["Title owner", workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || `${title.ownerAccountType === "studio" ? "Studio" : "Creator"} · ${title.ownerUserId}`, `Canonical owner profile · ${title.ownerAccountType === "studio" ? "Studio" : "Creator"}`, Boolean(title.ownerUserId)],
-                      ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
-                      ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
-                      ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
-                      ["Revenue split", latestGrantEvidence.commercialTerms
-                        ? `${latestGrantEvidence.commercialTerms.rightsOwnerSharePct ?? "?"}% rights holder / ${latestGrantEvidence.commercialTerms.distributorSharePct ?? "?"}% distributor`
-                        : "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.rightsOwnerSharePct !== undefined && latestGrantEvidence.commercialTerms?.distributorSharePct !== undefined)],
-                      ["Exploitation model", latestGrantEvidence.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.exploitationModel)],
-                      ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
-                      ["End date", safeDateLabel(latestGrant?.window_end), "Saved rights-grant window", Boolean(latestGrant?.window_end && safeDateLabel(latestGrant.window_end) !== "Not recorded")],
-                      ["Agreement reference", latestGrantEvidence.agreementReference || "Pending", latestGrantEvidence.agreementDocument ? `Verified linked document · Legal ${latestGrantEvidence.agreementDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.agreementReference)],
-                      ["Ownership reference", latestGrantEvidence.ownershipReference || "Pending", latestGrantEvidence.ownershipDocument ? `Verified linked document · Legal ${latestGrantEvidence.ownershipDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.ownershipReference)],
-                      ["Owner declaration reference", latestGrantEvidence.declarationReference || "Not recorded", "Founder declaration only · not chain-of-title evidence", Boolean(latestGrantEvidence.declarationReference)],
-                      ["QC reviewer status", workflow.data?.qc?.status || "Pending", "Latest QC reviewer record", Boolean(workflow.data?.qc?.status)],
-                      ["Legal reviewer status", workflow.data?.legal?.status || "Pending", "Latest Legal reviewer record", Boolean(workflow.data?.legal?.status)],
-                    ].map(([label, value, source, present]) => (
-                      <div key={String(label)} className="rounded-lg bg-elevated p-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <span className="text-xs text-muted">{label}</span>
-                          <span className={`text-xs font-medium ${present ? "text-brand-blue" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
-                        </div>
-                        <p className="mt-1 break-words text-sm font-medium">{value}</p>
-                        <p className="mt-1 text-xs text-muted">Source: {source}</p>
-                      </div>
-                    ))}
-                  </div>
-                  {linkedDocuments.length ? (
-                    <div className="space-y-2 rounded-lg border border-line p-3">
-                      <h4 className="text-sm font-semibold">Linked title documents</h4>
-                      {linkedDocuments.map((document) => (
-                        <article key={document.document_id} className="border-t border-line pt-2 text-xs">
-                          <p className="font-medium">{document.file_name} · {document.document_type}</p>
-                          <p className="break-all text-muted">Reference: {document.document_id}</p>
-                          <p className="text-muted">Document status: {document.status} · Legal evidence decision: {document.legal_review_decision ?? "PENDING"}</p>
-                          {document.verified_at ? <p className="text-muted">Document verified: {safeDateLabel(document.verified_at)}</p> : null}
-                          {document.status === "VERIFIED" && !document.revoked_at &&
-                          document.legal_review_decision !== "ACCEPTED_AS_EVIDENCE" &&
-                          hasPermission(actor, "title.rights_review") ? (
-                            <div className="mt-2 flex flex-wrap gap-2">
-                              {button(
-                                "Accept as legal evidence",
-                                () => recordBridgeLegalEvidenceReview({
-                                  data: {
-                                    titleId: title.id,
-                                    documentId: document.document_id,
-                                    decision: "ACCEPTED_AS_EVIDENCE",
-                                    reason: note.trim(),
-                                    reviewedConfirmation: true,
-                                  },
-                                }),
-                                note.trim().length < 8 || !legalEvidenceConfirm,
-                              )}
-                              <span className="text-xs text-muted">
-                                Requires the legal review note (min 8 characters) and the inspection confirmation below.
-                              </span>
-                            </div>
-                          ) : null}
-                        </article>
-                      ))}
-                    </div>
-                  ) : null}
-                  {latestGrantEvidence.entries.length ? (
-                    <div className="space-y-2 rounded-lg border border-line p-3">
-                      <h4 className="text-sm font-semibold">Saved evidence history</h4>
-                      {latestGrantEvidence.entries.map((entry, index) => (
-                        <article key={`${latestGrant?.id ?? "grant"}-${index}`} className="border-t border-line pt-2 text-xs">
-                          <p className="font-medium">{entry.type || "Evidence record"} · {entry.verificationStatus || "Verification status not recorded"}</p>
-                          {entry.scope ? <p className="mt-1">{entry.scope}</p> : null}
-                          {entry.declarationReference ? <p className="mt-1 break-all">Declaration reference: {entry.declarationReference}</p> : null}
-                          {entry.note ? <p className="mt-1">{entry.note}</p> : null}
-                          {entry.source ? <p className="mt-1 text-muted">Source: {entry.source}</p> : null}
-                        </article>
-                      ))}
-                    </div>
-                  ) : null}
-                  <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
-                </details>
-              ) : null}
-
-
-              {!valid && !pendingProposal && eligibleForLoopTemplate && hasPermission(actor, "title.license") ? (
-                <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-rights-grant">
-                  <div>
-                    <h3 id="create-rights-grant" className="font-semibold">Send licence proposal to owner</h3>
-                    <p className="text-xs text-muted">
-                      Step 1 of 3: Bridge creates a DRAFT grant — WORLDWIDE, TVOD, {title.language || "original language"},
-                      non-exclusive, 80% rights holder / 20% Loop. Step 2: the registered cinema owner accepts it in
-                      their dashboard. Step 3: a legal reviewer (not the person who created this draft) approves it,
-                      which marks the grant VALID. Creating this draft does not approve rights or publish the film.
-                    </p>
-                  </div>
-                  <p className="text-sm">
-                    References are generated automatically by the backend from the owner documents — you do not type them.
-                    The owner must sign the agreement draft and share the chain-of-title document with Bridge for the document vault,
-                    in their dashboard. Legal approval still requires those real documents.
-                  </p>
-                  <div className="flex flex-wrap gap-2" role="group" aria-label="Rights term">
-                    {[1, 3, 5].map((years) => (
-                      <button key={years} type="button" onClick={() => setTermYears(years)}
-                        className={`rounded-lg border px-3 py-2 text-sm ${termYears === years ? "border-accent font-semibold" : "border-line"}`}>
-                        {years} year{years > 1 ? "s" : ""}
-                      </button>
-                    ))}
-                    <span className="self-center text-xs text-muted">80% owner / 20% Loop · WORLDWIDE · TVOD · non-exclusive</span>
-                  </div>
-                  {button(
-                    "Send licence proposal to owner",
-                    () => {
-                      const start = new Date();
-                      const end = new Date(start); end.setFullYear(end.getFullYear() + termYears);
-                      return submitLoopLicense({
-                        data: {
-                          titleId: title.id,
-                          territories: ["WORLDWIDE"],
-                          languages: [title.language],
-                          windowStart: start.toISOString(),
-                          windowEnd: end.toISOString(),
-                          exclusivity: "NON_EXCLUSIVE" as const,
-                          rightsOwnerSharePct: 80 as const,
-                          distributorSharePct: 20 as const,
-                        },
-                      });
-                    },
-                    !title.language,
-                  )}
-                  <p className="text-xs text-muted">
-The owner sees this proposal under Licensing, signs/shares the documents, and accepts the exact terms. You then view the documents, accept as legal evidence, and approve.
-                  </p>
-                </section>
-              ) : null}
               {!valid && hasPermission(actor, "title.license") ? (
                 <section className="space-y-2 rounded-xl border border-line p-4">
                   <h3 className="font-semibold">Owner documents</h3>
@@ -753,11 +604,100 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
               }) : null}
               {!grants.length && actor.internalRole ? (
                 <p className="text-sm text-muted">
-                  No licence draft recorded yet. Next action (Bridge): create the draft rights grant
-                  above with the executed agreement and chain-of-title references — the owner is
-                  notified to accept it.
+                  No signed agreement yet. Send the agreement above — owner sign cheythaal
+                  licence record ivide varum.
                 </p>
               ) : null}
+              {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
+                <details className="space-y-3 rounded-xl border border-line p-4">
+                  <summary className="cursor-pointer font-semibold">Evidence &amp; records — only if needed (tap to open)</summary>
+                  <div>
+                    <h3 id="auto-rights-snapshot" className="font-semibold">Automatically loaded title and rights record</h3>
+                    <p className="text-xs text-muted">Read-only snapshot from the canonical title, rights-grant and reviewer records. Missing evidence stays pending.</p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {[
+                      ["Film title", title.name || "Pending", "Canonical title record", Boolean(title.name)],
+                      ["Title owner", workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || `${title.ownerAccountType === "studio" ? "Studio" : "Creator"} · ${title.ownerUserId}`, `Canonical owner profile · ${title.ownerAccountType === "studio" ? "Studio" : "Creator"}`, Boolean(title.ownerUserId)],
+                      ["Language", title.language || "Pending", "Title metadata", Boolean(title.language)],
+                      ["Territory", latestGrant?.territories?.join(", ") || "Pending", "Saved rights grant", Boolean(latestGrant?.territories?.length)],
+                      ["Exclusivity", latestGrant?.exclusivity || "Pending", "Saved rights grant", Boolean(latestGrant?.exclusivity)],
+                      ["Revenue split", latestGrantEvidence.commercialTerms
+                        ? `${latestGrantEvidence.commercialTerms.rightsOwnerSharePct ?? "?"}% rights holder / ${latestGrantEvidence.commercialTerms.distributorSharePct ?? "?"}% distributor`
+                        : "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.rightsOwnerSharePct !== undefined && latestGrantEvidence.commercialTerms?.distributorSharePct !== undefined)],
+                      ["Exploitation model", latestGrantEvidence.commercialTerms?.exploitationModel || "Pending", "Recorded commercial terms · all evidence entries", Boolean(latestGrantEvidence.commercialTerms?.exploitationModel)],
+                      ["Start date", safeDateLabel(latestGrant?.window_start), "Saved rights-grant window", Boolean(latestGrant?.window_start && safeDateLabel(latestGrant.window_start) !== "Not recorded")],
+                      ["End date", safeDateLabel(latestGrant?.window_end), "Saved rights-grant window", Boolean(latestGrant?.window_end && safeDateLabel(latestGrant.window_end) !== "Not recorded")],
+                      ["Agreement reference", latestGrantEvidence.agreementReference || "Pending", latestGrantEvidence.agreementDocument ? `Verified linked document · Legal ${latestGrantEvidence.agreementDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.agreementReference)],
+                      ["Ownership reference", latestGrantEvidence.ownershipReference || "Pending", latestGrantEvidence.ownershipDocument ? `Verified linked document · Legal ${latestGrantEvidence.ownershipDocument.legal_review_decision ?? "review pending"}` : "Saved grant evidence · documentary verification separate", Boolean(latestGrantEvidence.ownershipReference)],
+                      ["Owner declaration reference", latestGrantEvidence.declarationReference || "Not recorded", "Founder declaration only · not chain-of-title evidence", Boolean(latestGrantEvidence.declarationReference)],
+                      ["QC reviewer status", workflow.data?.qc?.status || "Pending", "Latest QC reviewer record", Boolean(workflow.data?.qc?.status)],
+                      ["Legal reviewer status", workflow.data?.legal?.status || "Pending", "Latest Legal reviewer record", Boolean(workflow.data?.legal?.status)],
+                    ].map(([label, value, source, present]) => (
+                      <div key={String(label)} className="rounded-lg bg-elevated p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-xs text-muted">{label}</span>
+                          <span className={`text-xs font-medium ${present ? "text-brand-blue" : "text-amber-600"}`}>{!present ? "Pending" : label === "QC reviewer status" && value === "PASSED" || label === "Legal reviewer status" && value === "APPROVED" ? "Verified" : "Recorded · not verified"}</span>
+                        </div>
+                        <p className="mt-1 break-words text-sm font-medium">{value}</p>
+                        <p className="mt-1 text-xs text-muted">Source: {source}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {linkedDocuments.length ? (
+                    <div className="space-y-2 rounded-lg border border-line p-3">
+                      <h4 className="text-sm font-semibold">Linked title documents</h4>
+                      {linkedDocuments.map((document) => (
+                        <article key={document.document_id} className="border-t border-line pt-2 text-xs">
+                          <p className="font-medium">{document.file_name} · {document.document_type}</p>
+                          <p className="break-all text-muted">Reference: {document.document_id}</p>
+                          <p className="text-muted">Document status: {document.status} · Legal evidence decision: {document.legal_review_decision ?? "PENDING"}</p>
+                          {document.verified_at ? <p className="text-muted">Document verified: {safeDateLabel(document.verified_at)}</p> : null}
+                          {document.status === "VERIFIED" && !document.revoked_at &&
+                          document.legal_review_decision !== "ACCEPTED_AS_EVIDENCE" &&
+                          hasPermission(actor, "title.rights_review") ? (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {button(
+                                "Accept as legal evidence",
+                                () => recordBridgeLegalEvidenceReview({
+                                  data: {
+                                    titleId: title.id,
+                                    documentId: document.document_id,
+                                    decision: "ACCEPTED_AS_EVIDENCE",
+                                    reason: note.trim(),
+                                    reviewedConfirmation: true,
+                                  },
+                                }),
+                                note.trim().length < 8 || !legalEvidenceConfirm,
+                              )}
+                              <span className="text-xs text-muted">
+                                Requires the legal review note (min 8 characters) and the inspection confirmation below.
+                              </span>
+                            </div>
+                          ) : null}
+                        </article>
+                      ))}
+                    </div>
+                  ) : null}
+                  {latestGrantEvidence.entries.length ? (
+                    <div className="space-y-2 rounded-lg border border-line p-3">
+                      <h4 className="text-sm font-semibold">Saved evidence history</h4>
+                      {latestGrantEvidence.entries.map((entry, index) => (
+                        <article key={`${latestGrant?.id ?? "grant"}-${index}`} className="border-t border-line pt-2 text-xs">
+                          <p className="font-medium">{entry.type || "Evidence record"} · {entry.verificationStatus || "Verification status not recorded"}</p>
+                          {entry.scope ? <p className="mt-1">{entry.scope}</p> : null}
+                          {entry.declarationReference ? <p className="mt-1 break-all">Declaration reference: {entry.declarationReference}</p> : null}
+                          {entry.note ? <p className="mt-1">{entry.note}</p> : null}
+                          {entry.source ? <p className="mt-1 text-muted">Source: {entry.source}</p> : null}
+                        </article>
+                      ))}
+                    </div>
+                  ) : null}
+                  <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
+                </details>
+              ) : null}
+
+
             </div>
           ) : null}
           {stage === "Distribution" ? (
