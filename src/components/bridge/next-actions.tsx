@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { buildNextActions } from "@/lib/bridge/next-actions";
 import { ActorBadge, FlowBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { listPendingStoryConcepts, listStoryConceptPayments } from "@/lib/bridge/story-concept-api";
@@ -38,6 +38,7 @@ export function NextActionsPanel({
   parentLoading?: boolean;
   parentError?: boolean;
 }) {
+  const queryClient = useQueryClient();
   const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => withTimeout(() => listPendingStoryConcepts()), retry: false, staleTime: 30_000 });
   const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => withTimeout(() => listStoryConceptPayments()), retry: false, staleTime: 30_000 });
   const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => withTimeout(() => listBusinessEnquiries()), retry: false, staleTime: 30_000 });
@@ -117,7 +118,7 @@ export function NextActionsPanel({
       {incomplete ? (
         <p role="alert" className="text-xs text-accent">
           Some lists could not be checked just now, so this queue may be incomplete.{" "}
-          <button type="button" className="font-semibold underline" onClick={() => queries.forEach((q) => void q.refetch())}>
+          <button type="button" className="font-semibold underline" onClick={() => { queries.forEach((q) => void q.refetch()); void queryClient.invalidateQueries({ queryKey: ["bridge-titles"] }); void queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] }); void queryClient.invalidateQueries({ queryKey: ["loop-publish-requests"] }); }}>
             Check again
           </button>
         </p>
