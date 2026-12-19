@@ -264,7 +264,8 @@ export function validateOrganizationProfile(
     // ever sees it masked), so it is only required when none is stored.
     if (!input.gstin.trim() && !opts.gstinAlreadyOnFile)
       errors.push("GSTIN is required when GST registered");
-    else if (!isValidGstin(input.gstin)) errors.push("GSTIN format is invalid (15 characters)");
+    else if (input.gstin.trim() && !isValidGstin(input.gstin))
+      errors.push("GSTIN format is invalid (15 characters)");
   } else if (input.gstin.trim() && !isValidGstin(input.gstin)) {
     errors.push("GSTIN format is invalid (15 characters)");
   }
