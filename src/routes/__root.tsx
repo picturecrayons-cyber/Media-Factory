@@ -4,6 +4,7 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { AppUpdateBanner } from "@/components/app-update-banner";
 import { Toaster } from "sonner";
 import { Analytics } from "@vercel/analytics/react";
+import AdsConsent from "@/components/AdsConsent";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Crayons Bridge";
@@ -120,6 +121,7 @@ export const Route = createRootRoute({
           <AuthProvider>
             <Outlet />
             <AppUpdateBanner />
+            <AdsConsent />
             <Toaster theme="dark" position="bottom-center" />
           </AuthProvider>
         </QueryClientProvider>
