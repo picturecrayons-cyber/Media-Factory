@@ -9,15 +9,17 @@ import {
 import { getOwnLoopPublishReadiness, requestLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
 
-export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
+export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "all" }: {
   actor: BridgeActor;
   titleId: string;
+  ownerUserId?: string;
   /** "business" = licence proposals + updates; "distribution" = publish checklist. */
   section?: "all" | "business" | "distribution";
 }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
-  const enabled = (!actor.internalRole || (actor.internalRole === "super_admin" && actor.accountType === "independent_creator")) && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const founderOwner = actor.internalRole === "super_admin" && actor.accountType === "independent_creator" && ownerUserId === actor.userId;
+  const enabled = (!actor.internalRole || founderOwner) && (actor.accountType === "studio" || actor.accountType === "independent_creator");
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
