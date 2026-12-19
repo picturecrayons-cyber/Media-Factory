@@ -288,7 +288,7 @@ function Home() {
               to="/contact"
               className="flex min-h-11 shrink-0 snap-start items-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm transition hover:border-accent hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
-              <span className="font-semibold text-fg">Investor</span>
+              <span className="font-semibold text-fg">Request Investor Access</span>
               <span className="hidden text-muted min-[420px]:inline">Reviewed access</span>
               <span aria-hidden="true" className="text-accent">
                 →
