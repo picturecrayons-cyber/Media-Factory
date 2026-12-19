@@ -12,6 +12,7 @@ import { assertNotDevUser } from "./guards";
 import { persistVerifiedAsset } from "./asset-confirmation";
 import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_GB } from "./multipart-upload";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
@@ -33,7 +34,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
       kind: z.enum(ASSET_KINDS),
       filename: z.string().min(1).max(120),
       contentType: z.string().min(3).max(120),
-      byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024).optional(),
+      byteSize: z.number().int().positive().max(MAX_UPLOAD_BYTES, `File is too large for Bridge upload (maximum ${MAX_UPLOAD_GB} GB)`).optional(),
       // Bridge default rule: only the rights owner (or a person authorised by
       // the owner) may upload. The uploader must confirm this for every
       // upload; the confirmation is recorded in the audit log below.
@@ -126,7 +127,7 @@ export const beginAssetMultipart = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({
     assetId: z.string().min(8),
-    byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024),
+    byteSize: z.number().int().positive().max(MAX_UPLOAD_BYTES, `File is too large for Bridge upload (maximum ${MAX_UPLOAD_GB} GB)`),
   }))
   .handler(async ({ context, data }) => {
     const asset = await openUploadAsset(context.userId, data.assetId);
