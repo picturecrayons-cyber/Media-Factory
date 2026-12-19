@@ -7,6 +7,7 @@ import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 import * as publishGates from "./publish-gates.ts";
+import * as assetProvenance from "./asset-provenance.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -22,6 +23,7 @@ function harness(
   },
   licenseAvailable = true,
   commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  assetRows?: unknown[],
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
   const title = {
@@ -71,7 +73,7 @@ function harness(
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
     if (query.includes("select id from bridge_legal_cases")) return [{ id: "legal-1" }];
-    if (query.includes("from bridge_assets")) return verifiedAssets;
+    if (query.includes("from bridge_assets")) return assetRows ?? verifiedAssets;
     if (query.includes("select coalesce(max(package_version),0)+1 as next_version")) return [{ next_version: 1 }];
     if (query.includes("insert into bridge_destination_packages")) { writes.push({ query, values }); return [{ id: "destination-package-1" }]; }
     if (query.includes("from bridge_titles")) return [title];
@@ -110,6 +112,14 @@ function harness(
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
     "./publish-gates": publishGates,
+    "./asset-provenance": assetProvenance,
+    "./oci-object-storage.server": {
+      verifyObject: async (key: string) => ({
+        byteSize: key.includes("master") ? 100 : 20,
+        etag: "test-etag",
+        contentType: null,
+      }),
+    },
     "@/lib/bridge/loop-lanes": {
       loopStageType: (raw: string | null | undefined) =>
         (raw || "").toLowerCase().includes("series") ? "Series" : "Film",
@@ -255,4 +265,26 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
     await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
     assert.equal(h.writes.length, 0);
   }
+});
+
+test("sealed owner-upload assets without DIT provenance publish after live OCI verification", async () => {
+  const sealedAssets = [
+    {
+      asset_version_id: "asset-master-version", kind: "master", s3_key: "sealed/master",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 100,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false,
+    },
+    {
+      asset_version_id: "asset-poster-version", kind: "poster", s3_key: "sealed/poster",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 20,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false,
+    },
+  ];
+  const h = harness([grant], true, false, undefined, true, undefined, sealedAssets);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
 });

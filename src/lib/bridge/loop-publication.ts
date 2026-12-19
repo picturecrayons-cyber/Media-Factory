@@ -10,6 +10,7 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { buildPublishChecklist } from "./publish-gates";
+import { assetObjectKey, isPublishableAsset, needsLiveOciVerification } from "./asset-provenance";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -567,16 +568,17 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
       }
       const assetRows = await sql<{
-        asset_version_id: string; kind: string; verified_object_key: string | null;
+        asset_version_id: string; kind: string; s3_key: string | null; verified_object_key: string | null;
         storage_provider: string | null; storage_bucket: string | null;
         storage_verified_at: string | Date | null; checksum_sha256: string | null;
         byte_size: number | string | null; storage_business_state: string;
         restore_state: string; legal_hold: boolean; commercial_hold: boolean;
-      }>`select id as asset_version_id,kind,verified_object_key,storage_provider,storage_bucket,
+      }>`select id as asset_version_id,kind,s3_key,verified_object_key,storage_provider,storage_bucket,
           storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
           legal_hold,commercial_hold
         from bridge_assets
         where title_id=${title.id}
+          and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
           and (
             (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}))
             or
@@ -585,19 +587,35 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         order by created_at desc`;
       const masterAsset = assetRows.find((asset) => asset.kind === "master");
       const posterAsset = assetRows.find((asset) => asset.kind === "poster" || asset.kind === "poster_vertical");
-      const verifiedAsset = (asset: typeof assetRows[number] | undefined) =>
-        Boolean(
-          asset?.asset_version_id && asset.verified_object_key &&
-          asset.storage_provider === "OCI" && asset.storage_bucket &&
-          asset.storage_verified_at && /^[a-f0-9]{64}$/i.test(asset.checksum_sha256 || "") &&
-          Number.isSafeInteger(Number(asset.byte_size)) && Number(asset.byte_size) > 0 &&
-          asset.storage_business_state.toUpperCase() === "ACTIVE" &&
-          asset.restore_state.toUpperCase() === "READY" &&
-          !asset.legal_hold && !asset.commercial_hold
-        );
-      if (!masterAsset || !posterAsset || !verifiedAsset(masterAsset) || !verifiedAsset(posterAsset)) {
-        throw new Error("Loop package requires current OCI-verified Primary master and poster asset provenance.");
-      }
+      // DIT-mirrored provenance is already OCI-verified. Sealed owner uploads
+      // and legacy catalogue assets have no DIT columns, so verify the exact
+      // recorded object live in OCI (HeadObject, exact byte size, ETag)
+      // before authorising instead of blocking publish on missing columns.
+      const verifyPublishAsset = async (
+        asset: typeof assetRows[number] | undefined,
+        label: string,
+      ) => {
+        if (!asset?.asset_version_id || !isPublishableAsset(asset)) {
+          throw new Error(
+            `Loop package requires a verified ${label} asset. Re-upload the ${label} in Prepare so Bridge can verify it in storage.`,
+          );
+        }
+        if (!needsLiveOciVerification(asset)) return;
+        const objectKey = assetObjectKey(asset);
+        try {
+          const { verifyObject } = await import("./oci-object-storage.server");
+          const head = await verifyObject(objectKey!, null, asset.storage_bucket || undefined);
+          if (!head.etag || head.byteSize !== Number(asset.byte_size)) {
+            throw new Error("size or ETag mismatch");
+          }
+        } catch {
+          throw new Error(
+            `Bridge could not verify the ${label} file in storage just now. Nothing was published — try Publish again, or re-upload the ${label} in Prepare.`,
+          );
+        }
+      };
+      await verifyPublishAsset(masterAsset, "master film");
+      await verifyPublishAsset(posterAsset, "poster");
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
@@ -671,7 +689,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         ) values (
           ${randomUUID()},${title.id},'CRAYONS_LOOP',${packageVersion?.next_version ?? 1},
           ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
-          ${JSON.stringify([masterAsset.asset_version_id,posterAsset.asset_version_id])}::jsonb,
+          ${JSON.stringify([masterAsset!.asset_version_id,posterAsset!.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
           'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
