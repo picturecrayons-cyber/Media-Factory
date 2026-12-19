@@ -30,8 +30,11 @@ import {
 } from "@/lib/bridge/ott-ingest-spec";
 import { asciiUploadName } from "@/lib/bridge/latin1";
 import {
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_GB,
   MULTIPART_MIN_FILE,
-  MULTIPART_PART_SIZE,
+  partSizeFor,
+  plainUploadError,
   type UploadSession,
   loadedBytes,
   nextPart,
@@ -813,7 +816,7 @@ function FilesPanel({
         fileName: file.name,
         fileSize: file.size,
         lastModified: file.lastModified,
-        partSize: MULTIPART_PART_SIZE,
+        partSize: partSizeFor(file.size),
         completedParts: [],
         committed: false,
         expiresAt: started.expiresAt,
@@ -892,6 +895,10 @@ function FilesPanel({
     const validation = validateOttIngestFile({ kind, filename, contentType });
     if (!validation.ok) {
       announce(validation.message, "error");
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      announce(`This file is too large for Bridge upload (maximum ${MAX_UPLOAD_GB} GB). Export a smaller master (H.264/H.265) and try again — nothing was uploaded.`, "error");
       return;
     }
 
@@ -989,7 +996,7 @@ function FilesPanel({
     } catch (error) {
       // A cancelled/superseded attempt must not overwrite the status of a newer upload.
       if (uploadAttemptRef.current.get(kind) !== attemptId) return;
-      const raw = error instanceof Error ? error.message : "Upload failed";
+      const raw = plainUploadError(error instanceof Error ? error.message : "Upload failed");
       setProgressFor(kind, null);
       const cancelled = cancelRequestedRef.current.has(kind);
       let detail = raw;
