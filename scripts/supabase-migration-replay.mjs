@@ -82,22 +82,20 @@ if (manifestRows.size !== EXPECTED_MIGRATIONS) {
 const allNames = (await readdir(MIGRATIONS_DIR))
   .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
   .sort((a, b) => a.localeCompare(b));
-// This workflow replays the reconciled Production ledger, not new feature
-// migrations introduced by the Preview branch. Only manifest-listed files
-// belong to that historical ledger; newer Preview-only migrations are tested
-// by their own isolated Testing DB migration workflow.
+// Replay the reconciled Production ledger unchanged, then separately apply
+// this explicitly allow-listed Preview feature migration to the same disposable
+// local Supabase database. Preview migrations are never added to the historical
+// Production manifest or applied to a hosted database.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
-if (
-  previewOnlyNames.some(
-    (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-  )
-) {
+const allowedPreviewMigrations = new Set([
+  "20261214133000_bridge_business_enquiries_service_availability.sql",
+  "20261216120000_bridge_business_profiles.sql",
+]);
+if (previewOnlyNames.some((name) => !allowedPreviewMigrations.has(name))) {
   throw new Error(
     "Unexpected migration outside the reconciled Production ledger: " +
-      previewOnlyNames.filter(
-        (name) => name !== "20261214133000_bridge_business_enquiries_service_availability.sql",
-      ).join(", "),
+      previewOnlyNames.filter((name) => !allowedPreviewMigrations.has(name)).join(", "),
   );
 }
 if (names.length !== EXPECTED_MIGRATIONS) {
@@ -462,6 +460,53 @@ try {
       throw new Error(`Migration failed: ${name}: ${error?.message || error}`);
     }
     console.log(`[migration-replay] applied ${name}`);
+  }
+
+  // Apply the Business Profile Preview migration only after the complete
+  // Production-ledger replay, in this disposable local Supabase database.
+  // It is deliberately excluded from the 106-row Production reconciliation manifest.
+  const businessProfileMigration = "20261216120000_bridge_business_profiles.sql";
+  if (previewOnlyNames.includes(businessProfileMigration)) {
+    const featureSql = await readFile(join(MIGRATIONS_DIR, businessProfileMigration), "utf8");
+    await client.query("BEGIN");
+    try {
+      await client.query(featureSql);
+      const verification = await client.query(`
+        select
+          c.relrowsecurity as rls_enabled,
+          c.relforcerowsecurity as rls_forced,
+          has_table_privilege('anon', c.oid, 'SELECT') as anon_select,
+          has_table_privilege('anon', c.oid, 'INSERT') as anon_insert,
+          has_table_privilege('authenticated', c.oid, 'SELECT') as authenticated_select,
+          has_table_privilege('authenticated', c.oid, 'INSERT') as authenticated_insert,
+          exists (
+            select 1 from information_schema.columns
+            where table_schema='public' and table_name='bridge_business_profiles'
+              and column_name='verification_status'
+          ) as verification_column
+        from pg_class c
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='public' and c.relname='bridge_business_profiles'
+      `);
+      const row = verification.rows[0];
+      if (
+        !row ||
+        !row.rls_enabled ||
+        !row.rls_forced ||
+        row.anon_select ||
+        row.anon_insert ||
+        row.authenticated_select ||
+        row.authenticated_insert ||
+        !row.verification_column
+      ) {
+        throw new Error("Business Profile RLS/grant verification failed: " + JSON.stringify(row));
+      }
+      await client.query("COMMIT");
+      console.log("[migration-replay] PASS: Preview Business Profile migration applied locally with forced RLS and no browser-role table grants");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error("Preview feature migration failed: " + (error?.message || error));
+    }
   }
 
   // These objects are created by the recovered Production migration ledger.

@@ -512,3 +512,152 @@ export const inviteInternalRole = createServerFn({ method: "POST" })
     });
     return { sent: true };
   });
+
+const businessProfileSchema = z.object({
+  businessType: z.enum(["individual", "sole_proprietorship", "partnership", "llp", "private_limited", "public_limited", "other"]),
+  displayName: z.string().trim().min(1).max(160),
+  legalName: z.string().trim().max(200).optional().nullable(),
+  pan: z.string().trim().max(10).optional().nullable(),
+  gstin: z.string().trim().max(15).optional().nullable(),
+  contactPhone: z.string().trim().max(30).optional().nullable(),
+  website: z.string().trim().max(255).optional().nullable(),
+  addressLine1: z.string().trim().max(160).optional().nullable(),
+  addressLine2: z.string().trim().max(160).optional().nullable(),
+  city: z.string().trim().max(100).optional().nullable(),
+  state: z.string().trim().max(100).optional().nullable(),
+  postalCode: z.string().trim().max(12).optional().nullable(),
+  country: z.string().trim().min(2).max(2).default("IN"),
+  invoiceEmail: z.string().trim().email().max(254).optional().nullable(),
+});
+
+type BusinessProfileDbRow = {
+  business_type: "individual" | "sole_proprietorship" | "partnership" | "llp" | "private_limited" | "public_limited" | "other";
+  display_name: string;
+  legal_name: string | null;
+  pan: string | null;
+  gstin: string | null;
+  contact_phone: string | null;
+  website: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  country: string;
+  invoice_email: string | null;
+  verification_status: "UNVERIFIED" | "PENDING_REVIEW" | "VERIFIED" | "REJECTED";
+  updated_at: string | Date;
+};
+
+type BusinessProfileResponse = {
+  businessType: BusinessProfileDbRow["business_type"];
+  displayName: string;
+  legalName: string | null;
+  pan: string | null;
+  gstin: string | null;
+  contactPhone: string | null;
+  website: string | null;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  postalCode: string | null;
+  country: string;
+  invoiceEmail: string | null;
+  verificationStatus: BusinessProfileDbRow["verification_status"];
+  updatedAt: string;
+};
+
+function safeBusinessProfile(row: BusinessProfileDbRow): BusinessProfileResponse {
+  return {
+    businessType: row.business_type,
+    displayName: row.display_name,
+    legalName: row.legal_name,
+    pan: row.pan,
+    gstin: row.gstin,
+    contactPhone: row.contact_phone,
+    website: row.website,
+    addressLine1: row.address_line1,
+    addressLine2: row.address_line2,
+    city: row.city,
+    state: row.state,
+    postalCode: row.postal_code,
+    country: row.country,
+    invoiceEmail: row.invoice_email,
+    verificationStatus: row.verification_status,
+    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+  };
+}
+
+export const getMyBusinessProfile = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
+      throw new Error("Business profile is available to Creator and Studio accounts.");
+    }
+    const sql = await getSql();
+    const rows = await sql<BusinessProfileDbRow>`
+      select business_type, display_name, legal_name, pan, gstin, contact_phone, website,
+        address_line1, address_line2, city, state, postal_code, country, invoice_email,
+        verification_status, updated_at
+      from bridge_business_profiles where user_id=${actor.userId} limit 1
+    `;
+    return { profile: rows[0] ? safeBusinessProfile(rows[0]) : null };
+  });
+
+export const saveMyBusinessProfile = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(businessProfileSchema)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole || !["independent_creator", "studio"].includes(actor.accountType)) {
+      throw new Error("Business profile is available to Creator and Studio accounts.");
+    }
+    assertPermission(actor, "title.read_own");
+    const normalize = (v: string | null | undefined) => v?.trim() || null;
+    const pan = normalize(data.pan)?.toUpperCase() ?? null;
+    const gstin = normalize(data.gstin)?.toUpperCase() ?? null;
+    if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) throw new Error("Enter a valid PAN format.");
+    if (gstin && !/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) throw new Error("Enter a valid GSTIN format.");
+    const sql = await getSql();
+    await sql`
+      insert into bridge_business_profiles (
+        user_id, business_type, display_name, legal_name, pan, gstin, contact_phone, website,
+        address_line1, address_line2, city, state, postal_code, country, invoice_email,
+        verification_status, updated_at
+      ) values (
+        ${actor.userId}, ${data.businessType}, ${data.displayName}, ${normalize(data.legalName)},
+        ${pan}, ${gstin}, ${normalize(data.contactPhone)}, ${normalize(data.website)},
+        ${normalize(data.addressLine1)}, ${normalize(data.addressLine2)}, ${normalize(data.city)},
+        ${normalize(data.state)}, ${normalize(data.postalCode)}, ${data.country.toUpperCase()},
+        ${normalize(data.invoiceEmail)}, 'UNVERIFIED', now()
+      )
+      on conflict (user_id) do update set
+        business_type=excluded.business_type, display_name=excluded.display_name,
+        legal_name=excluded.legal_name, pan=excluded.pan, gstin=excluded.gstin,
+        contact_phone=excluded.contact_phone, website=excluded.website,
+        address_line1=excluded.address_line1, address_line2=excluded.address_line2,
+        city=excluded.city, state=excluded.state, postal_code=excluded.postal_code,
+        country=excluded.country, invoice_email=excluded.invoice_email,
+        verification_status=case
+          when bridge_business_profiles.display_name is distinct from excluded.display_name
+            or bridge_business_profiles.legal_name is distinct from excluded.legal_name
+            or bridge_business_profiles.pan is distinct from excluded.pan
+            or bridge_business_profiles.gstin is distinct from excluded.gstin
+            then 'UNVERIFIED' else bridge_business_profiles.verification_status end,
+        updated_at=now()
+    `;
+    await writeAudit({ actorUserId: actor.userId, action: "business_profile.updated", entityType: "bridge_business_profile", entityId: actor.userId,
+      metadata: { accountType: actor.accountType, businessType: data.businessType, hasGstin: Boolean(gstin), hasPan: Boolean(pan) } });
+    const rows = await sql<BusinessProfileDbRow>`
+      select business_type, display_name, legal_name, pan, gstin, contact_phone, website,
+        address_line1, address_line2, city, state, postal_code, country, invoice_email,
+        verification_status, updated_at
+      from bridge_business_profiles where user_id=${actor.userId} limit 1
+    `;
+    return { profile: rows[0] ? safeBusinessProfile(rows[0]) : null };
+  });
+
