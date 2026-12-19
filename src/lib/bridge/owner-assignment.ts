@@ -300,7 +300,8 @@ export const assignTitleOwner = createServerFn({ method: "POST" })
         // Lock title row (proposal creation takes the same lock) and recheck
         // open licence inside the transaction before transferring ownership.
         await tx`select id from bridge_titles where id = ${data.titleId} for update`;
-        if (profile.user_id !== title.owner_user_id) {
+        {
+          // Always check: ownership may have changed since the initial read.
           const licence = await openLicenceOwner(tx, data.titleId);
           if (licence && licence.owner_user_id !== profile.user_id) {
             throw new Error(
