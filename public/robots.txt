@@ -1,14 +1,9 @@
 # Crayons Bridge — canonical domain https://bridge.crayonspictures.in/
+# Workflow pages publish a noindex meta directive and must remain crawlable
+# so compliant search engines can read it.
 User-agent: *
 Allow: /
 Disallow: /_serverFn/
 Disallow: /api/
-Disallow: /admin
-Disallow: /account
-Disallow: /dashboard
-Disallow: /workspace
-Disallow: /internal
-Disallow: /cms
-Disallow: /loop-cms
 
 Sitemap: https://bridge.crayonspictures.in/sitemap.xml
