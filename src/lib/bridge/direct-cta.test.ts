@@ -14,4 +14,9 @@ test("direct CTA: panel button + title stage from URL + dashboard commands", () 
   assert.ok(read("../../components/bridge/notifications-panel.tsx").includes("{item.ctaLabel} →"));
   assert.ok(read("../../routes/title.$id.tsx").includes("search.stage ??"));
   assert.ok(read("../../routes/dashboard.tsx").includes("Legal approve →"));
+  // Review fixes: /admin desks render through the parent Outlet, and
+  // Open a film goes to the full title workspace, not the 3-film desk.
+  assert.ok(read("../../routes/admin.tsx").includes("<Outlet />"));
+  assert.ok(read("../../routes/dashboard.tsx").includes('to="/workspace" title="Open a film'));
+  assert.ok(!read("../../routes/dashboard.tsx").includes('to="/admin/titles"'));
 });

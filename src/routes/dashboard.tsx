@@ -21,7 +21,7 @@ function Dashboard() {
               <Command to="/admin/publishing" title="Publish to Loop →" description="Release gates and publish." />
               <Command to="/admin/channels" title="Route films →" description="Loop, Buyers, Investors, enquiries." />
               <Command to="/admin/invitations" title="Invite & map →" description="People, buyers, investors, viewers." />
-              <Command to="/admin/titles" title="Open a film →" description="Every title, one workspace each." />
+              <Command to="/workspace" title="Open a film →" description="Every title, one workspace each." />
               <Command to="/admin/users" title="Users & paid →" description="Accounts, access, paid plans." />
               <Command to="/deliveries" title="Deliveries →" description="Delivery status." />
               <Command to="/admin/database" title="Database →" description="Updates apply automatically." />
