@@ -43,11 +43,11 @@ interface SchemaSnapshot {
 /** One query describing every object any registered migration verifies. */
 async function readSchemaSnapshot(sql: Sql): Promise<SchemaSnapshot> {
   const rows = await sql.query<{ kind: string; name: string }>(
-    `select 'table' as kind, c.relname as name
+    `select 'table' as kind, c.relname::text as name
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r'
      union all
-     select 'rls', c.relname
+     select 'rls', c.relname::text
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
      union all
@@ -110,8 +110,10 @@ async function applyOne(
   migration: RegisteredMigration,
 ): Promise<boolean> {
   return sql.transaction(async (tx) => {
+    // Same lock key as the manual Database Updates desk (migration.id),
+    // so a manual retry and an automatic pass can never run concurrently.
     await tx.query("select pg_advisory_xact_lock(hashtext($1))", [
-      `bridge-auto-migration:${migration.id}`,
+      migration.id,
     ]);
     // Recheck under the lock: another instance may have just applied it.
     const recheck = assessFromSnapshot(migration, await readSchemaSnapshot(tx));
