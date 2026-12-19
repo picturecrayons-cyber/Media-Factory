@@ -3,9 +3,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
-import type { BridgeActor } from "@/lib/bridge/session";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
+import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 
 export const Route = createFileRoute("/investor")({ component: Investor });
 
@@ -14,15 +13,14 @@ function Investor() {
     <RequireBridge allow="investor">
       {(actor) => (
         <BridgeShell actor={actor} title="Investor dashboard">
-          <InvestorHome actor={actor} />
+          <InvestorHome userId={actor.userId} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function InvestorHome({ actor }: { actor: BridgeActor }) {
-  const userId = actor.userId;
+function InvestorHome({ userId }: { userId: string }) {
   const [showPortfolio, setShowPortfolio] = useState(false);
   const cards = [
     { title: "Portfolio", description: "View investments assigned to this account.", active: true },
@@ -33,7 +31,6 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
   ];
   return (
     <div className="mx-auto max-w-6xl">
-      <NotificationsPanel actor={actor} />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <button key={card.title} type="button" disabled={!card.active} onClick={() => setShowPortfolio(true)}
@@ -45,6 +42,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
         </Link>
       </section>
+      <MappedTitlesForMe heading="Investment opportunities mapped for you" />
       {showPortfolio ? (
         <section className="mt-6 space-y-3" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
