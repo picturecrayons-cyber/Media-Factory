@@ -367,10 +367,10 @@ function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
   const [error, setError] = useState<string | null>(null);
 
   async function assign(title: BridgeTitle, resend = false) {
-    const form = forms[title.id] ?? { email: status?.ownerEmail ?? status?.pendingEmail ?? "", name: status?.ownerName ?? status?.pendingName ?? "", company: status?.ownerCompany ?? "" };
     const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-    const email = (form.email || status?.pendingEmail || "").trim();
-    const name = (form.name || status?.pendingName || "").trim();
+    const form = forms[title.id] ?? { email: status?.ownerEmail ?? status?.pendingEmail ?? "", name: status?.ownerName ?? status?.pendingName ?? "", company: status?.ownerCompany ?? "" };
+    const email = (form.email || status?.ownerEmail || status?.pendingEmail || "").trim();
+    const name = (form.name || status?.ownerName || status?.pendingName || "").trim();
     if (!email || !name) { setError("Owner email and name are required for " + title.name); return; }
     setBusyId(title.id); setError(null); setMessage(null);
     try {
