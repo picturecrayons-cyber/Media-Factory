@@ -17,9 +17,9 @@ const FILM_ALIASES = new Map([
   ["malayalakkara-residency", "malayalakkara-residency"],
 ]);
 
-const decoded = new Map<string, Uint8Array>();
+const decoded = new Map<string, Uint8Array<ArrayBuffer>>();
 
-function imageBytes(key: string): Uint8Array {
+function imageBytes(key: string): Uint8Array<ArrayBuffer> {
   let bytes = decoded.get(key);
   if (!bytes) {
     const binary = atob(OG_SHARE_IMAGE_BASE64[key]);
