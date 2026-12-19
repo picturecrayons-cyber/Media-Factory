@@ -1,0 +1,148 @@
+/**
+ * Single source of truth for the Publish to Loop gate checklist.
+ *
+ * Both the owner readiness view (getOwnLoopPublishReadiness) and the
+ * internal gate view (getTitlePublishGates) build their checklist here so
+ * the owner, Super Admin and status chips can never disagree about which
+ * gate is pending or whose action it is.
+ *
+ * `actor` is who must act next for a pending item:
+ * - "owner": the registered cinema owner/creator (external action)
+ * - "bridge": Bridge internal roles (Super Admin operates all of them)
+ * A pending item must never be labelled as the owner's action when there
+ * is nothing for the owner to act on (e.g. no licence proposal exists yet).
+ */
+export type PublishGateActor = "owner" | "bridge";
+
+export type PublishGateItem = {
+  key: string;
+  label: string;
+  done: boolean;
+  actor: PublishGateActor;
+  /** Plain-language next step for whoever acts next. */
+  nextAction: string;
+};
+
+export type PublishGateState = {
+  hasMaster: boolean;
+  hasPoster: boolean;
+  metadataComplete: boolean;
+  /** Latest bridge_title_licenses.status for the title owner, or null. */
+  licenseStatus: string | null;
+  validGrant: boolean;
+  legalApproved: boolean;
+  qcApproved: boolean;
+  ottStatus: string | null;
+  packagingStatus: string | null;
+  curationStatus: string | null;
+  deliveryStatus: string | null;
+};
+
+export const LICENCE_ACCEPTED_STATUSES = ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"] as const;
+
+export function buildPublishChecklist(state: PublishGateState): PublishGateItem[] {
+  const licenceAccepted = LICENCE_ACCEPTED_STATUSES.includes(
+    (state.licenseStatus ?? "") as (typeof LICENCE_ACCEPTED_STATUSES)[number],
+  );
+  const licenceProposed = state.licenseStatus === "PENDING_OWNER_ACCEPTANCE";
+  return [
+    {
+      key: "master",
+      label: "Master film uploaded",
+      done: state.hasMaster,
+      actor: "owner",
+      nextAction: "Upload the master film file in Prepare.",
+    },
+    {
+      key: "poster",
+      label: "Poster / artwork uploaded",
+      done: state.hasPoster,
+      actor: "owner",
+      nextAction: "Upload the poster/artwork in Prepare.",
+    },
+    {
+      key: "metadata",
+      label: "Synopsis, language and runtime complete",
+      done: state.metadataComplete,
+      actor: "owner",
+      nextAction: "Complete synopsis, language and runtime in Prepare.",
+    },
+    licenceAccepted
+      ? {
+          key: "agreement",
+          label: "Loop licence agreement accepted by owner",
+          done: true,
+          actor: "owner" as const,
+          nextAction: "Done — owner acceptance is recorded.",
+        }
+      : licenceProposed
+        ? {
+            key: "agreement",
+            label: "Accept the Loop licence proposal",
+            done: false,
+            actor: "owner" as const,
+            nextAction:
+              "Owner: review the licence proposal under Business and accept it if authorised to bind the rights owner.",
+          }
+        : {
+            key: "agreement",
+            label: "Bridge to send the Loop licence proposal",
+            done: false,
+            actor: "bridge" as const,
+            nextAction:
+              "Waiting on Bridge: Super Admin creates the draft rights grant in the Business desk (executed agreement + chain-of-title references and rights window). The owner is notified here when the proposal arrives — there is nothing for the owner to accept yet.",
+          },
+    {
+      key: "rights",
+      label: "Rights grant VALID (Bridge legal)",
+      done: state.validGrant,
+      actor: "bridge",
+      nextAction: licenceAccepted
+        ? "Bridge legal: attach the verified executed agreement to the draft, record its legal evidence review as ACCEPTED_AS_EVIDENCE, then approve the owner-accepted licence in Business — that marks the grant VALID."
+        : "Bridge legal approval happens after the owner accepts the licence proposal.",
+    },
+    {
+      key: "legal",
+      label: "Legal review approved (Bridge)",
+      done: state.legalApproved,
+      actor: "bridge",
+      nextAction:
+        "Bridge legal: recorded automatically when the owner-accepted licence is approved in Business (note of at least 8 characters required).",
+    },
+    {
+      key: "qc",
+      label: "QC passed for current master and poster (Bridge)",
+      done: state.qcApproved,
+      actor: "bridge",
+      nextAction: "Bridge QC: review the current master and poster in Prepare.",
+    },
+    {
+      key: "ott",
+      label: "OTT preparation certified READY (Bridge)",
+      done: state.ottStatus === "READY",
+      actor: "bridge",
+      nextAction: "Bridge: certify OTT preparation READY in Distribution (explicit confirmation required).",
+    },
+    {
+      key: "packaging",
+      label: "Consumer packaging COMPLETE (Bridge)",
+      done: state.packagingStatus === "COMPLETE",
+      actor: "bridge",
+      nextAction: "Bridge: certify consumer packaging COMPLETE in Distribution (explicit confirmation required).",
+    },
+    {
+      key: "curation",
+      label: "Editorial curation APPROVED (Bridge)",
+      done: state.curationStatus === "APPROVED",
+      actor: "bridge",
+      nextAction: "Bridge: approve editorial curation in Distribution (explicit confirmation required).",
+    },
+    {
+      key: "delivery",
+      label: "Final delivery certified READY (Bridge)",
+      done: state.deliveryStatus === "READY",
+      actor: "bridge",
+      nextAction: "Bridge: certify final delivery READY in Distribution (explicit confirmation required).",
+    },
+  ];
+}

@@ -6,11 +6,13 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, submitLoopLicense } from "@/lib/bridge/title-licensing";
+import { setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
   getLoopPublication,
+  getTitlePublishGates,
   revokeLoopPublication,
   suspendLoopPublication,
 } from "@/lib/bridge/loop-publication";
@@ -85,9 +87,34 @@ function safeDateLabel(value: string | null | undefined) {
   return Number.isFinite(date.getTime()) ? date.toLocaleDateString() : "Not recorded";
 }
 
-const stages = ["Prepare", "Business", "Distribution", "Revenue"] as const;
-export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: BridgeActor }) {
-  const [stage, setStage] = useState<(typeof stages)[number]>("Prepare");
+export const WORKFLOW_STAGES = ["Prepare", "Business", "Distribution", "Revenue"] as const;
+export type WorkflowStage = (typeof WORKFLOW_STAGES)[number];
+const stages = WORKFLOW_STAGES;
+export type TitleGateSummary = {
+  qcCurrent: boolean;
+  legalApproved: boolean;
+  validGrant: boolean;
+  licenceAccepted: boolean;
+  licenceProposed: boolean;
+  published: boolean;
+  ottReady: boolean;
+  packagingComplete: boolean;
+  curationApproved: boolean;
+  deliveryReady: boolean;
+};
+export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChange, gates }: {
+  title: BridgeTitle;
+  actor: BridgeActor;
+  stage?: WorkflowStage;
+  onStageChange?: (stage: WorkflowStage) => void;
+  gates?: TitleGateSummary;
+}) {
+  const [internalStage, setInternalStage] = useState<WorkflowStage>("Prepare");
+  const stage = controlledStage ?? internalStage;
+  const setStage = (next: WorkflowStage) => {
+    setInternalStage(next);
+    onStageChange?.(next);
+  };
   const [settlementRef, setSettlementRef] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [statementRef, setStatementRef] = useState("");
@@ -104,16 +131,26 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
   const [error, setError] = useState("");
+  const [legalEvidenceConfirm, setLegalEvidenceConfirm] = useState(false);
+  const [certConfirm, setCertConfirm] = useState(false);
+  const [certNote, setCertNote] = useState("");
   const qc = useQueryClient();
   const workflow = useQuery({
     queryKey: ["title-workflow", title.id],
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
   });
+  // getLoopPublication requires title.read_catalog (internal/buyer only);
+  // enabling it for owners deterministically rendered raw "Forbidden".
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: title.id } }),
-    enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+    enabled: Boolean(actor.internalRole),
+  });
+  const publishGates = useQuery({
+    queryKey: ["title-publish-gates", title.id],
+    queryFn: () => getTitlePublishGates({ data: { titleId: title.id } }),
+    enabled: Boolean(actor.internalRole) && stage === "Distribution",
   });
   const canFinance = canOperateOnTitle(actor, title, "title.read_own", "finance.read");
   const revenue = useQuery({
@@ -129,6 +166,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-publish-gates", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
         qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
         qc.invalidateQueries({ queryKey: ["bridge-audit"] }),
@@ -183,10 +221,9 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
       new Date(g.window_start) <= new Date() &&
       new Date(g.window_end) > new Date(),
   );
-  const pendingProposal =
-    (workflow.data?.licenses ?? []).some((l) =>
-      ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED"].includes(l.status),
-    ) || grants.some((g) => g.status === "DRAFT");
+  const pendingProposal = (workflow.data?.licenses ?? []).some((l) =>
+    ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED"].includes(l.status),
+  );
   const eligibleForLoopTemplate = [
     "cb8c141dc72d727a53a4f35d8851e100",
     "f15e0a5385aaf8365f6ad730de747da0",
@@ -356,6 +393,28 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           <p className="break-all text-muted">Reference: {document.document_id}</p>
                           <p className="text-muted">Document status: {document.status} · Legal evidence decision: {document.legal_review_decision ?? "PENDING"}</p>
                           {document.verified_at ? <p className="text-muted">Document verified: {safeDateLabel(document.verified_at)}</p> : null}
+                          {document.status === "VERIFIED" && !document.revoked_at &&
+                          document.legal_review_decision !== "ACCEPTED_AS_EVIDENCE" &&
+                          hasPermission(actor, "title.rights_review") ? (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {button(
+                                "Accept as legal evidence",
+                                () => recordBridgeLegalEvidenceReview({
+                                  data: {
+                                    titleId: title.id,
+                                    documentId: document.document_id,
+                                    decision: "ACCEPTED_AS_EVIDENCE",
+                                    reason: note.trim(),
+                                    reviewedConfirmation: true,
+                                  },
+                                }),
+                                note.trim().length < 8 || !legalEvidenceConfirm,
+                              )}
+                              <span className="text-xs text-muted">
+                                Requires the legal review note (min 8 characters) and the inspection confirmation below.
+                              </span>
+                            </div>
+                          ) : null}
                         </article>
                       ))}
                     </div>
@@ -426,26 +485,45 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </p>
                 </section>
               ) : null}
-              {input("Legal review note", note, setNote)}
-              <p className="text-xs text-muted" aria-live="polite">
-                {note.trim().length < 8
-                  ? `Enter at least 8 characters (${note.trim().length}/8).`
-                  : "Review note meets the minimum length."}
-              </p>
               {hasPermission(actor, "title.rights_review") ? (
-                <label className="flex items-start gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={legalConfirmation}
-                    onChange={(event) => setLegalConfirmation(event.target.checked)}
-                    className="mt-1"
-                  />
-                  <span>
-                    I have reviewed the executed agreement and chain of title for this title.
-                    Legal approval is a separate action, recorded in the audit trail under my
-                    legal reviewer role.
-                  </span>
-                </label>
+                <>
+                  {input("Legal review note", note, setNote)}
+                  <p className="text-xs text-muted" aria-live="polite">
+                    {note.trim().length < 8
+                      ? `Enter at least 8 characters (${note.trim().length}/8).`
+                      : "Review note meets the minimum length."}
+                  </p>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={legalConfirmation}
+                      onChange={(event) => setLegalConfirmation(event.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>
+                      I have reviewed the executed agreement and chain of title for this title.
+                      Legal approval is a separate action, recorded in the audit trail under my
+                      legal reviewer role.
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={legalEvidenceConfirm}
+                      onChange={(e) => setLegalEvidenceConfirm(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>I have inspected the actual document and confirm this legal evidence decision.</span>
+                  </label>
+                </>
+              ) : !actor.internalRole ? (
+                <p className="text-sm text-muted">
+                  {gates?.licenceProposed
+                    ? "A licence proposal is waiting for your acceptance below."
+                    : gates?.licenceAccepted
+                      ? "Your licence acceptance is recorded. Bridge legal review is the next step — waiting on Bridge."
+                      : "No licence proposal yet — waiting on Bridge. Bridge will send the Loop licence proposal and notify you when it arrives; there is nothing for you to accept yet."}
+                </p>
               ) : null}
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
@@ -631,68 +709,178 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </section>
                 );
               })}
-              {!grants.length ? <p>No license draft recorded.</p> : null}
+              {!grants.length && actor.internalRole ? (
+                <p className="text-sm text-muted">
+                  No licence draft recorded yet. Next action (Bridge): create the draft rights grant
+                  above with the executed agreement and chain-of-title references — the owner is
+                  notified to accept it.
+                </p>
+              ) : null}
             </div>
           ) : null}
           {stage === "Distribution" ? (
-            <div className="space-y-3">
-              {publication.isError ? (
-                <p role="alert">Publication unavailable: {publication.error.message}</p>
-              ) : publication.isPending ? (
-                <p>Loading publication…</p>
-              ) : (
-                <p>
-                  Loop authorization: {pub?.authorizationStatus ?? "Not authorized"}.{" "}
-                  {pub &&
-                  publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)
-                    ? "Active window"
-                    : "No active distribution window"}
-                </p>
-              )}
-              <p>
-                Publish copies the approved title metadata, artwork and media reference into the
-                shared Loop catalog. Catalog publication alone does not prove consumer playback.
-              </p>
-              {valid && hasPermission(actor, "loop.publish")
-                ? button("Publish approved license to Loop", () =>
-                    authorizeLoopPublication({
-                      data: {
-                        bridgeTitleId: title.id,
-                        destination: "CRAYONS_LOOP",
-                        territories: valid.territories,
-                        languages: valid.languages,
-                        exploitationModels: ["TVOD"],
-                        accessTier: "TVOD",
-                        windowStart: valid.window_start,
-                        windowEnd: valid.window_end,
-                        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                      },
-                    }),
-                  )
-                : null}
-              {!valid ? <p>Blocked: approved, unexpired Loop license required.</p> : null}
-              {pub && hasPermission(actor, "loop.revoke") ? (
-                <div className="flex gap-2">
-                  {button("Suspend", () =>
-                    suspendLoopPublication({
-                      data: { bridgeTitleId: title.id, reason: note || "Operator suspension" },
-                    }),
-                  )}
-                  {button("Revoke", () =>
-                    revokeLoopPublication({ data: { bridgeTitleId: title.id } }),
-                  )}
+            <div className="space-y-4">
+              {!actor.internalRole ? (
+                <div className="space-y-2">
+                  <p className="font-medium">
+                    {gates?.published
+                      ? "Published on Loop."
+                      : "Not published on Loop yet."}
+                  </p>
+                  <p className="text-sm text-muted">
+                    {gates?.published
+                      ? "Your film is live in the Loop catalogue."
+                      : gates?.licenceProposed
+                        ? "Next action is yours: accept the licence proposal under Business. Bridge then completes legal review and publication — you will be notified here."
+                        : gates?.licenceAccepted
+                          ? "Your acceptance is recorded. Bridge legal review, gate certification and final publication are next — waiting on Bridge. You will be notified here."
+                          : "Waiting on Bridge to send the Loop licence proposal. There is nothing for you to accept yet — you will be notified here when it arrives."}
+                  </p>
+                  <p className="text-xs text-muted">
+                    The full publish checklist with every gate is below. Requesting publish never
+                    bypasses rights, QC or legal review.
+                  </p>
                 </div>
-              ) : null}
-              {pub ? (
-                <a
-                  className="text-accent underline"
-                  href={`https://crayonsloop.in/title/${title.slug}`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Inspect consumer title
-                </a>
-              ) : null}
+              ) : (
+                <>
+                  {publication.isError ? (
+                    <p role="alert">Publication unavailable: {publication.error.message}</p>
+                  ) : publication.isPending ? (
+                    <p>Loading publication…</p>
+                  ) : (
+                    <p>
+                      Loop authorization: {pub?.authorizationStatus ?? "Not authorized"}.{" "}
+                      {pub &&
+                      publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)
+                        ? "Active window"
+                        : "No active distribution window"}
+                    </p>
+                  )}
+                  <p className="text-sm text-muted">
+                    Publish copies the approved title metadata, artwork and media reference into the
+                    shared Loop catalog. Catalog publication alone does not prove consumer playback.
+                  </p>
+                  <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="publish-gates">
+                    <h3 id="publish-gates" className="font-semibold">Publish gates — next action for each</h3>
+                    {publishGates.isPending ? (
+                      <p className="text-sm text-muted">Loading publish gates…</p>
+                    ) : publishGates.isError ? (
+                      <p role="alert" className="text-sm">Publish gates unavailable: {publishGates.error.message}</p>
+                    ) : (
+                      <ul className="space-y-2 text-sm">
+                        {publishGates.data?.checklist.map((item) => (
+                          <li key={item.key} className="flex items-start gap-2">
+                            <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
+                            <span className={item.done ? "text-muted" : ""}>
+                              {item.label}
+                              {!item.done ? (
+                                <span className="block text-xs text-muted">
+                                  {item.actor === "owner" ? "Owner action: " : "Bridge action: "}
+                                  {item.nextAction}
+                                </span>
+                              ) : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="flex flex-wrap gap-2">
+                      {button("Go to Business desk (grant / legal)", async () => setStage("Business"))}
+                      {button("Go to Prepare (QC / assets)", async () => setStage("Prepare"))}
+                    </div>
+                    {hasPermission(actor, "title.approve") ? (
+                      <div className="space-y-3 border-t border-line pt-3">
+                        <h4 className="text-sm font-semibold">Certify release gates</h4>
+                        <p className="text-xs text-muted">
+                          Certify only after the actual check is done. Each certification is recorded
+                          with your account, note and timestamp in the audit trail.
+                        </p>
+                        {input("Certification note", certNote, setCertNote)}
+                        <label className="flex items-start gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={certConfirm}
+                            onChange={(e) => setCertConfirm(e.target.checked)}
+                            className="mt-1"
+                          />
+                          <span>I confirm this gate was actually checked and is ready.</span>
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          {(
+                            [
+                              ["OTT", "Certify OTT preparation READY", publishGates.data?.certifications.ott === "READY"],
+                              ["PACKAGING", "Certify packaging COMPLETE", publishGates.data?.certifications.packaging === "COMPLETE"],
+                              ["CURATION", "Approve editorial curation", publishGates.data?.certifications.curation === "APPROVED"],
+                              ["DELIVERY", "Certify final delivery READY", publishGates.data?.certifications.delivery === "READY"],
+                            ] as const
+                          ).map(([gate, label, done]) =>
+                            button(
+                              done ? `${label} ✓` : label,
+                              () =>
+                                setBuyerPublicationGate({
+                                  data: { titleId: title.id, gate, decision: "PASS", notes: certNote.trim() || undefined },
+                                }),
+                              done || !certConfirm || certNote.trim().length < 8,
+                            ),
+                          )}
+                        </div>
+                        <p className="text-xs text-muted">
+                          A certification note of at least 8 characters and the confirmation above are required.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted">
+                        Gate certification requires the title.approve permission (Super Admin).
+                      </p>
+                    )}
+                  </section>
+                  {valid && hasPermission(actor, "loop.publish")
+                    ? button("Publish approved license to Loop", () =>
+                        authorizeLoopPublication({
+                          data: {
+                            bridgeTitleId: title.id,
+                            destination: "CRAYONS_LOOP",
+                            territories: valid.territories,
+                            languages: valid.languages,
+                            exploitationModels: ["TVOD"],
+                            accessTier: "TVOD",
+                            windowStart: valid.window_start,
+                            windowEnd: valid.window_end,
+                            commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
+                          },
+                        }),
+                      )
+                    : null}
+                  {!valid ? (
+                    <p className="text-sm">
+                      Blocked: approved, unexpired Loop license required. Next action is in the
+                      publish gates list above.
+                    </p>
+                  ) : null}
+                  {pub && hasPermission(actor, "loop.revoke") ? (
+                    <div className="flex gap-2">
+                      {button("Suspend", () =>
+                        suspendLoopPublication({
+                          data: { bridgeTitleId: title.id, reason: note || "Operator suspension" },
+                        }),
+                      )}
+                      {button("Revoke", () =>
+                        revokeLoopPublication({ data: { bridgeTitleId: title.id } }),
+                      )}
+                    </div>
+                  ) : null}
+                  {pub ? (
+                    <a
+                      className="text-accent underline"
+                      href={`https://crayonsloop.in/title/${title.slug}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Inspect consumer title
+                    </a>
+                  ) : null}
+                </>
+              )}
             </div>
           ) : null}
           {stage === "Revenue" ? (

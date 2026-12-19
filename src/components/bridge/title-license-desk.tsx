@@ -9,7 +9,12 @@ import {
 import { getOwnLoopPublishReadiness, requestLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
 
-export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
+export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
+  actor: BridgeActor;
+  titleId: string;
+  /** "business" = licence proposals + updates; "distribution" = publish checklist. */
+  section?: "all" | "business" | "distribution";
+}) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
   const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
@@ -62,6 +67,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         <p className="mt-1 text-sm text-muted">Bridge controls title licences and destination publication. An owner acceptance is separate from Bridge's independent rights approval and publication authorization.</p>
       </div>
       {error ? <p role="alert" className="text-sm text-red-500">{error}</p> : null}
+      {section !== "distribution" ? (
+      <>
       <div className="space-y-3">
         <h3 className="text-sm font-semibold">Your licence proposals</h3>
         {licenses.isPending ? <p className="text-sm text-muted">Loading licence proposals…</p> : null}
@@ -88,7 +95,12 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
             {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p> : null}
           </article>
         ))}
-        {!licenses.isPending && licenses.data?.licenses.length === 0 ? <p className="text-sm text-muted">No licence proposals for this title.</p> : null}
+        {!licenses.isPending && licenses.data?.licenses.length === 0 ? (
+          <p className="text-sm text-muted">
+            No licence proposal yet — waiting on Bridge. Bridge will send the Loop licence
+            proposal here and notify you when it arrives. There is nothing for you to accept yet.
+          </p>
+        ) : null}
       </div>
       <div className="space-y-2 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Title updates</h3>
@@ -107,6 +119,9 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
         ))}
         {!inbox.isPending && !(inbox.data?.notifications.some((item) => item.source_id === titleId)) ? <p className="text-sm text-muted">No updates yet.</p> : null}
       </div>
+      </>
+      ) : null}
+      {section !== "business" ? (
       <div className="space-y-3 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Publish to Loop</h3>
         {readiness.isPending ? <p className="text-sm text-muted">Loading publish readiness…</p> : null}
@@ -119,7 +134,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
                   <span aria-hidden="true">{item.done ? "✓" : "○"}</span>
                   <span className={item.done ? "text-muted" : ""}>
                     {item.label}
-                    {!item.done ? <span className="text-xs text-muted"> — {item.actor === "owner" ? "your action" : "Bridge action"}</span> : null}
+                    {!item.done ? <span className="text-xs text-muted"> — {item.actor === "owner" ? "your action" : "waiting on Bridge"}</span> : null}
+                    {!item.done && item.nextAction ? <span className="block text-xs text-muted">{item.nextAction}</span> : null}
                   </span>
                 </li>
               ))}
@@ -151,6 +167,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
           </>
         ) : null}
       </div>
+      ) : null}
       <p className="text-xs text-muted">Owner acceptance never publishes a title. QC, evidence review, Bridge approval and destination readiness remain mandatory.</p>
     </section>
   );
