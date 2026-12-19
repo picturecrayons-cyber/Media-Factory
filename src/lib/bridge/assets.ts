@@ -14,8 +14,57 @@ import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_GB } from "./multipart-upload";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
+import {
+  REPLACEMENT_ASSET_KINDS,
+  REPLACEMENT_KINDS,
+  replacementLabels,
+  replacementOwnerMessage,
+  type ReplacementKind,
+} from "./asset-replacement-core";
 
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
+
+type SqlClient = Awaited<ReturnType<typeof getSql>>;
+
+async function hasAssetArchiveColumn(sql: SqlClient): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists(
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'bridge_assets' and column_name = 'archived_at'
+    ) as exists`;
+  return Boolean(rows[0]?.exists);
+}
+
+/**
+ * A replacement is pending when Super Admin archived the old asset for a
+ * fresh upload and no active verified asset of that kind exists yet.
+ * This re-opens upload for that kind only, even in RIGHTS_REVIEW.
+ */
+async function replacementPendingKinds(sql: SqlClient, titleId: string): Promise<ReplacementKind[]> {
+  if (!(await hasAssetArchiveColumn(sql))) return [];
+  const pending: ReplacementKind[] = [];
+  for (const kind of REPLACEMENT_KINDS) {
+    const assetKinds = REPLACEMENT_ASSET_KINDS[kind];
+    const rows = await sql<{ archived: number; active: number }>`
+      select
+        count(*) filter (where archived_at is not null and archive_reason like 'replacement_requested%')::int as archived,
+        count(*) filter (where archived_at is null and byte_size > 0)::int as active
+      from bridge_assets
+      where title_id = ${titleId} and kind = any(${[...assetKinds]}::text[])`;
+    if (Number(rows[0]?.archived ?? 0) > 0 && Number(rows[0]?.active ?? 0) === 0) pending.push(kind);
+  }
+  return pending;
+}
+
+async function uploadAllowedForKind(
+  sql: SqlClient,
+  title: { id: string; status: string },
+  kind: string,
+): Promise<boolean> {
+  if (UPLOADABLE.has(title.status)) return true;
+  const pending = await replacementPendingKinds(sql, title.id);
+  return pending.some((k) => REPLACEMENT_ASSET_KINDS[k].includes(kind));
+}
 
 async function hasLicenseEntitlement(userId: string, titleId: string): Promise<boolean> {
   const sql = await getSql();
@@ -48,7 +97,8 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
     if (!canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload")) throw new Error("Forbidden");
-    if (!UPLOADABLE.has(title.status)) throw new Error("Uploads are closed for this status");
+    if (!(await uploadAllowedForKind(await getSql(), title, data.kind)))
+      throw new Error("Uploads are closed for this status");
     if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
       throw new Error("This asset kind is not supported by the OTT ingest uploader");
     const ingestValidation = validateOttIngestFile({
@@ -107,17 +157,22 @@ async function openUploadAsset(userId: string, assetId: string) {
   const rows = await sql<{
     id: string;
     title_id: string;
+    kind: string;
     s3_key: string;
     content_type: string | null;
     byte_size: number | null;
   }>`
-    select id, title_id, s3_key, content_type, byte_size
+    select id, title_id, kind, s3_key, content_type, byte_size
     from bridge_assets where id = ${assetId} limit 1
   `;
   const asset = rows[0];
   if (!asset) throw new Error("Asset not found");
   const title = await loadTitle(asset.title_id);
-  if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
+  if (
+    !title ||
+    !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") ||
+    !(await uploadAllowedForKind(sql, title, asset.kind))
+  ) {
     throw new Error("Upload confirmation is closed for this title");
   }
   return asset;
@@ -197,7 +252,11 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     const asset = rows[0];
     if (!asset) throw new Error("Asset not found");
     const title = await loadTitle(asset.title_id);
-    if (!title || !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") || !UPLOADABLE.has(title.status)) {
+    if (
+      !title ||
+      !canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload") ||
+      !(await uploadAllowedForKind(sql, title, asset.kind))
+    ) {
       throw new Error("Upload confirmation is closed for this title");
     }
     if (asset.byte_size != null)
@@ -356,18 +415,34 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
-    const rows = await sql<{
-      id: string;
-      kind: string;
-      s3_key: string;
-      content_type: string | null;
-      byte_size: number | null;
-      created_at: string | Date;
-    }>`
-      select id, kind, s3_key, content_type, byte_size, created_at
-      from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
-    `;
+    const archiveColumn = await hasAssetArchiveColumn(sql);
+    const rows = archiveColumn
+      ? await sql<{
+          id: string;
+          kind: string;
+          s3_key: string;
+          content_type: string | null;
+          byte_size: number | null;
+          created_at: string | Date;
+        }>`
+          select id, kind, s3_key, content_type, byte_size, created_at
+          from bridge_assets
+          where title_id = ${title.id} and byte_size > 0 and archived_at is null
+          order by created_at desc
+        `
+      : await sql<{
+          id: string;
+          kind: string;
+          s3_key: string;
+          content_type: string | null;
+          byte_size: number | null;
+          created_at: string | Date;
+        }>`
+          select id, kind, s3_key, content_type, byte_size, created_at
+          from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
+        `;
     return {
+      replacementPending: buyer ? [] : await replacementPendingKinds(sql, title.id),
       assets: rows
         .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
         .map((r) => ({
@@ -443,5 +518,122 @@ export const listProductionAssets = createServerFn({ method: "GET" })
         sourceKind: row.source_kind,
         verifiedSource: row.verified_source,
       })),
+    };
+  });
+
+/**
+ * Super Admin: archive the current trailer and/or vertical poster
+ * (record only — the storage object is retained, never deleted here)
+ * and notify the owner to upload fresh files. Upload re-opens for
+ * exactly those kinds until a fresh verified asset arrives.
+ */
+export const requestAssetReplacement = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      titleId: z.string().min(8),
+      kinds: z.array(z.enum(REPLACEMENT_KINDS)).min(1).max(2),
+      reason: z.string().trim().max(300).optional(),
+      confirm: z.literal(true),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" || !actor.emailVerified)
+      throw new Error("Only Super Admin can request an asset replacement");
+    const kinds = [...new Set(data.kinds)];
+    const assetKinds = kinds.flatMap((k) => [...REPLACEMENT_ASSET_KINDS[k]]);
+    const sql = await getSql();
+    if (!(await hasAssetArchiveColumn(sql)))
+      throw new Error("First apply Database Updates -> Asset replacement (trailer / poster), then retry");
+    const requestId = randomBytes(8).toString("hex");
+    const result = await sql.transaction(async (tx) => {
+      const [title] = await tx<{ id: string; name: string; owner_user_id: string; poster_key: string | null }>`
+        select id, name, owner_user_id, poster_key from bridge_titles
+        where id = ${data.titleId} for update`;
+      if (!title) throw new Error("Not found");
+      if (!title.owner_user_id) throw new Error("Title owner is missing; notification cannot be delivered");
+      const archived = await tx<{ id: string; kind: string; s3_key: string; byte_size: number | null }>`
+        update bridge_assets
+        set archived_at = now(), archived_by = ${actor.userId},
+            archive_reason = ${"replacement_requested" + (data.reason ? ": " + data.reason : "")}
+        where title_id = ${title.id} and kind = any(${assetKinds}::text[])
+          and byte_size > 0 and archived_at is null
+        returning id, kind, s3_key, byte_size`;
+      if (kinds.includes("vertical_poster") && title.poster_key) {
+        const posterArchived = archived.some(
+          (a) =>
+            (a.kind === "poster" || a.kind === "poster_vertical") &&
+            (a.s3_key === title.poster_key ||
+              title.poster_key === `${a.s3_key}.verified/${a.id}`),
+        );
+        if (posterArchived)
+          await tx`update bridge_titles set poster_key = null, updated_at = now() where id = ${title.id}`;
+      }
+      // Loop must not keep serving the archived trailer/poster.
+      const [queue] = await tx<{ exists: boolean }>`
+        select to_regclass('public.loop_media_migration_queue') is not null as exists`;
+      if (queue?.exists) {
+        await tx`
+          update loop_media_migration_queue
+          set status = 'PENDING_REUPLOAD', target_path = null, updated_at = now()
+          where title_id = ${title.id}
+            and asset_kind = any(${kinds.map((k) => (k === "trailer" ? "TRAILER" : "POSTER_VERTICAL"))}::text[])`;
+      }
+      const message = replacementOwnerMessage(title.name, kinds);
+      await tx`
+        insert into bridge_notifications(
+          event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+        ) values (
+          ${`asset-replacement:${requestId}`}, ${title.owner_user_id}, 'UPLOAD',
+          ${`Fresh ${replacementLabels(kinds)} needed: ${title.name}`}, ${message},
+          ${`/title/${title.id}`}, 'bridge_title', ${title.id}
+        ) on conflict (event_key) do nothing`;
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "asset.replacement_requested",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: {
+            requestId,
+            kinds,
+            reason: data.reason ?? null,
+            archivedAssetIds: archived.map((a) => a.id),
+            archivedKinds: archived.map((a) => a.kind),
+            storageObjectRetained: true,
+            ownerNotified: true,
+          },
+        },
+        tx,
+      );
+      return { titleName: title.name, ownerUserId: title.owner_user_id, archived };
+    });
+    // Best-effort email; the in-app notification above is the record.
+    let ownerEmailSent = false;
+    try {
+      const [owner] = await sql<{ email: string; display_name: string | null }>`
+        select email, display_name from bridge_profiles where user_id = ${result.ownerUserId} limit 1`;
+      if (owner?.email) {
+        const { sendBridgeMail } = await import("./mail.server");
+        await sendBridgeMail({
+          to: owner.email,
+          subject: `Fresh ${replacementLabels(kinds)} needed: ${result.titleName}`,
+          text: `Hello ${owner.display_name ?? "Cinema Owner"},\n\n${replacementOwnerMessage(result.titleName, kinds)}\n\nSign in: https://bridge.crayonspictures.in/title/${data.titleId}\n`,
+        });
+        ownerEmailSent = true;
+      }
+    } catch {
+      ownerEmailSent = false;
+    }
+    return {
+      ok: true as const,
+      requestId,
+      kinds,
+      archivedCount: result.archived.length,
+      archivedAssetIds: result.archived.map((a) => a.id),
+      ownerNotified: true,
+      ownerEmailSent,
     };
   });

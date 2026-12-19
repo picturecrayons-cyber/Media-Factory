@@ -354,6 +354,23 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       policies: [],
     },
   },
+  {
+    id: "20261219190000_bridge_asset_replacement",
+    label: "Asset replacement (trailer / poster)",
+    feature: "Super Admin archive old trailer/poster and notify owner for fresh upload",
+    statements: [
+      "alter table public.bridge_assets add column if not exists archived_at timestamptz",
+      "alter table public.bridge_assets add column if not exists archived_by text",
+      "alter table public.bridge_assets add column if not exists archive_reason text",
+      "create index if not exists bridge_assets_archived_at_idx on public.bridge_assets (archived_at) where archived_at is not null",
+    ],
+    verify: {
+      tables: [],
+      columns: [["bridge_assets", "archived_at"], ["bridge_assets", "archived_by"], ["bridge_assets", "archive_reason"]],
+      indexes: ["bridge_assets_archived_at_idx"],
+      policies: [],
+    },
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
