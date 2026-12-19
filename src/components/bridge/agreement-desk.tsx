@@ -8,7 +8,7 @@ import {
   signBridgeAgreementDraft,
 } from "@/lib/bridge/agreement-drafts";
 import { defaultTermsForTitle } from "@/lib/bridge/agreement-template";
-import { hierarchy } from "./ia-clarity";
+import { NextMovementBanner, hierarchy, type NextTurn } from "./ia-clarity";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -92,6 +92,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["agreement-drafts", title.id] }),
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-gate-summary", title.id] }),
       ]);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
@@ -159,13 +160,25 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       {drafts.isError ? <p role="alert" className="text-sm text-red-600">Agreement load failed. Refresh cheyyuka.</p> : null}
 
-      {latest ? (
-        <p className="rounded-lg bg-elevated p-3 text-sm font-medium" role="status">
-          {STATUS_LABEL[latest.status] ?? latest.status}
-          {latest.signed_name ? ` · Signed by ${latest.signed_name}` : ""}
-          {latest.change_note ? <span className="mt-1 block font-normal">Owner note: {latest.change_note}</span> : null}
-        </p>
-      ) : null}
+      {latest ? (() => {
+        const movement: { turn: NextTurn; action: string; detail: string } =
+          latest.status === "SENT"
+            ? isOwner
+              ? { turn: "you", action: "Accept & sign the agreement", detail: "Read it below, type your legal name, tick, and sign. Nothing else is needed." }
+              : { turn: "owner", action: "Owner signs the agreement", detail: "Sent to owner — waiting for signature. Super Admin: nothing to do now; you will be notified when signed." }
+            : latest.status === "SIGNED"
+              ? isOwner
+                ? { turn: "bridge", action: "Bridge legal approval", detail: `Signed by ${latest.signed_name ?? "owner"}. Nothing to do — Bridge will notify you.` }
+                : { turn: "super_admin", action: "Legal approve, then publish", detail: `Signed by ${latest.signed_name ?? "owner"}. Check the documents, legal-approve below, then Publish to Loop.` }
+              : latest.status === "CHANGES_REQUESTED"
+                ? isOwner
+                  ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Your change request is with Bridge. Nothing to do — we will notify you." }
+                  : { turn: "super_admin", action: "Fix the agreement and resend", detail: latest.change_note ? `Owner note: ${latest.change_note}` : "Owner asked for changes." }
+                : isOwner
+                  ? { turn: "bridge", action: "Bridge will send the agreement", detail: STATUS_LABEL[latest.status] ?? latest.status }
+                  : { turn: "super_admin", action: "Send the agreement to owner", detail: STATUS_LABEL[latest.status] ?? latest.status };
+        return <NextMovementBanner {...movement} />;
+      })() : null}
 
       {isSuperAdmin && !alreadySent ? (
         <div className="space-y-4">

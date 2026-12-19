@@ -47,6 +47,48 @@ export function FlowBadge({ stage }: { stage: FlowStage }) {
   return <span className="inline-flex shrink-0 rounded-full bg-elevated px-2.5 py-0.5 text-[11px] font-medium text-muted">{FLOW_LABEL[stage]}</span>;
 }
 
+
+/**
+ * Next movement banner (Abijith, 2026-12-19): after every step it must be
+ * instantly clear whose move is next — Super Admin, owner, or Bridge —
+ * so nobody waits on the wrong person. Prominent strip, plain words:
+ * turn + the one next action + what the viewer does (or "nothing").
+ */
+export type NextTurn = "you" | "bridge" | "owner" | "super_admin" | "done";
+
+const TURN_LABEL: Record<NextTurn, string> = {
+  you: "👉 Your turn",
+  bridge: "⏳ Bridge's turn",
+  owner: "👉 Owner's turn",
+  super_admin: "👉 Super Admin's turn",
+  done: "✓ Done",
+};
+
+const TURN_CLS: Record<NextTurn, string> = {
+  you: "border-accent bg-accent-soft/60",
+  bridge: "border-line bg-elevated",
+  owner: "border-amber-500/60 bg-amber-500/10",
+  super_admin: "border-accent bg-accent-soft/60",
+  done: "border-brand-cyan/60 bg-brand-sky",
+};
+
+export function NextMovementBanner({ turn, action, detail, compact = false }: {
+  turn: NextTurn; action: string; detail?: string; compact?: boolean;
+}) {
+  return (
+    <section aria-label="Next movement" role="status"
+      className={`flex flex-col gap-1 rounded-2xl border-2 ${compact ? "p-3" : "p-4"} ${TURN_CLS[turn]}`}>
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full bg-fg px-3 py-1 text-xs font-bold uppercase tracking-wide text-bg">
+          {TURN_LABEL[turn]}
+        </span>
+        <strong className={compact ? "text-sm" : "font-display text-lg"}>{action}</strong>
+      </p>
+      {detail ? <p className="text-sm leading-6 text-muted">{detail}</p> : null}
+    </section>
+  );
+}
+
 /** Every desk page: breadcrumb back, one-line purpose, who acts next. */
 export function DeskHeader({ desk, purpose, whoNext, children }: {
   desk: string; purpose: string; whoNext: ActorKind; children?: ReactNode;
@@ -90,8 +132,11 @@ export function PrimaryNextStep({ title, detail, waitingOn, actionLabel, href, o
   title: string; detail: string; waitingOn: ActorKind; actionLabel: string; href?: string; onAction?: () => void;
 }) {
   const cls = hierarchy.primary;
+  const turn: NextTurn = waitingOn === "user" ? "you" : waitingOn === "system" ? "bridge" : waitingOn;
   return (
-    <section aria-label="Your next step" className="mb-4 flex flex-col gap-3 rounded-3xl border-2 border-accent/50 bg-surface p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+    <section aria-label="Your next step" className="mb-4 rounded-3xl border-2 border-accent/50 bg-surface p-5 shadow-sm">
+      <NextMovementBanner turn={turn} action={title} detail={detail} compact />
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <SectionLabel>1 · Do this next</SectionLabel><ActorBadge actor={waitingOn} />
@@ -101,6 +146,7 @@ export function PrimaryNextStep({ title, detail, waitingOn, actionLabel, href, o
       </div>
       {href ? <a href={href} className={cls}>{actionLabel} →</a>
         : <button type="button" onClick={onAction} className={cls}>{actionLabel} →</button>}
+      </div>
     </section>
   );
 }
