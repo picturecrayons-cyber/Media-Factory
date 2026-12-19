@@ -57,6 +57,7 @@ export type ClutterNotification = {
   target_path: string;
   read_at?: string | Date | null;
   actionNeeded?: boolean;
+  markable?: boolean;
 };
 
 // Identical notification rows (same title/message/target) collapse to
@@ -68,9 +69,12 @@ export function dedupeNotifications<T extends ClutterNotification>(
     const score = (item: T) => (item.actionNeeded ? 2 : 0) + (item.read_at ? 0 : 1);
     return score(b) - score(a);
   });
-  return groupBy(
-    sorted,
-    (item) => `${item.category}|${item.title}|${item.message}|${item.target_path}`,
+  // Internal action-queue rows (markable === false) are distinct work
+  // items even when wording matches — never collapse those.
+  return groupBy(sorted, (item) =>
+    item.markable === false
+      ? `queue:${item.id}`
+      : `${item.category}|${item.title}|${item.message}|${item.target_path}`,
   );
 }
 
@@ -81,6 +85,8 @@ export type ClutterTitle = {
   year?: number | null;
   status?: string;
   archivedAt?: string | null;
+  ownerUserId?: string;
+  contentType?: string;
 };
 
 // Lifecycle progress: higher = further along, kept over duplicates.
@@ -108,7 +114,7 @@ export function dedupeTitles<T extends ClutterTitle>(titles: T[]): DedupeResult<
   const result = groupBy(
     sorted,
     (title) =>
-      `${title.name.trim().toLowerCase().replace(/\s+/g, " ")}|${(title.language ?? "").toLowerCase()}|${title.year ?? ""}`,
+      `${title.name.trim().toLowerCase().replace(/\s+/g, " ")}|${(title.language ?? "").toLowerCase()}|${title.year ?? ""}|${title.ownerUserId ?? ""}|${(title.contentType ?? "").toLowerCase()}`,
   );
   return {
     items: result.items,
