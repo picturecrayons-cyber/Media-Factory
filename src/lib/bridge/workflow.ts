@@ -109,6 +109,13 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       created_by: string;
     }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+    const [linkedLicense] = await tx<{ status: string; created_by: string }>`select status,created_by from bridge_title_licenses where rights_grant_id=${data.grantId} order by created_at desc limit 1 for update`;
+    if (linkedLicense && data.decision === "APPROVE") {
+      if (linkedLicense.status !== "OWNER_ACCEPTED")
+        throw new Error("Owner acceptance is required before legal approval");
+      if (linkedLicense.created_by === actor.userId)
+        throw new Error("A separate legal reviewer must approve this licence");
+    }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())

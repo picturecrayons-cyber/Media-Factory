@@ -6,7 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { loopLicenseInput } from "./workflow-policy";
+import { APPROVED_LOOP_TVOD_TITLE_IDS, loopLicenseInput } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -17,12 +17,6 @@ const DEFAULT_DIGITAL_LICENSE = {
 } as const;
 
 // The same non-exclusive 80/20 TVOD licence the desk already uses for Jananam.
-// These are the three production masters on the Founder Centre, not a public catalogue bypass.
-const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
-  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
-  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
-]);
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -77,6 +71,12 @@ export async function saveLoopLicense(
     throw new Error("The approved 80:20 TVOD template is limited to the three production films");
   if (data.rightsOwnerSharePct !== 80 || data.distributorSharePct !== 20)
     throw new Error("Jananam's approved split is 80% rights holder / 20% Crayons Loop");
+  const [pending] = await tx<{ exists: boolean }>`select exists(
+    select 1 from bridge_title_licenses
+    where title_id=${data.titleId} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED')
+  ) as exists`;
+  if (pending?.exists)
+    throw new Error("A Loop rights-grant proposal is already pending for this title");
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const termYears = (end.getTime() - start.getTime()) / (365.2425 * 24 * 60 * 60 * 1000);
@@ -198,6 +198,10 @@ export async function attachEvidenceToExistingDraft(
   await tx`update bridge_rights_grants
     set evidence=coalesce(evidence,'[]'::jsonb) || ${JSON.stringify([entry])}::jsonb
     where id=${grant.id} and status='DRAFT'`;
+  if (data.evidenceType === "EXECUTED_DISTRIBUTION_AGREEMENT") {
+    await tx`update bridge_title_licenses set agreement_document_id=${document.id},updated_at=now()
+      where rights_grant_id=${grant.id} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED')`;
+  }
   await audit(tx, actor.userId, grant.title_id, "license.draft_evidence_attached", {
     grantId: grant.id,
     documentId: document.id,
@@ -267,8 +271,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   assertPermission(actor, "title.rights_review");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
-    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,t.status as title_status
+    status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; agreement_document_id: string | null;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.agreement_document_id,t.status as title_status
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -279,10 +283,33 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string }>`select status from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{ status: string; evidence: Array<{ documentId?: string; type?: string }> }>`select status,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const attachedAgreementIds = (grant.evidence ?? [])
+    .filter((entry) => entry.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && entry.documentId)
+    .map((entry) => entry.documentId as string);
+  const [agreementDocument] = await tx<{ id: string }>`select d.id
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${lic.title_id}
+    where dl.evidence_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+      and d.document_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
+      and d.status='VERIFIED' and d.revoked_at is null
+      and (d.id=${lic.agreement_document_id} or d.id=any(${attachedAgreementIds}::text[]))
+      and exists (
+        select 1 from bridge_legal_evidence_reviews r
+        where r.title_id=${lic.title_id} and r.source_kind='creator_document'
+          and r.document_id=d.id and r.decision='ACCEPTED_AS_EVIDENCE'
+      )
+    order by d.verified_at desc nulls last limit 1`;
+  if (!agreementDocument)
+    throw new Error("Attach the verified executed agreement document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
-  await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now() where id=${lic.id}`;
+  await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now(),
+    approved_rights_model='DIGITAL_NON_EXCLUSIVE',approved_term_type='FIXED_TERM',
+    approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED',
+    agreement_document_id=${agreementDocument.id},
+    rights_owner_share_percent=80,distributor_share_percent=20
+    where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
     values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
