@@ -98,7 +98,16 @@ async function fixture() {
       add column approved_term_type text,
       add column approved_third_party_distribution_policy text,
       add column rights_owner_share_percent numeric,
-      add column distributor_share_percent numeric;
+      add column distributor_share_percent numeric,
+      add column requested_rights_model text,
+      add column requested_term_type text,
+      add column requested_third_party_distribution_policy text;
+    alter table bridge_title_licenses
+      add constraint bridge_title_licenses_require_agreement_schedule check (
+        requested_rights_model is not null and requested_term_type is not null
+        and requested_third_party_distribution_policy is not null
+        and rights_owner_share_percent is not null and distributor_share_percent is not null
+        and term_years > 0 and effective_at is not null and expires_at > effective_at);
     create table bridge_notifications(
       id uuid primary key default gen_random_uuid(), event_key text unique,
       recipient_user_id text, category text, title text, message text,
@@ -517,10 +526,13 @@ async function soloLicenceFixture(evidence: unknown) {
   );
   await f.sql.query(
     `insert into bridge_title_licenses(id,title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,
-       revenue_share_percent,term_years,effective_at,expires_at,agreement_version,created_by)
+       revenue_share_percent,term_years,effective_at,expires_at,agreement_version,created_by,
+       requested_rights_model,requested_term_type,requested_third_party_distribution_policy,
+       rights_owner_share_percent,distributor_share_percent)
      values ('${licenseId}','${SOLO_TITLE_ID}','${grantId}','owner','PENDING_OWNER_ACCEPTANCE',
        'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,5,'2026-01-01T00:00:00.000Z','2031-01-01T00:00:00.000Z',
-       'jananam-digital-nonexclusive-tvod-80-20-v1','super-admin')`,
+       'jananam-digital-nonexclusive-tvod-80-20-v1','super-admin',
+       'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',80,20)`,
   );
   await f.sql.query(
     `insert into bridge_creator_documents(id,document_type,file_name,status,verified_at,owner_user_id)
