@@ -4,8 +4,8 @@ Abijith (2026-12-19): Malayalakkara trailer must be replaced and a new
 vertical poster is needed; owner must be notified to upload fresh files.
 
 ## Flow (Super Admin, title workspace -> Files)
-1. Database Updates -> **Asset replacement (trailer / poster)** -> Apply
-   (until auto-migrations land).
+1. Database Updates -> **Duplicate master archive** -> Apply
+   (asset archive columns; until auto-migrations land).
 2. **Request fresh trailer + vertical poster** -> confirm.
 3. Server archives current trailer (`screener`) + vertical poster
    (`poster_vertical`, legacy `poster`) records: `archived_at/by/reason`

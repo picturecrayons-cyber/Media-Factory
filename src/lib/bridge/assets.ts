@@ -50,7 +50,7 @@ async function replacementPendingKinds(sql: SqlClient, titleId: string): Promise
         count(*) filter (where archived_at is not null and archive_reason like 'replacement_requested%')::int as archived,
         count(*) filter (where archived_at is null and byte_size > 0)::int as active
       from bridge_assets
-      where title_id = ${titleId} and kind = any(${[...assetKinds]}::text[])`;
+      where title_id = ${titleId} and kind = any(${[...assetKinds]})`;
     if (Number(rows[0]?.archived ?? 0) > 0 && Number(rows[0]?.active ?? 0) === 0) pending.push(kind);
   }
   return pending;
@@ -371,7 +371,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
       s3_key: string;
       byte_size: number | null;
     }>`
-      select id, title_id, kind, s3_key, byte_size from bridge_assets where id = ${data.assetId} and byte_size > 0 limit 1
+      select id, title_id, kind, s3_key, byte_size from bridge_assets where id = ${data.assetId} and byte_size > 0 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null) limit 1
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
@@ -415,32 +415,17 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
-    const archiveColumn = await hasAssetArchiveColumn(sql);
-    const rows = archiveColumn
-      ? await sql<{
-          id: string;
-          kind: string;
-          s3_key: string;
-          content_type: string | null;
-          byte_size: number | null;
-          created_at: string | Date;
-        }>`
-          select id, kind, s3_key, content_type, byte_size, created_at
-          from bridge_assets
-          where title_id = ${title.id} and byte_size > 0 and archived_at is null
-          order by created_at desc
-        `
-      : await sql<{
-          id: string;
-          kind: string;
-          s3_key: string;
-          content_type: string | null;
-          byte_size: number | null;
-          created_at: string | Date;
-        }>`
-          select id, kind, s3_key, content_type, byte_size, created_at
-          from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
-        `;
+    const rows = await sql<{
+      id: string;
+      kind: string;
+      s3_key: string;
+      content_type: string | null;
+      byte_size: number | null;
+      created_at: string | Date;
+    }>`
+      select id, kind, s3_key, content_type, byte_size, created_at
+      from bridge_assets where title_id = ${title.id} and byte_size > 0 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null) order by created_at desc
+    `;
     return {
       replacementPending: buyer ? [] : await replacementPendingKinds(sql, title.id),
       assets: rows
@@ -546,7 +531,7 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
     const assetKinds = kinds.flatMap((k) => [...REPLACEMENT_ASSET_KINDS[k]]);
     const sql = await getSql();
     if (!(await hasAssetArchiveColumn(sql)))
-      throw new Error("First apply Database Updates -> Asset replacement (trailer / poster), then retry");
+      throw new Error("First apply Database Updates -> Duplicate master archive (asset archive columns), then retry");
     const requestId = randomBytes(8).toString("hex");
     const result = await sql.transaction(async (tx) => {
       const [title] = await tx<{ id: string; name: string; owner_user_id: string; poster_key: string | null }>`
@@ -558,7 +543,7 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
         update bridge_assets
         set archived_at = now(), archived_by = ${actor.userId},
             archive_reason = ${"replacement_requested" + (data.reason ? ": " + data.reason : "")}
-        where title_id = ${title.id} and kind = any(${assetKinds}::text[])
+        where title_id = ${title.id} and kind = any(${assetKinds})
           and byte_size > 0 and archived_at is null
         returning id, kind, s3_key, byte_size`;
       if (kinds.includes("vertical_poster") && title.poster_key) {
@@ -572,15 +557,12 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
           await tx`update bridge_titles set poster_key = null, updated_at = now() where id = ${title.id}`;
       }
       // Loop must not keep serving the archived trailer/poster.
-      const [queue] = await tx<{ exists: boolean }>`
-        select to_regclass('public.loop_media_migration_queue') is not null as exists`;
-      if (queue?.exists) {
-        await tx`
-          update loop_media_migration_queue
-          set status = 'PENDING_REUPLOAD', target_path = null, updated_at = now()
-          where title_id = ${title.id}
-            and asset_kind = any(${kinds.map((k) => (k === "trailer" ? "TRAILER" : "POSTER_VERTICAL"))}::text[])`;
-      }
+      await tx`
+        update loop_media_migration_queue
+        set status = 'PENDING_REUPLOAD', target_path = null, updated_at = now()
+        where title_id = ${title.id}
+          and asset_kind = any(${kinds.map((k) => (k === "trailer" ? "TRAILER" : "POSTER_VERTICAL"))})`
+        .catch(() => undefined);
       const message = replacementOwnerMessage(title.name, kinds);
       await tx`
         insert into bridge_notifications(
