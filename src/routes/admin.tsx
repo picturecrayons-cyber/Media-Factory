@@ -61,9 +61,9 @@ function AdminBody({ actor }: { actor: any }) {
           <div className="grid gap-2 sm:grid-cols-2">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" badge={rightsCount ? rightsCount + " in rights review" : undefined} />
             <Command href="/workspace" title="Production Titles" detail="Title library — search, gallery, cleanup" badge={titles.length + " films"} />
-            <Command href="/cms" search={{ tab: "ingest" }} title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
-            <Command href="/cms" search={{ tab: "licensing" }} title="Licensing Desk" detail="Rights · Agreements · Commercial terms" badge={rightsCount ? rightsCount + " pending" : undefined} />
-            <Command href="/cms" search={{ tab: "publishing" }} title="Publishing Desk" detail="Bridge authorization → Loop delivery" badge={liveCount + " live on Loop"} />
+            <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
+            <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" badge={rightsCount ? rightsCount + " pending" : undefined} />
+            <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" badge={liveCount + " live on Loop"} />
             <Command href="/internal" title="Users & Access" detail="Internal users · Roles · Permissions" />
             <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
             <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
@@ -419,11 +419,10 @@ function metricValue(pending: boolean, failed: boolean, value: number) {
   return pending ? "…" : failed ? "Error" : String(value);
 }
 
-function Command({ href, search, title, detail, badge }: { href: string; search?: Record<string, string>; title: string; detail: string; badge?: string }) {
+function Command({ href, title, detail, badge }: { href: string; title: string; detail: string; badge?: string }) {
   return (
     <Link
       to={href as never}
-      search={search as never}
       aria-label={title + " — " + detail}
       className="group flex min-h-20 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
