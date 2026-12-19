@@ -68,8 +68,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
   return (
     <section className="space-y-4 rounded-xl border border-line bg-surface p-4">
       <div>
-        <h2 className="font-semibold">Licensing & notifications</h2>
-        <p className="mt-1 text-sm text-muted">Bridge controls title licences and destination publication. An owner acceptance is separate from Bridge's independent rights approval and publication authorization.</p>
+        <h2 className="font-semibold">Licence proposals & updates</h2>
+        <p className="mt-1 text-sm text-muted">When Bridge sends a licence proposal, it will appear here for your review.</p>
       </div>
       {error ? <p role="alert" className="text-sm text-red-500">{error}</p> : null}
       {section !== "distribution" ? (
@@ -81,8 +81,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
         {licenses.data?.licenses.map((lic) => (
           <article key={lic.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
-              <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
+              <p className="text-sm font-semibold">Loop licence</p>
+              <span className="rounded-full border border-line px-2 py-1 text-xs">{({ PENDING_OWNER_ACCEPTANCE: "Waiting for your review", OWNER_ACCEPTED: "Accepted", APPROVED: "Approved", AUTHORIZED: "Approved", SUSPENDED: "Paused", EXPIRED: "Expired", REVOKED: "Withdrawn", REJECTED: "Not approved" } as Record<string, string>)[lic.status] ?? "With Bridge for review"}</span>
             </div>
             <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / 20% Loop</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
@@ -148,7 +148,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
             {readiness.data.published ? (
               <p className="text-sm font-semibold text-emerald-500">Published on Loop. <a className="underline" href={"https://crayonsloop.in/title/" + readiness.data.slug} target="_blank" rel="noreferrer">View on Loop</a></p>
             ) : readiness.data.requestStatus === "PENDING" ? (
-              <p className="text-sm font-semibold">Publish requested — waiting for Bridge Super Admin approval. You will be notified here.</p>
+              <p className="text-sm font-semibold">Publish requested — Bridge will notify you here when it is ready.</p>
             ) : (
               <>
                 {readiness.data.requestStatus === "REJECTED" && readiness.data.rejectionReason ? (
@@ -164,8 +164,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
                 </button>
                 <p className="text-xs text-muted">
                   {readiness.data.allReady
-                    ? "All gates look ready. Bridge Super Admin gives the final publish approval."
-                    : "You can request now; Bridge will publish only after every gate above passes. Requesting never bypasses rights, QC or legal review."}
+                    ? "Everything looks ready. Bridge will confirm the launch with you."
+                    : "You can request now. Bridge will notify you when your film is ready to go live."}
                 </p>
               </>
             )}
@@ -173,7 +173,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
         ) : null}
       </div>
       ) : null}
-      <p className="text-xs text-muted">Owner acceptance never publishes a title. QC, evidence review, Bridge approval and destination readiness remain mandatory.</p>
+      <p className="text-xs text-muted">Bridge will notify you when your film is ready for the next step.</p>
     </section>
   );
 }

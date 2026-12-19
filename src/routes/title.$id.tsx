@@ -154,6 +154,23 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     gates?.published ||
     (pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
   );
+  const internalView = Boolean(actor.internalRole);
+  const plainStatus = distributionReady
+    ? "Live on Loop"
+    : title.status === "LIVE_FOR_BUYERS"
+      ? "Live"
+      : title.status === "IN_NEGOTIATION"
+        ? "In discussion"
+        : title.status === "LICENSED"
+          ? "Licensed"
+          : title.status === "DELIVERED"
+            ? "Delivered"
+            : title.status === "LICENSING_READY"
+              ? "Ready"
+              : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+                ? "Preparing your film"
+                : "With Bridge for review";
+  const statusLabel = internalView ? title.status : plainStatus;
 
   return (
     <div className="space-y-4 pb-20">
@@ -183,7 +200,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {title.status}
+                {statusLabel}
               </span>
             </div>
             {title.synopsis ? (
@@ -209,7 +226,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </span>
               ) : null}
             </div>
-            {!buyerView ? (
+            {internalView ? (
               <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]" aria-label="Publish gate summary">
                 <span className="rounded-full border border-line px-3 py-1">QC {qcReady ? "READY" : "PENDING"}</span>
                 <span className="rounded-full border border-line px-3 py-1">Rights {rightsReady ? "READY" : "PENDING"}</span>
@@ -258,7 +275,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Metadata</p>
               <h2 className="mt-0.5 font-display text-lg font-semibold">Title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{title.status}</span>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{statusLabel}</span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
@@ -273,14 +290,16 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           </div>
           {!buyerView ? (
             <>
-              <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={!actor.internalRole && !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} />
+              {internalView ? <LaneStore key={title.contentType} titleId={title.id} stored={loopStageType(title.contentType)} locked={false} /> : null}
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
+              {internalView ? (
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
                 <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
                 <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
                 <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
               </div>
+              ) : null}
             </>
           ) : null}
         </section>
@@ -310,14 +329,14 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 px-4 py-3 backdrop-blur">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <p className="min-w-0 truncate text-xs text-muted">
-              {distributionReady ? "Live on Loop" : !legalReady ? "Next: licence / agreement" : !packageReady ? "Next: finish release gates" : "Ready to publish"}
+              {distributionReady ? "Live on Loop" : !legalReady ? "Next: licence / agreement" : internalView ? (!packageReady ? "Next: finish release gates" : "Ready to publish") : "With Bridge for review"}
             </p>
             <button
               type="button"
-              onClick={() => setStage(distributionReady || packageReady ? "Distribution" : !legalReady ? "Business" : "Distribution")}
+              onClick={() => setStage(distributionReady || (internalView && packageReady) ? "Distribution" : !legalReady ? "Business" : internalView ? "Distribution" : "Business")}
               className="shrink-0 rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg"
             >
-              {distributionReady ? "View Loop status" : packageReady ? "Publish to Loop" : !legalReady ? "Open Business" : "Open Distribution"}
+              {distributionReady ? "View Loop status" : internalView && packageReady ? "Publish to Loop" : !legalReady ? "Open Business" : internalView ? "Open Distribution" : "View updates"}
             </button>
           </div>
         </div>
