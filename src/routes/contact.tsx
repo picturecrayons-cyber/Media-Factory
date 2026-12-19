@@ -1,8 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "@/components/bridge/shell";
 import { submitBusinessEnquiry } from "@/lib/bridge/business-enquiries";
+import { getOwnFormPrefill } from "@/lib/bridge/form-prefill-api";
+import { applyFormPrefill, hasPrefillValues, type FormPrefill } from "@/lib/bridge/form-prefill";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 
 export const Route = createFileRoute("/contact")({
   head: () => ({ meta: [
@@ -35,6 +38,43 @@ function Contact() {
     email: "", companyName: "", phone: "", country: "India", message: "", website: "",
   });
   const [busy, setBusy] = useState(false);
+  const [prefilled, setPrefilled] = useState(false);
+  const categoryTouched = useRef(false);
+  const prefilledFor = useRef<string | null>(null);
+  const { user } = useCurrentUserState();
+
+  // Signed-in users never re-type what Bridge knows: prefill name/email
+  // instantly from the session, then organisation/phone/category from the
+  // account profile. Only empty fields are filled, everything stays
+  // editable, and guests simply see the empty form.
+  useEffect(() => {
+    if (!user || prefilledFor.current === user.id) return;
+    prefilledFor.current = user.id;
+    const instant: FormPrefill = {
+      contactName: user.displayName ?? "",
+      email: user.primaryEmail ?? "",
+      companyName: "",
+      phone: "",
+      category: null,
+    };
+    if (hasPrefillValues(instant)) {
+      setForm((current) => applyFormPrefill(current, instant));
+      setPrefilled(true);
+    }
+    let alive = true;
+    void getOwnFormPrefill()
+      .then(({ prefill }) => {
+        if (!alive || !hasPrefillValues(prefill)) return;
+        setForm((current) => {
+          const next = applyFormPrefill(current, prefill);
+          if (prefill?.category && !categoryTouched.current) next.category = prefill.category;
+          return next;
+        });
+        setPrefilled(true);
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [user]);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,12 +83,15 @@ function Contact() {
     try {
       await submitBusinessEnquiry({ data: form });
       setSuccess(true);
-      setForm((current) => ({ ...current, contactName: "", email: "", companyName: "", phone: "", message: "", website: "" }));
+      // Keep the (prefilled) identity for a follow-up enquiry; clear only
+      // the message. Guests can still edit/clear every field manually.
+      setForm((current) => ({ ...current, message: "", website: "" }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "The enquiry could not be saved. Please try again.");
     } finally { setBusy(false); }
   }
   function update<K extends keyof ContactForm>(key: K, value: ContactForm[K]) {
+    if (key === "category") categoryTouched.current = true;
     setForm((current) => ({ ...current, [key]: value }));
   }
 
@@ -59,6 +102,7 @@ function Contact() {
         <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC Pvt Ltd</p>
         <h1 className="mt-3 font-display text-4xl font-semibold">Talk to Crayons Bridge</h1>
         <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Send a business enquiry to the Bridge team. The enquiry is saved for authorised Admin review; this form does not approve film rights, licensing or publication.</p>
+        {prefilled ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Prefilled from your signed-in account — edit anything that should be different for this enquiry.</p> : null}
         <form onSubmit={(event) => void onSubmit(event)} className="mt-8 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block text-sm font-medium">I am a
