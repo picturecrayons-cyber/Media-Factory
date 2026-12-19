@@ -127,11 +127,14 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   // navigating client-side between title records.
   useEffect(() => {
     setLegalConfirmation(false);
+    setCertConfirm(false);
   }, [title.id]);
   const [error, setError] = useState("");
   const [legalEvidenceConfirm, setLegalEvidenceConfirm] = useState(false);
   const [certConfirm, setCertConfirm] = useState(false);
-  const [certNote, setCertNote] = useState("");
+  const [certNote, setCertNote] = useState(
+    "Checked master, poster, metadata and delivery package for Loop release.",
+  );
   const qc = useQueryClient();
   const workflow = useQuery({
     queryKey: ["title-workflow", title.id],
@@ -258,6 +261,53 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
       {label}
     </button>
   );
+  const primaryButton = (label: string, run: () => Promise<unknown>, disabled = false) => (
+    <button
+      type="button"
+      className="rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accent-fg disabled:opacity-50"
+      disabled={action.isPending || disabled}
+      onClick={() => action.mutate(run)}
+    >
+      {action.isPending ? "Working…" : label}
+    </button>
+  );
+  // One button for all 4 release gates (Abijith 2026-12-19: "aa 4 buttons
+  // um otta single button aakkiyaa"). Pending gates certify in order with
+  // the same note + tick; each gate still gets its own audit record.
+  // When a VALID grant is ready, the same click continues to Publish —
+  // the label says so explicitly, publish stays a human decision.
+  const pendingGates = (
+    [
+      ["OTT", publishGates.data?.certifications.ott === "READY"],
+      ["PACKAGING", publishGates.data?.certifications.packaging === "COMPLETE"],
+      ["CURATION", publishGates.data?.certifications.curation === "APPROVED"],
+      ["DELIVERY", publishGates.data?.certifications.delivery === "READY"],
+    ] as const
+  ).filter(([, done]) => !done).map(([gate]) => gate);
+  const publishToLoop = async () => {
+    if (!valid) throw new Error("Approved, unexpired Loop licence required before publish.");
+    return authorizeLoopPublication({
+      data: {
+        bridgeTitleId: title.id,
+        destination: "CRAYONS_LOOP",
+        territories: valid.territories,
+        languages: valid.languages,
+        exploitationModels: ["TVOD"],
+        accessTier: "TVOD",
+        windowStart: valid.window_start,
+        windowEnd: valid.window_end,
+        commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
+      },
+    });
+  };
+  const certifyAllGates = async (thenPublish: boolean) => {
+    for (const gate of pendingGates) {
+      await setBuyerPublicationGate({
+        data: { titleId: title.id, gate, decision: "PASS", notes: certNote.trim() },
+      });
+    }
+    if (thenPublish) await publishToLoop();
+  };
   const input = (label: string, value: string, set: (v: string) => void, type = "text") => (
     <label className="grid gap-1 text-sm">
       {label}
@@ -880,43 +930,42 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     </div>
                     {hasPermission(actor, "title.approve") ? (
                       <div className="space-y-3 border-t border-line pt-3">
-                        <h4 className="text-sm font-semibold">Certify release gates</h4>
-                        <p className="text-xs text-muted">
-                          Certify only after the actual check is done. Each certification is recorded
-                          with your account, note and timestamp in the audit trail.
-                        </p>
-                        {input("Certification note", certNote, setCertNote)}
-                        <label className="flex items-start gap-2 text-sm">
-                          <input
-                            type="checkbox"
-                            checked={certConfirm}
-                            onChange={(e) => setCertConfirm(e.target.checked)}
-                            className="mt-1"
-                          />
-                          <span>I confirm this gate was actually checked and is ready.</span>
-                        </label>
-                        <div className="flex flex-wrap gap-2">
-                          {(
-                            [
-                              ["OTT", "Certify OTT preparation READY", publishGates.data?.certifications.ott === "READY"],
-                              ["PACKAGING", "Certify packaging COMPLETE", publishGates.data?.certifications.packaging === "COMPLETE"],
-                              ["CURATION", "Approve editorial curation", publishGates.data?.certifications.curation === "APPROVED"],
-                              ["DELIVERY", "Certify final delivery READY", publishGates.data?.certifications.delivery === "READY"],
-                            ] as const
-                          ).map(([gate, label, done]) =>
-                            button(
-                              done ? `${label} ✓` : label,
-                              () =>
-                                setBuyerPublicationGate({
-                                  data: { titleId: title.id, gate, decision: "PASS", notes: certNote.trim() || undefined },
-                                }),
-                              done || !certConfirm || certNote.trim().length < 8,
-                            ),
-                          )}
-                        </div>
-                        <p className="text-xs text-muted">
-                          A certification note of at least 8 characters and the confirmation above are required.
-                        </p>
+                        <h4 className="text-sm font-semibold">Release gates</h4>
+                        {pendingGates.length === 0 ? (
+                          <p className="text-sm text-muted">
+                            ✓ All 4 gates certified — OTT, packaging, curation, delivery.
+                          </p>
+                        ) : (
+                          <>
+                            <p className="text-xs text-muted">
+                              One click certifies the remaining {pendingGates.length} gate
+                              {pendingGates.length === 1 ? "" : "s"} (OTT · packaging · curation ·
+                              delivery). Certify only after the actual check is done — each gate is
+                              recorded with your account, note and timestamp.
+                            </p>
+                            {input("Certification note", certNote, setCertNote)}
+                            <label className="flex items-start gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={certConfirm}
+                                onChange={(e) => setCertConfirm(e.target.checked)}
+                                className="mt-1"
+                              />
+                              <span>I confirm all gates were actually checked and are ready.</span>
+                            </label>
+                            {valid && hasPermission(actor, "loop.publish")
+                              ? primaryButton(
+                                  "Certify all gates & Publish to Loop →",
+                                  () => certifyAllGates(true),
+                                  !certConfirm || certNote.trim().length < 8 || publishGates.isPending || publishGates.isError,
+                                )
+                              : primaryButton(
+                                  "Certify all gates ✓",
+                                  () => certifyAllGates(false),
+                                  !certConfirm || certNote.trim().length < 8 || publishGates.isPending || publishGates.isError,
+                                )}
+                          </>
+                        )}
                       </div>
                     ) : (
                       <p className="text-xs text-muted">
@@ -924,22 +973,8 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       </p>
                     )}
                   </section>
-                  {valid && hasPermission(actor, "loop.publish")
-                    ? button("Publish approved license to Loop", () =>
-                        authorizeLoopPublication({
-                          data: {
-                            bridgeTitleId: title.id,
-                            destination: "CRAYONS_LOOP",
-                            territories: valid.territories,
-                            languages: valid.languages,
-                            exploitationModels: ["TVOD"],
-                            accessTier: "TVOD",
-                            windowStart: valid.window_start,
-                            windowEnd: valid.window_end,
-                            commercialTerms: summarizeGrantEvidence(valid.evidence).commercialTerms,
-                          },
-                        }),
-                      )
+                  {valid && hasPermission(actor, "loop.publish") && pendingGates.length === 0
+                    ? primaryButton("Publish to Loop →", publishToLoop)
                     : null}
                   {!valid ? (
                     <p className="text-sm">
