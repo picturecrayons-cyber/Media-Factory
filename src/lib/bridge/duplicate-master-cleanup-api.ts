@@ -65,7 +65,7 @@ async function loadMasters(): Promise<MasterRow[]> {
       coalesce((to_jsonb(a)->>'commercial_hold')::boolean, false) as commercial_hold,
       coalesce(to_jsonb(a)->>'storage_policy', 'AUTO_SAFE') as storage_policy,
       (to_jsonb(a)->>'archived_at')::timestamptz as archived_at,
-      to_jsonb(a)->>'checksum' as checksum
+      to_jsonb(a)->>'checksum_sha256' as checksum
     from bridge_assets a
     join bridge_titles t on t.id = a.title_id
     where a.kind = 'master' and a.byte_size > 0
