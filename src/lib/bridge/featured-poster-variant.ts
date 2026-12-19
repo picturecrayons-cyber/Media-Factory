@@ -23,7 +23,7 @@ export interface FeaturedPosterAsset {
 const KIND_PREFERENCE: Record<FeaturedPosterVariant, string[]> = {
   // Strict slot mapping: a poster is never stretched into a backdrop slot.
   vertical: ["poster_vertical", "poster"],
-  horizontal: ["poster_horizontal", "thumbnail"],
+  horizontal: ["poster_horizontal", "thumbnail", "poster"],
   backdrop: ["backdrop_horizontal"],
 };
 

@@ -59,7 +59,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
-             and a.kind in ('poster', 'poster_vertical', 'poster_horizontal', 'thumbnail')
+             and a.kind in ('poster', 'poster_vertical', 'poster_horizontal', 'backdrop_horizontal', 'thumbnail')
              and a.byte_size > 0
              and a.byte_size <= ${MAX_POSTER_BYTES}
              and (
