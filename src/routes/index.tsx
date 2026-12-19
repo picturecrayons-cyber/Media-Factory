@@ -263,6 +263,15 @@ function Home() {
                 <span className="font-normal text-muted">— {w.line} →</span>
               </Link>
             ))}
+            <Link
+              to="/contact"
+              className="font-semibold text-accent hover:underline"
+            >
+              Request Investor Access{" "}
+              <span className="font-normal text-muted">
+                — reviewed access →
+              </span>
+            </Link>
           </div>
         </section>
 
