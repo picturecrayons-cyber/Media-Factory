@@ -125,7 +125,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         select l.id,l.title_id,t.name as title_name,l.updated_at
         from bridge_title_licenses l
         join bridge_titles t on t.id = l.title_id
-        where l.status='OWNER_ACCEPTED' order by l.updated_at desc limit 20`;
+        where l.status='OWNER_ACCEPTED' order by l.updated_at desc`;
       for (const row of accepted) {
         push({
           id: `legal-approval:${row.id}`,
@@ -163,7 +163,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         select l.id,l.title_id,t.name as title_name,l.updated_at
         from bridge_title_licenses l
         join bridge_titles t on t.id = l.title_id
-        where l.status='PENDING_OWNER_ACCEPTANCE' order by l.updated_at desc limit 20`;
+        where l.status='PENDING_OWNER_ACCEPTANCE' order by l.updated_at desc`;
       for (const row of waiting) {
         push({
           id: `owner-acceptance:${row.id}`,
