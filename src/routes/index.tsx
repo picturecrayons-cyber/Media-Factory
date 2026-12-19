@@ -19,16 +19,14 @@ const FEATURED = [
     title: "Jananam 1947 Pranayam Thudarunnu",
     slug: "jananam-1947-pranayam-thudarunnu",
     meta: "Malayalam · 2024 · Drama",
-    poster:
-      "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
+    poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
     focal: "50% 30%",
   },
   {
     title: "Pranayam 1947",
     slug: "pranayam-1947",
     meta: "Telugu · Drama",
-    poster:
-      "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
+    poster: "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
     focal: "50% 38%",
   },
   {
@@ -37,8 +35,8 @@ const FEATURED = [
     meta: "Malayalam · 2014 · Comedy",
     // Verified owner artwork via the allowlisted featured-poster route,
     // vertical variant for 2:3 slots (static 480x720 posters pixelate).
-    poster:
-      "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as string | null,
+    poster: "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as
+      string | null,
     focal: "58% 42%",
   },
 ];
@@ -105,14 +103,11 @@ function Home() {
     );
   }
   if (user) {
-    if (sessionQ.data?.home)
-      return <Navigate to={sessionQ.data.home as any} replace />;
+    if (sessionQ.data?.home) return <Navigate to={sessionQ.data.home as any} replace />;
     if (!sessionQ.data?.profile) return <Navigate to="/onboarding" replace />;
   }
 
-  const feeLabel = storyFeeQ.data
-    ? `${storyFeeQ.data.feeLabel} / submission`
-    : "Per submission";
+  const feeLabel = storyFeeQ.data ? `${storyFeeQ.data.feeLabel} / submission` : "Per submission";
 
   return (
     <div className="min-h-screen bg-white text-fg antialiased selection:bg-accent/20">
@@ -144,17 +139,11 @@ function Home() {
           </nav>
           <SignedOut>
             <div className="flex items-center gap-3">
-              <Link
-                to="/login"
-                className="px-2 py-2 text-sm font-medium text-muted hover:text-fg"
-              >
+              <Link to="/login" className="px-2 py-2 text-sm font-medium text-muted hover:text-fg">
                 Sign in
               </Link>
               <Link to="/signup">
-                <Button
-                  size="sm"
-                  className="h-10 rounded-full px-5 text-sm font-semibold"
-                >
+                <Button size="sm" className="h-10 rounded-full px-5 text-sm font-semibold">
                   Create account
                 </Button>
               </Link>
@@ -176,8 +165,8 @@ function Home() {
                 The right audience.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
-                Submit a film or story. We review it, then take it to Crayons
-                Loop, buyers and investors.
+                Submit a film or story. We review it, then take it to Crayons Loop, buyers and
+                investors.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <Link to="/signup" search={{ role: "creator" }}>
@@ -227,10 +216,7 @@ function Home() {
           </div>
         </section>
 
-        <section
-          id="start"
-          className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20"
-        >
+        <section id="start" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
           <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
             Start here
           </h2>
@@ -240,35 +226,26 @@ function Home() {
               <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
                 {feeLabel}
               </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">
-                Story / Concept
-              </h3>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Story / Concept</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One payment, one submission credit. Reviewed for original
-                series, film or documentary.
+                One payment, one submission credit. Reviewed for original series, film or
+                documentary.
               </p>
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
-                <Button className="h-11 w-full rounded-full font-semibold">
-                  Submit a story
-                </Button>
+                <Button className="h-11 w-full rounded-full font-semibold">Submit a story</Button>
               </Link>
             </article>
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
                 Review-based
               </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">
-                Finished Film
-              </h3>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One clean submission. After review and agreement: Loop public,
-                buyers and investors private.
+                One clean submission. After review and agreement: Loop public, buyers and investors
+                private.
               </p>
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
-                <Button
-                  variant="outline"
-                  className="h-11 w-full rounded-full font-semibold"
-                >
+                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
                   Submit a film
                 </Button>
               </Link>
@@ -277,18 +254,13 @@ function Home() {
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
                 Quote on enquiry
               </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">
-                Media Services
-              </h3>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Media Services</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced
-                per project.
+                Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced per
+                project.
               </p>
               <Link to="/contact" className="mt-7">
-                <Button
-                  variant="outline"
-                  className="h-11 w-full rounded-full font-semibold"
-                >
+                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
                   Enquire
                 </Button>
               </Link>
@@ -307,7 +279,9 @@ function Home() {
               >
                 <span className="font-semibold text-fg">{w.label}</span>
                 <span className="hidden text-muted min-[420px]:inline">{w.line}</span>
-                <span aria-hidden="true" className="text-accent">→</span>
+                <span aria-hidden="true" className="text-accent">
+                  →
+                </span>
               </Link>
             ))}
             <Link
@@ -316,7 +290,9 @@ function Home() {
             >
               <span className="font-semibold text-fg">Investor</span>
               <span className="hidden text-muted min-[420px]:inline">Reviewed access</span>
-              <span aria-hidden="true" className="text-accent">→</span>
+              <span aria-hidden="true" className="text-accent">
+                →
+              </span>
             </Link>
           </nav>
         </section>
@@ -387,17 +363,11 @@ function Home() {
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                       <button
                         type="button"
-                        onClick={() =>
-                          setTrailerSlug(
-                            trailerSlug === film.slug ? null : film.slug,
-                          )
-                        }
+                        onClick={() => setTrailerSlug(trailerSlug === film.slug ? null : film.slug)}
                         aria-expanded={trailerSlug === film.slug}
                         className="min-h-11 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
-                        {trailerSlug === film.slug
-                          ? "Close trailer"
-                          : "▶ Watch trailer"}
+                        {trailerSlug === film.slug ? "Close trailer" : "▶ Watch trailer"}
                       </button>
                       <Link
                         to="/contact"
@@ -413,16 +383,13 @@ function Home() {
           </div>
         </section>
 
-        <section
-          id="services"
-          className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20"
-        >
+        <section id="services" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
           <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
             Media services
           </h2>
           <p className="mt-2 text-muted">
-            From set to screen — storage, DIT and post, scoped and priced per
-            project. Quote on enquiry, no surprises.
+            From set to screen — storage, DIT and post, scoped and priced per project. Quote on
+            enquiry, no surprises.
           </p>
           <div className="mt-8 grid gap-4 md:grid-cols-3">
             {FLAGSHIP_SERVICES.map((service) => (
@@ -433,14 +400,15 @@ function Home() {
                 <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
                   Quote on enquiry
                 </span>
-                <h3 className="mt-5 font-display text-2xl font-semibold">
-                  {service.name}
-                </h3>
+                <h3 className="mt-5 font-display text-2xl font-semibold">{service.name}</h3>
                 <p className="mt-2 leading-7 text-muted">{service.line}</p>
                 <ul className="mt-4 flex-1 space-y-2 text-sm">
                   {service.points.map((point) => (
                     <li key={point} className="flex items-center gap-2">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
+                      />
                       {point}
                     </li>
                   ))}
@@ -455,14 +423,8 @@ function Home() {
           </div>
           <ul className="mt-10 grid gap-x-10 gap-y-4 text-lg sm:grid-cols-2 lg:grid-cols-3">
             {SERVICES.map((s) => (
-              <li
-                key={s}
-                className="flex items-center gap-3 border-b border-line pb-4"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 shrink-0 rounded-full bg-accent"
-                />
+              <li key={s} className="flex items-center gap-3 border-b border-line pb-4">
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-accent" />
                 {s}
               </li>
             ))}
@@ -476,9 +438,7 @@ function Home() {
                 loading="lazy"
               />
               <div>
-                <h2 className="font-display text-2xl font-semibold">
-                  Crayons Loop
-                </h2>
+                <h2 className="font-display text-2xl font-semibold">Crayons Loop</h2>
                 <p className="mt-1 text-white/60">Our streaming destination.</p>
               </div>
             </div>
@@ -501,8 +461,8 @@ function Home() {
               </Button>
             </Link>
             <p className="mx-auto mt-5 max-w-xl text-xs leading-5 text-muted">
-              Access and fulfilment are subject to eligibility, review,
-              availability and applicable agreements.
+              Access and fulfilment are subject to eligibility, review, availability and applicable
+              agreements.
             </p>
           </div>
         </section>
@@ -511,13 +471,10 @@ function Home() {
       <footer className="border-t border-line px-5 py-10 text-sm text-muted sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-5 sm:flex-row">
           <p>
-            <span className="font-semibold text-fg">Crayons Bridge</span> · ©
-            2026 StreamVista OPC Pvt Ltd.
+            <span className="font-semibold text-fg">Crayons Bridge</span> · © 2026 StreamVista OPC
+            Pvt Ltd.
           </p>
-          <nav
-            aria-label="Footer links"
-            className="flex flex-wrap justify-center gap-x-6 gap-y-2"
-          >
+          <nav aria-label="Footer links" className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <a
               href="https://crayonsloop.in/"
               target="_blank"
