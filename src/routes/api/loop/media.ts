@@ -315,7 +315,7 @@ export const Route = createFileRoute("/api/loop/media")({
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
                      legal_hold, commercial_hold
               from bridge_assets
-              where title_id = ${input.bridgeTitleId} and kind in ('trailer', 'screener')
+              where title_id = ${input.bridgeTitleId} and kind = 'trailer'
                 and byte_size > 0
                 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
               order by created_at desc limit 1
