@@ -73,7 +73,7 @@ function RightsReadySubmission() {
           exclusivity,
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
-          authorizationConfirmed: true,
+          authorizationConfirmed: confirmed as true,
           buyerChannels: [...buyers, ...channels],
           screenerMode,
           screenerUrl: screenerUrl || undefined,
@@ -140,7 +140,7 @@ function RightsReadySubmission() {
             <label className="text-sm">Your authority<select value={authorityType} onChange={(e) => setAuthorityType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_OWNER">Rights owner</option><option value="PRODUCER">Producer / production company</option><option value="AUTHORIZED_REPRESENTATIVE">Authorized representative</option><option value="DISTRIBUTOR_SALES_AGENT">Distributor / sales agent</option><option value="LICENSEE_WITH_ONWARD_RIGHTS">Licensee with onward rights</option><option value="OTHER">Other</option></select></label>
             <label className="text-sm">Evidence type<select value={evidenceType} onChange={(e) => setEvidenceType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_AGREEMENT">Rights agreement</option><option value="CHAIN_OF_TITLE">Chain of title</option><option value="AUTHORIZATION_LETTER">Authorization letter</option><option value="DISTRIBUTION_AGREEMENT">Distribution agreement</option><option value="OTHER">Other</option></select></label>
           </div>
-          <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm"><input required type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" /><span>I confirm that I am authorized to submit this title and that the selected rights scope is accurate. Bridge will verify the supporting evidence before licensing.</span></label>
+          <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm"><input required type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" /><span>I confirm I am the rights owner of this film, or I am authorised by the owner to submit it, and the selected rights scope is accurate. I will provide the legal evidence (agreement / chain of title) when Bridge asks. Bridge verifies the evidence before licensing.</span></label>
           <p className="text-xs leading-relaxed text-muted">Your documents stay private. Add them in the film workspace after submitting; Bridge will notify you if anything else is needed.</p>
         </section>
 

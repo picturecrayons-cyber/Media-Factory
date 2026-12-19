@@ -34,6 +34,10 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
       filename: z.string().min(1).max(120),
       contentType: z.string().min(3).max(120),
       byteSize: z.number().int().positive().max(200 * 1024 * 1024 * 1024).optional(),
+      // Bridge default rule: only the rights owner (or a person authorised by
+      // the owner) may upload. The uploader must confirm this for every
+      // upload; the confirmation is recorded in the audit log below.
+      ownerDeclaration: z.literal(true),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -70,12 +74,26 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
       insert into bridge_assets (id, title_id, kind, s3_key, content_type, created_by)
       values (${id}, ${title.id}, ${data.kind}, ${key}, ${data.contentType}, ${actor.userId})
     `;
+    let declaredIp: string | null = null;
+    try {
+      const { getRequestIP } = await import("@tanstack/react-start/server");
+      declaredIp = getRequestIP({ xForwardedFor: true }) ?? null;
+    } catch {
+      declaredIp = null;
+    }
     await writeAudit({
       actorUserId: actor.userId,
       action: "asset.upload_signed",
       entityType: "bridge_asset",
       entityId: id,
-      metadata: { titleId: title.id, kind: data.kind },
+      metadata: {
+        titleId: title.id,
+        kind: data.kind,
+        ownerDeclaration: true,
+        declarationVersion: "owner-upload-declaration-v1",
+        declaredAt: new Date().toISOString(),
+        declaredIp,
+      },
     });
     return { assetId: id, ...signed };
   });
