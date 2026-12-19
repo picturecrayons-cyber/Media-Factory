@@ -10,6 +10,7 @@ import {
   unreadCount,
 } from "@/lib/bridge/notification-feed";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { dedupeNotifications } from "@/lib/bridge/clutter-cleanup";
 
 const VISIBLE_COUNT = 5;
 
@@ -33,7 +34,12 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     void qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] });
   };
   const markRead = useMutation({
-    mutationFn: (notificationId: string) => markOwnTitleNotificationRead({ data: { notificationId } }),
+    // A collapsed duplicate group marks every hidden row read too.
+    mutationFn: async (notificationIds: string[]) => {
+      for (const notificationId of notificationIds) {
+        await markOwnTitleNotificationRead({ data: { notificationId } });
+      }
+    },
     onSuccess: invalidate,
   });
   const markAllRead = useMutation({
@@ -43,7 +49,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     onSuccess: invalidate,
   });
 
-  const items = sortNotifications(inbox.data?.notifications ?? []);
+  const items = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items);
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
   const badge = actor.internalRole ? actionCount : unread;
@@ -118,7 +124,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
                     event.preventDefault();
                     const target = safeTargetPath(item.target_path);
                     void markRead
-                      .mutateAsync(item.id)
+                      .mutateAsync(item.duplicateIds?.length ? item.duplicateIds : [item.id])
                       .catch(() => undefined)
                       .finally(() => {
                         window.location.href = target;
