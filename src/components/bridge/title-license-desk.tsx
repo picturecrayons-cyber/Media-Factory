@@ -42,6 +42,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
         qc.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId, actor.userId] }),
         qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] }),
         qc.invalidateQueries({ queryKey: ["title-workflow", titleId] }),
+        qc.invalidateQueries({ queryKey: ["title-gate-summary", titleId] }),
       ]);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Acceptance failed"),

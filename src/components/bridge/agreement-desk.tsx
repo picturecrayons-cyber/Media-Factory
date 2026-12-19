@@ -92,6 +92,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["agreement-drafts", title.id] }),
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-gate-summary", title.id] }),
       ]);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),

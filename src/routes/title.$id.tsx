@@ -270,7 +270,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             ? ownerView
               ? { turn: "bridge", action: "Bridge legal approval", detail: "You signed. Nothing to do — Bridge will notify you." }
               : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner signed. Check documents, legal-approve in Business, then Publish to Loop." }
-            : !legalReady
+            : gates?.licenceProposed && !legalReady
+              ? ownerView
+                ? { turn: "you", action: "Accept the licence proposal", detail: "Bridge sent a proposal — open 2 · Agreement below and accept it. That is the only next step." }
+                : { turn: "owner", action: "Owner accepts the licence proposal", detail: "Proposal sent — waiting for owner acceptance. Super Admin: nothing to do now." }
+              : !legalReady
               ? ownerView
                 ? { turn: "bridge", action: "Bridge will send the agreement", detail: "Nothing to do — you will be notified to sign." }
                 : { turn: "super_admin", action: "Send the agreement to owner", detail: "Open Business: check details, tick confirmations, Send to owner." }
