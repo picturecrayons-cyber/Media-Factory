@@ -155,6 +155,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     (pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
   );
   const internalView = Boolean(actor.internalRole);
+  const ownerView = !internalView && !buyerView;
   const plainStatus = distributionReady
     ? "Live on Loop"
     : title.status === "LIVE_FOR_BUYERS"
@@ -174,7 +175,25 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-4 pb-20">
-      <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
+      {ownerView ? (
+        <section aria-label="Your next step" className="rounded-2xl border border-line bg-surface p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Your next step</p>
+          <p className="mt-1 font-display text-lg font-semibold">
+            {distributionReady ? "Your film is live 🎉" : !legalReady ? "Agreement check cheyyuka" : "Bridge review-il aanu — onnum cheyyanda"}
+          </p>
+          <nav aria-label="Film sections" className="mt-3 grid grid-cols-3 gap-2">
+            {([["Upload", "Prepare"], ["Agreement", "Business"], ["Status", "Distribution"]] as const).map(([label, s]) => (
+              <button key={label} type="button" aria-current={stage === s ? "page" : undefined}
+                onClick={() => { setStage(s); if (s === "Prepare") setChosenTab("Files"); }}
+                className={`min-h-11 rounded-full px-3 text-sm font-semibold ${stage === s ? "bg-fg text-bg" : "border border-line text-muted"}`}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        </section>
+      ) : (
+        <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
+      )}
       {stage === "Business" ? (
         <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="business" />
       ) : stage === "Distribution" ? (
@@ -234,7 +253,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 <span className="rounded-full border border-line px-3 py-1">Publish {distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"}</span>
               </div>
             ) : null}
-            {!buyerView ? (
+            {!buyerView && !ownerView ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
@@ -250,7 +269,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         </div>
       </section>
 
-      {buyerView || stage === "Prepare" ? (
+      {ownerView && stage === "Prepare" ? (
+        <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
+      ) : buyerView || stage === "Prepare" ? (
       <>
       <nav
         aria-label="Title Workspace Sections"
