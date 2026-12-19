@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
-import { hasPermission } from "./rbac";
+import { canAccessAdminWorkstations, hasPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 
 export type RoleNotification = {
@@ -42,8 +42,14 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         id: string; category: string; title: string; message: string;
         target_path: string; read_at: string | Date | null; created_at: string | Date;
       }>`select id,category,title,message,target_path,read_at,created_at
-        from bridge_notifications where recipient_user_id=${actor.userId}
-        order by created_at desc limit 100`;
+        from bridge_notifications
+        where recipient_user_id=${actor.userId}
+          and (read_at is null or id in (
+            select id from bridge_notifications
+            where recipient_user_id=${actor.userId} and read_at is not null
+            order by created_at desc limit 100
+          ))
+        order by created_at desc`;
       return {
         notifications: rows.map((row): RoleNotification => ({
           id: row.id,
@@ -108,7 +114,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "QC REVIEW",
           title: `QC review pending: ${row.name}`,
           message: "This title is in QC review and needs a QC decision.",
-          target_path: "/admin/workstations",
+          target_path: canAccessAdminWorkstations(actor) ? "/admin/workstations" : `/title/${row.id}`,
           created_at: iso(row.updated_at),
           actionNeeded: true,
         });
@@ -141,7 +147,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "RIGHTS REVIEW",
           title: `Rights review pending: ${row.name}`,
           message: "This title is in rights review — rights grant / chain-of-title clearance is still open.",
-          target_path: "/admin/workstations",
+          target_path: canAccessAdminWorkstations(actor) ? "/admin/workstations" : `/title/${row.id}`,
           created_at: iso(row.updated_at),
           actionNeeded: true,
         });
@@ -186,4 +192,18 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
     });
     return { notifications: items };
+  });
+
+// Bulk mark-read for the signed-in user's own inbox: a single update,
+// scoped to recipient_user_id, covering every unread row (including any
+// older than the latest page shown in the panel).
+export const markAllOwnNotificationsRead = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    await sql`update bridge_notifications set read_at=now()
+      where recipient_user_id=${actor.userId} and read_at is null`;
+    return { ok: true };
   });
