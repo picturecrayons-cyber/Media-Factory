@@ -183,12 +183,12 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
               ? gatesQ.data?.published
                 ? { turn: "done", action: "Live on Loop 🎉", detail: "Agreement signed and film published. Nothing to do." }
                 : gatesQ.data?.legalApproved && gatesQ.data?.validGrant
-                  ? viewerIsOwner
-                    ? { turn: "bridge", action: "Bridge is publishing your film", detail: "Legal approval done. Nothing to do — Bridge will notify you when live." }
-                    : { turn: "super_admin", action: "Publish to Loop", detail: "Legal approval done. Finish any remaining gates in Distribution, then publish." }
-                  : isOwner
-                    ? { turn: "bridge", action: "Bridge legal approval", detail: `Signed by ${latest.signed_name ?? "owner"}. Nothing to do — Bridge will notify you.` }
-                    : { turn: "super_admin", action: "Legal approve, then publish", detail: `Signed by ${latest.signed_name ?? "owner"}. Check the documents, legal-approve below, then Publish to Loop.` }
+                  ? isSuperAdmin
+                    ? { turn: "super_admin", action: "Publish to Loop", detail: "Legal approval done. Finish any remaining gates in Distribution, then publish." }
+                    : { turn: "bridge", action: "Bridge is publishing your film", detail: "Legal approval done. Nothing to do — Bridge will notify you when live." }
+                  : isSuperAdmin
+                    ? { turn: "super_admin", action: "Legal approve, then publish", detail: `Signed by ${latest.signed_name ?? "owner"}. Check the documents, legal-approve below, then Publish to Loop.` }
+                    : { turn: "bridge", action: "Bridge legal approval", detail: `Signed by ${latest.signed_name ?? "owner"}. Nothing to do — Bridge will notify you.` }
               : latest.status === "CHANGES_REQUESTED"
                 ? viewerIsOwner
                   ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Your change request is with Bridge. Nothing to do — we will notify you." }
