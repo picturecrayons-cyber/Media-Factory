@@ -193,7 +193,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
-  const visibleTabs = buyerView ? (["Overview"] as const) : WORKSPACE_TABS;
+  const visibleTabs = buyerView ? (["Overview"] as const) : actor.internalRole ? WORKSPACE_TABS : (["Files", "Overview"] as const);
 
   if (titleQ.isPending) return <p className="text-sm text-muted">Loading title workspace…</p>;
   if (titleQ.isError)
@@ -361,7 +361,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             onClick={() => setChosenTab(tab)}
             className={`whitespace-nowrap rounded-full px-4 py-2 text-xs ${activeTab === tab ? "bg-fg text-bg font-semibold" : "text-muted hover:bg-surface hover:text-fg"}`}
           >
-            {tab}
+            {actor.internalRole ? tab : tab === "Overview" ? "Details" : tab}
           </button>
         ))}
       </nav>
@@ -1056,18 +1056,17 @@ function FilesPanel({
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Upload</p>
           <h2 className="mt-0.5 font-display text-lg font-semibold">Upload package</h2>
-          <p className="mt-1 text-sm text-muted">{readyCount} of 7 files ready. A file is Ready only after storage verification.</p>
+          <p className="mt-1 text-sm text-muted">{readyCount} of 7 ready ✓</p>
         </div>
       </div>
 
       <label className="mt-4 flex items-start gap-3 rounded-2xl border border-line bg-elevated p-4 text-sm">
         <input type="checkbox" checked={declared} onChange={(e) => setDeclared(e.target.checked)} className="mt-1 h-4 w-4" />
         <span>
-          <strong>Owner declaration (Bridge rule).</strong> I confirm I am the rights owner of this film, or I am authorised by the owner to upload it.
-          I will provide the legal evidence (agreement / chain of title) when Bridge asks. This confirmation is recorded with the date, time and IP address for each upload.
+          <strong>I own this film</strong> (or the owner authorised me). I will give agreement / chain-of-title proof when Bridge asks.
         </span>
       </label>
-      <p className="mt-2 text-xs text-muted">You can upload files at the same time — up to {MAX_PARALLEL_UPLOADS} together, the rest wait in a queue. A connection drop keeps completed parts; choose the same file to continue.</p>
+      <p className="mt-2 text-xs text-muted">Up to {MAX_PARALLEL_UPLOADS} files upload together. If internet drops, choose the same file to continue.</p>
 
       {Object.values(progressByKind).map((progress) => progress ? (
         <div key={progress.kind} className="mt-4 rounded-2xl border border-accent/30 bg-accent-soft p-4" aria-label={`Upload progress ${kindLabel(progress.kind)}`}>

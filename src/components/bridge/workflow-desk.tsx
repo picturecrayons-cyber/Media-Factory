@@ -260,7 +260,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-display text-base font-semibold">Title operations</h2>
+      <h2 className="font-display text-base font-semibold">{actor.internalRole ? "Title operations" : "Your film"}</h2>
       <nav className="flex flex-wrap gap-1.5" aria-label="Operational workflow">
         {stages.map((s) => (
           <button
@@ -270,7 +270,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
             className={`min-h-11 rounded-full border border-line px-4 py-2 text-sm ${stage === s ? "bg-fg text-bg font-semibold" : ""}`}
             onClick={() => setStage(s)}
           >
-            {s}
+            {actor.internalRole ? s : s === "Prepare" ? "Upload" : s === "Business" ? "Agreement" : s === "Distribution" ? "Status" : "Revenue"}
           </button>
         ))}
       </nav>
@@ -293,7 +293,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               <p role="status" aria-live="polite">
                 {!actor.internalRole
                   ? title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
-                    ? "Step 1: upload the main film. Step 2: add the posters. Step 3: submit for review."
+                    ? "Upload the main film and posters below. Bridge will tell you the next step."
                     : "Your film is with Bridge for review. We will notify you if anything is needed from you."
                   : title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
                     ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."

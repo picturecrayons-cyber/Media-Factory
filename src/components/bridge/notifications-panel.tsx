@@ -12,7 +12,7 @@ import {
 import type { BridgeActor } from "@/lib/bridge/session";
 import { dedupeNotifications } from "@/lib/bridge/clutter-cleanup";
 
-const VISIBLE_COUNT = 5;
+const VISIBLE_COUNT = 3;
 
 // Prominent, role-aware notifications panel — always the first thing
 // on every dashboard home (Abijith: notifications front-il thanne).
@@ -101,10 +101,10 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
         </p>
       ) : null}
       {!inbox.isPending && !inbox.isError && items.length === 0 ? (
-        <p className="mt-3 rounded-lg bg-brand-sky px-4 py-6 text-center text-sm text-muted">
+        <p className="mt-2 text-sm text-muted">
           {actor.internalRole
-            ? "No pending actions for your role. Publish requests, QC/rights/legal queues and new submissions will appear here."
-            : "No notifications yet. Licence proposals, publish decisions and title updates will appear here."}
+            ? "Nothing needs you here right now."
+            : "Nothing needs you here right now."}
         </p>
       ) : null}
 

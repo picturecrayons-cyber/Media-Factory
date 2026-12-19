@@ -4,6 +4,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
 import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
 import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
+import { MoreSection } from "@/components/bridge/ia-clarity";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -36,10 +37,13 @@ function AdminBody({ actor }: { actor: any }) {
           parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
           parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
-        <IntelligentAutomationPanel titles={titles} publications={publications} />
-        <FilmFlowList />
-        <section aria-label="Desks" className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Desks — one page each</h3>
+        <MoreSection title="Automatic actions" hint="Bulk send, reminders and clean-up — only when you choose.">
+          <IntelligentAutomationPanel titles={titles} publications={publications} />
+        </MoreSection>
+        <MoreSection title="Film progress" hint="Where each film is, and who acts next.">
+          <FilmFlowList />
+        </MoreSection>
+        <MoreSection title="All desks" hint="One page each — open only the desk you need.">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
             <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
@@ -54,7 +58,7 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
           </div>
-        </section>
+        </MoreSection>
       </div>
     </BridgeShell>
   );
