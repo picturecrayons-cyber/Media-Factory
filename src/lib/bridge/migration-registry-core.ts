@@ -259,6 +259,63 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
 ],
     },
   },
+  {
+    "id": "20261219150000_bridge_story_concept_buyer_mapping",
+    "label": "Story review to Buyer mapping",
+    "feature": "Super Admin map shortlisted concepts to buyers; buyer Express interest",
+    "statements": [
+      "create table if not exists public.bridge_story_concept_submissions (\n  id uuid primary key default gen_random_uuid(),\n  title_id text not null unique references public.bridge_titles(id) on delete cascade,\n  logline text, synopsis text, treatment_url text, screenplay_url text,\n  genre text[] default '{}', estimated_budget_range text,\n  target_platforms text[] default '{}',\n  curation_status text not null default 'PENDING'\n    check (curation_status in ('PENDING','UNDER_REVIEW','APPROVED','REJECTED','INTRODUCED_TO_BUYERS')),\n  admin_notes text, introduced_to_buyers_at timestamptz,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n)",
+      "alter table public.bridge_story_concept_submissions\n  add column if not exists review_note text,\n  add column if not exists info_requested_at timestamptz,\n  add column if not exists creator_name_consent boolean not null default false",
+      "create table if not exists public.bridge_story_concept_buyer_mappings (\n  id uuid primary key default gen_random_uuid(),\n  concept_id uuid not null references public.bridge_story_concept_submissions(id) on delete cascade,\n  buyer_user_id text not null,\n  format_tags text[] not null default '{}',\n  status text not null default 'active' check (status in ('active','revoked')),\n  mapped_by text not null,\n  created_at timestamptz not null default now(),\n  revoked_at timestamptz,\n  unique (concept_id, buyer_user_id)\n)",
+      "create table if not exists public.bridge_story_concept_buyer_views (\n  id uuid primary key default gen_random_uuid(),\n  concept_id uuid not null references public.bridge_story_concept_submissions(id) on delete cascade,\n  buyer_user_id text not null,\n  viewed_at timestamptz not null default now()\n)",
+      "create index if not exists bridge_story_mapping_buyer_idx\n  on public.bridge_story_concept_buyer_mappings (buyer_user_id, status, created_at desc)",
+      "create index if not exists bridge_story_views_concept_idx\n  on public.bridge_story_concept_buyer_views (concept_id, viewed_at desc)",
+      "create table if not exists public.bridge_buyer_interest (\n  id uuid primary key default gen_random_uuid(),\n  concept_submission_id uuid not null references public.bridge_story_concept_submissions(id) on delete cascade,\n  buyer_user_id text not null,\n  interest_level text not null default 'VIEWED'\n    check (interest_level in ('VIEWED','INTERESTED','REQUESTED_MATERIALS','PASSED')),\n  notes text,\n  created_at timestamptz not null default now()\n)",
+      "create unique index if not exists bridge_buyer_interest_unique_idx\n  on public.bridge_buyer_interest (concept_submission_id, buyer_user_id)",
+      "alter table public.bridge_story_concept_submissions enable row level security",
+      "alter table public.bridge_buyer_interest enable row level security",
+      "alter table public.bridge_story_concept_buyer_mappings enable row level security",
+      "alter table public.bridge_story_concept_buyer_views enable row level security",
+      "revoke all on public.bridge_story_concept_buyer_mappings from public, anon, authenticated",
+      "revoke all on public.bridge_story_concept_buyer_views from public, anon, authenticated",
+      "grant select, insert, update, delete on public.bridge_story_concept_buyer_mappings to service_role",
+      "grant select, insert, update, delete on public.bridge_story_concept_buyer_views to service_role",
+      "drop policy if exists deny_anon_authenticated_story_mappings on public.bridge_story_concept_buyer_mappings",
+      "create policy deny_anon_authenticated_story_mappings on public.bridge_story_concept_buyer_mappings\n  for all to anon, authenticated using (false) with check (false)",
+      "drop policy if exists deny_anon_authenticated_story_views on public.bridge_story_concept_buyer_views",
+      "create policy deny_anon_authenticated_story_views on public.bridge_story_concept_buyer_views\n  for all to anon, authenticated using (false) with check (false)",
+      "revoke all on public.bridge_story_concept_submissions from public, anon, authenticated",
+      "revoke all on public.bridge_buyer_interest from public, anon, authenticated",
+      "grant select, insert, update, delete on public.bridge_story_concept_submissions to service_role",
+      "grant select, insert, update, delete on public.bridge_buyer_interest to service_role"
+    ],
+    "verify": {
+      "tables": [
+        "bridge_story_concept_buyer_mappings",
+        "bridge_story_concept_buyer_views",
+        "bridge_buyer_interest"
+      ],
+      "columns": [
+        [
+          "bridge_story_concept_submissions",
+          "review_note"
+        ],
+        [
+          "bridge_story_concept_submissions",
+          "creator_name_consent"
+        ]
+      ],
+      "indexes": [
+        "bridge_story_mapping_buyer_idx",
+        "bridge_story_views_concept_idx",
+        "bridge_buyer_interest_unique_idx"
+      ],
+      "policies": [
+        "deny_anon_authenticated_story_mappings",
+        "deny_anon_authenticated_story_views"
+      ]
+    }
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
