@@ -90,6 +90,20 @@ function AdminBody({ actor }: { actor: any }) {
 }
 
 
+type PublicationReadinessItem = {
+  id: string;
+  slug: string;
+  ready: boolean;
+  blockers: string[];
+  publication: {
+    authorizationStatus: string;
+    published: boolean;
+    listed: boolean;
+  } | null;
+};
+
+type PublishRequestItem = { titleId: string; titleName: string; requestedAt: string | null; note: string | null };
+
 function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[] }) {
   const queryClient = useQueryClient();
   const [results, setResults] = useState<Record<string, {
