@@ -73,3 +73,4 @@ export function licenceWindow(termYears: number, now = new Date()) {
   end.setFullYear(end.getFullYear() + termYears);
   return { windowStart: now.toISOString(), windowEnd: end.toISOString() };
 }
+
