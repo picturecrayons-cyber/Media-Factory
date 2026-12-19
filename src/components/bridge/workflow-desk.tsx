@@ -20,6 +20,7 @@ import { hasPermission, canOperateOnTitle } from "@/lib/bridge/rbac";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { AgreementDesk } from "./agreement-desk";
 
 type LinkedTitleDocument = {
   document_id: string;
@@ -348,8 +349,20 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
+              <section className="space-y-3 rounded-xl border-2 border-accent p-4" aria-labelledby="next-agreement">
+                <div>
+                  <h3 id="next-agreement" className="text-lg font-semibold">Next: agreement</h3>
+                  <p className="text-sm text-muted">
+                    Owner: {workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || "owner account"}.
+                    Prepare the agreement draft, send it to the owner to sign, then approve after documents are checked.
+                    Reference type cheyyanda — backend auto-generate cheyyum.
+                  </p>
+                </div>
+                <AgreementDesk title={title} actor={actor} />
+              </section>
               {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
-                <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="auto-rights-snapshot">
+                <details className="space-y-3 rounded-xl border border-line p-4">
+                  <summary className="cursor-pointer font-semibold">Recorded details &amp; evidence history (tap to open)</summary>
                   <div>
                     <h3 id="auto-rights-snapshot" className="font-semibold">Automatically loaded title and rights record</h3>
                     <p className="text-xs text-muted">Read-only snapshot from the canonical title, rights-grant and reviewer records. Missing evidence stays pending.</p>
@@ -433,14 +446,14 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     </div>
                   ) : null}
                   <p className="text-xs text-muted">“Recorded” means a value exists in the source record; it does not certify the underlying document. Owner declarations are not substitutes for executed agreements or chain-of-title documents. Owner acceptance, independent legal approval and Loop publication remain separate gates.</p>
-                </section>
+                </details>
               ) : null}
 
 
               {!valid && !pendingProposal && eligibleForLoopTemplate && hasPermission(actor, "title.license") ? (
                 <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-rights-grant">
                   <div>
-                    <h3 id="create-rights-grant" className="font-semibold">Create Loop rights grant (draft licence proposal)</h3>
+                    <h3 id="create-rights-grant" className="font-semibold">Send licence proposal to owner</h3>
                     <p className="text-xs text-muted">
                       Step 1 of 3: Bridge creates a DRAFT grant — WORLDWIDE, TVOD, {title.language || "original language"},
                       non-exclusive, 80% rights holder / 20% Loop. Step 2: the registered cinema owner accepts it in
