@@ -12,11 +12,16 @@ import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsG
 import { buildPublishChecklist } from "./publish-gates";
 import {
   assetMatchesTitlePointer,
+  assetObjectKey,
+  isPublicTrailerAsset,
   isPublishableAsset,
   isReferencedArchivedAsset,
   needsLiveOciVerification,
   publishObjectKey,
 } from "./asset-provenance";
+
+/** Fixed Loop TVOD terms: ₹99 per 48-hour rental (agreement template). */
+export const LOOP_TVOD_RENTAL_PRICE_INR = 99;
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -654,17 +659,51 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       };
       await verifyPublishAsset(masterAsset, "master film", title.master_key);
       await verifyPublishAsset(posterAsset, "poster", title.poster_key);
+      // Presentation assets for the Loop catalogue row. Trailer uploads are
+      // stored as screener assets, so only a trailer-named, trailer-sized
+      // screener (or a real trailer-kind asset) may fill trailer_path; a
+      // private buyer screener never does. Backdrop is the clean 16:9
+      // backdrop_horizontal only — a vertical poster is never stretched
+      // into the backdrop slot. Missing presentation assets stay null and
+      // never block publish.
+      const presentationRows = await sql<{
+        asset_version_id: string; kind: string; s3_key: string | null;
+        verified_object_key: string | null; byte_size: number | string | null;
+        storage_business_state: string; restore_state: string;
+        legal_hold: boolean; commercial_hold: boolean;
+        archived_at: string | Date | null;
+      }>`select id as asset_version_id,kind,s3_key,verified_object_key,byte_size,
+          storage_business_state,restore_state,legal_hold,commercial_hold,
+          (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+        from bridge_assets
+        where title_id=${title.id}
+          and kind in ('trailer','screener','backdrop_horizontal')
+          and (not (to_jsonb(bridge_assets) ? 'archived_at')
+            or to_jsonb(bridge_assets)->>'archived_at' is null)
+        order by (kind='trailer') desc, created_at desc`;
+      const trailerAsset = presentationRows.find(
+        (asset) => isPublicTrailerAsset(asset) && isPublishableAsset(asset),
+      );
+      const backdropAsset = presentationRows.find(
+        (asset) => asset.kind === "backdrop_horizontal" && isPublishableAsset(asset),
+      );
+      const trailerPath = trailerAsset ? assetObjectKey(trailerAsset) : null;
+      const backdropPath = backdropAsset ? assetObjectKey(backdropAsset) : null;
+      const rentalPriceInr =
+        data.accessTier === "TVOD" ? LOOP_TVOD_RENTAL_PRICE_INR : null;
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 
       await sql`
         insert into loop_titles (
           id, bridge_title_id, slug, title, synopsis, content_type, language, year,
-          duration_minutes, poster_path, playback_path, metadata, status, listed,
+          duration_minutes, poster_path, backdrop_path, trailer_path, playback_path,
+          tvod_rental_price, metadata, status, listed,
           published, featured, access_tier, updated_at
         ) values (
           ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
-          ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key}, ${title.master_key},
+          ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key},
+          ${backdropPath}, ${trailerPath}, ${title.master_key}, ${rentalPriceInr},
           ${JSON.stringify({
             source: "crayons-bridge-master-distribution",
             lane: loopStageType(title.content_type),
@@ -680,7 +719,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           slug=excluded.slug,title=excluded.title,synopsis=excluded.synopsis,
           content_type=excluded.content_type,language=excluded.language,year=excluded.year,
           duration_minutes=excluded.duration_minutes,poster_path=excluded.poster_path,
-          playback_path=excluded.playback_path,status='approved',listed=true,published=true,
+          backdrop_path=excluded.backdrop_path,trailer_path=excluded.trailer_path,
+          playback_path=excluded.playback_path,tvod_rental_price=excluded.tvod_rental_price,
+          status='approved',listed=true,published=true,
           access_tier=excluded.access_tier,metadata=excluded.metadata,updated_at=now()
       `;
       await sql`

@@ -6,6 +6,7 @@ import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { bridgeEnv } from "@/lib/bridge/env";
 import {
   assetObjectKey,
+  isPublicTrailerAsset,
   isPublishableAsset,
   isReferencedArchivedAsset,
   publishObjectKey,
@@ -277,6 +278,7 @@ export const Route = createFileRoute("/api/loop/media")({
 
           type AssetRow = {
             id: string;
+            kind?: string;
             s3_key: string;
             verified_object_key: string | null;
             storage_provider: string | null;
@@ -318,17 +320,21 @@ export const Route = createFileRoute("/api/loop/media")({
               order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
           } else if (input.role === "TRAILER") {
-            assetRows = await sql<AssetRow>`
-              select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
+            // Trailer uploads are stored as screener assets; only a
+            // trailer-named, trailer-sized screener (or trailer-kind asset)
+            // is the public trailer. A private buyer screener never serves.
+            assetRows = (await sql<AssetRow>`
+              select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
                      legal_hold, commercial_hold,
                      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
-              where title_id = ${input.bridgeTitleId} and kind = 'trailer'
+              where title_id = ${input.bridgeTitleId}
+                and kind in ('trailer', 'screener')
                 and byte_size > 0
                 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
-              order by created_at desc limit 20
-            `;
+              order by (kind = 'trailer') desc, created_at desc limit 20
+            `).filter((row) => isPublicTrailerAsset(row));
           } else {
             return Response.json({ error: "Requested asset is not available" }, { status: 404 });
           }
