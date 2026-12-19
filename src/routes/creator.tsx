@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -9,6 +11,13 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export const Route = createFileRoute("/creator")({ component: Creator });
 
 type CreatorSection = "titles" | "submissions" | null;
+
+function storyCardDescription(access: Awaited<ReturnType<typeof getStoryConceptAccess>> | undefined): string {
+  if (!access) return "Submit a story or concept for Bridge review.";
+  if (!access.enabled) return "Story / Concept submissions are coming soon for creator accounts.";
+  if (access.creditsAvailable > 0) return `${access.creditsAvailable} submission credit${access.creditsAvailable === 1 ? "" : "s"} available — submit your story or concept.`;
+  return `Submit a story or concept for Bridge review — ${access.feeLabel} per submission.`;
+}
 
 function Creator() {
   return (
@@ -24,10 +33,15 @@ function Creator() {
 
 function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
-  const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/deliveries" | "/account"; action?: () => void; disabled?: boolean }> = [
+  const storyAccessQ = useQuery({
+    queryKey: ["story-concept-access"],
+    queryFn: () => getStoryConceptAccess(),
+    retry: 1,
+  });
+  const cards: Array<{ title: string; description: string; to?: "/submit-film" | "/submit-concept" | "/deliveries" | "/account"; action?: () => void; disabled?: boolean }> = [
     { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
     { title: "New Finished Film", description: "Submit a completed film.", to: "/submit-film" as const },
-    { title: "Story / Concept", description: "Story submissions are currently available to Studio accounts only.", disabled: true },
+    { title: "Story / Concept", description: storyCardDescription(storyAccessQ.data), to: "/submit-concept" as const },
     { title: "My Submissions", description: "Review titles submitted by your account.", action: () => setSection("submissions") },
     { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" as const },
     { title: "Account", description: "Manage your creator account.", to: "/account" as const },
