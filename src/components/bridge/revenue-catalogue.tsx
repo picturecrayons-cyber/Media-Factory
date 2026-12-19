@@ -40,7 +40,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
                 ))}
               </ol>
             ) : null}
-            {p.stages ? <p className="mt-2 text-xs text-muted">{sent[p.code] ? "Requested — Super Admin will scope your quote. Stage tracking starts once you accept it." : "Stage tracking starts once you accept the scoped quote."}</p> : null}
+            {p.stages ? <p className="mt-2 text-xs text-muted">{sent[p.code] ? "Requested — Bridge will prepare your quote. Tracking starts once you accept it." : "Stage tracking starts once you accept the scoped quote."}</p> : null}
             <button
               type="button"
               disabled={sent[p.code] || mutation.isPending}

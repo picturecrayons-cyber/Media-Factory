@@ -104,7 +104,7 @@ function RightsReadySubmission() {
         <header>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted">Crayons Bridge</p>
           <h1 className="mt-2 font-display text-3xl">Submit a title for buyer review</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">Prepare the rights scope once. Bridge verifies the evidence before a title can become Licensing Ready.</p>
+          <p className="mt-2 text-sm leading-relaxed text-muted">Tell us about your film once. Bridge handles the rest and notifies you at each step.</p>
         </header>
 
         <section className="space-y-4">
@@ -141,7 +141,7 @@ function RightsReadySubmission() {
             <label className="text-sm">Evidence type<select value={evidenceType} onChange={(e) => setEvidenceType(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3"><option value="RIGHTS_AGREEMENT">Rights agreement</option><option value="CHAIN_OF_TITLE">Chain of title</option><option value="AUTHORIZATION_LETTER">Authorization letter</option><option value="DISTRIBUTION_AGREEMENT">Distribution agreement</option><option value="OTHER">Other</option></select></label>
           </div>
           <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm"><input required type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" /><span>I confirm that I am authorized to submit this title and that the selected rights scope is accurate. Bridge will verify the supporting evidence before licensing.</span></label>
-          <p className="text-xs leading-relaxed text-muted">Authorization evidence remains private and must be attached in the Title Workspace before Rights Review can approve this submission.</p>
+          <p className="text-xs leading-relaxed text-muted">Your documents stay private. Add them in the film workspace after submitting; Bridge will notify you if anything else is needed.</p>
         </section>
 
         <section className="space-y-4">
@@ -152,13 +152,13 @@ function RightsReadySubmission() {
             {screenerMode === "SECURE_EXTERNAL" ? <label className="text-sm">Secure screener URL<input required type="url" value={screenerUrl} onChange={(e) => setScreenerUrl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label> : null}
           </div>
           <p className="text-xs text-muted">Screener access never grants master-download permission.</p>
-          <div><p className="text-sm font-medium">Where should Bridge route this film?</p><p className="mt-1 text-xs text-muted">Super Admin reviews every submission first, then lists it on the channels you choose. Loop is public; Buyers and Investors are private, approved accounts only.</p><div className="mt-2 flex flex-wrap gap-2">{CHANNELS.map((channel) => <label key={channel.id} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={channels.includes(channel.id)} onChange={() => toggle(channel.id, channels, setChannels)} />{channel.label}</label>)}</div></div>
+          <div><p className="text-sm font-medium">Where should Bridge route this film?</p><p className="mt-1 text-xs text-muted">Bridge reviews every submission first. Your film is shown only where it belongs, and only to the right audience.</p><div className="mt-2 flex flex-wrap gap-2">{CHANNELS.map((channel) => <label key={channel.id} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={channels.includes(channel.id)} onChange={() => toggle(channel.id, channels, setChannels)} />{channel.label}</label>)}</div></div>
         </section>
 
         <section className="rounded-2xl border border-line bg-elevated p-4">
           <h2 className="font-display text-lg">Submission check</h2>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">{checks.map(([label, ok]) => <p key={label as string} className="text-sm">{ok ? "✓" : "○"} {label as string}</p>)}</div>
-          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title in DRAFT and notifies Super Admin. It does not publish the film anywhere by itself. After submitting, add the master film, poster and authorization evidence in the Title Workspace — that is the one remaining checklist item above.</p>
+          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting does not publish your film anywhere by itself. After submitting, add the master film, poster and your documents in the film workspace — Bridge will notify you of the next step.</p>
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}

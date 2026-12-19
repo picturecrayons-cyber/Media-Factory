@@ -8,15 +8,15 @@ export const Route = createFileRoute("/for-film-owners")({
   component: () => <SeoLandingPage
     eyebrow="For film owners & producers"
     title="Prepare your film for professional licensing and delivery."
-    description="Crayons Bridge gives film owners and producers a structured workspace to submit a title, organise its media assets, provide ownership evidence and follow technical and rights review."
-    audience="The Creator Workspace is for independent filmmakers, producers and authorised rights owners. Submission does not automatically approve rights or make a title available to buyers."
+    description="Submit your film once. Bridge handles the review and takes it to the right audience, notifying you at each step."
+    audience="For independent filmmakers, producers and film owners. Submitting does not publish your film — Bridge reviews it first and notifies you."
     cta="Discuss a film submission"
     sections={[
       { title: "One organised title record", body: "Keep title information, language, release details and supporting assets together through the review workflow." },
-      { title: "Ownership and rights evidence", body: "Provide chain-of-title and executed agreement evidence for separate verification. Review decisions remain with authorised reviewers." },
-      { title: "Technical preparation", body: "Organise picture, audio, artwork, subtitles and delivery materials, then track technical QC." },
-      { title: "Title-specific licensing", body: "Discuss buyer, platform, territory, language, licence window, exclusivity and commercial terms without implying a completed deal." },
+      { title: "Your documents stay private", body: "Share the documents Bridge asks for in your private workspace. They are never shown publicly." },
+      { title: "We prepare your film", body: "Bridge prepares your film, artwork and materials for its audience." },
+      { title: "The right audience", body: "After review and agreement, Bridge takes your film to the right audience for you." },
     ]}
-    steps={["Create or access a Creator Workspace.", "Submit title details and authorised supporting materials.", "Complete technical QC and evidence review.", "Discuss a scoped licensing opportunity.", "Proceed only after the required approvals and written agreement."]}
+    steps={["Create your account.", "Submit your film and the documents Bridge asks for.", "Bridge reviews it and notifies you.", "Review and sign your agreement.", "Your film reaches its audience."]}
   />
 });

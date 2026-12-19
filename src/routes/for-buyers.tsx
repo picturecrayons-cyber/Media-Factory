@@ -9,14 +9,14 @@ export const Route = createFileRoute("/for-buyers")({
     eyebrow="For OTT, broadcasters & content buyers"
     title="Review eligible content and manage licensing discussions with clarity."
     description="Crayons Bridge provides a buyer workspace for eligible title listings, controlled review access, title-specific licensing discussions and authorised media delivery."
-    audience="Buyer access is subject to verification. Only titles that meet Bridge publication and rights requirements may be shown. No catalogue listing guarantees availability or acceptance."
+    audience="Buyer access is subject to verification. Films shown for your account are available for enquiry; availability and terms are confirmed during enquiry."
     cta="Request Buyer Access"
     sections={[
       { title: "Verified buyer access", body: "Request an account for an OTT platform, broadcaster, distributor or other content acquisition organisation." },
-      { title: "Eligible title discovery", body: "Review only titles that have cleared the applicable publication and visibility controls." },
-      { title: "Defined licensing scope", body: "Discuss media, territory, language, exploitation type, licence period, exclusivity and commercial terms." },
-      { title: "Authorised delivery", body: "Receive approved assets through a title- and buyer-scoped delivery workflow after the necessary approvals." },
+      { title: "Films for your account", body: "Review films Bridge has made available for your account." },
+      { title: "Clear terms", body: "Discuss the licence you need; Bridge confirms availability and terms during enquiry." },
+      { title: "Delivery", body: "After agreement, Bridge arranges delivery of your licensed film." },
     ]}
-    steps={["Request buyer access and identify your organisation.", "Complete verification and account approval.", "Review eligible listings and request further information.", "Progress the title-specific agreement and approvals.", "Receive the authorised delivery package."]}
+    steps={["Request buyer access.", "Bridge verifies your account.", "Review films available for you.", "Enquire and agree terms in writing.", "Receive your licensed film."]}
   />
 });

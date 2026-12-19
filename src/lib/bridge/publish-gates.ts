@@ -40,7 +40,18 @@ export type PublishGateState = {
 
 export const LICENCE_ACCEPTED_STATUSES = ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"] as const;
 
-export function buildPublishChecklist(state: PublishGateState): PublishGateItem[] {
+export type PublishChecklistAudience = "internal" | "owner";
+
+/**
+ * Need-to-know: owners see only their own next step plus one plain
+ * "Bridge review" line. Internal gate names, statuses and reviewer
+ * instructions are for Bridge staff (Super Admin) only.
+ */
+export function buildPublishChecklist(
+  state: PublishGateState,
+  audience: PublishChecklistAudience = "internal",
+): PublishGateItem[] {
+  if (audience === "owner") return buildOwnerChecklist(state);
   const licenceAccepted = LICENCE_ACCEPTED_STATUSES.includes(
     (state.licenseStatus ?? "") as (typeof LICENCE_ACCEPTED_STATUSES)[number],
   );
@@ -143,6 +154,78 @@ export function buildPublishChecklist(state: PublishGateState): PublishGateItem[
       done: state.deliveryStatus === "READY",
       actor: "bridge",
       nextAction: "Bridge: certify final delivery READY in Distribution (explicit confirmation required).",
+    },
+  ];
+}
+
+function buildOwnerChecklist(state: PublishGateState): PublishGateItem[] {
+  const licenceAccepted = LICENCE_ACCEPTED_STATUSES.includes(
+    (state.licenseStatus ?? "") as (typeof LICENCE_ACCEPTED_STATUSES)[number],
+  );
+  const licenceProposed = state.licenseStatus === "PENDING_OWNER_ACCEPTANCE";
+  const bridgeReviewDone =
+    state.validGrant &&
+    state.legalApproved &&
+    state.qcApproved &&
+    state.ottStatus === "READY" &&
+    state.packagingStatus === "COMPLETE" &&
+    state.curationStatus === "APPROVED" &&
+    state.deliveryStatus === "READY";
+  return [
+    {
+      key: "master",
+      label: "Master film uploaded",
+      done: state.hasMaster,
+      actor: "owner",
+      nextAction: "Upload the master film file in Prepare.",
+    },
+    {
+      key: "poster",
+      label: "Poster / artwork uploaded",
+      done: state.hasPoster,
+      actor: "owner",
+      nextAction: "Upload the poster/artwork in Prepare.",
+    },
+    {
+      key: "metadata",
+      label: "Film details complete",
+      done: state.metadataComplete,
+      actor: "owner",
+      nextAction: "Complete the synopsis, language and runtime in Prepare.",
+    },
+    licenceAccepted
+      ? {
+          key: "agreement",
+          label: "Agreement accepted",
+          done: true,
+          actor: "owner" as const,
+          nextAction: "Done — your acceptance is recorded.",
+        }
+      : licenceProposed
+        ? {
+            key: "agreement",
+            label: "Review and accept your agreement",
+            done: false,
+            actor: "owner" as const,
+            nextAction:
+              "Open Business, review the proposal, and accept it if you are authorised to sign for this film.",
+          }
+        : {
+            key: "agreement",
+            label: "Agreement — waiting on Bridge",
+            done: false,
+            actor: "bridge" as const,
+            nextAction:
+              "Bridge will send your agreement here and notify you. If Bridge asked for documents, add them under Business.",
+          },
+    {
+      key: "bridge-review",
+      label: bridgeReviewDone ? "Bridge review complete" : "Bridge review",
+      done: bridgeReviewDone,
+      actor: "bridge",
+      nextAction: bridgeReviewDone
+        ? "Your film is ready for the next step. Bridge will notify you."
+        : "Bridge is handling the remaining review. Nothing is needed from you for this step — we will notify you if that changes.",
     },
   ];
 }

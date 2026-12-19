@@ -38,7 +38,7 @@ test("badge claims cleared only when rights + legal + QC all pass", () => {
   assert.equal(channelBadge({ rightsValid: false, legalApproved: true, qcPassed: true }).cleared, false);
   assert.equal(channelBadge({ rightsValid: true, legalApproved: false, qcPassed: true }).cleared, false);
   assert.equal(channelBadge({ rightsValid: true, legalApproved: true, qcPassed: false }).cleared, false);
-  assert.match(channelBadge({ rightsValid: false, legalApproved: false, qcPassed: false }).label, /enquiries open/);
+  assert.match(channelBadge({ rightsValid: false, legalApproved: false, qcPassed: false }).label, /enquiries open/i);
 });
 
 test("completeness lists exactly what is missing", () => {
@@ -63,4 +63,13 @@ test("routing readiness is auto-evaluated; humans only decide the channel", () =
   const blocked = routingReadiness({ ...full, masterKey: null }, { rightsValid: false, legalApproved: true, qcPassed: true });
   assert.equal(blocked.ready, false);
   assert.deepEqual(blocked.blockers, ["Missing master film", "Rights grant not VALID"]);
+});
+
+test("badge label does not reveal internal gate names to buyers/investors", () => {
+  for (const gates of [
+    { rightsValid: true, legalApproved: true, qcPassed: true },
+    { rightsValid: false, legalApproved: false, qcPassed: false },
+  ]) {
+    assert.doesNotMatch(channelBadge(gates).label, /rights|legal|QC|VALID/i);
+  }
 });

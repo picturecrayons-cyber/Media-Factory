@@ -52,3 +52,18 @@ test("certification gates flip only on their exact certified statuses", () => {
   assert.equal(items.find((i) => i.key === "curation")?.done, true);
   assert.equal(items.find((i) => i.key === "delivery")?.done, false);
 });
+
+test("owner checklist is need-to-know: no internal gate names or reviewer instructions", () => {
+  const items = buildPublishChecklist(
+    { ...base, licenseStatus: "OWNER_ACCEPTED" },
+    "owner",
+  );
+  const text = items.map((i) => `${i.label} ${i.nextAction}`).join(" ");
+  assert.doesNotMatch(text, /VALID|ACCEPTED_AS_EVIDENCE|certif|OTT|packaging|curation|Super Admin/i);
+  assert.equal(items.find((i) => i.key === "bridge-review")?.actor, "bridge");
+  assert.equal(items.find((i) => i.key === "agreement")?.done, true);
+  // Internal view keeps the full gate detail for Super Admin.
+  const internal = buildPublishChecklist({ ...base, licenseStatus: "OWNER_ACCEPTED" });
+  assert.ok(internal.some((i) => i.key === "rights"));
+  assert.ok(internal.some((i) => i.key === "delivery"));
+});
