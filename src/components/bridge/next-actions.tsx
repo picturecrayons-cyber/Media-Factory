@@ -1,0 +1,103 @@
+import { useQuery } from "@tanstack/react-query";
+import { buildNextActions } from "@/lib/bridge/next-actions";
+import { listPendingStoryConcepts, listStoryConceptPayments } from "@/lib/bridge/story-concept-api";
+import { listBusinessEnquiries } from "@/lib/bridge/business-enquiries";
+import { listOrganizationVerificationQueue } from "@/lib/bridge/organization-profile-api";
+import { getStoryCreditsMigrationStatus } from "@/lib/bridge/story-credits-migration";
+
+type TitleInput = {
+  id: string;
+  name: string;
+  status: string;
+  ready: boolean;
+  published: boolean;
+  blockers: string[];
+};
+
+/**
+ * "Do next" — the first thing on the Super Admin home.
+ * One prioritised list: what to do, why, and one button to the exact place.
+ */
+export function NextActionsPanel({
+  titles,
+  publishRequests,
+}: {
+  titles: TitleInput[];
+  publishRequests: { titleId: string; titleName: string }[];
+}) {
+  const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => listPendingStoryConcepts(), retry: 1 });
+  const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => listStoryConceptPayments(), retry: 1 });
+  const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => listBusinessEnquiries(), retry: 1 });
+  const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => listOrganizationVerificationQueue(), retry: 1 });
+  const migrationQ = useQuery({ queryKey: ["story-credits-migration"], queryFn: () => getStoryCreditsMigrationStatus(), retry: 1 });
+
+  const queries = [storyQ, paymentsQ, enquiriesQ, orgQ, migrationQ];
+  const loading = queries.some((q) => q.isPending);
+  const incomplete = queries.some((q) => q.isError);
+  const actions = buildNextActions({
+    publishRequests,
+    titles,
+    storyPending: (storyQ.data?.concepts ?? [])
+      .filter((c) => c.curation_status === "PENDING" || c.curation_status === "UNDER_REVIEW")
+      .map((c) => ({ id: c.id, titleName: c.titleName, paid: Boolean(c.paymentId) })),
+    storyPaymentsAwaitingSubmission: (paymentsQ.data?.payments ?? []).filter(
+      (p) => p.creditStatus && p.creditStatus !== "CONSUMED" && !p.consumedConceptId,
+    ).length,
+    newEnquiries: (enquiriesQ.data?.enquiries ?? [])
+      .filter((e: { status: string }) => e.status === "NEW")
+      .map((e: { id: string; category: string; contact_name: string }) => ({
+        id: e.id,
+        category: e.category,
+        contactName: e.contact_name,
+      })),
+    organisationQueueCount: orgQ.data?.enabled
+      ? orgQ.data.queue.length + orgQ.data.orphanDocuments.length
+      : 0,
+    organisationEnabled: Boolean(orgQ.data?.enabled),
+    storyMigrationApplied: migrationQ.data ? migrationQ.data.applied : null,
+  });
+
+  return (
+    <section aria-label="Do next" className="space-y-3 rounded-2xl border border-accent/40 bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-display text-lg font-semibold">Do next</h3>
+        <span className="rounded-full border border-line px-2.5 py-1 text-xs font-semibold">
+          {loading ? "Checking…" : incomplete ? "Check incomplete" : actions.length ? `${actions.length} thing${actions.length === 1 ? "" : "s"} waiting` : "All caught up"}
+        </span>
+      </div>
+      {loading ? (
+        <p className="text-sm text-muted">Checking what needs you…</p>
+      ) : actions.length === 0 && !incomplete ? (
+        <p className="text-sm text-muted">All caught up. Nothing needs your decision right now.</p>
+      ) : (
+        <ol className="space-y-2">
+          {actions.map((action, index) => (
+            <li
+              key={action.id}
+              className="flex flex-col gap-2 rounded-xl border border-line bg-bg p-3 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-semibold">
+                  <span className="mr-2 text-accent">{index + 1}.</span>
+                  {action.what}
+                </p>
+                <p className="mt-1 text-sm text-muted">{action.why}</p>
+              </div>
+              <a
+                href={action.href}
+                className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg"
+              >
+                {action.buttonLabel} →
+              </a>
+            </li>
+          ))}
+        </ol>
+      )}
+      {incomplete ? (
+        <p role="alert" className="text-xs text-accent">
+          Some lists could not be checked just now, so this queue may be incomplete.
+        </p>
+      ) : null}
+    </section>
+  );
+}

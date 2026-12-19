@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { OrganizationVerificationQueue } from "@/components/bridge/organization-verification-queue";
+import { NextActionsPanel } from "@/components/bridge/next-actions";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
@@ -45,6 +46,18 @@ function AdminBody({ actor }: { actor: any }) {
           <h2 className="mt-1 font-display text-2xl font-semibold">Super Admin</h2>
         </header>
 
+        <NextActionsPanel
+          titles={publications.map((item) => ({
+            id: item.id,
+            name: titles.find((t) => t.id === item.id)?.name ?? item.slug,
+            status: titles.find((t) => t.id === item.id)?.status ?? "",
+            ready: item.ready,
+            published: Boolean(item.publication?.published),
+            blockers: item.blockers,
+          }))}
+          publishRequests={requestsQ.data?.requests ?? []}
+        />
+
         <section aria-label="Production status" className="grid gap-3 sm:grid-cols-3">
           <Metric label="Production titles" value={metricValue(titlesQ.isPending, titlesQ.isError, titles.length)} />
           <Metric label="QC queue" value={metricValue(titlesQ.isPending, titlesQ.isError, qcCount)} />
@@ -68,9 +81,9 @@ function AdminBody({ actor }: { actor: any }) {
           </div>
         </section>
 
-        <MigrationDeskPanel />
+        <div id="story-go-live"><MigrationDeskPanel /></div>
 
-        <OrganizationVerificationQueue />
+        <div id="organisation-verification"><OrganizationVerificationQueue /></div>
         <OwnerWorkflow titles={titles} />
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
