@@ -296,29 +296,34 @@ export const assignTitleOwner = createServerFn({ method: "POST" })
       if (profile.account_type !== "independent_creator" && profile.account_type !== "studio") {
         throw new Error("That account type cannot own titles; ask the owner to use a Creator/Studio account");
       }
-      if (profile.user_id !== title.owner_user_id) {
-        const licence = await openLicenceOwner(sql, data.titleId);
-        if (licence && licence.owner_user_id !== profile.user_id) {
-          throw new Error(
-            `This title has an open licence (${licence.status.replaceAll("_", " ")}) tied to the current owner. ` +
-              "Resolve or expire that licence before reassigning ownership, then issue a fresh proposal to the new owner.",
-          );
+      await sql.transaction(async (tx) => {
+        // Lock title row (proposal creation takes the same lock) and recheck
+        // open licence inside the transaction before transferring ownership.
+        await tx`select id from bridge_titles where id = ${data.titleId} for update`;
+        if (profile.user_id !== title.owner_user_id) {
+          const licence = await openLicenceOwner(tx, data.titleId);
+          if (licence && licence.owner_user_id !== profile.user_id) {
+            throw new Error(
+              `This title has an open licence (${licence.status.replaceAll("_", " ")}) tied to the current owner. ` +
+                "Resolve or expire that licence before reassigning ownership, then issue a fresh proposal to the new owner.",
+            );
+          }
         }
-      }
-      await sql`
-        update bridge_titles
-        set owner_user_id = ${profile.user_id},
-            owner_account_type = ${profile.account_type},
-            owner_organization_id = ${profile.account_type === "studio" ? profile.organization_id : null},
-            updated_at = now()
-        where id = ${data.titleId}
-      `;
-      await writeAudit({
-        actorUserId: context.userId,
-        action: "owner.assigned",
-        entityType: "bridge_title",
-        entityId: data.titleId,
-        metadata: { email, name: data.name, company: data.company ?? null, ownerUserId: profile.user_id },
+        await tx`
+          update bridge_titles
+          set owner_user_id = ${profile.user_id},
+              owner_account_type = ${profile.account_type},
+              owner_organization_id = ${profile.account_type === "studio" ? profile.organization_id : null},
+              updated_at = now()
+          where id = ${data.titleId}
+        `;
+        await writeAudit({
+          actorUserId: context.userId,
+          action: "owner.assigned",
+          entityType: "bridge_title",
+          entityId: data.titleId,
+          metadata: { email, name: data.name, company: data.company ?? null, ownerUserId: profile.user_id },
+        }, tx);
       });
       await mail({
         to: email,
