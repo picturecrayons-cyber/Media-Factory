@@ -441,6 +441,16 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
   });
 
 /**
+ * Public price label for marketing surfaces (homepage pricing strip).
+ * Same server-authoritative fee as checkout — never hardcode the amount
+ * in client copy, or an env override would advertise a stale price.
+ */
+export const getPublicStoryConceptFee = createServerFn({ method: "GET" }).handler(async () => {
+  const feePaise = storyConceptCreatorFeePaise();
+  return { feePaise, feeLabel: formatInrPaise(feePaise), currency: "INR" };
+});
+
+/**
  * Access + price + credit balance for the signed-in account. The fee is
  * server-authoritative (single config point in story-concept-credits.ts);
  * the client only displays what this returns.
