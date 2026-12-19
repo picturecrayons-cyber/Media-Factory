@@ -358,7 +358,7 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
         join bridge_titles t on t.id = c.title_id
         left join bridge_payments p on p.id = c.payment_id
         left join bridge_story_concept_credits cr on cr.id = c.credit_id
-        where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED')
+        where c.curation_status in ('PENDING', 'UNDER_REVIEW', 'APPROVED', 'INTRODUCED_TO_BUYERS', 'REJECTED')
         order by c.created_at asc
         limit 200
       `;
