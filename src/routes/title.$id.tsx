@@ -1,5 +1,6 @@
 import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
+import { AgreementDesk } from "@/components/bridge/agreement-desk";
 import { WorkflowDesk, type WorkflowStage } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import { createFileRoute } from "@tanstack/react-router";
@@ -7,7 +8,7 @@ import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { getTitle, updateTitle } from "@/lib/bridge/titles";
+import { advanceTitle, getTitle, updateTitle } from "@/lib/bridge/titles";
 import { BRIDGE_LOOP_LANES, loopStageType } from "@/lib/bridge/loop-lanes";
 import {
   abortAssetMultipart,
@@ -21,7 +22,7 @@ import {
 } from "@/lib/bridge/assets";
 import { getLoopPublication, getTitleGateSummary } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { MASTER_LANGUAGES, type MasterLanguage } from "@/lib/bridge/types";
+import { MASTER_LANGUAGES, type BridgeTitle, type MasterLanguage } from "@/lib/bridge/types";
 import {
   OTT_INGEST_SPEC,
   getOttIngestAccept,
@@ -78,6 +79,65 @@ function LaneStore({ titleId, stored, locked }: { titleId: string; stored: strin
         {save.isError ? ` ${save.error instanceof Error ? save.error.message : "Could not save."}` : ""}
       </span>
     </label>
+  );
+}
+
+// Owner lifecycle action (plain language). Same permission + status guards
+// and transitions the WorkflowDesk Prepare stage used before the clean
+// owner workspace hid the internal tabs.
+function OwnerLifecycleAction({
+  title,
+  actor,
+}: {
+  title: BridgeTitle;
+  actor: BridgeActor;
+}) {
+  const qc = useQueryClient();
+  const [error, setError] = useState("");
+  const advance = useMutation({
+    mutationFn: (to: "UPLOADING" | "PREPARING" | "QC_REVIEW") =>
+      advanceTitle({ data: { id: title.id, to } }),
+    onSuccess: async () => {
+      setError("");
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
+        qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
+      ]);
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not continue. Please retry."),
+  });
+  if (
+    !canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") ||
+    !["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
+  ) {
+    return null;
+  }
+  const next =
+    title.status === "DRAFT"
+      ? { label: "Start uploading", to: "UPLOADING" as const }
+      : title.status === "UPLOADING"
+        ? { label: "Prepare my film", to: "PREPARING" as const }
+        : { label: "Submit for review", to: "QC_REVIEW" as const };
+  return (
+    <section aria-label="Upload progress" className="rounded-2xl border border-line bg-surface p-4">
+      <p role="status" className="text-sm text-muted">
+        Step 1: upload the main film. Step 2: add the posters. Step 3: submit for review.
+      </p>
+      <button
+        type="button"
+        disabled={advance.isPending}
+        onClick={() => advance.mutate(next.to)}
+        className="mt-3 inline-flex min-h-11 items-center rounded-full bg-fg px-5 text-sm font-semibold text-bg disabled:opacity-60"
+      >
+        {advance.isPending ? "Please wait…" : next.label}
+      </button>
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-red-500">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -195,7 +255,21 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
       )}
       {stage === "Business" ? (
-        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="business" />
+        <>
+          {ownerView ? (
+            <section aria-label="Your agreement" className="space-y-3 rounded-2xl border-2 border-accent bg-surface p-4">
+              <div>
+                <h2 className="font-display text-lg font-semibold">Your agreement</h2>
+                <p className="text-sm text-muted">
+                  Review and sign your agreement here when Bridge sends it. We will notify
+                  you when it is ready — nothing else is needed from you right now.
+                </p>
+              </div>
+              <AgreementDesk key={title.id} title={title} actor={actor} />
+            </section>
+          ) : null}
+          <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="business" />
+        </>
       ) : stage === "Distribution" ? (
         <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="distribution" />
       ) : null}
@@ -270,7 +344,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       </section>
 
       {ownerView && stage === "Prepare" ? (
+        <>
+        <OwnerLifecycleAction title={title} actor={actor} />
         <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
+        </>
       ) : buyerView || stage === "Prepare" ? (
       <>
       <nav
