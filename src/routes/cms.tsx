@@ -8,7 +8,12 @@ import { listTitles } from "@/lib/bridge/titles";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 import { hasPermission } from "@/lib/bridge/rbac";
 
-export const Route = createFileRoute("/cms")({ component: OperationalCms });
+export const Route = createFileRoute("/cms")({
+  component: OperationalCms,
+  validateSearch: (search: Record<string, unknown>): { tab?: "ingest" | "licensing" | "publishing" } => ({
+    tab: ["ingest", "licensing", "publishing"].includes(String(search.tab)) ? (search.tab as "ingest" | "licensing" | "publishing") : undefined,
+  }),
+});
 
 const tabs = [
   { id: "ingest", label: "Ingest", number: "01" },
