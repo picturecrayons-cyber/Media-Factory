@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession } from "@/lib/bridge/session";
+import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/")({ component: Home });
 
@@ -19,6 +20,11 @@ const SERVICES = [
 
 function Home() {
   const { user, isPending } = useCurrentUserState();
+  const storyFeeQ = useQuery({
+    queryKey: ["public-story-fee"],
+    queryFn: () => getPublicStoryConceptFee(),
+    retry: 1,
+  });
   const sessionQ = useQuery({
     queryKey: ["bridge-session", user?.id],
     queryFn: () => getBridgeSession(),
@@ -70,7 +76,7 @@ function Home() {
                 <a href="#services" className="px-3 py-3 text-sm font-semibold text-muted hover:text-fg">Explore Media Services ↓</a>
               </div>
               <div className="mx-auto mt-10 grid max-w-4xl grid-cols-1 gap-3 text-left sm:grid-cols-3" aria-label="Products and pricing">
-                <Link to="/signup" search={{ role: "creator" }} className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Story / Concept</strong><span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">₹999 / submission</span></span><span className="mt-1 block text-xs leading-5 text-muted">Creators: one payment, one submission credit for Bridge review.</span></Link>
+                <Link to="/signup" search={{ role: "creator" }} className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Story / Concept</strong><span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">{storyFeeQ.data ? `${storyFeeQ.data.feeLabel} / submission` : "Per submission"}</span></span><span className="mt-1 block text-xs leading-5 text-muted">Creators: one payment, one submission credit for Bridge review.</span></Link>
                 <Link to="/signup" search={{ role: "creator" }} className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Submit Finished Film</strong><span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Review-based</span></span><span className="mt-1 block text-xs leading-5 text-muted">Super Admin review, then Loop, Buyers and Investors.</span></Link>
                 <a href="#services" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent"><span className="flex items-center justify-between gap-2"><strong className="text-sm">Media Services</strong><span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Quote on enquiry</span></span><span className="mt-1 block text-xs leading-5 text-muted">Master, QC, subtitles, delivery and storage, priced per project.</span></a>
               </div>

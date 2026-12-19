@@ -34,7 +34,8 @@ const ctaOutlineClass =
   "mt-4 inline-flex min-h-11 items-center justify-center rounded-full border border-line px-5 text-sm font-semibold hover:border-accent";
 
 export function SellingHero({ story, studio = false }: { story?: StorySellingState; studio?: boolean }) {
-  const feeLabel = story?.feeLabel ?? "₹999";
+  // Server-authoritative fee only; no hardcoded amount (env override safe).
+  const feeLabel = story?.feeLabel;
   const storyCta = !story
     ? "View Story / Concept"
     : !story.enabled
@@ -64,7 +65,7 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
         <Link to="/submit-concept" className={cardClass}>
           <span className="flex items-start justify-between gap-3">
             <strong className="font-display text-lg">Story / Concept</strong>
-            <PriceBadge>{studio ? "Studio included" : `${feeLabel} / submission`}</PriceBadge>
+            <PriceBadge>{studio ? "Studio included" : feeLabel ? `${feeLabel} / submission` : "Per submission"}</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
             {studio
