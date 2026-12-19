@@ -68,9 +68,12 @@ function NotificationBell({ actor, home }: { actor: BridgeActor; home: string })
 
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <Link to="/" className={cn("inline-flex items-center shrink-0", className)} aria-label="Crayons Bridge">
-      <img src="/logo/crayons-bridge-logo-3d.png" alt="Crayons Bridge" width="168" height="48"
-        className="bridge-logo block h-10 w-auto max-w-[148px] object-contain sm:h-[48px] sm:max-w-[180px]" fetchPriority="high" />
+    <Link to="/" className={cn("bridge-brandmark inline-flex shrink-0 items-center px-1 py-0.5", className)} aria-label="Crayons Bridge home">
+      <span className="bridge-brandmark__stage">
+        <img src="/logo/crayons-bridge-logo-3d.png" alt="Crayons Bridge" width="168" height="48"
+          className="bridge-logo block h-10 w-auto max-w-[148px] object-contain sm:h-[48px] sm:max-w-[180px]" fetchPriority="high" />
+        <span className="bridge-brandmark__sheen" aria-hidden="true" />
+      </span>
     </Link>
   );
 }

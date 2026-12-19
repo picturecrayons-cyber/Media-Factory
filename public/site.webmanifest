@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Crayons Bridge",
+  "short_name": "Bridge",
+  "description": "Your film. A confirmed stage. Worldwide buyers.",
+  "lang": "en",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1220",
+  "theme_color": "#0b1220",
+  "categories": ["business", "entertainment"],
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/logo/crayons-bridge-logo-3d.png", "sizes": "any", "type": "image/png", "purpose": "any" }
+  ]
+}
