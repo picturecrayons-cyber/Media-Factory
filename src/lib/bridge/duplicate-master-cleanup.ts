@@ -78,7 +78,9 @@ function blockersFor(
     const checksumMatch = Boolean(
       asset.dbChecksum && keep.dbChecksum && asset.dbChecksum === keep.dbChecksum,
     );
-    if (!etagMatch && !checksumMatch)
+    if (keep.headByteSize !== keep.byteSize)
+      blockers.push("kept master could not be verified in storage (HEAD)");
+    else if (!etagMatch && !checksumMatch)
       blockers.push("checksum/ETag differs from kept master — not an exact duplicate");
   }
   return blockers;
