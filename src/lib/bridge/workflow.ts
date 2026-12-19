@@ -74,6 +74,10 @@ const reviewInput = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
+  // Required server-side for LEGAL APPROVE (see reviewWorkflow): the reviewer
+  // must explicitly confirm they reviewed the executed agreement and chain
+  // of title. Optional in the schema so QC / REJECT calls are unaffected.
+  legalConfirmation: z.boolean().optional(),
 });
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
@@ -103,6 +107,10 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
+    if (data.decision === "APPROVE" && data.legalConfirmation !== true)
+      throw new Error(
+        "Explicit legal confirmation is required: confirm you reviewed the executed agreement and chain of title",
+      );
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
@@ -114,13 +122,17 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     sameOperator = grant.created_by === actor.userId;
     const [linkedLicense] = await tx<{ status: string; created_by: string }>`select status,created_by from bridge_title_licenses where rights_grant_id=${data.grantId} order by created_at desc limit 1 for update`;
-    if (linkedLicense && data.decision === "APPROVE") {
-      if (linkedLicense.status !== "OWNER_ACCEPTED")
+    if (linkedLicense) {
+      // A grant linked to a title licence must go through the dedicated
+      // licence approval path, which also marks the licence APPROVED with
+      // approved_at/approved_by. This generic path would mark the grant
+      // VALID while leaving the licence unapproved, stranding the title
+      // outside the publication flow.
+      if (linkedLicense.status !== "OWNER_ACCEPTED" && data.decision === "APPROVE")
         throw new Error("Owner acceptance is required before legal approval");
-      // Solo-operator mode: verified Super Admin may approve his own draft.
-      if (linkedLicense.created_by === actor.userId) sameOperator = true;
-      if (linkedLicense.created_by === actor.userId && actor.internalRole !== "super_admin")
-        throw new Error("Only the verified Super Admin may approve their own licence draft");
+      throw new Error(
+        "This grant is linked to a title licence; use Approve owner-accepted licence as Legal Reviewer",
+      );
     }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
@@ -160,6 +172,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       internalRole: actor.internalRole,
       actedAsRole: data.stage === "QC" ? "qc_reviewer" : "legal_reviewer",
       sameOperator,
+      legalConfirmation: data.legalConfirmation ?? false,
     },
   );
   return { status: next };

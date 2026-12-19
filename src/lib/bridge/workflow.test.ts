@@ -240,6 +240,7 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         decision: "APPROVE",
         note: "Ownership and agreement verified",
         grantId: saved.grantId,
+        legalConfirmation: true,
       }),
     );
     assert.equal(
@@ -369,6 +370,19 @@ test("verified Super Admin can approve their own license draft as the single Bri
         note: "Super Admin verified current master and artwork",
       }),
     );
+    // Generic legal approval without explicit confirmation is rejected.
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Super Admin reviewed the recorded rights agreement evidence",
+          grantId: saved.grantId,
+        }),
+      ),
+      /Explicit legal confirmation is required/,
+    );
     await f.sql.transaction((tx) =>
       f.review(tx, superAdmin, {
         titleId: "title-123",
@@ -376,6 +390,7 @@ test("verified Super Admin can approve their own license draft as the single Bri
         decision: "APPROVE",
         note: "Super Admin reviewed the recorded rights agreement evidence",
         grantId: saved.grantId,
+        legalConfirmation: true,
       }),
     );
     assert.equal(
@@ -394,6 +409,7 @@ test("verified Super Admin can approve their own license draft as the single Bri
     );
     assert.match(legalAudit[0].metadata, /"actedAsRole":"legal_reviewer"/);
     assert.match(legalAudit[0].metadata, /"sameOperator":true/);
+    assert.match(legalAudit[0].metadata, /"legalConfirmation":true/);
   } finally {
     await f.db.close();
   }
@@ -416,6 +432,7 @@ test("license author cannot approve their own agreement", async () => {
           decision: "APPROVE",
           note: "Agreement checked",
           grantId: saved.grantId,
+          legalConfirmation: true,
         }),
       ),
       /Only the verified Super Admin may approve their own license draft/,
@@ -549,6 +566,27 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
         licenseId,
         agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
       }),
+    );
+    // Generic legal review must not approve a grant linked to a title
+    // licence (it would leave the licence unapproved); dedicated path only.
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: SOLO_TITLE_ID,
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note,
+          grantId,
+          legalConfirmation: true,
+        }),
+      ),
+      /linked to a title licence/,
+    );
+    assert.equal(
+      (await f.sql.query<{ status: string }>(
+        `select status from bridge_rights_grants where id='${grantId}'`,
+      ))[0].status,
+      "DRAFT",
     );
     // No confirmation, no approval -- even for the Super Admin.
     await assert.rejects(

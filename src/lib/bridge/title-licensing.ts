@@ -433,6 +433,10 @@ const reviewInput = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
+  // Required server-side for LEGAL APPROVE (see reviewWorkflow): the reviewer
+  // must explicitly confirm they reviewed the executed agreement and chain
+  // of title. Optional in the schema so QC / REJECT calls are unaffected.
+  legalConfirmation: z.boolean().optional(),
 });
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
@@ -462,6 +466,10 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
+    if (data.decision === "APPROVE" && data.legalConfirmation !== true)
+      throw new Error(
+        "Explicit legal confirmation is required: confirm you reviewed the executed agreement and chain of title",
+      );
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
@@ -472,6 +480,14 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     }>`select status,window_start,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     sameOperator = grant.created_by === actor.userId;
+    const [linkedLicense] = await tx<{ status: string }>`select status from bridge_title_licenses where rights_grant_id=${data.grantId} order by created_at desc limit 1 for update`;
+    if (linkedLicense) {
+      if (linkedLicense.status !== "OWNER_ACCEPTED" && data.decision === "APPROVE")
+        throw new Error("Owner acceptance is required before legal approval");
+      throw new Error(
+        "This grant is linked to a title licence; use Approve owner-accepted licence as Legal Reviewer",
+      );
+    }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
     if (data.decision === "APPROVE") {
@@ -510,6 +526,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       internalRole: actor.internalRole,
       actedAsRole: data.stage === "QC" ? "qc_reviewer" : "legal_reviewer",
       sameOperator,
+      legalConfirmation: data.legalConfirmation ?? false,
     },
   );
   return { status: next };

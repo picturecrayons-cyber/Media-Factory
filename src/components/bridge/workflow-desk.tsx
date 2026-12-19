@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getTitleWorkflow,
@@ -94,6 +94,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [settlementAmount, setSettlementAmount] = useState("");
   const [note, setNote] = useState("");
   const [legalConfirmation, setLegalConfirmation] = useState(false);
+  // Confirmation is per-title: never carry a checked box across titles when
+  // navigating client-side between title records.
+  useEffect(() => {
+    setLegalConfirmation(false);
+  }, [title.id]);
   const [agreementRef, setAgreementRef] = useState("");
   const [ownershipRef, setOwnershipRef] = useState("");
   const [windowStart, setWindowStart] = useState("");
@@ -614,6 +619,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                                     decision: "APPROVE",
                                     note,
                                     grantId: selectedGrant.id,
+                                    legalConfirmation,
                                   },
                                 }),
                               note.trim().length < 8 || !legalConfirmation,
