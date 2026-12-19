@@ -312,7 +312,7 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
       s3_key: string;
       byte_size: number | null;
     }>`
-      select id, title_id, kind, s3_key, byte_size from bridge_assets where id = ${data.assetId} and byte_size > 0 limit 1
+      select id, title_id, kind, s3_key, byte_size from bridge_assets where id = ${data.assetId} and byte_size > 0 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null) limit 1
     `;
     const asset = rows[0];
     if (!asset) throw new Error("Not found");
@@ -365,7 +365,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
       created_at: string | Date;
     }>`
       select id, kind, s3_key, content_type, byte_size, created_at
-      from bridge_assets where title_id = ${title.id} and byte_size > 0 order by created_at desc
+      from bridge_assets where title_id = ${title.id} and byte_size > 0 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null) order by created_at desc
     `;
     return {
       assets: rows
