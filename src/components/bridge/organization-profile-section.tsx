@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import {
   confirmOrganizationDocumentUpload,
   getOwnOrganizationProfile,
@@ -55,6 +56,7 @@ export function OrganizationProfileSection({
   });
   const [form, setForm] = useState<OrganizationProfileInput>(EMPTY_ORGANIZATION_PROFILE);
   const [docType, setDocType] = useState<OrganizationDocumentType>("GST_CERTIFICATE");
+  const [editing, setEditing] = useState<boolean | null>(null);
 
   const profile = query.data?.profile ?? null;
   useEffect(() => {
@@ -105,6 +107,7 @@ export function OrganizationProfileSection({
   const save = useMutation({
     mutationFn: () => saveOrganizationProfile({ data: form }),
     onSuccess: () => {
+      setEditing(false);
       toast("Organisation profile saved");
       queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
     },
@@ -161,6 +164,7 @@ export function OrganizationProfileSection({
       </section>
     );
 
+  const isEditing = editing ?? !profile;
   const completeness = query.data.completeness;
   const payoutOnFile = Boolean(profile?.payoutAccountNumberMasked);
   const payoutChangeNeedsConfirm = Boolean(payoutOnFile || profile?.payoutUpiMasked);
@@ -203,7 +207,7 @@ export function OrganizationProfileSection({
       </div>
 
       <form
-        className="space-y-6"
+        className={isEditing ? "space-y-6" : "space-y-6 [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_input]:opacity-70 [&_select]:opacity-70"}
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
@@ -322,9 +326,12 @@ export function OrganizationProfileSection({
           ) : null}
         </div>
 
-        <Button type="submit" disabled={save.isPending}>
-          {save.isPending ? "Saving…" : "Save organisation profile"}
-        </Button>
+        <SaveEditActions
+          editing={isEditing}
+          saving={save.isPending}
+          saveLabel="Save organisation profile"
+          onEdit={() => setEditing(true)}
+        />
       </form>
 
       <div className="space-y-4 rounded-2xl border border-line p-4">

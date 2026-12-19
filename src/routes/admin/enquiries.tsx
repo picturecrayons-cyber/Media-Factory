@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -48,17 +48,18 @@ function EnquiryBody({ actor }: { actor: BridgeActor }) {
         </label>
         <span className="text-xs text-muted">{visible.length} of {enquiries.length} · newest first</span>
       </div>
-      {visible.length ? <div className="space-y-4">{visible.map((item) => <EnquiryCard key={item.id} item={item} assignees={assignees} saving={update.isPending} onSave={(data) => update.mutate({data})} />)}</div> : <div className="rounded-2xl border border-line bg-surface p-8 text-sm text-muted">No enquiries in this view.</div>}
+      {visible.length ? <div className="space-y-4">{visible.map((item) => <EnquiryCard key={item.id} item={item} assignees={assignees} saving={update.isPending} onSave={async (data) => { await update.mutateAsync({data}); }} />)}</div> : <div className="rounded-2xl border border-line bg-surface p-8 text-sm text-muted">No enquiries in this view.</div>}
       {update.isError ? <p role="alert" className="text-sm text-accent">Could not save the enquiry update: {update.error instanceof Error ? update.error.message : "Unknown error"}</p> : null}
       <p className="text-xs text-muted">Access: verified Admin / Super Admin. Current operator: {actor.internalRole?.replaceAll("_"," ")}.</p>
     </div>
   );
 }
 
-function EnquiryCard({item,assignees,saving,onSave}:{item:any;assignees:Array<{user_id:string;display_name:string;email:string;internal_role:string}>;saving:boolean;onSave:(data:{id:string;status:"NEW"|"IN_REVIEW"|"QUALIFIED"|"CLOSED";assignedTo:string|null;adminNotes:string})=>void}) {
+function EnquiryCard({item,assignees,saving,onSave}:{item:any;assignees:Array<{user_id:string;display_name:string;email:string;internal_role:string}>;saving:boolean;onSave:(data:{id:string;status:"NEW"|"IN_REVIEW"|"QUALIFIED"|"CLOSED";assignedTo:string|null;adminNotes:string})=>Promise<void>}) {
   const [status,setStatus] = useState(item.status as "NEW"|"IN_REVIEW"|"QUALIFIED"|"CLOSED");
   const [assignedTo,setAssignedTo] = useState(item.assigned_to ?? "");
   const [notes,setNotes] = useState(item.admin_notes ?? "");
+  const [editing,setEditing] = useState(false);
   return (
     <article className="rounded-2xl border border-line bg-surface p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -76,22 +77,22 @@ function EnquiryCard({item,assignees,saving,onSave}:{item:any;assignees:Array<{u
       <p className="mt-3 whitespace-pre-wrap rounded-xl bg-white p-4 text-sm leading-6">{item.message}</p>
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <label className="text-xs font-semibold text-muted">Status
-          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
+          <select disabled={!editing} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
             <option value="NEW">New</option><option value="IN_REVIEW">In review</option><option value="QUALIFIED">Qualified</option><option value="CLOSED">Closed</option>
           </select>
         </label>
         <label className="text-xs font-semibold text-muted">Assign to
-          <select value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
+          <select disabled={!editing} value={assignedTo} onChange={(e) => setAssignedTo(e.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
             <option value="">Unassigned</option>{assignees.map((user) => <option key={user.user_id} value={user.user_id}>{user.display_name} · {user.internal_role}</option>)}
           </select>
         </label>
       </div>
       <label className="mt-3 block text-xs font-semibold text-muted">Internal notes
-        <textarea rows={3} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} className="mt-2 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-fg" placeholder="Internal follow-up notes; not visible to the submitter." />
+        <textarea disabled={!editing} rows={3} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} className="mt-2 w-full rounded-lg border border-line-strong bg-white px-3 py-2 text-sm text-fg" placeholder="Internal follow-up notes; not visible to the submitter." />
       </label>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">{item.source}</p>
-        <Button size="sm" disabled={saving} onClick={() => onSave({id:item.id,status,assignedTo:assignedTo || null,adminNotes:notes})}>{saving ? "Saving…" : "Save changes"}</Button>
+        <SaveEditActions size="sm" editing={editing} saving={saving} saveLabel="Save changes" onEdit={() => setEditing(true)} onSave={() => void onSave({id:item.id,status,assignedTo:assignedTo || null,adminNotes:notes}).then(() => setEditing(false)).catch(() => {})} />
       </div>
     </article>
   );

@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
+import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listServiceReadiness, updateServiceAvailability } from "@/lib/bridge/business-enquiries";
@@ -35,7 +35,7 @@ function ServiceBody() {
         </div>
       </section>
       <div className="space-y-3">
-        {services.map((service) => <ServiceCard key={service.code} service={service} saving={update.isPending} onSave={(data) => update.mutate({data})} />)}
+        {services.map((service) => <ServiceCard key={service.code} service={service} saving={update.isPending} onSave={async (data) => { await update.mutateAsync({data}); }} />)}
       </div>
       {update.isError ? <p role="alert" className="text-sm text-accent">Update failed: {update.error instanceof Error ? update.error.message : "Unknown error"}</p> : null}
     </div>
@@ -46,9 +46,10 @@ function Metric({label,value}:{label:string;value:number}) {
   return <div className="rounded-xl bg-white p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>;
 }
 
-function ServiceCard({service,saving,onSave}:{service:any;saving:boolean;onSave:(data:{serviceCode:string;status:"UNVERIFIED"|"AVAILABLE"|"LIMITED"|"PAUSED";note:string})=>void}) {
+function ServiceCard({service,saving,onSave}:{service:any;saving:boolean;onSave:(data:{serviceCode:string;status:"UNVERIFIED"|"AVAILABLE"|"LIMITED"|"PAUSED";note:string})=>Promise<void>}) {
   const [status,setStatus] = useState(service.fulfillment_status as "UNVERIFIED"|"AVAILABLE"|"LIMITED"|"PAUSED");
   const [note,setNote] = useState(service.fulfillment_note ?? "");
+  const [editing,setEditing] = useState(false);
   const hasRate = service.base_price_paise !== null && service.base_price_paise !== undefined;
   const price = hasRate ? new Intl.NumberFormat("en-IN",{style:"currency",currency:service.currency || "INR",maximumFractionDigits:2}).format(Number(service.base_price_paise)/100) : null;
   return (
@@ -65,14 +66,14 @@ function ServiceCard({service,saving,onSave}:{service:any;saving:boolean;onSave:
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end">
         <label className="text-xs font-semibold text-muted">Fulfilment status
-          <select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
+          <select disabled={!editing} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
             <option value="UNVERIFIED">Not verified</option><option value="AVAILABLE">Available</option><option value="LIMITED">Limited</option><option value="PAUSED">Paused</option>
           </select>
         </label>
         <label className="text-xs font-semibold text-muted">Verification note
-          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Capacity, provider, scope or reason" />
+          <input disabled={!editing} value={note} onChange={(e) => setNote(e.target.value)} maxLength={1000} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Capacity, provider, scope or reason" />
         </label>
-        <Button size="sm" disabled={saving || (status !== "UNVERIFIED" && note.trim().length < 10)} onClick={() => onSave({serviceCode:service.code,status,note})}>{saving ? "Saving…" : "Save status"}</Button>
+        <SaveEditActions size="sm" editing={editing} saving={saving} saveLabel="Save status" disabled={status !== "UNVERIFIED" && note.trim().length < 10} onEdit={() => setEditing(true)} onSave={() => void onSave({serviceCode:service.code,status,note}).then(() => setEditing(false)).catch(() => {})} />
       </div>
       {service.availability_verified_at ? <p className="mt-2 text-[11px] text-muted">Last verified {new Date(service.availability_verified_at).toLocaleString("en-IN")}</p> : null}
     </article>
