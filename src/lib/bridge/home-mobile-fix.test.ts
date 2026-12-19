@@ -9,5 +9,8 @@ test("mobile home: no blank reveal, honest trailer, poster fill eager", () => {
   assert.equal((home.match(/trailerAvailable: true/g) ?? []).length, 1);
   assert.match(home, /\{film\.trailerAvailable \? \(/);
   assert.match(home, /absolute inset-0 block h-full w-full object-cover/);
-  assert.doesNotMatch(home, /loading="lazy"\n\s+decoding="async"\n\s+\/>\n\s+<\/div>/);
+  // Hero posters stay eager (first paint); the featured section below the
+  // fold is lazy so it never competes with the hero (media-load-speed).
+  assert.match(home, /loading="eager"\n\s+fetchPriority=\{i === 0 \? "high" : "auto"\}/);
+  assert.match(home, /loading="lazy"\n\s+decoding="async"/);
 });

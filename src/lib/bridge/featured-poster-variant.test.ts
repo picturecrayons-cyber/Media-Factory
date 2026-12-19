@@ -48,3 +48,26 @@ test("newest replacement wins over older larger derivative", () => {
   );
   assert.equal(ranked[0].byte_size, 120_000);
 });
+
+test("right-sized thumbnail beats 18 MB poster original in vertical slot", () => {
+  const ranked = rankFeaturedPosterAssets(
+    [
+      { kind: "poster", byte_size: 18_607_442 },
+      { kind: "poster_horizontal", byte_size: 279_063 },
+      { kind: "thumbnail", byte_size: 279_063 },
+    ],
+    "vertical",
+  );
+  assert.ok(ranked[0].byte_size <= 300_000);
+});
+
+test("right-sized thumbnail beats 7 MB horizontal original", () => {
+  const ranked = rankFeaturedPosterAssets(
+    [
+      { kind: "poster_horizontal", byte_size: 7_045_120 },
+      { kind: "thumbnail", byte_size: 122_000 },
+    ],
+    "horizontal",
+  );
+  assert.equal(ranked[0].kind, "thumbnail");
+});
