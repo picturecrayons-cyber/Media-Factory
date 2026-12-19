@@ -4,6 +4,18 @@
 -- consideration. Concept text is visible only to mapped buyers; the
 -- submission fee transfers no rights -- buyer use needs a separate
 -- creator agreement. Server-runtime only tables (RLS deny-all).
+create table if not exists public.bridge_story_concept_submissions (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null unique references public.bridge_titles(id) on delete cascade,
+  logline text, synopsis text, treatment_url text, screenplay_url text,
+  genre text[] default '{}', estimated_budget_range text,
+  target_platforms text[] default '{}',
+  curation_status text not null default 'PENDING'
+    check (curation_status in ('PENDING','UNDER_REVIEW','APPROVED','REJECTED','INTRODUCED_TO_BUYERS')),
+  admin_notes text, introduced_to_buyers_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
 alter table public.bridge_story_concept_submissions
   add column if not exists review_note text,
   add column if not exists info_requested_at timestamptz,
