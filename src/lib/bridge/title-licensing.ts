@@ -413,7 +413,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; agreement_document_id: string | null;
-  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.agreement_document_id,t.status as title_status
+    title_owner_user_id: string; title_owner_account_type: string; title_owner_organization_id: string | null;
+  }>`select l.id,l.title_id,l.owner_user_id,l.rights_grant_id,l.status,l.effective_at,l.expires_at,l.created_by,l.agreement_version,l.agreement_document_id,t.status as title_status,t.owner_user_id as title_owner_user_id,t.owner_account_type as title_owner_account_type,t.owner_organization_id as title_owner_organization_id
     from bridge_title_licenses l join bridge_titles t on t.id=l.title_id
     where l.id=${data.licenseId} for update of l,t`;
   if (!lic || lic.status !== "OWNER_ACCEPTED") throw new Error("Owner acceptance is required before legal approval");
@@ -442,7 +443,105 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     window_end: string;
   }>`select status,evidence,window_start,window_end from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
-  const grantEvidence = Array.isArray(grant.evidence) ? grant.evidence : [];
+  // Backend automation (Abijith 2026-12-19: one Approve click, no manual
+  // attach/evidence steps): the approver's explicit legal confirmation
+  // covers inspecting the signed agreement + chain of title, so attach the
+  // verified title-linked documents to this draft and record them as
+  // accepted legal evidence in the same audited action. Genuine documents
+  // are still required — nothing is invented, and a missing verified
+  // document stops approval with a plain message.
+  const findVerifiedDocument = async (
+    evidenceTypes: string[],
+    preferredIds: Array<string | null | undefined>,
+  ) => {
+    const preferred = preferredIds.filter((id): id is string => Boolean(id));
+    const [document] = await tx<{ id: string; file_name: string; latest_decision: string | null }>`
+      select d.id, d.file_name,
+        (select r.decision from bridge_legal_evidence_reviews r
+          where r.title_id=${lic.title_id} and r.source_kind='creator_document'
+            and r.document_id=d.id
+          order by r.reviewed_at desc, r.id desc limit 1) as latest_decision
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${lic.title_id}
+      where dl.evidence_type=any(${evidenceTypes}::text[])
+        and d.document_type=any(${evidenceTypes}::text[])
+        and d.status='VERIFIED' and d.revoked_at is null
+        and (
+          d.owner_user_id=${lic.title_owner_user_id}
+          or (${lic.title_owner_account_type}='studio' and d.owner_organization_id=${lic.title_owner_organization_id})
+        )
+      order by (d.id=any(${preferred}::text[])) desc, d.verified_at desc nulls last
+      limit 1`;
+    return document ?? null;
+  };
+  const evidenceNow = Array.isArray(grant.evidence) ? [...grant.evidence] : [];
+  const attachedIds = (type: string) =>
+    evidenceNow.filter((entry) => entry.type === type && entry.documentId).map((entry) => entry.documentId as string);
+  const agreementDoc = await findVerifiedDocument(
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"],
+    [lic.agreement_document_id, ...attachedIds("EXECUTED_DISTRIBUTION_AGREEMENT")],
+  );
+  if (!agreementDoc)
+    throw new Error("Signed agreement document is missing. The owner must sign the agreement first — then Approve works in one click.");
+  const ownershipDoc = await findVerifiedDocument(
+    ["OWNERSHIP_CHAIN_OF_TITLE"],
+    attachedIds("OWNERSHIP_CHAIN_OF_TITLE"),
+  );
+  if (!ownershipDoc)
+    throw new Error("Chain-of-title document is missing. Ask the owner to upload it — then Approve works in one click.");
+  const autoAttach = async (
+    document: { id: string; file_name: string; latest_decision: string | null },
+    type: "EXECUTED_DISTRIBUTION_AGREEMENT" | "OWNERSHIP_CHAIN_OF_TITLE",
+  ) => {
+    if (!evidenceNow.some((entry) => entry.documentId === document.id && entry.type === type)) {
+      evidenceNow.push({
+        type,
+        documentId: document.id,
+        ...(type === "OWNERSHIP_CHAIN_OF_TITLE"
+          ? { ownershipReference: document.id }
+          : { agreementReference: document.id }),
+        fileName: document.file_name,
+        verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+        source: "bridge_creator_documents",
+        recorded_at: new Date().toISOString(),
+      } as (typeof evidenceNow)[number]);
+      await audit(tx, actor.userId, lic.title_id, "license.draft_evidence_attached", {
+        grantId: lic.rights_grant_id,
+        documentId: document.id,
+        evidenceType: type,
+        automatic: true,
+        duringLegalApproval: true,
+      });
+    }
+    if (document.latest_decision !== "ACCEPTED_AS_EVIDENCE") {
+      try {
+        await tx`insert into bridge_legal_evidence_reviews
+          (title_id, source_kind, document_id, decision, reason, reviewer_user_id)
+          values (${lic.title_id}, 'creator_document', ${document.id},
+            'ACCEPTED_AS_EVIDENCE', ${data.note}, ${actor.userId})`;
+      } catch {
+        throw new Error(
+          "This document was uploaded by your own account, so its legal evidence must be accepted by a different reviewer first.",
+        );
+      }
+      await audit(tx, actor.userId, lic.title_id, "legal.evidence_reviewed", {
+        documentId: document.id,
+        evidenceType: type,
+        decision: "ACCEPTED_AS_EVIDENCE",
+        reason: data.note,
+        actedAsRole: "legal_reviewer",
+        internalRole: actor.internalRole,
+        automatic: true,
+        duringLegalApproval: true,
+      });
+    }
+  };
+  await autoAttach(agreementDoc, "EXECUTED_DISTRIBUTION_AGREEMENT");
+  await autoAttach(ownershipDoc, "OWNERSHIP_CHAIN_OF_TITLE");
+  await tx`update bridge_rights_grants set evidence=${JSON.stringify(evidenceNow)}::jsonb
+    where id=${lic.rights_grant_id} and status='DRAFT'`;
+  grant.evidence = evidenceNow;
+  const grantEvidence = evidenceNow;
   if (
     !grantEvidence.some((entry) => entry.agreementReference?.trim()) ||
     !grantEvidence.some((entry) => entry.ownershipReference?.trim())
@@ -470,7 +569,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       ) = 'ACCEPTED_AS_EVIDENCE'
     order by d.verified_at desc nulls last limit 1`;
   if (!agreementDocument)
-    throw new Error("Attach the verified executed agreement document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
+    throw new Error("Signed agreement document could not be verified. Check the signed agreement, then Approve again.");
   // Auto-generated references never substitute for documents: a verified
   // ownership / chain-of-title document, accepted as legal evidence, is
   // also required before the grant can become VALID.
@@ -492,7 +591,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       ) = 'ACCEPTED_AS_EVIDENCE'
     order by d.verified_at desc nulls last limit 1`;
   if (!ownershipDocument)
-    throw new Error("Attach the verified ownership / chain-of-title document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
+    throw new Error("Chain-of-title document could not be verified. Check the document, then Approve again.");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now(),
     approved_rights_model='DIGITAL_NON_EXCLUSIVE',approved_term_type='FIXED_TERM',

@@ -21,6 +21,7 @@ import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { AgreementDesk } from "./agreement-desk";
+import { hierarchy } from "./ia-clarity";
 
 type LinkedTitleDocument = {
   document_id: string;
@@ -237,6 +238,16 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
       (grant) => summarizeGrantEvidence(grant.evidence, linkedDocuments).agreementReference,
     ),
   );
+  // One primary Approve (Abijith 2026-12-19): owner signed -> Super Admin
+  // ticks once -> Approve. Backend attaches the signed agreement +
+  // chain-of-title evidence automatically; grant records/checklists are
+  // collapsed below, not separate steps.
+  const ownerAcceptedLicense = workflow.data?.licenses?.find(
+    (item) => item.status === "OWNER_ACCEPTED",
+  );
+  const showPrimaryApprove = Boolean(
+    ownerAcceptedLicense && !valid && hasPermission(actor, "title.rights_review"),
+  );
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
       type="button"
@@ -386,7 +397,54 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
                     After signature · legal review
                   </p>
-              {!valid && hasPermission(actor, "title.license") ? (
+              {showPrimaryApprove && ownerAcceptedLicense ? (
+                <section className="space-y-3 rounded-xl border-2 border-accent p-4">
+                  <div>
+                    <h3 className="text-lg font-semibold">Legal approve</h3>
+                    <p className="text-sm text-muted">
+                      Owner signed. Tick once and Approve — Bridge attaches the signed
+                      agreement and chain-of-title evidence automatically. Nothing else
+                      to click here; Publish to Loop is the next step after approval.
+                    </p>
+                  </div>
+                  {input("Legal review note", note, setNote)}
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={legalConfirmation}
+                      onChange={(event) => setLegalConfirmation(event.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>
+                      I have reviewed the signed agreement and chain of title for this
+                      film. This approval is recorded in the audit trail under my legal
+                      reviewer role.
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    className={`${hierarchy.primary} w-full sm:w-auto`}
+                    disabled={action.isPending || note.trim().length < 8 || !legalConfirmation}
+                    onClick={() =>
+                      action.mutate(() =>
+                        approveBridgeDigitalLicense({
+                          data: { licenseId: ownerAcceptedLicense.id, note, legalConfirmation: true },
+                        }),
+                      )
+                    }
+                  >
+                    Approve
+                  </button>
+                  {note.trim().length < 8 || !legalConfirmation ? (
+                    <p className="text-xs text-muted">
+                      Still needed: {note.trim().length < 8 ? "legal review note" : ""}
+                      {note.trim().length < 8 && !legalConfirmation ? " · " : ""}
+                      {!legalConfirmation ? "tick the confirmation" : ""}
+                    </p>
+                  ) : null}
+                </section>
+              ) : null}
+              {!valid && !showPrimaryApprove && hasPermission(actor, "title.license") ? (
                 <section className="space-y-2 rounded-xl border border-line p-4">
                   <h3 className="font-semibold">Owner documents</h3>
                   <p className="text-sm text-muted">Waiting on owner documents if the executed agreement or chain-of-title is missing. References are auto-generated.</p>
@@ -394,7 +452,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     requestOwnerDocuments({ data: { titleId: title.id } }))}
                 </section>
               ) : null}
-              {hasPermission(actor, "title.rights_review") ? (
+              {hasPermission(actor, "title.rights_review") && !showPrimaryApprove ? (
                 <>
                   {input("Legal review note", note, setNote)}
                   <p className="text-xs text-muted" aria-live="polite">
@@ -444,7 +502,12 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       : "No licence proposal yet — waiting on Bridge. Bridge will send the Loop licence proposal and notify you when it arrives; there is nothing for you to accept yet."}
                 </p>
               ) : null}
-              {actor.internalRole || hasPermission(actor, "title.rights_review") ? Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
+              {actor.internalRole || hasPermission(actor, "title.rights_review") ? (
+                <details className="space-y-3 rounded-xl border border-line p-4">
+                  <summary className="cursor-pointer font-semibold">
+                    Grant records &amp; evidence — only if needed (tap to open)
+                  </summary>
+                  {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
                 return (
@@ -627,7 +690,9 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     ) : null}
                   </section>
                 );
-              }) : null}
+                  })}
+                </details>
+              ) : null}
               {!grants.length && actor.internalRole ? (
                 <p className="text-sm text-muted">
                   No signed agreement yet. Send the agreement above — owner sign cheythaal
