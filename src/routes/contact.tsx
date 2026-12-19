@@ -5,6 +5,9 @@ import { BrandMark } from "@/components/bridge/shell";
 import { submitBusinessEnquiry } from "@/lib/bridge/business-enquiries";
 
 export const Route = createFileRoute("/contact")({
+  validateSearch: (search: Record<string, unknown>): { title?: string } => ({
+    title: typeof search.title === "string" && search.title.length <= 160 ? search.title : undefined,
+  }),
   head: () => ({ meta: [
     { title: "Contact Crayons Bridge | Business Enquiries" },
     { name: "description", content: "Send a film submission, buyer access, licensing, media services or storage enquiry to Crayons Bridge." },
@@ -30,10 +33,18 @@ type ContactForm = {
 };
 
 function Contact() {
-  const [form, setForm] = useState<ContactForm>({
-    category: "PRODUCER", enquiryType: "FILM_SUBMISSION", contactName: "",
-    email: "", companyName: "", phone: "", country: "India", message: "", website: "",
-  });
+  const search = Route.useSearch();
+  const [form, setForm] = useState<ContactForm>(() => search.title
+    ? {
+        category: "BUYER", enquiryType: "FILM_LICENSING", contactName: "",
+        email: "", companyName: "", phone: "", country: "India",
+        message: `Licensing enquiry for "${search.title}". Please share availability, rights scope and next steps.`,
+        website: "",
+      }
+    : {
+        category: "PRODUCER", enquiryType: "FILM_SUBMISSION", contactName: "",
+        email: "", companyName: "", phone: "", country: "India", message: "", website: "",
+      });
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);

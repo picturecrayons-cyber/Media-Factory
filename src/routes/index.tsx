@@ -6,8 +6,18 @@ import { SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession } from "@/lib/bridge/session";
 import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
+import { FeaturedTitlesSlider } from "@/components/bridge/featured-titles-slider";
 
-export const Route = createFileRoute("/")({ component: Home });
+export const Route = createFileRoute("/")({
+  head: () => ({ meta: [
+    { title: "Crayons Bridge | Film Rights, Licensing & Media Services" },
+    { name: "description", content: "Featured films for licensing enquiries, plus creator, studio and buyer workspaces for film rights, licensing and media services." },
+    { property: "og:title", content: "Crayons Bridge — Featured films for licensing" },
+    { property: "og:description", content: "Explore featured titles and start a licensing enquiry with Crayons Bridge." },
+    { property: "og:image", content: "/posters/jananam.jpg" },
+  ] }),
+  component: Home,
+});
 
 const SERVICES = [
   { title: "Film & Media Preparation", description: "Organise film and supporting media for professional use." },
@@ -84,6 +94,8 @@ function Home() {
             </div>
           </div>
         </section>
+
+        <FeaturedTitlesSlider />
 
         <section id="platform" className="border-b border-line bg-surface py-14 sm:py-18">
           <div className="mx-auto max-w-7xl px-4 sm:px-6">
