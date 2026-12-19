@@ -9,6 +9,7 @@ import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
+import { buildPublishChecklist } from "./publish-gates";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -960,7 +961,10 @@ export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
           where l.title_id = b.id and l.owner_user_id = b.owner_user_id
           order by l.created_at desc limit 1) as license_status,
         exists(select 1 from bridge_rights_grants g
-          where g.title_id = b.id and g.status = 'VALID') as valid_grant,
+          where g.title_id = b.id and g.status = 'VALID'
+            and g.territories @> '["WORLDWIDE"]'::jsonb
+            and (b.language is null or g.languages @> jsonb_build_array(b.language))
+            and g.window_start <= now() and g.window_end > now()) as valid_grant,
         exists(select 1 from bridge_qc_cases q
           where q.title_id = b.id and q.status = 'PASSED'
             and q.reviewer_findings->0->>'masterKey' = b.master_key
@@ -981,19 +985,19 @@ export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
         order by a.created_at desc limit 1
       ) req on true
       where b.id = ${data.titleId} limit 1`;
-    const checklist = [
-      { key: "master", label: "Master film uploaded", done: Boolean(row?.master_key), actor: "owner" as const },
-      { key: "poster", label: "Poster / artwork uploaded", done: Boolean(row?.poster_key), actor: "owner" as const },
-      { key: "metadata", label: "Synopsis, language and runtime complete", done: Boolean(row?.synopsis && row?.language && row?.runtime_minutes), actor: "owner" as const },
-      { key: "agreement", label: "Loop licence agreement accepted by you", done: ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(row?.license_status || ""), actor: "owner" as const },
-      { key: "rights", label: "Rights grant VALID (Bridge legal)", done: Boolean(row?.valid_grant), actor: "bridge" as const },
-      { key: "legal", label: "Legal review approved (Bridge)", done: Boolean(row?.legal_approved), actor: "bridge" as const },
-      { key: "qc", label: "QC passed for current master and poster (Bridge)", done: Boolean(row?.qc_approved), actor: "bridge" as const },
-      { key: "ott", label: "OTT preparation certified READY (Bridge)", done: row?.ott_preparation_status === "READY", actor: "bridge" as const },
-      { key: "packaging", label: "Consumer packaging COMPLETE (Bridge)", done: row?.packaging_status === "COMPLETE", actor: "bridge" as const },
-      { key: "curation", label: "Editorial curation APPROVED (Bridge)", done: row?.curation_status === "APPROVED", actor: "bridge" as const },
-      { key: "delivery", label: "Final delivery certified READY (Bridge)", done: row?.delivery_status === "READY", actor: "bridge" as const },
-    ];
+    const checklist = buildPublishChecklist({
+      hasMaster: Boolean(row?.master_key),
+      hasPoster: Boolean(row?.poster_key),
+      metadataComplete: Boolean(row?.synopsis && row?.language && row?.runtime_minutes),
+      licenseStatus: row?.license_status ?? null,
+      validGrant: Boolean(row?.valid_grant),
+      legalApproved: Boolean(row?.legal_approved),
+      qcApproved: Boolean(row?.qc_approved),
+      ottStatus: row?.ott_preparation_status ?? null,
+      packagingStatus: row?.packaging_status ?? null,
+      curationStatus: row?.curation_status ?? null,
+      deliveryStatus: row?.delivery_status ?? null,
+    });
     let requestStatus: "NONE" | "PENDING" | "REJECTED" | "APPROVED" = "NONE";
     let rejectionReason: string | null = null;
     if (row?.request_action === "loop.publish_requested") requestStatus = "PENDING";
@@ -1015,6 +1019,148 @@ export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
       requestStatus,
       rejectionReason,
       requestedAt: iso(row?.request_at ?? null),
+    };
+  });
+
+/**
+ * Owner-safe gate booleans for status chips, from the same predicates as
+ * the Publish to Loop checklist. Separate from getTitleWorkflow so that
+ * endpoint never queries restricted legal/QC data for ordinary readers;
+ * this returns booleans only, to the title owner or internal staff.
+ */
+export const getTitleGateSummary = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const [title] = await sql<{ owner_user_id: string }>`
+      select owner_user_id from bridge_titles where id = ${data.titleId} limit 1`;
+    const isOwner =
+      !actor.internalRole &&
+      ["studio", "independent_creator"].includes(actor.accountType) &&
+      title?.owner_user_id === actor.userId;
+    if (!title || (!actor.internalRole && !isOwner)) throw new Error("Not found");
+    const [row] = await sql<{
+      qc_current: boolean; legal_approved: boolean; valid_grant: boolean;
+      licence_accepted: boolean; licence_proposed: boolean; published: boolean | null;
+      ott_preparation_status: string | null; packaging_status: string | null;
+      curation_status: string | null; delivery_status: string | null;
+    }>`select
+        exists(select 1 from bridge_qc_cases q
+          where q.title_id = b.id and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = b.master_key
+            and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_current,
+        exists(select 1 from bridge_legal_cases lc
+          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+        exists(select 1 from bridge_rights_grants g
+          where g.title_id = b.id and g.status = 'VALID'
+            and g.territories @> '["WORLDWIDE"]'::jsonb
+            and (b.language is null or g.languages @> jsonb_build_array(b.language))
+            and g.window_start <= now() and g.window_end > now()) as valid_grant,
+        exists(select 1 from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+            and l.status in ('OWNER_ACCEPTED','APPROVED','AUTHORIZED')) as licence_accepted,
+        exists(select 1 from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+            and l.status = 'PENDING_OWNER_ACCEPTANCE') as licence_proposed,
+        g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+        lt.published
+      from bridge_titles b
+      left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join bridge_loop_publications p on p.bridge_title_id = b.id
+      left join loop_titles lt on lt.id = p.loop_title_id
+      where b.id = ${data.titleId} limit 1`;
+    return {
+      qcCurrent: Boolean(row?.qc_current),
+      legalApproved: Boolean(row?.legal_approved),
+      validGrant: Boolean(row?.valid_grant),
+      licenceAccepted: Boolean(row?.licence_accepted),
+      licenceProposed: Boolean(row?.licence_proposed),
+      published: Boolean(row?.published),
+      ottReady: row?.ott_preparation_status === "READY",
+      packagingComplete: row?.packaging_status === "COMPLETE",
+      curationApproved: row?.curation_status === "APPROVED",
+      deliveryReady: row?.delivery_status === "READY",
+    };
+  });
+
+/**
+ * Internal (Super Admin / staff) view of the same publish gates the owner
+ * sees, built from the identical predicates via buildPublishChecklist so
+ * both views always agree. Read-only; certification actions live in
+ * setBuyerPublicationGate (admin-workstations) and the Business desk.
+ */
+export const getTitlePublishGates = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.read_catalog");
+    const sql = await getSql();
+    const [row] = await sql<{
+      name: string; slug: string; status: string;
+      master_key: string | null; poster_key: string | null; synopsis: string;
+      language: string; runtime_minutes: number | null;
+      license_status: string | null; valid_grant: boolean; qc_approved: boolean;
+      legal_approved: boolean; ott_preparation_status: string | null;
+      packaging_status: string | null; curation_status: string | null;
+      delivery_status: string | null; published: boolean | null;
+    }>`
+      select b.name, b.slug, b.status, b.master_key, b.poster_key, b.synopsis,
+        b.language, b.runtime_minutes,
+        (select l.status from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+          order by l.created_at desc limit 1) as license_status,
+        exists(select 1 from bridge_rights_grants g
+          where g.title_id = b.id and g.status = 'VALID'
+            and g.territories @> '["WORLDWIDE"]'::jsonb
+            and (b.language is null or g.languages @> jsonb_build_array(b.language))
+            and g.window_start <= now() and g.window_end > now()) as valid_grant,
+        exists(select 1 from bridge_qc_cases q
+          where q.title_id = b.id and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = b.master_key
+            and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_approved,
+        exists(select 1 from bridge_legal_cases lc
+          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+        g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+        l.published
+      from bridge_titles b
+      left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join bridge_loop_publications p on p.bridge_title_id = b.id
+      left join loop_titles l on l.id = p.loop_title_id
+      where b.id = ${data.titleId} limit 1`;
+    if (!row) throw new Error("Title not found");
+    const checklist = buildPublishChecklist({
+      hasMaster: Boolean(row.master_key),
+      hasPoster: Boolean(row.poster_key),
+      metadataComplete: Boolean(row.synopsis && row.language && row.runtime_minutes),
+      licenseStatus: row.license_status,
+      validGrant: Boolean(row.valid_grant),
+      legalApproved: Boolean(row.legal_approved),
+      qcApproved: Boolean(row.qc_approved),
+      ottStatus: row.ott_preparation_status,
+      packagingStatus: row.packaging_status,
+      curationStatus: row.curation_status,
+      deliveryStatus: row.delivery_status,
+    });
+    return {
+      titleId: data.titleId,
+      titleName: row.name,
+      slug: row.slug,
+      status: row.status,
+      licenseStatus: row.license_status,
+      published: Boolean(row.published),
+      checklist,
+      allReady: checklist.every((item) => item.done),
+      certifications: {
+        ott: row.ott_preparation_status,
+        packaging: row.packaging_status,
+        curation: row.curation_status,
+        delivery: row.delivery_status,
+      },
     };
   });
 
