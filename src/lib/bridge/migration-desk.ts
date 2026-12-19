@@ -44,6 +44,7 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
     columns: number | string;
     indexes: number | string;
     policies: number | string;
+    rls: number | string;
   }>(
     `select
        (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -54,7 +55,10 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
        (select count(*) from pg_indexes
          where schemaname = 'public' and indexname = any($4::text[])) as indexes,
        (select count(*) from pg_policies
-         where schemaname = 'public' and policyname = any($5::text[])) as policies`,
+         where schemaname = 'public' and policyname = any($5::text[])) as policies,
+       (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
+           and c.relname = any($1::text[])) as rls`,
     [
       [...v.tables],
       v.columns.map((c) => c[0]),
@@ -69,6 +73,7 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
     columns: Number(row.columns),
     indexes: Number(row.indexes),
     policies: Number(row.policies),
+    rls: Number(row.rls),
   };
 }
 

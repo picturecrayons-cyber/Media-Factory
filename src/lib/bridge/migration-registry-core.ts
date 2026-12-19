@@ -272,20 +272,23 @@ export interface MigrationStatus {
   label: string;
   feature: string;
   applied: boolean;
-  checks: { tables: number; columns: number; indexes: number; policies: number };
-  expected: { tables: number; columns: number; indexes: number; policies: number };
+  checks: { tables: number; columns: number; indexes: number; policies: number; rls: number };
+  expected: { tables: number; columns: number; indexes: number; policies: number; rls: number };
 }
 
 /** Pure assessment of verification counts; unit-tested without a database. */
 export function assessMigration(
   migration: RegisteredMigration,
-  counts: { tables: number; columns: number; indexes: number; policies: number },
+  counts: { tables: number; columns: number; indexes: number; policies: number; rls: number },
 ): MigrationStatus {
   const expected = {
     tables: migration.verify.tables.length,
     columns: migration.verify.columns.length,
     indexes: migration.verify.indexes.length,
     policies: migration.verify.policies.length,
+    // Tables guarded by deny policies must also have RLS actually enabled;
+    // policies existing with RLS disabled must not read as applied.
+    rls: migration.verify.policies.length > 0 ? migration.verify.tables.length : 0,
   };
   return {
     id: migration.id,
@@ -295,7 +298,8 @@ export function assessMigration(
       counts.tables >= expected.tables &&
       counts.columns >= expected.columns &&
       counts.indexes >= expected.indexes &&
-      counts.policies >= expected.policies,
+      counts.policies >= expected.policies &&
+      counts.rls >= expected.rls,
     checks: counts,
     expected,
   };

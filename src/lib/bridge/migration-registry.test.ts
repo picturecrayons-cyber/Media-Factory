@@ -41,14 +41,17 @@ test("assessment requires every verification check", () => {
     columns: migration.verify.columns.length,
     indexes: migration.verify.indexes.length,
     policies: migration.verify.policies.length,
+    rls: migration.verify.tables.length,
   };
   assert.equal(assessMigration(migration, full).applied, true);
   assert.equal(
     assessMigration(migration, { ...full, tables: full.tables - 1 }).applied,
     false,
   );
+  // Policies present but RLS disabled must not read as applied.
+  assert.equal(assessMigration(migration, { ...full, rls: 0 }).applied, false);
   assert.equal(
-    assessMigration(migration, { tables: 0, columns: 0, indexes: 0, policies: 0 }).applied,
+    assessMigration(migration, { tables: 0, columns: 0, indexes: 0, policies: 0, rls: 0 }).applied,
     false,
   );
 });
