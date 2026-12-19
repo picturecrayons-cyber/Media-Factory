@@ -22,7 +22,7 @@ export function initAds() {
   const googleId = ADS.googleAdsId || ADS.ga4Id;
   if (googleId) {
     w.dataLayer = w.dataLayer || [];
-    w.gtag = (...a: unknown[]) => { w.dataLayer!.push(a); };
+    w.gtag = function () { w.dataLayer!.push(arguments); } as AdsWindow["gtag"];
     w.gtag("consent", "default", { ad_storage: "granted", analytics_storage: "granted", ad_user_data: "granted", ad_personalization: "granted" });
     w.gtag("js", new Date());
     if (ADS.googleAdsId) w.gtag("config", ADS.googleAdsId);
@@ -30,13 +30,14 @@ export function initAds() {
     script(`https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(googleId)}`);
   }
   if (ADS.metaPixelId) {
-    const fbq = ((...a: unknown[]) => { (fbq as unknown as { queue: unknown[] }).queue.push(a); }) as unknown as AdsWindow["fbq"] & { queue: unknown[] };
-    fbq.queue = []; w.fbq = fbq;
+    type Fbq = ((...a: unknown[]) => void) & { queue: unknown[]; callMethod?: (...a: unknown[]) => void; loaded?: boolean; version?: string };
+    const fbq = ((...a: unknown[]) => { if (fbq.callMethod) fbq.callMethod(...a); else fbq.queue.push(a); }) as Fbq;
+    fbq.queue = []; fbq.loaded = true; fbq.version = "2.0"; w.fbq = fbq;
     script("https://connect.facebook.net/en_US/fbevents.js");
     w.fbq("init", ADS.metaPixelId);
     w.fbq("track", "PageView");
   }
-  trackPageView();
+  // Initial PageView comes from gtag config + fbq track above; trackPageView is SPA-only.
 }
 export function trackPageView() {
   if (adsConsent() !== "granted") return;
