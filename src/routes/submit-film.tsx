@@ -13,6 +13,11 @@ const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"
 const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
+const CHANNELS = [
+  { id: "Crayons Loop", label: "Crayons Loop (public streaming)" },
+  { id: "Private buyers", label: "Buyers (private B2B listing)" },
+  { id: "Private investors", label: "Investors (private listing)" },
+] as const;
 
 function RightsReadySubmission() {
   const { user, isPending } = useCurrentUserState();
@@ -33,6 +38,7 @@ function RightsReadySubmission() {
   const [authorityType, setAuthorityType] = useState("RIGHTS_OWNER");
   const [evidenceType, setEvidenceType] = useState("RIGHTS_AGREEMENT");
   const [buyers, setBuyers] = useState<string[]>(["Open to qualified buyers"]);
+  const [channels, setChannels] = useState<string[]>(["Crayons Loop", "Private buyers"]);
   const [screenerMode, setScreenerMode] = useState<"NONE" | "PRIVATE_BRIDGE" | "SECURE_EXTERNAL">("PRIVATE_BRIDGE");
   const [screenerUrl, setScreenerUrl] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -68,7 +74,7 @@ function RightsReadySubmission() {
           authorityType: authorityType as "RIGHTS_OWNER",
           authorizationEvidenceType: evidenceType as "RIGHTS_AGREEMENT",
           authorizationConfirmed: true,
-          buyerChannels: buyers,
+          buyerChannels: [...buyers, ...channels],
           screenerMode,
           screenerUrl: screenerUrl || undefined,
         },
@@ -86,6 +92,8 @@ function RightsReadySubmission() {
     ["Rights scope", rightsLanguages.length > 0 && territories.length > 0 && exploitation.length > 0 && Boolean(windowStart && windowEnd)],
     ["Authorization", Boolean(authorityType && evidenceType && confirmed)],
     ["Buyer intent", buyers.length > 0],
+    ["Channels", channels.length > 0],
+    ["Master, poster & evidence", false],
     ["Screener", screenerMode !== "SECURE_EXTERNAL" || Boolean(screenerUrl)],
   ];
 
@@ -144,12 +152,13 @@ function RightsReadySubmission() {
             {screenerMode === "SECURE_EXTERNAL" ? <label className="text-sm">Secure screener URL<input required type="url" value={screenerUrl} onChange={(e) => setScreenerUrl(e.target.value)} className="mt-1 h-11 w-full rounded-lg border border-line-strong bg-elevated px-3" /></label> : null}
           </div>
           <p className="text-xs text-muted">Screener access never grants master-download permission.</p>
+          <div><p className="text-sm font-medium">Where should Bridge route this film?</p><p className="mt-1 text-xs text-muted">Super Admin reviews every submission first, then lists it on the channels you choose. Loop is public; Buyers and Investors are private, approved accounts only.</p><div className="mt-2 flex flex-wrap gap-2">{CHANNELS.map((channel) => <label key={channel.id} className="rounded-full border border-line px-3 py-2 text-sm"><input className="mr-2" type="checkbox" checked={channels.includes(channel.id)} onChange={() => toggle(channel.id, channels, setChannels)} />{channel.label}</label>)}</div></div>
         </section>
 
         <section className="rounded-2xl border border-line bg-elevated p-4">
           <h2 className="font-display text-lg">Submission check</h2>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">{checks.map(([label, ok]) => <p key={label as string} className="text-sm">{ok ? "✓" : "○"} {label as string}</p>)}</div>
-          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title in DRAFT. It does not make the title Licensing Ready or publish it to buyers or Loop.</p>
+          <p className="mt-3 text-xs leading-relaxed text-muted">Submitting creates one canonical Bridge title in DRAFT and notifies Super Admin. It does not publish the film anywhere by itself. After submitting, add the master film, poster and authorization evidence in the Title Workspace — that is the one remaining checklist item above.</p>
         </section>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}

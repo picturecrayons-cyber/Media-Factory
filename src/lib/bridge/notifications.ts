@@ -191,6 +191,96 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
       }
     }
 
+    if (actor.internalRole === "super_admin") {
+      // Unified submission flow: new Creator/Studio submissions land in
+      // the Super Admin inbox until routed to a channel.
+      const submissions = await sql<{ id: string; name: string; created_at: string | Date }>`
+        select distinct on (b.id) b.id, b.name, a.created_at
+        from bridge_audit_logs a
+        join bridge_titles b on b.id = a.entity_id
+        where a.entity_type = 'bridge_title'
+          and a.action in ('title.rights_ready_submission.create', 'title.public_submission')
+          and b.status = 'DRAFT'
+          and not exists (
+            select 1 from bridge_audit_logs routed
+            where routed.entity_type = 'bridge_title' and routed.entity_id = b.id
+              and routed.action in ('channel.listed', 'distribution.authorize_loop')
+          )
+        order by b.id, a.created_at desc`;
+      for (const row of submissions) {
+        push({
+          id: `channel-submission:${row.id}`,
+          category: "NEW SUBMISSION",
+          title: `New submission waiting: ${row.name}`,
+          message: "Review completeness in the Super Admin inbox, then route it to Loop, Buyers or Investors.",
+          target_path: "/admin",
+          created_at: iso(row.created_at),
+          actionNeeded: true,
+        });
+      }
+      const readyToRoute = await sql<{ id: string; name: string; updated_at: string | Date }>`
+        select b.id, b.name, b.updated_at from bridge_titles b
+        where b.synopsis <> '' and b.language <> '' and b.year is not null
+          and b.runtime_minutes is not null and b.poster_key is not null and b.master_key is not null
+          and exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID')
+          and exists(select 1 from bridge_legal_cases lc where lc.title_id = b.id and lc.status = 'APPROVED')
+          and exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED')
+          and not exists (
+            select 1 from bridge_loop_publications lp
+            join loop_titles lt on lt.id = lp.loop_title_id
+            where lp.bridge_title_id = b.id and lt.published
+          )
+        order by b.updated_at desc limit 50`;
+      for (const row of readyToRoute) {
+        push({
+          id: `ready-to-route:${row.id}`,
+          category: "READY TO ROUTE",
+          title: `Ready to route: ${row.name}`,
+          message: "Auto-check passed: complete submission, rights/legal/QC gates clear, not yet on Loop. Decide Loop / Buyers / Investors in Super Admin.",
+          target_path: "/admin",
+          created_at: iso(row.updated_at),
+          actionNeeded: true,
+        });
+      }
+      // Private-channel queues exist only after the channel migration.
+      try {
+        const access = await sql<{ user_id: string; channel: string; requested_at: string | Date; display_name: string | null }>`
+          select a.user_id, a.channel, a.requested_at, p.display_name
+          from bridge_channel_access a
+          left join bridge_profiles p on p.user_id = a.user_id
+          where a.status = 'pending' order by a.requested_at desc`;
+        for (const row of access) {
+          push({
+            id: `channel-access:${row.user_id}:${row.channel}`,
+            category: "CHANNEL ACCESS",
+            title: `${row.channel === "buyer" ? "Buyer" : "Investor"} access request: ${row.display_name ?? row.user_id}`,
+            message: "Approve or reject private listing access in the Super Admin inbox.",
+            target_path: "/admin",
+            created_at: iso(row.requested_at),
+            actionNeeded: true,
+          });
+        }
+        const enquiries = await sql<{ id: string; title_name: string; channel: string; created_at: string | Date }>`
+          select e.id, b.name as title_name, e.channel, e.created_at
+          from bridge_channel_enquiries e
+          join bridge_titles b on b.id = e.title_id
+          where e.status = 'new' order by e.created_at desc limit 50`;
+        for (const row of enquiries) {
+          push({
+            id: `channel-enquiry:${row.id}`,
+            category: "CHANNEL ENQUIRY",
+            title: `${row.channel === "buyer" ? "Buyer" : "Investor"} enquiry: ${row.title_name}`,
+            message: "A private-channel enquiry is waiting in the Super Admin inbox.",
+            target_path: "/admin",
+            created_at: iso(row.created_at),
+            actionNeeded: true,
+          });
+        }
+      } catch {
+        // Channel tables not migrated yet — queues appear after migration.
+      }
+    }
+
     items.sort((a, b) => {
       if (a.actionNeeded !== b.actionNeeded) return a.actionNeeded ? -1 : 1;
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
