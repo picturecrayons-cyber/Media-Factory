@@ -776,3 +776,82 @@ export const unarchiveTitle = createServerFn({ method: "POST" })
     await writeAudit({ actorUserId: actor.userId, action: "title.unarchived", entityType: "bridge_title", entityId: data.titleId, metadata: { name: title.name } });
     return { ok: true, name: title.name };
   });
+
+/** Draft/test titles Super Admin may delete from the catalog. Review,
+ * licensing and published titles are never eligible through this path. */
+const DELETABLE_DRAFT_STATUSES = new Set(["DRAFT", "PREPARING", "UPLOADING"]);
+function isDeletableDraft(title: BridgeTitle): boolean {
+  return isObviousTestTitle(title.name) || DELETABLE_DRAFT_STATUSES.has(title.status);
+}
+
+/** Delete one draft/test title from the catalog (soft delete / archive).
+ * Reversible from Archived titles; storage files are kept. Super Admin
+ * only, explicit confirm, audit recorded. */
+export const archiveDraftTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8), confirm: z.literal(true) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) throw new Error("Archive migration not applied yet");
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Not found");
+    if (title.archivedAt) return { ok: true, name: title.name, alreadyArchived: true };
+    if (!isDeletableDraft(title)) {
+      throw new Error("Only draft or test titles can be deleted here. Titles in review, licensing or published stay in the catalog.");
+    }
+    await sql`update bridge_titles set archived_at = now(), archived_by = ${actor.userId}, updated_at = now() where id = ${data.titleId} and archived_at is null`;
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "title.deleted_draft_archive",
+      entityType: "bridge_title",
+      entityId: data.titleId,
+      metadata: { name: title.name, status: title.status, testTitle: isObviousTestTitle(title.name), reversible: true },
+    });
+    return { ok: true, name: title.name, alreadyArchived: false };
+  });
+
+/** Permanently delete an already-archived draft/test title record.
+ * Type-the-name confirm on the client, re-checked here. Blocked when a
+ * licence or Loop publication record exists; linked-record FK failures
+ * keep the title archived with a plain message. Storage objects are not
+ * deleted by this step. Audit is written in the same transaction. */
+export const deleteArchivedTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8), confirm: z.literal(true), confirmName: z.string().min(1).max(200) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) throw new Error("Archive migration not applied yet");
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Not found");
+    if (!title.archivedAt) throw new Error("Delete the draft first, then permanently delete it from Archived titles.");
+    if (!isDeletableDraft(title)) throw new Error("Only archived draft or test titles can be permanently deleted.");
+    if (data.confirmName.trim() !== title.name.trim()) throw new Error("Typed name does not match the title name. Nothing was deleted.");
+    try {
+      await sql.transaction(async (tx) => {
+        const licences = await tx<{ n: number }>`select count(*)::int as n from bridge_title_licenses where title_id = ${data.titleId}`;
+        if ((licences[0]?.n ?? 0) > 0) throw new Error("This title has licence records, so it cannot be permanently deleted. It stays archived.");
+        const publications = await tx<{ n: number }>`select count(*)::int as n from bridge_loop_publications where bridge_title_id = ${data.titleId}`;
+        if ((publications[0]?.n ?? 0) > 0) throw new Error("This title has a Loop publication record, so it cannot be permanently deleted. It stays archived.");
+        await tx`delete from bridge_titles where id = ${data.titleId} and archived_at is not null`;
+        await writeAudit(
+          {
+            actorUserId: actor.userId,
+            action: "title.deleted_permanent",
+            entityType: "bridge_title",
+            entityId: data.titleId,
+            metadata: { name: title.name, status: title.status, testTitle: isObviousTestTitle(title.name), storageObjectsKept: true },
+          },
+          tx,
+        );
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "";
+      if (/licence records|Loop publication record/.test(message)) throw err;
+      throw new Error("This title has linked records, so it cannot be permanently deleted. It stays archived and can be restored.");
+    }
+    return { ok: true, name: title.name };
+  });
