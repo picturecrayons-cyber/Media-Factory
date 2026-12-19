@@ -3,10 +3,10 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, sharesStudioOrganization, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
-import { APPROVED_LOOP_TVOD_TITLE_IDS, loopLicenseInput } from "./workflow-policy";
+import { APPROVED_LOOP_TVOD_TITLE_IDS, autoDocumentReference, loopLicenseInput } from "./workflow-policy";
 
 const DEFAULT_DIGITAL_LICENSE = {
   scope: "DIGITAL_DISTRIBUTION",
@@ -46,12 +46,13 @@ export async function saveLoopLicense(
   data = loopLicenseInput.parse(data);
   assertPermission(actor, "title.license");
   const [title] = await tx<{
+    name: string;
     owner_user_id: string;
     owner_account_type: string;
     owner_organization_id: string | null;
     status: string;
     submission_type: string | null;
-  }>`select owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
+  }>`select name,owner_user_id,owner_account_type,owner_organization_id,status,submission_type from bridge_titles where id=${data.titleId} for update`;
   if (
     !title ||
     !canOperateOnTitle(
@@ -86,8 +87,8 @@ export async function saveLoopLicense(
     values (${data.titleId},'DISTRIBUTION',${JSON.stringify(data.territories)}::jsonb,${JSON.stringify(data.languages)}::jsonb,
       '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${data.windowStart},${data.windowEnd},'NON_EXCLUSIVE',
       ${JSON.stringify([{
-        agreementReference: data.agreementReference,
-        ownershipReference: data.ownershipReference,
+        agreementReference: data.agreementReference ?? autoDocumentReference("AGR", title.name, data.titleId),
+        ownershipReference: data.ownershipReference ?? autoDocumentReference("OWN", title.name, data.titleId),
         template: DEFAULT_DIGITAL_LICENSE,
         commercialTerms: { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: DEFAULT_DIGITAL_LICENSE.agreementVersion }, 
         ownerAcceptanceRequired: true,
@@ -144,6 +145,7 @@ export async function attachEvidenceToExistingDraft(
   if (!grant || grant.status !== "DRAFT") throw new Error("Only an existing DRAFT rights grant can receive evidence updates");
 
   const [title] = await tx<{
+    name: string;
     owner_user_id: string;
     owner_account_type: string;
     owner_organization_id: string | null;
@@ -438,11 +440,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
       throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
-    // Studio titles are owned by the studio profile; any verified member of
-    // the same studio organisation may read its licence proposals (same rule
-    // as canReadTitle). Strict owner_user_id equality broke Jananam's owner
-    // view with a misleading "unavailable" error.
-    if (!title || !canReadTitle(actor, title) || (title.ownerUserId !== actor.userId && !sharesStudioOrganization(actor, title)))
+    if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
       throw new Error("Not found");
     const sql = await getSql();
     const rows = await sql<{
@@ -455,7 +453,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
       g.territories,g.languages
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
-      where l.title_id=${data.titleId} and l.owner_user_id=${title.ownerUserId}
+      where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
       ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
@@ -659,3 +657,39 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     };
   });
 
+
+// Super Admin reminder: owner must supply the real documents. Backend
+// notifies the owner in-app; references are auto-generated, never typed.
+export const requestOwnerDocuments = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.license");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [title] = await tx<{ name: string }>`select name from bridge_titles where id=${data.titleId}`;
+      if (!title) throw new Error("Title not found");
+      const docs = await tx<{ evidence_type: string }>`
+        select dl.evidence_type from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        where dl.title_id=${data.titleId} and d.status='VERIFIED' and d.revoked_at is null`;
+      const hasAgreement = docs.some((d) => ["FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(d.evidence_type));
+      const hasOwnership = docs.some((d) => d.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
+      const missing = [
+        ...(hasAgreement ? [] : ["executed agreement (signed distribution/licence agreement)"]),
+        ...(hasOwnership ? [] : ["ownership / chain-of-title document (proof you hold the rights)"]),
+      ];
+      if (!missing.length) return { sent: false, missing };
+      await notifyTitleOwner(tx, {
+        titleId: data.titleId,
+        eventKey: `owner-documents:${data.titleId}:${missing.length}:${new Date().toISOString().slice(0,10)}`,
+        category: "LICENSING",
+        title: "Documents needed for Loop publishing",
+        message: `Bridge needs from you for ${title.name}: ${missing.join("; ")}. Upload them from your title workspace (Upload Files) or sign the agreement draft in your dashboard. Bridge cannot publish to Loop without these documents.`,
+        targetPath: `/title/${data.titleId}?tab=licensing`,
+      });
+      await audit(tx, actor.userId, data.titleId, "license.owner_documents_requested", { missing });
+      return { sent: true, missing };
+    });
+  });
