@@ -24,6 +24,15 @@ import {
 // Notifications are in-app (bridge_notifications); there is no email sender
 // in the codebase yet, so no email is claimed.
 
+const LOOP_TEMPLATE_TITLE_IDS = new Set([
+  "cb8c141dc72d727a53a4f35d8851e100",
+  "f15e0a5385aaf8365f6ad730de747da0",
+  "858f0ec5a11bc9acd2e9c20266541a3a",
+]);
+function assertLoopTemplateTitle(titleId: string) {
+  if (!LOOP_TEMPLATE_TITLE_IDS.has(titleId))
+    throw new Error("Loop agreement template is currently available only for the three slate films");
+}
 function assertSuperAdmin(actor: Actor) {
   if (!actor.emailVerified || actor.internalRole !== "super_admin")
     throw new Error("Only the verified Super Admin may manage agreement drafts");
@@ -64,6 +73,7 @@ const termsInput = z.object({
 export async function prepareAgreementDraft(tx: Sql, actor: Actor, input: z.infer<typeof termsInput>) {
   const data = termsInput.parse(input);
   assertSuperAdmin(actor);
+  assertLoopTemplateTitle(data.titleId);
   const [title] = await tx<{
     name: string; language: string; year: number | null;
     owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
@@ -119,6 +129,7 @@ export async function sendAgreementDraft(tx: Sql, actor: Actor, input: z.infer<t
   }>`select id,title_id,owner_user_id,status,agreement_text,terms
      from bridge_agreement_drafts where id=${data.draftId} for update`;
   if (!draft) throw new Error("Agreement draft not found");
+  assertLoopTemplateTitle(draft.title_id);
   if (draft.status !== "DRAFT" && draft.status !== "CHANGES_REQUESTED")
     throw new Error("Only an unsent draft can be sent to the owner");
   const unresolved = unresolvedConfirmations(draft.terms);
@@ -219,7 +230,7 @@ export async function signAgreementDraft(
     (new Date(windowEnd).getTime() - new Date(windowStart).getTime()) /
     (365.2425 * 24 * 60 * 60 * 1000);
   const [pendingLicense] = await tx<{ id: string }>`select id from bridge_title_licenses
-    where title_id=${draft.title_id} and status='PENDING_OWNER_ACCEPTANCE' for update`;
+    where title_id=${draft.title_id} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED') for update`;
   const [license] = pendingLicense
     ? await tx<{ id: string }>`update bridge_title_licenses set rights_grant_id=${grant.id},
         owner_user_id=${actor.userId},status='OWNER_ACCEPTED',term_years=${termYears},
