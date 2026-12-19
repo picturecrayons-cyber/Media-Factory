@@ -47,6 +47,8 @@ export async function saveLoopLicense(
 ) {
   data = loopLicenseInput.parse(data);
   assertPermission(actor, "title.license");
+  // Serialize proposal creation against owner reassignment (same title row lock).
+  await tx`select id from bridge_titles where id = ${data.titleId} for update`;
   const [title] = await tx<{
     owner_user_id: string;
     owner_account_type: string;
@@ -494,7 +496,9 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
+    const founderDualCapability =
+      actor.internalRole === "super_admin" && actor.accountType === "independent_creator";
+    if ((actor.internalRole && !founderDualCapability) || !["studio", "independent_creator"].includes(actor.accountType))
       throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
     if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
