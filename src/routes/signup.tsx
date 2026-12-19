@@ -31,7 +31,7 @@ function Signup() {
   // validates it and applies the invited role + title mapping.
   useEffect(() => {
     if (search.invite) {
-      try { sessionStorage.setItem("bridge-invite", search.invite); } catch { /* ignore */ }
+      try { localStorage.setItem("bridge-invite", search.invite); } catch { /* ignore */ }
     }
   }, [search.invite]);
 

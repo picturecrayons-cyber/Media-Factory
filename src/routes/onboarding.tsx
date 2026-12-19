@@ -237,7 +237,7 @@ function Onboarding() {
     setError(null);
     try {
       let inviteToken: string | undefined;
-      try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
+      try { inviteToken = localStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
       await completeOnboarding({
         data: {
           displayName: displayName.trim(),
@@ -246,7 +246,7 @@ function Onboarding() {
           inviteToken,
         },
       });
-      try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+      try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
       void navigate({ to: accountType === "buyer" ? "/buyer" : "/creator", replace: true });
     } catch (err) {
       setError(publicOnboardingError(err));
@@ -269,7 +269,7 @@ function Onboarding() {
 
     try {
       let inviteToken: string | undefined;
-      try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
+      try { inviteToken = localStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
 
       await completeOnboarding({
         data: {
@@ -327,7 +327,7 @@ function Onboarding() {
       });
 
       setSubmittedTitleId(result.title.id);
-      try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+      try { localStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
     } catch (err) {
       setError(publicOnboardingError(err));
     } finally {
