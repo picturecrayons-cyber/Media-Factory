@@ -90,7 +90,7 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
               </p>
               {listing.headline ? <p className="text-sm">{listing.headline}</p> : null}
               <p className="line-clamp-4 text-sm text-muted">{listing.synopsis}</p>
-              <p className={`text-xs font-semibold ${listing.badge.cleared ? "text-emerald-500" : "text-amber-500"}`}>
+              <p className={`text-xs font-semibold ${listing.badge.cleared ? "text-brand-blue" : "text-amber-500"}`}>
                 {listing.badge.label}
               </p>
               {listing.termsNote ? <p className="text-xs text-muted">{listing.termsNote}</p> : null}

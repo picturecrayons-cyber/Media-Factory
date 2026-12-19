@@ -202,7 +202,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <span className={published ? "text-xs font-semibold text-emerald-500" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
+                <span className={published ? "text-xs font-semibold text-brand-blue" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
                   {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
                 </span>
                 {requests.some((request) => request.titleId === title.id) && !published ? (

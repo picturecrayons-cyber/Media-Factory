@@ -195,7 +195,7 @@ export function IntelligentAutomationPanel({
               </div>
               <ul className="mt-2 space-y-0.5 text-xs text-muted">
                 {progress.steps.map((s) => (
-                  <li key={s.label}>{s.done ? "✓" : "○"} {s.label}</li>
+                  <li key={s.label}><span aria-hidden="true" className={s.done ? "bridge-verified-tick" : undefined}>{s.done ? "✓" : "○"}</span> {s.label}</li>
                 ))}
               </ul>
               <p className="mt-2 text-xs font-semibold">Next: {progress.nextActor}</p>

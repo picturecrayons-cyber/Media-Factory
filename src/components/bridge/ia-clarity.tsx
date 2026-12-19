@@ -74,7 +74,7 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
         <li key={step.key} className="flex items-center gap-2">
           {i > 0 ? <span aria-hidden="true" className="text-muted">→</span> : null}
           <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-            step.state === "done" ? "border-emerald-500/50 text-emerald-500"
+            step.state === "done" ? "border-brand-cyan/60 bg-brand-sky text-brand-blue"
             : step.state === "current" ? "border-accent text-accent" : "border-line text-muted"}`}>
             {step.state === "done" ? "✓ " : ""}{step.label}
             {step.at ? <span className="ml-1 font-normal opacity-80">{new Date(step.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span> : null}
