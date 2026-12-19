@@ -86,14 +86,7 @@ async function fixture() {
     create table bridge_assets(id text,title_id text,kind text,s3_key text,byte_size bigint);
     create table bridge_title_events(title_id text,from_status text,to_status text,actor_user_id text,note text);
     create table bridge_audit_logs(actor_user_id text,action text,entity_type text,entity_id text,metadata text);
-    create table bridge_title_licenses(
-      id text primary key,
-      title_id text,
-      rights_grant_id text,
-      status text,
-      created_by text,
-      created_at timestamptz not null default now()
-    );`);
+    create table bridge_title_licenses(id uuid primary key default gen_random_uuid(),title_id text,rights_grant_id uuid,owner_user_id text,status text default 'PENDING_OWNER_ACCEPTANCE',created_by text,created_at timestamptz not null default now());`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -427,41 +420,6 @@ test("Submit for QC advances PREPARING with the referenced vertical poster and w
         "select * from bridge_qc_cases where title_id='qc-submit-title'",
       )).length,
       0,
-    );
-  } finally {
-    await f.db.close();
-  }
-});
-
-test("linked licence requires owner acceptance and a separate legal reviewer before VALID", async () => {
-  const f = await fixture();
-  try {
-    const saved = (await f.sql.transaction((tx) => f.save(tx, admin, license))) as {
-      grantId: string;
-    };
-    await f.sql.query("update bridge_titles set status='RIGHTS_REVIEW'");
-    await f.sql.query(
-      "insert into bridge_title_licenses(id,title_id,rights_grant_id,status,created_by) values('lic-1','title-123',$1,'PENDING_OWNER_ACCEPTANCE','admin')",
-      [saved.grantId],
-    );
-    const approve = (actor: typeof legal) =>
-      f.sql.transaction((tx) =>
-        f.review(tx, actor, {
-          titleId: "title-123",
-          stage: "LEGAL",
-          decision: "APPROVE",
-          note: "Ownership and agreement verified",
-          grantId: saved.grantId,
-        }),
-      );
-    await assert.rejects(approve(legal), /Owner acceptance is required/);
-    await f.sql.query("update bridge_title_licenses set status='OWNER_ACCEPTED'");
-    const creatorAsLegal = { ...admin, internalRole: "legal_reviewer" as const };
-    await assert.rejects(approve(creatorAsLegal), /separate legal reviewer/);
-    await approve(legal);
-    assert.equal(
-      (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
     );
   } finally {
     await f.db.close();

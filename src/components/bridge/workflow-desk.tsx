@@ -97,7 +97,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [ownershipRef, setOwnershipRef] = useState("");
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
-  const [draftSubmitted, setDraftSubmitted] = useState(false);
   const [error, setError] = useState("");
   const qc = useQueryClient();
   const workflow = useQuery({
@@ -171,9 +170,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     return groups;
   }, {});
   const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const pendingProposal = workflow.data?.licenses?.some((item) =>
-    ["PENDING_OWNER_ACCEPTANCE", "OWNER_ACCEPTED"].includes(item.status),
-  );
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -361,7 +357,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
               ) : null}
 
 
-              {!valid && !pendingProposal && !draftSubmitted && hasPermission(actor, "title.license") ? (
+              {!valid && hasPermission(actor, "title.license") ? (
                 <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="create-rights-grant">
                   <div>
                     <h3 id="create-rights-grant" className="font-semibold">Create Loop rights grant (draft licence proposal)</h3>
@@ -380,8 +376,8 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                   </div>
                   {button(
                     "Create draft rights grant for owner acceptance",
-                    async () => {
-                      const result = await submitLoopLicense({
+                    () =>
+                      submitLoopLicense({
                         data: {
                           titleId: title.id,
                           territories: ["WORLDWIDE"],
@@ -394,14 +390,7 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           rightsOwnerSharePct: 80 as const,
                           distributorSharePct: 20 as const,
                         },
-                      });
-                      setDraftSubmitted(true);
-                      setAgreementRef("");
-                      setOwnershipRef("");
-                      setWindowStart("");
-                      setWindowEnd("");
-                      return result;
-                    },
+                      }),
                     agreementRef.trim().length < 8 ||
                       ownershipRef.trim().length < 8 ||
                       !windowStart ||
@@ -414,13 +403,6 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                     the exact terms. Attach verified agreement/ownership documents to the draft below when available.
                   </p>
                 </section>
-              ) : null}
-              {!valid && (pendingProposal || draftSubmitted) ? (
-                <p className="text-xs text-muted" role="status">
-                  A draft rights-grant proposal is already pending for this film, so creating another
-                  is disabled. The registered cinema owner must accept it in their dashboard, then a
-                  legal reviewer (not the draft creator) approves it to mark the grant VALID.
-                </p>
               ) : null}
               {input("Legal review note", note, setNote)}
               <p className="text-xs text-muted" aria-live="polite">
