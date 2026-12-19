@@ -28,10 +28,12 @@ export function ChannelBoard() {
           titleId: input.title.titleId,
           channel: input.channel,
           listed: input.listed,
-          termsNote: terms[`${input.title.titleId}:${input.channel}`]?.trim() || undefined,
+          termsNote: (terms[`${input.title.titleId}:${input.channel}`] ?? input.title[input.channel].termsNote ?? "").trim(),
           askAmountPaise:
-            input.channel === "investor" && asks[input.title.titleId]
-              ? Math.round(Number(asks[input.title.titleId]) * 100)
+            input.channel === "investor"
+              ? (asks[input.title.titleId] ?? (input.title.investor.askAmountPaise ? String(input.title.investor.askAmountPaise / 100) : ""))
+                ? Math.round(Number(asks[input.title.titleId] ?? input.title.investor.askAmountPaise! / 100) * 100)
+                : null
               : undefined,
         },
       }),

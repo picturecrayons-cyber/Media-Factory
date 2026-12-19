@@ -45,11 +45,11 @@ function assertSuperAdmin(actor: BridgeActor) {
 
 async function notifyUser(
   sql: Sql,
-  opts: { recipientUserId: string; eventKey: string; category: string; title: string; message: string; targetPath: string; sourceId?: string },
+  opts: { recipientUserId: string; eventKey: string; category: string; title: string; message: string; targetPath: string; sourceId: string; sourceType?: string },
 ) {
   await sql`
     insert into bridge_notifications(event_key, recipient_user_id, category, title, message, target_path, source_type, source_id)
-    values (${opts.eventKey}, ${opts.recipientUserId}, ${opts.category}, ${opts.title}, ${opts.message}, ${opts.targetPath}, 'bridge_title', ${opts.sourceId ?? null})
+    values (${opts.eventKey}, ${opts.recipientUserId}, ${opts.category}, ${opts.title}, ${opts.message}, ${opts.targetPath}, ${opts.sourceType ?? 'bridge_title'}, ${opts.sourceId})
     on conflict (event_key) do nothing
   `;
 }
@@ -232,14 +232,14 @@ export const setChannelListing = createServerFn({ method: "POST" })
           (title_id, channel, status, headline, terms_note, ask_amount_paise, listed_by, listed_at, unlisted_at)
         values (
           ${data.titleId}, ${data.channel}, ${data.listed ? "listed" : "unlisted"},
-          ${data.headline ?? null}, ${data.termsNote ?? null}, ${data.askAmountPaise ?? null},
+          ${data.headline?.trim() || null}, ${data.termsNote?.trim() || null}, ${data.askAmountPaise ?? null},
           ${actor.userId}, ${data.listed ? new Date() : null}, ${data.listed ? null : new Date()}
         )
         on conflict (title_id, channel) do update set
           status = excluded.status,
-          headline = coalesce(excluded.headline, bridge_channel_listings.headline),
-          terms_note = coalesce(excluded.terms_note, bridge_channel_listings.terms_note),
-          ask_amount_paise = coalesce(excluded.ask_amount_paise, bridge_channel_listings.ask_amount_paise),
+          headline = excluded.headline,
+          terms_note = excluded.terms_note,
+          ask_amount_paise = excluded.ask_amount_paise,
           listed_by = excluded.listed_by,
           listed_at = case when excluded.status = 'listed' then now() else bridge_channel_listings.listed_at end,
           unlisted_at = case when excluded.status = 'unlisted' then now() else null end,
@@ -416,6 +416,8 @@ export const decideChannelAccess = createServerFn({ method: "POST" })
         ? "You can now see private listings in your dashboard and send enquiries."
         : "Bridge has not approved private listing access for this account yet. Contact Bridge for details.",
       targetPath: data.channel === "buyer" ? "/buyer" : "/investor",
+      sourceId: data.userId,
+      sourceType: "bridge_profile",
     });
     const [profile] = await sql<{ email: string }>`
       select email from bridge_profiles where user_id = ${data.userId} limit 1
