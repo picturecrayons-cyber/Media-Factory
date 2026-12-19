@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
+import { listOwnChannelStatus, type ChannelBoardTitle } from "@/lib/bridge/channel-listings";
 
 /** Creator/Studio/owner view: where each film is listed. */
 export function MyChannelStatus() {
@@ -14,7 +14,7 @@ export function MyChannelStatus() {
     <section className="space-y-3" aria-label="Where my films are listed">
       <h3 className="font-display text-xl font-semibold">Where my films are listed</h3>
       <div className="grid gap-3 sm:grid-cols-2">
-        {statusQ.data.titles.map((title) => (
+        {statusQ.data.titles.map((title: ChannelBoardTitle) => (
           <article key={title.titleId} className="space-y-2 rounded-2xl border border-line bg-surface p-4">
             <p className="font-semibold">{title.name}</p>
             <p className="text-xs text-muted">

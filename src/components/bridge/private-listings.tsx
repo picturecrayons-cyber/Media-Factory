@@ -5,6 +5,7 @@ import {
   listPrivateListings,
   requestChannelAccess,
   submitChannelEnquiry,
+  type PrivateListing,
 } from "@/lib/bridge/channel-listings";
 
 /**
@@ -79,7 +80,7 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
         </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          {data.listings.map((listing) => (
+          {data.listings.map((listing: PrivateListing) => (
             <article key={listing.titleId} className="space-y-2 rounded-2xl border border-line bg-surface p-4">
               <p className="font-semibold">{listing.name}</p>
               <p className="text-xs text-muted">

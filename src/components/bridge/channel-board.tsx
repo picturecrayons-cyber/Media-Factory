@@ -5,7 +5,9 @@ import {
   decideChannelAccess,
   listChannelBoard,
   setChannelListing,
+  type ChannelAccessRequest,
   type ChannelBoardTitle,
+  type ChannelEnquiry,
 } from "@/lib/bridge/channel-listings";
 
 /**
@@ -62,7 +64,7 @@ export function ChannelBoard() {
     );
   }
 
-  const pendingAccess = board.accessRequests.filter((r) => r.status === "pending");
+  const pendingAccess = board.accessRequests.filter((r: ChannelAccessRequest) => r.status === "pending");
 
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-4">
@@ -79,7 +81,7 @@ export function ChannelBoard() {
       {pendingAccess.length ? (
         <div className="space-y-2 rounded-xl border border-line p-3">
           <p className="text-sm font-semibold">Private channel access requests ({pendingAccess.length})</p>
-          {pendingAccess.map((request) => (
+          {pendingAccess.map((request: ChannelAccessRequest) => (
             <div key={`${request.userId}:${request.channel}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>
                 {request.displayName ?? request.email ?? request.userId}
@@ -102,7 +104,7 @@ export function ChannelBoard() {
       ) : null}
 
       {!board.titles.length ? <p className="text-sm text-muted">No submissions yet.</p> : null}
-      {board.titles.map((title) => (
+      {board.titles.map((title: ChannelBoardTitle) => (
         <article key={title.titleId} className="space-y-3 border-t border-line pt-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -116,7 +118,7 @@ export function ChannelBoard() {
                 {title.missing.length ? ` · Missing: ${title.missing.join(", ")}` : ""}
               </p>
               <p className="mt-1 text-xs text-muted">
-                Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
+                {title.routing.ready ? "Auto-check: READY TO ROUTE · " : ""}Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
                 Legal {title.gates.legalApproved ? "approved" : "pending"} ·
                 QC {title.gates.qcPassed ? "passed" : "pending"} · {title.badge.label}
               </p>
@@ -172,7 +174,7 @@ export function ChannelBoard() {
       {board.enquiries.length ? (
         <div className="space-y-2 border-t border-line pt-3">
           <p className="text-sm font-semibold">Recent channel enquiries</p>
-          {board.enquiries.slice(0, 10).map((enquiry) => (
+          {board.enquiries.slice(0, 10).map((enquiry: ChannelEnquiry) => (
             <p key={enquiry.id} className="text-xs text-muted">
               <strong className="text-fg">{enquiry.titleName}</strong> · {enquiry.channel} ·{" "}
               {enquiry.enquirerName ?? enquiry.enquirerEmail ?? "Account"} — {enquiry.message}

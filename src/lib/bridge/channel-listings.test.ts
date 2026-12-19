@@ -7,6 +7,7 @@ import {
   completenessPercent,
   isPrivateListingFieldSafe,
   missingSubmissionItems,
+  routingReadiness,
 } from "./channel-listings-logic.ts";
 
 test("private listings: only approved accounts of the same channel", () => {
@@ -54,4 +55,12 @@ test("private listing fields never include keys, docs or owner contacts", () => 
     assert.equal(isPrivateListingFieldSafe(unsafe), false, unsafe);
   }
   assert.equal(isPrivateListingFieldSafe("synopsis"), true);
+});
+
+test("routing readiness is auto-evaluated; humans only decide the channel", () => {
+  const full = { synopsis: "s", language: "Malayalam", year: 2024, runtimeMinutes: 120, posterKey: "p", masterKey: "m" };
+  assert.equal(routingReadiness(full, { rightsValid: true, legalApproved: true, qcPassed: true }).ready, true);
+  const blocked = routingReadiness({ ...full, masterKey: null }, { rightsValid: false, legalApproved: true, qcPassed: true });
+  assert.equal(blocked.ready, false);
+  assert.deepEqual(blocked.blockers, ["Missing master film", "Rights grant not VALID"]);
 });

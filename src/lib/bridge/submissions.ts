@@ -137,7 +137,7 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
 
     // Super Admin is notified of every submission (in-app queue derives
     // from the audit row above; email is best-effort).
-    await notifySuperAdminOfSubmission(sql, id, data.name).catch(() => undefined);
+    await notifySuperAdminOfSubmission(sql, id, data.name, { userId: actor.userId, email: actor.email }).catch(() => undefined);
 
     return { titleId: id, status: "DRAFT" as const };
   });

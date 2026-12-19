@@ -218,6 +218,30 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           actionNeeded: true,
         });
       }
+      const readyToRoute = await sql<{ id: string; name: string; updated_at: string | Date }>`
+        select b.id, b.name, b.updated_at from bridge_titles b
+        where b.synopsis <> '' and b.language <> '' and b.year is not null
+          and b.runtime_minutes is not null and b.poster_key is not null and b.master_key is not null
+          and exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID')
+          and exists(select 1 from bridge_legal_cases lc where lc.title_id = b.id and lc.status = 'APPROVED')
+          and exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED')
+          and not exists (
+            select 1 from bridge_loop_publications lp
+            join loop_titles lt on lt.id = lp.loop_title_id
+            where lp.bridge_title_id = b.id and lt.published
+          )
+        order by b.updated_at desc limit 50`;
+      for (const row of readyToRoute) {
+        push({
+          id: `ready-to-route:${row.id}`,
+          category: "READY TO ROUTE",
+          title: `Ready to route: ${row.name}`,
+          message: "Auto-check passed: complete submission, rights/legal/QC gates clear, not yet on Loop. Decide Loop / Buyers / Investors in Super Admin.",
+          target_path: "/admin",
+          created_at: iso(row.updated_at),
+          actionNeeded: true,
+        });
+      }
       // Private-channel queues exist only after the channel migration.
       try {
         const access = await sql<{ user_id: string; channel: string; requested_at: string | Date; display_name: string | null }>`

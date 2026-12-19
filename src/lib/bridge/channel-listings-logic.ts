@@ -78,3 +78,20 @@ export const PRIVATE_LISTING_FIELDS = [
 export function isPrivateListingFieldSafe(field: string): boolean {
   return (PRIVATE_LISTING_FIELDS as readonly string[]).includes(field);
 }
+
+/**
+ * Automatic routing evaluation: backend decides readiness, humans decide
+ * the channel. Ready = complete submission + rights/legal/QC gates pass.
+ * Private listing may still happen earlier at Super Admin's choice with
+ * the honest badge; this flag only drives the "ready to route" queue.
+ */
+export function routingReadiness(title: CompletenessInput, gates: GateState): {
+  ready: boolean;
+  blockers: string[];
+} {
+  const blockers = missingSubmissionItems(title).map((item) => `Missing ${item.toLowerCase()}`);
+  if (!gates.rightsValid) blockers.push("Rights grant not VALID");
+  if (!gates.legalApproved) blockers.push("Legal review not approved");
+  if (!gates.qcPassed) blockers.push("QC not passed");
+  return { ready: blockers.length === 0, blockers };
+}

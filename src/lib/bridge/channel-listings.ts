@@ -11,6 +11,7 @@ import {
   channelBadge,
   completenessPercent,
   missingSubmissionItems,
+  routingReadiness,
   type Channel,
   type ChannelAccessStatus,
 } from "./channel-listings-logic";
@@ -72,13 +73,61 @@ async function superAdmins(sql: Sql) {
 }
 
 /** Notify Super Admin (in-app queue derives from audit; email best-effort). */
-export async function notifySuperAdminOfSubmission(sql: Sql, titleId: string, titleName: string) {
-  const admins = await superAdmins(sql);
-  for (const admin of admins) {
+export async function notifySuperAdminOfSubmission(
+  sql: Sql,
+  titleId: string,
+  titleName: string,
+  owner?: { userId: string; email?: string | null },
+) {
+  // Backend auto-evaluates completeness + gates; no manual check needed
+  // before the submission reaches the Super Admin inbox.
+  const [row] = await sql<{
+    synopsis: string; language: string; year: number | null;
+    runtime_minutes: number | null; poster_key: string | null; master_key: string | null;
+    rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
+  }>`
+    select b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
+      exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID') as rights_valid,
+      exists(select 1 from bridge_legal_cases lc where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+      exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED') as qc_passed
+    from bridge_titles b where b.id = ${titleId} limit 1
+  `;
+  const completeness = {
+    synopsis: row?.synopsis ?? null, language: row?.language ?? null, year: row?.year ?? null,
+    runtimeMinutes: row?.runtime_minutes ?? null, posterKey: row?.poster_key ?? null,
+    masterKey: row?.master_key ?? null,
+  };
+  const routing = routingReadiness(completeness, {
+    rightsValid: Boolean(row?.rights_valid),
+    legalApproved: Boolean(row?.legal_approved),
+    qcPassed: Boolean(row?.qc_passed),
+  });
+  const missing = missingSubmissionItems(completeness);
+  const summary = routing.ready
+    ? "Auto-check: complete, rights/legal/QC gates pass — ready to route."
+    : `Auto-check blockers: ${routing.blockers.join("; ")}.`;
+  for (const admin of await superAdmins(sql)) {
     await mailBestEffort(
       admin.email,
       `New Bridge submission: ${titleName}`,
-      `A new film submission "${titleName}" (${titleId}) is waiting in the Super Admin submissions inbox.\nOpen Bridge Super Admin to review completeness and route it to Loop, Buyers or Investors.`,
+      `A new film submission "${titleName}" (${titleId}) is waiting in the Super Admin submissions inbox.\n${summary}\nRoute it to Loop, Buyers or Investors from Super Admin.`,
+    );
+  }
+  // Automatic missing-item reminder to the owner — no manual chasing.
+  if (owner && missing.length) {
+    await notifyUser(sql, {
+      recipientUserId: owner.userId,
+      eventKey: `submission-missing:${titleId}`,
+      category: "SUBMISSION",
+      title: `Submission received: ${titleName} — ${missing.length} item(s) still needed`,
+      message: `Bridge received your submission and notified Super Admin. Still needed: ${missing.join(", ")}. Add them in the Title Workspace; Bridge re-checks automatically.`,
+      targetPath: `/title/${titleId}`,
+      sourceId: titleId,
+    }).catch(() => undefined);
+    await mailBestEffort(
+      owner.email,
+      `Bridge submission received: ${titleName}`,
+      `Your submission is with Bridge Super Admin. Still needed: ${missing.join(", ")}. Add them in the Title Workspace; Bridge re-checks automatically and notifies you on every channel decision.`,
     );
   }
 }
@@ -142,6 +191,7 @@ function mapBoardRow(row: BoardRow) {
     missing: missingSubmissionItems(completeness),
     gates,
     badge: channelBadge(gates),
+    routing: routingReadiness(completeness, gates),
     loopPublished: row.loop_published,
     buyer: { listed: row.buyer_status === "listed", headline: row.buyer_headline, termsNote: row.buyer_terms },
     investor: {
@@ -156,6 +206,21 @@ function mapBoardRow(row: BoardRow) {
 }
 
 export type ChannelBoardTitle = ReturnType<typeof mapBoardRow>;
+export type ChannelAccessRequest = {
+  userId: string; channel: Channel; status: string; note: string | null;
+  requestedAt: string; email: string | null; displayName: string | null; accountType: string | null;
+};
+export type ChannelEnquiry = {
+  id: string; titleId: string; titleName: string; channel: Channel;
+  message: string; status: string; createdAt: string;
+  enquirerName: string | null; enquirerEmail: string | null;
+};
+export type PrivateListing = {
+  titleId: string; name: string; synopsis: string; language: string;
+  year: number | null; runtimeMinutes: number | null; status: string;
+  headline: string | null; termsNote: string | null; askAmountPaise: number | null;
+  badge: { cleared: boolean; label: string };
+};
 
 /** Super Admin submissions inbox + channel controls data. */
 export const listChannelBoard = createServerFn({ method: "GET" })
