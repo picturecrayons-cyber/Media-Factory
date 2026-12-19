@@ -54,13 +54,13 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     <section
       id="notifications"
       aria-label="Notifications"
-      className={`mb-5 scroll-mt-28 rounded-xl border-2 bg-surface p-4 shadow-sm ${badge > 0 ? "border-accent" : "border-line"}`}
+      className={`bridge-card mb-5 scroll-mt-28 rounded-xl border-2 bg-surface p-4 shadow-sm ${badge > 0 ? "border-accent" : "border-line"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
           Notifications
           {badge > 0 ? (
-            <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
+            <span className="bridge-badge-pop rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
               {actor.internalRole ? `${badge} need action` : `${badge} new`}
             </span>
           ) : (
@@ -83,7 +83,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
         ) : null}
       </div>
 
-      {inbox.isPending ? <p className="mt-3 text-sm text-muted">Loading notifications…</p> : null}
+      {inbox.isPending ? <div className="mt-3 space-y-2" aria-label="Loading notifications"><div className="bridge-skeleton h-4 w-2/3 rounded" /><div className="bridge-skeleton h-4 w-1/2 rounded" /></div> : null}
       {inbox.isError ? (
         <p role="alert" className="mt-3 text-sm">
           Notifications are temporarily unavailable.{" "}
@@ -93,7 +93,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
         </p>
       ) : null}
       {!inbox.isPending && !inbox.isError && items.length === 0 ? (
-        <p className="mt-3 text-sm text-muted">
+        <p className="mt-3 rounded-lg bg-brand-sky px-4 py-6 text-center text-sm text-muted">
           {actor.internalRole
             ? "No pending actions for your role. Publish requests, QC/rights/legal queues and new submissions will appear here."
             : "No notifications yet. Licence proposals, publish decisions and title updates will appear here."}
@@ -124,7 +124,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
                         window.location.href = target;
                       });
                   }}
-                  className={`block rounded-lg border p-3 transition hover:border-accent ${
+                  className={`bridge-card block rounded-lg border p-3 hover:border-accent ${
                     highlighted ? "border-accent/50 bg-accent-soft/60" : "border-line opacity-80"
                   }`}
                 >

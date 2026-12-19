@@ -130,10 +130,10 @@ function Home() {
       </header>
 
       <main>
-        <section className="bg-[#0b1220] text-white">
+        <section className="bg-brand-navy text-white">
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pb-24 lg:pt-20">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-teal-300">
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
                 Film rights · Licensing · Media services
               </p>
               <h1 className="mt-5 font-display text-5xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
@@ -165,7 +165,7 @@ function Home() {
               {FEATURED.map((film, i) => (
                 <div
                   key={film.title}
-                  className={`overflow-hidden rounded-2xl bg-white/10 ${i === 1 ? "mt-8" : ""}`}
+                  className={`bridge-poster overflow-hidden rounded-2xl bg-white/10 ring-1 ring-white/10 ${i === 1 ? "bridge-hero-poster-delayed mt-8" : "bridge-hero-poster"}`}
                 >
                   {film.poster ? (
                     <img
@@ -175,7 +175,7 @@ function Home() {
                       loading={i === 0 ? "eager" : "lazy"}
                     />
                   ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-teal-700 to-[#13233f] p-4">
+                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4">
                       <span className="font-display text-lg font-semibold leading-tight">
                         {film.title}
                       </span>
@@ -196,7 +196,7 @@ function Home() {
           </h2>
           <p className="mt-2 text-muted">Prices up front. No surprises.</p>
           <div className="mt-9 grid gap-4 md:grid-cols-3">
-            <article className="flex flex-col rounded-3xl border border-line bg-surface p-7">
+            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
                 {feeLabel}
               </span>
@@ -213,7 +213,7 @@ function Home() {
                 </Button>
               </Link>
             </article>
-            <article className="flex flex-col rounded-3xl border border-line bg-surface p-7">
+            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
                 Review-based
               </span>
@@ -233,7 +233,7 @@ function Home() {
                 </Button>
               </Link>
             </article>
-            <article className="flex flex-col rounded-3xl border border-line bg-surface p-7">
+            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
                 Quote on enquiry
               </span>
@@ -278,7 +278,7 @@ function Home() {
           </div>
         </section>
 
-        <section id="films" className="bg-[#0b1220] text-white">
+        <section id="films" className="bg-brand-navy text-white">
           <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -292,7 +292,7 @@ function Home() {
               <Link
                 to="/signup"
                 search={{ role: "buyer" }}
-                className="text-sm font-semibold text-teal-300 hover:underline"
+                className="text-sm font-semibold text-brand-cyan hover:underline"
               >
                 Request buyer access →
               </Link>
@@ -301,7 +301,7 @@ function Home() {
               {FEATURED.map((film) => (
                 <article
                   key={film.title}
-                  className="overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10"
+                  className="bridge-card bridge-reveal overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10"
                 >
                   {film.poster ? (
                     <img
@@ -311,7 +311,7 @@ function Home() {
                       loading="lazy"
                     />
                   ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-teal-700 to-[#13233f] p-6">
+                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6">
                       <span className="font-display text-3xl font-semibold leading-tight">
                         {film.title}
                       </span>
@@ -322,12 +322,12 @@ function Home() {
                       {film.title}
                     </h3>
                     <p className="mt-1 text-sm text-white/60">{film.meta}</p>
-                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-teal-200">
+                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
                       Licensing enquiries open
                     </span>
                     <Link
                       to="/contact"
-                      className="mt-5 block text-sm font-semibold text-teal-300 hover:underline"
+                      className="mt-5 block text-sm font-semibold text-brand-cyan hover:underline"
                     >
                       Licensing enquiry →
                     </Link>
