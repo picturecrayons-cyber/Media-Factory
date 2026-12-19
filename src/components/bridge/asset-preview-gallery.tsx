@@ -33,14 +33,15 @@ const WEB_IMAGE_BYTES = 1024 * 1024;
 
 // Signed preview URLs are reused for the page session: remounting a title
 // workspace or gallery must not re-run auth/DB signing for every poster.
-const signedPreviewCache = new Map<string, Promise<string | null>>();
+const SIGNED_PREVIEW_TTL_MS = 4 * 60 * 1000; // signed URLs expire in 5 min
+const signedPreviewCache = new Map<string, { expiresAt: number; pending: Promise<string | null> }>();
 function signedPreviewUrl(asset: PreviewAsset): Promise<string | null> {
   const cached = signedPreviewCache.get(asset.id);
-  if (cached) return cached;
+  if (cached && cached.expiresAt > Date.now()) return cached.pending;
   const pending = requestAssetDownload({ data: { assetId: asset.id } })
     .then((signed) => signed?.url ? previewUrlFor(signed.url, asset.kind, asset.contentType) : null)
     .catch(() => null);
-  signedPreviewCache.set(asset.id, pending);
+  signedPreviewCache.set(asset.id, { expiresAt: Date.now() + SIGNED_PREVIEW_TTL_MS, pending });
   void pending.then((url) => { if (!url) signedPreviewCache.delete(asset.id); });
   return pending;
 }
