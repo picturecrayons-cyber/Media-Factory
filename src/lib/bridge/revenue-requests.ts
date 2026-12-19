@@ -33,7 +33,8 @@ export const requestRevenueQuote = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const product = revenueProductByCode(data.productCode);
     if (!product) throw new Error("Unknown product");
-    const audience = String(actor.accountType ?? "").toLowerCase();
+    const rawAudience = String(actor.accountType ?? "").toLowerCase();
+    const audience = rawAudience === "independent_creator" ? "creator" : rawAudience;
     if (!product.audiences.includes(audience as never) && !actor.internalRole) {
       throw new Error("This product is not available for your account type");
     }
