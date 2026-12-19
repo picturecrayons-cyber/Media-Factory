@@ -85,8 +85,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
               and later.action in ('loop.publish_request_rejected', 'distribution.authorize_loop')
               and later.created_at > a.created_at
           )
-        order by a.entity_id, a.created_at desc
-        limit 20`;
+        order by a.entity_id, a.created_at desc`;
       for (const row of requests) {
         let note: string | null = null;
         try { note = (JSON.parse(row.metadata || "{}") as { note?: string }).note ?? null; } catch { note = null; }
@@ -107,7 +106,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
     if (hasPermission(actor, "title.qc_review")) {
       const rows = await sql<{ id: string; name: string; updated_at: string | Date }>`
         select id,name,updated_at from bridge_titles
-        where status='QC_REVIEW' order by updated_at desc limit 20`;
+        where status='QC_REVIEW' order by updated_at desc`;
       for (const row of rows) {
         push({
           id: `qc-review:${row.id}`,
@@ -139,8 +138,13 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         });
       }
       const rights = await sql<{ id: string; name: string; updated_at: string | Date }>`
-        select id,name,updated_at from bridge_titles
-        where status='RIGHTS_REVIEW' order by updated_at desc limit 20`;
+        select t.id,t.name,t.updated_at from bridge_titles t
+        where t.status='RIGHTS_REVIEW'
+          and not exists (
+            select 1 from bridge_title_licenses l
+            where l.title_id = t.id and l.status='OWNER_ACCEPTED'
+          )
+        order by t.updated_at desc`;
       for (const row of rights) {
         push({
           id: `rights-review:${row.id}`,
@@ -173,7 +177,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
       }
       const preparing = await sql<{ id: string; name: string; created_at: string | Date }>`
         select id,name,created_at from bridge_titles
-        where status in ('UPLOADING','PREPARING') order by created_at desc limit 20`;
+        where status in ('UPLOADING','PREPARING') order by created_at desc`;
       for (const row of preparing) {
         push({
           id: `submission:${row.id}`,
