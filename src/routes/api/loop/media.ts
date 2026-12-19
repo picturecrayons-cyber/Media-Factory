@@ -116,6 +116,8 @@ export const Route = createFileRoute("/api/loop/media")({
             ? { master_key: null, poster_key: comingSoonPosterKey } as (typeof publications)[number]
             : publications[0];
           const now = Date.now();
+          if (!isComingSoon && !publication)
+            return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
           if (!isComingSoon && (
             !publication ||
             !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
