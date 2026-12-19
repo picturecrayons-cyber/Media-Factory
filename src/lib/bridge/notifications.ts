@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
-import { canAccessAdminWorkstations, hasPermission } from "./rbac";
+import { hasPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 
 export type RoleNotification = {
@@ -17,7 +17,21 @@ export type RoleNotification = {
   // done, so they carry no read state and cannot be marked read.
   markable: boolean;
   actionNeeded: boolean;
+  // Direct one-click command (Abijith 2026-12-19): backend decides the
+  // exact action + deep target, user never hunts through desks.
+  ctaLabel: string;
 };
+
+function inboxCta(category: string, title: string, targetPath: string): string {
+  const text = `${category} ${title}`.toLowerCase();
+  if (text.includes("agreement") && (text.includes("sign") || text.includes("ready"))) return "Check & sign";
+  if (text.includes("licence") || text.includes("license")) return "Review licence";
+  if (text.includes("publish")) return "Open publish";
+  if (text.includes("quote") || text.includes("enquir")) return "Reply";
+  if (text.includes("paid")) return "View account";
+  if (targetPath.startsWith("/title/")) return "Open film";
+  return "Open";
+}
 
 function iso(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -61,6 +75,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           created_at: iso(row.created_at),
           markable: true,
           actionNeeded: false,
+          ctaLabel: inboxCta(row.category, row.title, row.target_path),
         })),
       };
     }
@@ -96,7 +111,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           message: note
             ? `Cinema owner requested publishing. Note: ${note}`
             : "Cinema owner requested publishing — waiting for the Super Admin decision.",
-          target_path: "/admin",
+          target_path: `/title/${row.title_id}?stage=Distribution`,
+          ctaLabel: "Decide publish",
           created_at: iso(row.requested_at),
           actionNeeded: true,
         });
@@ -113,7 +129,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "QC REVIEW",
           title: `QC review pending: ${row.name}`,
           message: "This title is in QC review and needs a QC decision.",
-          target_path: canAccessAdminWorkstations(actor) ? "/admin/workstations" : `/title/${row.id}`,
+          target_path: `/title/${row.id}?stage=Prepare`,
+          ctaLabel: "QC decide",
           created_at: iso(row.updated_at),
           actionNeeded: true,
         });
@@ -132,7 +149,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "LEGAL APPROVAL",
           title: `Legal approval pending: ${row.title_name}`,
           message: "The owner accepted the licence. Legal approval is still pending before the rights grant becomes VALID.",
-          target_path: `/title/${row.title_id}?tab=licensing`,
+          target_path: `/title/${row.title_id}?stage=Business`,
+          ctaLabel: "Legal approve",
           created_at: iso(row.updated_at),
           actionNeeded: true,
         });
@@ -151,7 +169,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "RIGHTS REVIEW",
           title: `Rights review pending: ${row.name}`,
           message: "This title is in rights review — rights grant / chain-of-title clearance is still open.",
-          target_path: canAccessAdminWorkstations(actor) ? "/admin/workstations" : `/title/${row.id}`,
+          target_path: `/title/${row.id}?stage=Business`,
+          ctaLabel: "Open rights",
           created_at: iso(row.updated_at),
           actionNeeded: true,
         });
@@ -170,7 +189,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "LICENSING",
           title: `Waiting for owner acceptance: ${row.title_name}`,
           message: "A licence draft was created; the cinema owner still has to accept the exact terms.",
-          target_path: `/title/${row.title_id}?tab=licensing`,
+          target_path: `/title/${row.title_id}?stage=Business`,
+          ctaLabel: "View agreement",
           created_at: iso(row.updated_at),
           actionNeeded: false,
         });
@@ -184,7 +204,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           category: "SUBMISSION",
           title: `New submission in preparation: ${row.name}`,
           message: "A submitted title is still in upload/preparation, before QC review.",
-          target_path: `/title/${row.id}`,
+          target_path: `/title/${row.id}?stage=Prepare`,
+          ctaLabel: "Check files",
           created_at: iso(row.created_at),
           actionNeeded: false,
         });
@@ -212,6 +233,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         created_at: iso(row.created_at),
         markable: true,
         actionNeeded: !row.read_at,
+        ctaLabel: inboxCta(row.category, row.title, row.target_path),
       });
     }
     if (actor.internalRole === "super_admin") {
@@ -235,8 +257,9 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           id: `channel-submission:${row.id}`,
           category: "NEW SUBMISSION",
           title: `New submission waiting: ${row.name}`,
-          message: "Review completeness in the Super Admin inbox, then route it to Loop, Buyers or Investors.",
-          target_path: "/admin",
+          message: "Review completeness, then route it to Loop, Buyers or Investors.",
+          target_path: "/admin/channels",
+          ctaLabel: "Review & route",
           created_at: iso(row.created_at),
           actionNeeded: true,
         });
@@ -269,8 +292,9 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           id: `ready-to-route:${row.id}`,
           category: "READY TO ROUTE",
           title: `Ready to route: ${row.name}`,
-          message: "Auto-check passed: complete submission, rights/legal/QC gates clear, not yet on Loop. Decide Loop / Buyers / Investors in Super Admin.",
-          target_path: "/admin",
+          message: "Auto-check passed: rights/legal/QC clear, not yet on Loop. Decide Loop / Buyers / Investors.",
+          target_path: "/admin/channels",
+          ctaLabel: "Route film",
           created_at: iso(row.updated_at),
           actionNeeded: true,
         });
@@ -287,8 +311,9 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
             id: `channel-access:${row.user_id}:${row.channel}`,
             category: "CHANNEL ACCESS",
             title: `${row.channel === "buyer" ? "Buyer" : "Investor"} access request: ${row.display_name ?? row.user_id}`,
-            message: "Approve or reject private listing access in the Super Admin inbox.",
-            target_path: "/admin",
+            message: "Approve or reject private listing access.",
+            target_path: "/admin/channels",
+            ctaLabel: "Decide access",
             created_at: iso(row.requested_at),
             actionNeeded: true,
           });
@@ -303,8 +328,9 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
             id: `channel-enquiry:${row.id}`,
             category: "CHANNEL ENQUIRY",
             title: `${row.channel === "buyer" ? "Buyer" : "Investor"} enquiry: ${row.title_name}`,
-            message: "A private-channel enquiry is waiting in the Super Admin inbox.",
-            target_path: "/admin",
+            message: "A private-channel enquiry is waiting.",
+            target_path: "/admin/channels",
+            ctaLabel: "Reply",
             created_at: iso(row.created_at),
             actionNeeded: true,
           });

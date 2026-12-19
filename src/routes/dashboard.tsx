@@ -15,16 +15,16 @@ function Dashboard() {
         <BridgeShell actor={actor} title="Super Admin dashboard">
           <div className="mx-auto max-w-6xl">
             <NotificationsPanel actor={actor} />
-            <section aria-label="Super Admin navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Command to="/admin" title="Dashboard" description="Admin overview and controls." />
-              <Command to="/internal" title="Users & Organizations" description="People, roles and organization operations." />
-              <Command to="/workspace" title="Titles" description="Open the canonical title workspace." />
-              <Command to="/internal" title="Operations" description="Operational queues and audit activity." />
-              <Command to="/admin/workstations" title="QC & Legal" description="Open authorized review workstations." />
-              <Command to="/cms?tab=licensing" title="Rights & Licensing" description="Open licensing controls." />
-              <Command to="/cms?tab=publishing" title="Distribution" description="Open publication controls." />
-              <Command to="/deliveries" title="Deliveries" description="Review delivery operations." />
-              <Command to="/admin-cms" title="Settings & Website" description="Manage available administrative settings." />
+            <section aria-label="Super Admin commands" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <Command to="/admin" title="Do next →" description="One queue: what needs you first." />
+              <Command to="/admin/licensing" title="Legal approve →" description="Agreements and rights decisions." />
+              <Command to="/admin/publishing" title="Publish to Loop →" description="Release gates and publish." />
+              <Command to="/admin/channels" title="Route films →" description="Loop, Buyers, Investors, enquiries." />
+              <Command to="/admin/invitations" title="Invite & map →" description="People, buyers, investors, viewers." />
+              <Command to="/admin/titles" title="Open a film →" description="Every title, one workspace each." />
+              <Command to="/admin/users" title="Users & paid →" description="Accounts, access, paid plans." />
+              <Command to="/deliveries" title="Deliveries →" description="Delivery status." />
+              <Command to="/admin/database" title="Database →" description="Updates apply automatically." />
             </section>
           </div>
         </BridgeShell>

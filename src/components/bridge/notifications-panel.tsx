@@ -155,6 +155,9 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
                     <span className="font-semibold uppercase tracking-wide text-muted">
                       {item.category.replaceAll("_", " ")}
                     </span>
+                    <span className={`ml-auto inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold ${actionNeeded ? "bg-fg text-bg" : "border border-line text-fg"}`}>
+                      {item.ctaLabel} →
+                    </span>
                   </span>
                 </a>
               </li>
