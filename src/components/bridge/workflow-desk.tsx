@@ -447,7 +447,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     </p>
                   </div>
                   <p className="text-sm">
-                    References are generated automatically by the backend from the owner's documents — you do not type them.
+                    References are generated automatically by the backend from the owner documents — you do not type them.
                     The owner must upload the executed agreement and chain-of-title document, or sign the agreement draft,
                     in their dashboard. Legal approval still requires those real documents.
                   </p>
