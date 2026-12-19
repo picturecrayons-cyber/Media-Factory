@@ -7,6 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { OrganizationVerificationQueue } from "@/components/bridge/organization-verification-queue";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
+import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
@@ -60,6 +61,8 @@ function AdminBody({ actor }: { actor: any }) {
           parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
 
+        <IntelligentAutomationPanel titles={titles} publications={publications} />
+
         <section aria-label="Production status" className="grid gap-3 sm:grid-cols-3">
           <Metric label="Production titles" value={metricValue(titlesQ.isPending, titlesQ.isError, titles.length)} />
           <Metric label="QC queue" value={metricValue(titlesQ.isPending, titlesQ.isError, qcCount)} />
@@ -71,11 +74,11 @@ function AdminBody({ actor }: { actor: any }) {
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Commands</h3>
           <div className="grid gap-2 sm:grid-cols-2">
-            <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
-            <Command href="/workspace" title="Production Titles" detail="Three production records" />
+            <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" badge={rightsCount ? rightsCount + " in rights review" : undefined} />
+            <Command href="/workspace" title="Production Titles" detail="Title library — search, gallery, cleanup" badge={titles.length + " films"} />
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
-            <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" />
-            <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" />
+            <Command href="/cms?tab=licensing" title="Licensing Desk" detail="Rights · Agreements · Commercial terms" badge={rightsCount ? rightsCount + " pending" : undefined} />
+            <Command href="/cms?tab=publishing" title="Publishing Desk" detail="Bridge authorization → Loop delivery" badge={liveCount + " live on Loop"} />
             <Command href="/internal" title="Users & Access" detail="Internal users · Roles · Permissions" />
             <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
             <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
@@ -362,7 +365,7 @@ function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
   const [error, setError] = useState<string | null>(null);
 
   async function assign(title: BridgeTitle, resend = false) {
-    const form = forms[title.id] ?? { email: "", name: "", company: "" };
+    const form = forms[title.id] ?? { email: status?.ownerEmail ?? status?.pendingEmail ?? "", name: status?.ownerName ?? status?.pendingName ?? "", company: status?.ownerCompany ?? "" };
     const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
     const email = (form.email || status?.pendingEmail || "").trim();
     const name = (form.name || status?.pendingName || "").trim();
@@ -387,7 +390,7 @@ function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
       </div>
       {titles.map((title) => {
         const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-        const form = forms[title.id] ?? { email: "", name: "", company: "" };
+        const form = forms[title.id] ?? { email: status?.ownerEmail ?? status?.pendingEmail ?? "", name: status?.ownerName ?? status?.pendingName ?? "", company: status?.ownerCompany ?? "" };
         const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
@@ -431,11 +434,21 @@ function metricValue(pending: boolean, failed: boolean, value: number) {
   return pending ? "…" : failed ? "Error" : String(value);
 }
 
-function Command({ href, title, detail }: { href: string; title: string; detail: string }) {
+function Command({ href, title, detail, badge }: { href: string; title: string; detail: string; badge?: string }) {
   return (
-    <a href={href} className="flex min-h-20 flex-col justify-center rounded-xl border border-line bg-surface px-4 py-3 hover:border-line-strong">
-      <span className="font-semibold">{title}</span>
-      <span className="mt-1 text-xs text-muted">{detail}</span>
+    <a
+      href={href}
+      aria-label={title + " — " + detail}
+      className="group flex min-h-20 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-2 font-semibold">
+          {title}
+          {badge ? <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold text-muted">{badge}</span> : null}
+        </span>
+        <span className="mt-1 block text-xs text-muted">{detail}</span>
+      </span>
+      <span aria-hidden="true" className="shrink-0 text-lg text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent">→</span>
     </a>
   );
 }
