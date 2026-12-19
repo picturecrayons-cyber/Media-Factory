@@ -33,6 +33,6 @@ test("confirmation ticks persist, unknown items dropped", () => {
 test("declaration + agreement confirmations use persisted ticks", () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
   assert.ok(read("../../routes/title.$id.tsx").includes("usePersistedTick(tickKey(userId, titleId"));
-  assert.ok(read("../../routes/submit-film.tsx").includes("usePersistedTick"));
+  assert.ok(!read("../../routes/submit-film.tsx").includes("usePersistedTick"), "new film declaration is fresh, never carried from another film");
   assert.ok(read("../../components/bridge/agreement-desk.tsx").includes("usePersistedTicks"));
 });

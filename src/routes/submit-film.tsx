@@ -5,8 +5,6 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { createRightsReadySubmission } from "@/lib/bridge/submissions";
 import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
-import { usePersistedTick } from "@/components/bridge/persisted-tick";
-import { tickKey } from "@/lib/bridge/tick-persist";
 
 export const Route = createFileRoute("/submit-film")({ component: SubmitFilm });
 
@@ -26,12 +24,6 @@ const inputCls = "mt-1 h-11 w-full rounded-lg border border-line-strong bg-eleva
  */
 function SubmitFilm() {
   const { user, isPending } = useCurrentUserState();
-  if (isPending) return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Loading…</p></main>;
-  if (!user) return <RedirectToSignIn />;
-  return <SubmitFilmForm key={user.id} userId={user.id} />;
-}
-
-function SubmitFilmForm({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [language, setLanguage] = useState("Malayalam");
@@ -39,9 +31,12 @@ function SubmitFilmForm({ userId }: { userId: string }) {
   const [runtime, setRuntime] = useState("");
   const [synopsis, setSynopsis] = useState("");
   const [channels, setChannels] = useState<string[]>(["channel:loop", "channel:buyers"]);
-  const [confirmed, setConfirmed] = usePersistedTick(tickKey(userId, "submit-film", "owner-declaration"));
+  const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (isPending) return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Loading…</p></main>;
+  if (!user) return <RedirectToSignIn />;
 
   const toggleChannel = (id: string) =>
     setChannels(channels.includes(id) ? channels.filter((c) => c !== id) : [...channels, id]);
