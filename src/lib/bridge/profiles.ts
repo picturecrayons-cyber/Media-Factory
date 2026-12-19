@@ -12,6 +12,7 @@ import { bridgeEnv } from "./env";
 import { bridgeInvitationUrl, bridgeVerificationUrl } from "./origin";
 import { assertNotDevUser } from "./guards";
 import { ONBOARDING_EMAIL_CONFLICT_MESSAGE, isBridgeProfileEmailConflict } from "./onboarding-errors";
+import { claimPendingOwnerAssignments } from "./owner-assignment";
 
 function tokenPair() {
   const token = randomBytes(32).toString("hex");
@@ -159,6 +160,7 @@ export const syncSupabaseSessionUser = createServerFn({ method: "POST" })
       await sql.transaction(async (tx) => {
         await persistSupabaseIdentityLink(tx, existing.userId, context.userId);
         await claimLegacyCreatorIntake(tx, email ?? existing.email, existing.userId);
+        await claimPendingOwnerAssignments(tx, email ?? existing.email, existing.userId, existing.accountType);
       });
       if (!existing.emailVerified) {
         await sql`update bridge_profiles set email_verified = true, updated_at = now() where user_id = ${existing.userId}`;
@@ -191,6 +193,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       await sql.transaction(async (tx) => {
         await persistSupabaseIdentityLink(tx, existing.userId, context.userId);
         await claimLegacyCreatorIntake(tx, email, existing.userId);
+        await claimPendingOwnerAssignments(tx, email, existing.userId, existing.accountType);
       });
       return { home: workspaceHome(existing), profile: existing };
     }
@@ -336,6 +339,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
         }
         await persistSupabaseIdentityLink(tx, bridgeUserId, context.userId);
         await claimLegacyCreatorIntake(tx, email, bridgeUserId);
+        await claimPendingOwnerAssignments(tx, email, bridgeUserId, data.accountType);
         const roleForTransaction: string | null = internalRole;
         return roleForTransaction;
       });

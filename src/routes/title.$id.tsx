@@ -159,9 +159,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     <div className="space-y-5">
       <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} gates={gates} />
       {stage === "Business" ? (
-        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="business" />
+        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="business" />
       ) : stage === "Distribution" ? (
-        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="distribution" />
+        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="distribution" />
       ) : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
