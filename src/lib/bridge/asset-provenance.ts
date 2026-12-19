@@ -15,6 +15,13 @@
  * Legacy catalogue assets verified before sealing have byte_size recorded
  * and the title key pointing at the exact object; publish re-verifies those
  * live in OCI (HeadObject, exact size) before authorising.
+ *
+ * Sealed-pointer shape (the Jananam publish blocker): the asset row keeps
+ * the SOURCE s3_key while the title master_key/poster_key points at the
+ * sealed copy `<source>.verified/<assetId>`. QC already reconciles that
+ * shape (asset-roles pointerMatchesAsset + the QC trigger); publish and
+ * Loop media must match the same way and verify/serve the sealed pointer
+ * object, not demand s3_key = title pointer.
  */
 export type ProvenanceAsset = {
   id?: string | null;
@@ -30,6 +37,7 @@ export type ProvenanceAsset = {
   restore_state?: string | null;
   legal_hold?: boolean | null;
   commercial_hold?: boolean | null;
+  archived_at?: string | Date | null;
 };
 
 export function assetObjectKey(asset: ProvenanceAsset | undefined | null): string | null {
@@ -37,16 +45,77 @@ export function assetObjectKey(asset: ProvenanceAsset | undefined | null): strin
   return asset.verified_object_key || asset.s3_key || null;
 }
 
+// Business states that still describe a usable, in-service object. A master
+// marked STREAMING/COMMERCIAL/DELIVERY by the storage policy engine is not
+// archived; ABANDONED/TEMPORARY/PRESERVATION and unknown states fail closed.
+const USABLE_BUSINESS_STATES = new Set(["ACTIVE", "STREAMING", "COMMERCIAL", "DELIVERY"]);
+const USABLE_RESTORE_STATES = new Set(["READY", "AVAILABLE"]);
+
 function baseUsable(asset: ProvenanceAsset | undefined | null): boolean {
   return Boolean(
     asset &&
       assetObjectKey(asset) &&
-      Number.isSafeInteger(Number(asset.byte_size)) &&
+      Number.isFinite(Number(asset.byte_size)) &&
       Number(asset.byte_size) > 0 &&
-      String(asset.storage_business_state ?? "ACTIVE").toUpperCase() === "ACTIVE" &&
-      String(asset.restore_state ?? "READY").toUpperCase() === "READY" &&
+      USABLE_BUSINESS_STATES.has(String(asset.storage_business_state ?? "ACTIVE").toUpperCase()) &&
+      USABLE_RESTORE_STATES.has(String(asset.restore_state ?? "READY").toUpperCase()) &&
       !asset.legal_hold &&
       !asset.commercial_hold,
+  );
+}
+
+/**
+ * Does this asset row back the title's master_key/poster_key pointer?
+ * Exact key, DIT verified key, or sealed pointer over a source-key row.
+ */
+export function assetMatchesTitlePointer(
+  asset: ProvenanceAsset | undefined | null,
+  pointer: string | null | undefined,
+): boolean {
+  if (!asset || !pointer) return false;
+  const id = asset.id || asset.asset_version_id;
+  return Boolean(
+    asset.s3_key === pointer ||
+      asset.verified_object_key === pointer ||
+      (id && asset.s3_key && pointer === `${asset.s3_key}.verified/${id}`),
+  );
+}
+
+/**
+ * Object to verify/serve for a title pointer: the sealed pointer itself
+ * when the row keeps the source key, otherwise the recorded object.
+ */
+export function publishObjectKey(
+  asset: ProvenanceAsset | undefined | null,
+  pointer: string | null | undefined,
+): string | null {
+  if (!asset) return null;
+  const id = asset.id || asset.asset_version_id;
+  if (pointer && id && asset.s3_key && pointer === `${asset.s3_key}.verified/${id}`) {
+    return pointer;
+  }
+  return assetObjectKey(asset);
+}
+
+/**
+ * A title-referenced asset that duplicate cleanup archived (object retained,
+ * state ABANDONED) must not dead-end publish/playback: it is usable only
+ * after the caller live-verifies the exact pointer object in OCI, and
+ * publish restores the row. Holds still block.
+ */
+export function isReferencedArchivedAsset(
+  asset: ProvenanceAsset | undefined | null,
+  pointer: string | null | undefined,
+): boolean {
+  return Boolean(
+    asset &&
+      assetMatchesTitlePointer(asset, pointer) &&
+      Number.isFinite(Number(asset.byte_size)) &&
+      Number(asset.byte_size) > 0 &&
+      !asset.legal_hold &&
+      !asset.commercial_hold &&
+      (asset.archived_at ||
+        String(asset.storage_business_state ?? "").toUpperCase() === "ABANDONED"),
   );
 }
 

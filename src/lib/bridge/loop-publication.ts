@@ -10,7 +10,13 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { buildPublishChecklist } from "./publish-gates";
-import { assetObjectKey, isPublishableAsset, needsLiveOciVerification } from "./asset-provenance";
+import {
+  assetMatchesTitlePointer,
+  isPublishableAsset,
+  isReferencedArchivedAsset,
+  needsLiveOciVerification,
+  publishObjectKey,
+} from "./asset-provenance";
 
 export type DistributionAuthorizationStatus =
   | "DRAFT"
@@ -573,35 +579,54 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         storage_verified_at: string | Date | null; checksum_sha256: string | null;
         byte_size: number | string | null; storage_business_state: string;
         restore_state: string; legal_hold: boolean; commercial_hold: boolean;
+        archived_at: string | Date | null;
       }>`select id as asset_version_id,kind,s3_key,verified_object_key,storage_provider,storage_bucket,
           storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
-          legal_hold,commercial_hold
+          legal_hold,commercial_hold,
+          (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
         from bridge_assets
         where title_id=${title.id}
-          and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
           and (
-            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}))
+            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}
+              or s3_key || '.verified/' || id::text = ${title.master_key}))
             or
-            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}))
+            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}
+              or s3_key || '.verified/' || id::text = ${title.poster_key}))
           )
-        order by created_at desc`;
-      const masterAsset = assetRows.find((asset) => asset.kind === "master");
-      const posterAsset = assetRows.find((asset) => asset.kind === "poster" || asset.kind === "poster_vertical");
-      // DIT-mirrored provenance is already OCI-verified. Sealed owner uploads
-      // and legacy catalogue assets have no DIT columns, so verify the exact
-      // recorded object live in OCI (HeadObject, exact byte size, ETag)
+        order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc`;
+      // First publishable row backing each title pointer (exact, DIT, or
+      // sealed-pointer-over-source-key). Duplicate rows must not shadow the
+      // usable one; a referenced row duplicate cleanup archived is the
+      // fallback and is restored below after live OCI verification.
+      const pickAsset = (kinds: string[], pointer: string | null) => {
+        const rows = assetRows.filter(
+          (asset) => kinds.includes(asset.kind) && assetMatchesTitlePointer(asset, pointer),
+        );
+        return (
+          rows.find((asset) => !asset.archived_at && isPublishableAsset(asset)) ??
+          rows.find((asset) => isReferencedArchivedAsset(asset, pointer)) ??
+          rows[0]
+        );
+      };
+      const masterAsset = pickAsset(["master"], title.master_key);
+      const posterAsset = pickAsset(["poster", "poster_vertical"], title.poster_key);
+      // DIT-mirrored provenance is already OCI-verified. Sealed uploads and
+      // legacy catalogue assets have no DIT columns, so verify the exact
+      // pointer object live in OCI (HeadObject, exact byte size, ETag)
       // before authorising instead of blocking publish on missing columns.
       const verifyPublishAsset = async (
         asset: typeof assetRows[number] | undefined,
         label: string,
+        pointer: string | null,
       ) => {
-        if (!asset?.asset_version_id || !isPublishableAsset(asset)) {
+        const referencedArchived = isReferencedArchivedAsset(asset, pointer);
+        if (!asset?.asset_version_id || (!isPublishableAsset(asset) && !referencedArchived)) {
           throw new Error(
             `Loop package requires a verified ${label} asset. Re-upload the ${label} in Prepare so Bridge can verify it in storage.`,
           );
         }
-        if (!needsLiveOciVerification(asset)) return;
-        const objectKey = assetObjectKey(asset);
+        if (!referencedArchived && !needsLiveOciVerification(asset)) return;
+        const objectKey = publishObjectKey(asset, pointer);
         try {
           const { verifyObject } = await import("./oci-object-storage.server");
           const head = await verifyObject(objectKey!, null, asset.storage_bucket || undefined);
@@ -613,9 +638,22 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             `Bridge could not verify the ${label} file in storage just now. Nothing was published — try Publish again, or re-upload the ${label} in Prepare.`,
           );
         }
+        if (referencedArchived) {
+          // The title still points at this asset and its object just
+          // live-verified; undo the duplicate-cleanup archive so playback
+          // and later publishes see a normal active asset.
+          await sql`update bridge_assets set
+              archived_at = null, archived_by = null, archive_reason = null,
+              duplicate_of_asset_id = null, storage_business_state = 'ACTIVE',
+              storage_tier = 'STANDARD'
+            where id = ${asset.asset_version_id}
+              and (not (to_jsonb(bridge_assets) ? 'archived_at')
+                or to_jsonb(bridge_assets)->>'archived_at' is not null
+                or storage_business_state = 'ABANDONED')`;
+        }
       };
-      await verifyPublishAsset(masterAsset, "master film");
-      await verifyPublishAsset(posterAsset, "poster");
+      await verifyPublishAsset(masterAsset, "master film", title.master_key);
+      await verifyPublishAsset(posterAsset, "poster", title.poster_key);
       const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
       const loopTitleId = existing[0]?.id ?? randomUUID();
 

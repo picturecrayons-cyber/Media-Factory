@@ -32,8 +32,8 @@ function harness(
     name: "Film",
     status: "LICENSED",
     language: "Malayalam",
-    master_key: "sealed/master",
-    poster_key: "sealed/poster",
+    master_key: "titles/t1/master.mp4.verified/asset-master-version",
+    poster_key: "titles/t1/poster.jpg.verified/asset-poster-version",
   };
   const license = {
     id: "license-1",
@@ -55,13 +55,13 @@ function harness(
   };
   const verifiedAssets = [
     {
-      asset_version_id: "asset-master-version", kind: "master", verified_object_key: "sealed/master",
+      asset_version_id: "asset-master-version", kind: "master", verified_object_key: "titles/t1/master.mp4.verified/asset-master-version",
       storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "a".repeat(64), byte_size: 100, storage_business_state: "ACTIVE",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
     },
     {
-      asset_version_id: "asset-poster-version", kind: "poster", verified_object_key: "sealed/poster",
+      asset_version_id: "asset-poster-version", kind: "poster", verified_object_key: "titles/t1/poster.jpg.verified/asset-poster-version",
       storage_provider: "OCI", storage_bucket: "primary", storage_verified_at: "2026-01-01T00:00:00.000Z",
       checksum_sha256: "b".repeat(64), byte_size: 20, storage_business_state: "ACTIVE",
       restore_state: "READY", legal_hold: false, commercial_hold: false,
@@ -270,14 +270,14 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
 test("sealed owner-upload assets without DIT provenance publish after live OCI verification", async () => {
   const sealedAssets = [
     {
-      asset_version_id: "asset-master-version", kind: "master", s3_key: "sealed/master",
+      asset_version_id: "asset-master-version", kind: "master", s3_key: "titles/t1/master.mp4.verified/asset-master-version",
       verified_object_key: null, storage_provider: null, storage_bucket: null,
       storage_verified_at: null, checksum_sha256: null, byte_size: 100,
       storage_business_state: "ACTIVE", restore_state: "READY",
       legal_hold: false, commercial_hold: false,
     },
     {
-      asset_version_id: "asset-poster-version", kind: "poster", s3_key: "sealed/poster",
+      asset_version_id: "asset-poster-version", kind: "poster", s3_key: "titles/t1/poster.jpg.verified/asset-poster-version",
       verified_object_key: null, storage_provider: null, storage_bucket: null,
       storage_verified_at: null, checksum_sha256: null, byte_size: 20,
       storage_business_state: "ACTIVE", restore_state: "READY",
@@ -285,6 +285,38 @@ test("sealed owner-upload assets without DIT provenance publish after live OCI v
     },
   ];
   const h = harness([grant], true, false, undefined, true, undefined, sealedAssets);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+});
+
+test("sealed-pointer source-key rows publish (Jananam shape) and duplicates do not shadow", async () => {
+  // Title pointers are sealed copies; asset rows keep the source s3_key.
+  // A pending duplicate row first must not shadow the publishable master,
+  // and a STREAMING business state is still an in-service object.
+  const assets = [
+    {
+      asset_version_id: "asset-master-version", kind: "master", s3_key: "titles/t1/master.mp4",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: null,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+    {
+      asset_version_id: "asset-master-version", kind: "master", s3_key: "titles/t1/master.mp4",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 100,
+      storage_business_state: "STREAMING", restore_state: "AVAILABLE",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+    {
+      asset_version_id: "asset-poster-version", kind: "poster", s3_key: "titles/t1/poster.jpg",
+      verified_object_key: null, storage_provider: null, storage_bucket: null,
+      storage_verified_at: null, checksum_sha256: null, byte_size: 20,
+      storage_business_state: "ACTIVE", restore_state: "READY",
+      legal_hold: false, commercial_hold: false, archived_at: null,
+    },
+  ];
+  const h = harness([grant], true, false, undefined, true, undefined, assets);
   const result = await h.authorize({ context, data });
   assert.equal((result as { status: string }).status, "AUTHORIZED");
 });

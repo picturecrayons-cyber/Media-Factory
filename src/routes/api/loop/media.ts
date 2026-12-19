@@ -4,7 +4,12 @@ import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loo
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { bridgeEnv } from "@/lib/bridge/env";
-import { assetObjectKey, isPublishableAsset } from "@/lib/bridge/asset-provenance";
+import {
+  assetObjectKey,
+  isPublishableAsset,
+  isReferencedArchivedAsset,
+  publishObjectKey,
+} from "@/lib/bridge/asset-provenance";
 
 type MediaRole = "MASTER" | "POSTER" | "TRAILER";
 
@@ -285,54 +290,70 @@ export const Route = createFileRoute("/api/loop/media")({
             restore_state: string;
             legal_hold: boolean;
             commercial_hold: boolean;
+            archived_at: string | Date | null;
           };
           let assetRows: AssetRow[];
           if (input.role === "MASTER" && publication.master_key) {
             assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
               where title_id = ${input.bridgeTitleId} and kind = 'master'
-                and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
-                and (s3_key = ${publication.master_key} or verified_object_key = ${publication.master_key})
-              order by created_at desc limit 1
+                and (s3_key = ${publication.master_key} or verified_object_key = ${publication.master_key}
+                  or s3_key || '.verified/' || id::text = ${publication.master_key})
+              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
           } else if (input.role === "POSTER" && publication.poster_key) {
             assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
-                     legal_hold, commercial_hold
+                     legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
               where title_id = ${input.bridgeTitleId}
-                and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
                 and kind in ('poster', 'poster_vertical')
-                and (s3_key = ${publication.poster_key} or verified_object_key = ${publication.poster_key})
-              order by created_at desc limit 1
+                and (s3_key = ${publication.poster_key} or verified_object_key = ${publication.poster_key}
+                  or s3_key || '.verified/' || id::text = ${publication.poster_key})
+              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
           } else if (input.role === "TRAILER") {
             assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
-                     legal_hold, commercial_hold
+                     legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
               where title_id = ${input.bridgeTitleId} and kind = 'trailer'
                 and byte_size > 0
                 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
-              order by created_at desc limit 1
+              order by created_at desc limit 20
             `;
           } else {
             return Response.json({ error: "Requested asset is not available" }, { status: 404 });
           }
 
-          const asset = assetRows[0];
+          const pointer =
+            input.role === "MASTER"
+              ? publication.master_key
+              : input.role === "POSTER"
+                ? publication.poster_key
+                : null;
+          // Same selection as publish: first publishable row backing the
+          // pointer, so an unusable newer duplicate cannot shadow playback.
+          const asset =
+            assetRows.find((row) => !row.archived_at && isPublishableAsset(row)) ??
+            assetRows.find((row) => isReferencedArchivedAsset(row, pointer)) ??
+            assetRows[0];
           const bucket = bridgeEnv.ociBucket();
           // DIT-mirrored, sealed-upload and legacy verified assets are all
           // served from the exact recorded object; the upstream OCI fetch
           // below proves the object currently exists. A recorded DIT bucket
           // that differs from the configured bucket still fails closed.
-          const objectKey = assetObjectKey(asset);
+          const objectKey = pointer ? publishObjectKey(asset, pointer) : assetObjectKey(asset);
           if (
-            !asset || !bucket || !objectKey || !isPublishableAsset(asset) ||
+            !asset || !bucket || !objectKey ||
+            (!isPublishableAsset(asset) && !isReferencedArchivedAsset(asset, pointer)) ||
             (asset.storage_bucket && asset.storage_bucket !== bucket) ||
             (asset.checksum_sha256 && !/^[a-f0-9]{64}$/i.test(asset.checksum_sha256))
           ) return Response.json({ error: "Verified OCI asset is unavailable" }, { status: 404 });
