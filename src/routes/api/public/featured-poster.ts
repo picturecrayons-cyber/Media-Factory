@@ -86,6 +86,10 @@ export const Route = createFileRoute("/api/public/featured-poster")({
                not (to_jsonb(a) ? 'restore_state')
                or to_jsonb(a)->>'restore_state' = 'READY'
              )
+             and (
+               not (to_jsonb(a) ? 'archived_at')
+               or to_jsonb(a)->>'archived_at' is null
+             )
             where (t.id = ${titleId} or lower(t.slug) = ${slug})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by a.created_at desc

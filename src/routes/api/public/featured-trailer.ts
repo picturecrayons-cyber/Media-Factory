@@ -59,6 +59,10 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
               on a.title_id = t.id
              and lower(a.kind) like '%trailer%'
              and coalesce(a.byte_size, 0) <= ${MAX_TRAILER_BYTES}
+             and (
+               not (to_jsonb(a) ? 'archived_at')
+               or to_jsonb(a)->>'archived_at' is null
+             )
             where (t.id = ${titleId} or lower(t.slug) = ${slug} or lower(t.name) = ${titleName})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by
