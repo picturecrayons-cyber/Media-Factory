@@ -16,6 +16,7 @@ import { submitTitleForQc } from "./title-submission";
 
 type TitleRow = {
   id: string;
+  submission_type?: string | null;
   slug: string;
   name: string;
   name_ml: string | null;
@@ -47,6 +48,7 @@ function asIso(v: string | Date | null | undefined): string {
 export function mapTitle(r: TitleRow): BridgeTitle {
   return {
     id: r.id,
+    submissionType: r.submission_type ?? null,
     slug: r.slug,
     name: r.name,
     nameMl: r.name_ml,

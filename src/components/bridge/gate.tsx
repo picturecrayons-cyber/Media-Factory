@@ -118,6 +118,22 @@ export function RequireBridge({
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
 
+  if (
+    (allow === "buyer" || allow === "investor") &&
+    profile.accountApprovalStatus !== "APPROVED"
+  ) {
+    return (
+      <Frame>
+        <h1 className="font-display text-2xl">Access awaiting review</h1>
+        <p className="text-sm leading-relaxed text-muted">
+          Your {allow === "buyer" ? "Buyer" : "Investor"} account is {profile.accountApprovalStatus?.toLowerCase() ?? "pending"}.
+          Restricted catalogue and investment information remain unavailable until an administrator approves access.
+        </p>
+        <Link to="/" className="text-sm text-accent underline-offset-4 hover:underline">Back to Bridge</Link>
+      </Frame>
+    );
+  }
+
   if (!profile.emailVerified) {
     return (
       <Frame>

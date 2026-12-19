@@ -187,6 +187,9 @@ export const completeOnboarding = createServerFn({ method: "POST" })
     const existing = await loadActor(context.userId);
     if (!context.emailConfirmedAt) throw new Error("Confirm your email before entering Bridge.");
     if (existing) {
+      if (existing.accountType !== data.accountType) {
+        throw new Error("Account type cannot be changed during onboarding. Contact Bridge support.");
+      }
       const email = context.userEmail || existing.email;
       await sql.transaction(async (tx) => {
         await persistSupabaseIdentityLink(tx, existing.userId, context.userId);
@@ -197,10 +200,6 @@ export const completeOnboarding = createServerFn({ method: "POST" })
 
     // Investor access is granted only after a reviewed access request. Enforce
     // this at the authenticated server endpoint, not only in the signup UI.
-    if (data.accountType === "investor") {
-      throw new Error("Investor access requires a reviewed access request.");
-    }
-
     const email = context.userEmail;
     if (!email) throw new Error("Account email is required from Supabase session");
     const verified = true;
@@ -252,7 +251,24 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           throw new Error(ONBOARDING_EMAIL_CONFLICT_MESSAGE);
         }
 
-        if (inviteId) {
+        if (data.accountType === "buyer" || data.accountType === "investor") {
+          await tx`
+            insert into bridge_profiles (
+              user_id, email, display_name, account_type, organization_name,
+              internal_role, email_verified, invited_by, account_approval_status
+            ) values (
+              ${bridgeUserId}, ${email}, ${data.displayName}, ${data.accountType},
+              ${org}, null, true, null, 'PENDING'
+            )
+            on conflict (user_id) do update set
+              display_name = excluded.display_name,
+              account_type = excluded.account_type,
+              organization_name = excluded.organization_name,
+              email_verified = true,
+              account_approval_status = 'PENDING',
+              updated_at = now()
+          `;
+        } else if (inviteId && data.accountType !== "buyer" && data.accountType !== "investor") {
           // Consume the invite and create the profile in one transaction. If any
           // part fails, PostgreSQL rolls the invite, profile, and identity link back.
           const inserted = await tx<{ user_id: string }>`
@@ -280,7 +296,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
           if (inserted.length === 0) {
             throw new Error("Invite is invalid or expired");
           }
-        } else {
+        } else if (data.accountType !== "buyer" && data.accountType !== "investor") {
           await tx`
             insert into bridge_profiles (
               user_id, email, display_name, account_type, organization_name, internal_role, email_verified, invited_by
@@ -440,6 +456,68 @@ export const confirmEmailVerification = createServerFn({ method: "POST" })
       entityId: row.user_id,
     });
     return { ok: true };
+  });
+
+export const listPendingAccountApprovals = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
+      throw new Error("Admin access required");
+    }
+    const sql = await getSql();
+    const rows = await sql<{
+      user_id: string; email: string; display_name: string;
+      account_type: "buyer" | "investor"; organization_name: string | null;
+      account_approval_status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED";
+      created_at: string | Date;
+    }>`
+      select user_id, email, display_name, account_type, organization_name,
+             account_approval_status, created_at
+      from bridge_profiles
+      where account_type in ('buyer', 'investor')
+        and account_approval_status = 'PENDING'
+      order by created_at asc
+      limit 200
+    `;
+    return { approvals: rows.map((row) => ({
+      ...row,
+      created_at: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+    })) };
+  });
+
+export const reviewAccountApproval = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    userId: z.string().min(1).max(200),
+    decision: z.enum(["APPROVED", "REJECTED", "SUSPENDED"]),
+    reason: z.string().max(2000).optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "admin" && actor.internalRole !== "super_admin") {
+      throw new Error("Admin access required");
+    }
+    const sql = await getSql();
+    const rows = await sql<{ user_id: string; account_type: string; account_approval_status: string }>`
+      update bridge_profiles
+      set account_approval_status = ${data.decision}, updated_at = now()
+      where user_id = ${data.userId}
+        and account_type in ('buyer', 'investor')
+      returning user_id, account_type, account_approval_status
+    `;
+    const updated = rows[0];
+    if (!updated) throw new Error("Buyer/Investor account not found");
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "account.approval_reviewed",
+      entityType: "bridge_profile",
+      entityId: updated.user_id,
+      metadata: { accountType: updated.account_type, decision: data.decision, reason: data.reason ?? null },
+    });
+    return { approval: updated };
   });
 
 export const listAdminProfiles = createServerFn({ method: "GET" })

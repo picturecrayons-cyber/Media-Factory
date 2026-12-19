@@ -83,6 +83,7 @@ export type Actor = {
   emailVerified: boolean;
   accountType: AccountType;
   internalRole: InternalRole | null;
+  accountApprovalStatus?: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED" | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
 };
@@ -123,12 +124,18 @@ export function canReadQcReviewData(actor: Actor): boolean {
   return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.qc_review");
 }
 
+export function isAccountApproved(actor: Actor): boolean {
+  return actor.internalRole !== null || actor.accountType === "independent_creator" || actor.accountType === "studio" ||
+    actor.accountApprovalStatus === "APPROVED";
+}
+
 export function permissionsFor(actor: Actor): Set<Permission> {
   // Internal staff identities are governed by their explicit staff role.
   // Account-type powers must never silently widen a staff role (for example,
   // a viewer profile whose account_type happens to be independent_creator).
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   if (staff) return new Set<Permission>(staff);
+  if (!isAccountApproved(actor)) return new Set<Permission>();
   return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
 }
 
@@ -184,7 +191,8 @@ export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean 
 }
 
 export function hasAccountPermission(actor: Actor, permission: Permission): boolean {
-  return actor.emailVerified && !actor.internalRole && ACCOUNT_PERMISSIONS[actor.accountType].includes(permission);
+  return actor.emailVerified && !actor.internalRole && isAccountApproved(actor) &&
+    ACCOUNT_PERMISSIONS[actor.accountType].includes(permission);
 }
 
 export function hasStaffPermission(actor: Actor, permission: Permission): boolean {
@@ -254,6 +262,7 @@ export function workspaceHome(actor: Actor): string {
   if (canAccessDashboard(actor)) return "/dashboard";
   if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
   if (actor.internalRole) return "/internal";
+  if ((actor.accountType === "buyer" || actor.accountType === "investor") && !isAccountApproved(actor)) return "/approval-pending";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";
   if (actor.accountType === "buyer") return "/buyer";

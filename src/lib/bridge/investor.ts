@@ -20,8 +20,8 @@ export const listInvestorInvestments = createServerFn({ method: "GET" })
   .handler(async ({ context }): Promise<{ investments: InvestorInvestment[] }> => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole || actor.accountType !== "investor") {
-      throw new Error("Investor account required");
+    if (actor.internalRole || actor.accountType !== "investor" || actor.accountApprovalStatus !== "APPROVED") {
+      throw new Error("Approved Investor account required");
     }
     const sql = await getSql();
     const rows = await sql<{

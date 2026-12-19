@@ -20,12 +20,13 @@ export const Route = createFileRoute("/onboarding")({
   component: Onboarding,
 });
 
-type PublicAccountType = "independent_creator" | "studio" | "buyer";
+type PublicAccountType = "independent_creator" | "studio" | "buyer" | "investor";
 
 const ACCOUNT_LABELS: Record<PublicAccountType, string> = {
   independent_creator: "Independent Creator",
   studio: "Studio / Company",
   buyer: "Buyer / Acquisitions",
+  investor: "Investor",
 };
 
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English", "Bengali", "Marathi", "Other"];
@@ -223,8 +224,8 @@ function Onboarding() {
   }
 
   async function onCreateWorkspaceOnly() {
-    if (unsupportedSignupRole) {
-      setError("This account type needs an invitation or support review. Please contact Crayons Bridge before continuing.");
+    if (unsupportedSignupRole || accountType === "buyer" || accountType === "investor") {
+      setError("Buyer and Investor accounts are submitted for review and cannot create a restricted workspace before approval.");
       return;
     }
     if (!displayName.trim()) {
@@ -238,7 +239,7 @@ function Onboarding() {
     try {
       let inviteToken: string | undefined;
       try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
-      await completeOnboarding({
+      const result = await completeOnboarding({
         data: {
           displayName: displayName.trim(),
           accountType,
@@ -247,7 +248,7 @@ function Onboarding() {
         },
       });
       try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
-      void navigate({ to: accountType === "buyer" ? "/buyer" : "/creator", replace: true });
+      void navigate({ to: result.home as any, replace: true });
     } catch (err) {
       setError(publicOnboardingError(err));
     } finally {
@@ -271,7 +272,7 @@ function Onboarding() {
       let inviteToken: string | undefined;
       try { inviteToken = sessionStorage.getItem("bridge-invite") ?? undefined; } catch { /* ignore */ }
 
-      await completeOnboarding({
+      const onboardingResult = await completeOnboarding({
         data: {
           displayName: displayName.trim(),
           accountType,
@@ -280,8 +281,9 @@ function Onboarding() {
         },
       });
 
-      if (accountType === "buyer") {
-        void navigate({ to: "/buyer", replace: true });
+      if (accountType === "buyer" || accountType === "investor") {
+        try { sessionStorage.removeItem("bridge-invite"); } catch { /* ignore */ }
+        void navigate({ to: onboardingResult.home as any, replace: true });
         return;
       }
 

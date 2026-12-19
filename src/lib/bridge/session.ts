@@ -26,6 +26,7 @@ type BridgeProfileRow = {
   organization_id: string | null;
   internal_role: string | null;
   email_verified: boolean;
+  account_approval_status: "PENDING" | "APPROVED" | "REJECTED" | "SUSPENDED" | null;
 };
 
 function mapRow(r: BridgeProfileRow): BridgeActor {
@@ -52,6 +53,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     organizationName: r.organization_name,
     organizationId: r.organization_id,
     internalRole,
+    accountApprovalStatus: r.account_approval_status,
     internalRoleAssignmentInvalid,
     emailVerified: !!r.email_verified,
   };
@@ -64,7 +66,8 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // In particular, the production super-admin profile is an independent_creator.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
-      null::text as organization_id, bp.internal_role, bp.email_verified
+      null::uuid as organization_id, bp.internal_role, bp.email_verified,
+      bp.account_approval_status::text as account_approval_status
     from bridge_profiles bp where bp.user_id = ${userId} limit 1
   `;
   if (!rows[0]) return null;

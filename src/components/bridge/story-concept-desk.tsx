@@ -82,11 +82,11 @@ export function StoryConceptDesk() {
                   ) : null}
                 </div>
                 <Link
-                  to="/title/$id"
-                  params={{ id: c.title_id }}
+                  to="/network/submissions/$id"
+                  params={{ id: c.id }}
                   className="shrink-0 rounded-full border border-line px-3.5 py-1.5 text-xs text-muted hover:border-line-strong hover:text-fg"
                 >
-                  Open title
+                  View concept
                 </Link>
               </div>
 

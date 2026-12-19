@@ -13,7 +13,7 @@ export const Route = createFileRoute("/signup")({
   component: Signup,
 });
 
-type AccountChoice = "independent_creator" | "studio" | "buyer";
+type AccountChoice = "independent_creator" | "studio" | "buyer" | "investor";
 
 function Signup() {
   const search = Route.useSearch();
@@ -198,25 +198,6 @@ function Signup() {
     );
   }
 
-  if (search.role === "investor") {
-    return (
-      <main className="grid min-h-screen place-items-center bg-bg p-6">
-        <div className="w-full max-w-md space-y-5 rounded-2xl border border-line bg-surface p-7 text-center shadow-sm">
-          <BrandMark />
-          <h1 className="font-display text-2xl font-semibold text-fg">Investor access</h1>
-          <p className="text-sm leading-relaxed text-muted">
-            Investor workspaces are provisioned after access review. This public signup form is for
-            Creator, Studio, and Buyer accounts only.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3">
-            <Link to="/contact" className="text-sm font-semibold text-accent underline-offset-4 hover:underline">Request investor access</Link>
-            <Link to="/" className="text-sm text-muted underline-offset-4 hover:underline">Back to Crayons Bridge</Link>
-          </div>
-        </div>
-      </main>
-    );
-  }
-
   return (
     <main className="grid min-h-screen place-items-center bg-bg p-6">
       <div className="w-full max-w-md space-y-6 rounded-2xl border border-line bg-surface p-7 shadow-sm">
@@ -262,11 +243,12 @@ function Signup() {
             <p id="account-type-help" className="text-xs text-muted">
               Choose the workspace that matches your role. Access is restricted by permissions after sign-in.
             </p>
-            <div role="radiogroup" aria-describedby="account-type-help" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div role="radiogroup" aria-describedby="account-type-help" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {[
                 { id: "independent_creator" as const, label: "Creator / Filmmaker", detail: "Submit and manage your own titles" },
                 { id: "studio" as const, label: "Studio / Production", detail: "Manage a company slate" },
-                { id: "buyer" as const, label: "Buyer / Platform", detail: "Review cleared titles and licensing" },
+                { id: "buyer" as const, label: "Buyer", detail: "Licensing catalogue access after approval" },
+                { id: "investor" as const, label: "Investor", detail: "Investment information after approval" },
               ].map((opt) => (
                 <label
                   key={opt.id}

@@ -104,26 +104,27 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryKey: ["bridge-title", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitle({ data: { id } }),
   });
+  const isStoryConcept = titleQ.data?.title?.submissionType === "story_concept";
   const assetsQ = useQuery({
     queryKey: ["bridge-assets", id, actor.userId],
     queryFn: () => listTitleAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !isStoryConcept,
   });
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-production-assets", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => listProductionAssets({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !isStoryConcept,
   });
   const pubQ = useQuery({
     queryKey: ["loop-pub", id, actor.userId],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !isStoryConcept,
   });
 
   const reviewQ = useQuery({
     queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
     queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
-    enabled: !buyerView,
+    enabled: !buyerView && !isStoryConcept,
   });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
@@ -138,6 +139,19 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   if (titleQ.isError)
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
+  if (title.submissionType === "story_concept") {
+    return (
+      <section className="mx-auto max-w-2xl space-y-4 rounded-2xl border border-line bg-surface p-6">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Crayons Network</p>
+          <h1 className="mt-2 font-display text-2xl font-semibold">Story / Concept submission</h1>
+          <p className="mt-2 text-sm text-muted">This project is managed in the Network curation workflow, not the finished-film workspace.</p>
+        </div>
+        <p className="text-sm text-muted">No film upload, QC, rights or production controls are available for a concept submission.</p>
+        <a href="/studio" className="inline-flex rounded-full border border-line px-4 py-2 text-sm font-semibold">Back to Studio</a>
+      </section>
+    );
+  }
 
   const qcReady =
     reviewQ.data?.qc?.status === "PASSED" &&
