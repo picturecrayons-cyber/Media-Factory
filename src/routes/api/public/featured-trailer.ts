@@ -85,6 +85,20 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             });
           }
 
+          const rangeTotal = Number(
+            upstream.headers.get("content-range")?.split("/")[1] ?? "",
+          );
+          const upstreamLength = Number(
+            upstream.headers.get("content-length") ?? "",
+          );
+          if (
+            (rangeTotal > 0 && rangeTotal > MAX_TRAILER_BYTES) ||
+            (!range && upstreamLength > MAX_TRAILER_BYTES)
+          ) {
+            await upstream.body.cancel();
+            return new Response(null, { status: 404 });
+          }
+
           const upstreamType = (upstream.headers.get("content-type") ?? "")
             .split(";")[0]
             .trim()
