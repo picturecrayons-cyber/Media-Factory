@@ -314,8 +314,8 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
   async function assign(title: BridgeTitle, resend = false) {
     const form = forms[title.id] ?? { email: "", name: "", company: "" };
     const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-    const email = (form.email || status?.ownerEmail || status?.pendingEmail || "").trim();
-    const name = (form.name || status?.ownerName || status?.pendingName || "").trim();
+    const email = (resend ? status?.pendingEmail || form.email : form.email || status?.ownerEmail || status?.pendingEmail || "").trim();
+    const name = (resend ? status?.pendingName || form.name : form.name || status?.ownerName || status?.pendingName || "").trim();
     if (!email || !name) { setError("Owner email and name are required for " + title.name); return; }
     setBusyId(title.id); setError(null); setMessage(null);
     try {
@@ -337,7 +337,7 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
       </div>
       {titles.map((title) => {
         const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-        const form = forms[title.id] ?? { email: status?.ownerEmail ?? status?.pendingEmail ?? "", name: status?.ownerName ?? status?.pendingName ?? "", company: status?.ownerCompany ?? "" };
+        const form = forms[title.id] ?? { email: status?.pendingEmail ?? status?.ownerEmail ?? "", name: status?.pendingName ?? status?.ownerName ?? "", company: status?.ownerCompany ?? "" };
         const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
