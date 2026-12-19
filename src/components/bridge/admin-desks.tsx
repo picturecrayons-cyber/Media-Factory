@@ -337,7 +337,7 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
       </div>
       {titles.map((title) => {
         const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
-        const form = forms[title.id] ?? { email: "", name: "", company: "" };
+        const form = forms[title.id] ?? { email: status?.ownerEmail ?? status?.pendingEmail ?? "", name: status?.ownerName ?? status?.pendingName ?? "", company: status?.ownerCompany ?? "" };
         const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
