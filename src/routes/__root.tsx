@@ -20,7 +20,8 @@ export const Route = createRootRoute({
       { name: "apple-mobile-web-app-capable", content: "yes" },
       { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
       { name: "apple-mobile-web-app-title", content: APP_NAME },
-      { title: APP_NAME },
+      { title: "Crayons Bridge — Your film. A confirmed stage. Worldwide buyers." },
+      { name: "robots", content: "index, follow" },
       { name: "theme-color", content: "#0b1220" },
       {
         name: "description",
@@ -75,7 +76,36 @@ export const Route = createRootRoute({
           "Crayons Bridge share card with Jananam 1947, Pranayam 1947 and Malayalakkara Residency posters.",
       },
     ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify({
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Organization",
+              "@id": "https://bridge.crayonspictures.in/#organization",
+              name: "Crayons Pictures",
+              legalName: "StreamVista OPC Pvt Ltd",
+              url: "https://bridge.crayonspictures.in/",
+              logo: "https://bridge.crayonspictures.in/logo/crayons-bridge-logo-3d.png",
+              sameAs: ["https://crayonsloop.in/"],
+              contactPoint: { "@type": "ContactPoint", contactType: "business enquiries", url: "https://bridge.crayonspictures.in/contact" },
+            },
+            {
+              "@type": "WebSite",
+              "@id": "https://bridge.crayonspictures.in/#website",
+              name: "Crayons Bridge",
+              url: "https://bridge.crayonspictures.in/",
+              publisher: { "@id": "https://bridge.crayonspictures.in/#organization" },
+              description: "Film submission, worldwide licensing and media services. Your film. A confirmed stage. Worldwide buyers.",
+            },
+          ],
+        }),
+      },
+    ],
     links: [
+      { rel: "canonical", href: "https://bridge.crayonspictures.in/" },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "apple-touch-icon", href: "/logo/crayons-bridge-logo-3d.png" },
       { rel: "manifest", href: "/site.webmanifest" },
