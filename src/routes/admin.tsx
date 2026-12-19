@@ -8,6 +8,7 @@ import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 
 export const Route = createFileRoute("/admin")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -66,6 +67,7 @@ function AdminBody({ actor }: { actor: any }) {
         </section>
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
+        <OwnerWorkflow titles={titles} />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -316,6 +318,79 @@ function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTi
       })}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
+    </section>
+  );
+}
+
+function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
+  const queryClient = useQueryClient();
+  const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => listTitleOwnerStatus(), retry: 1 });
+  const [forms, setForms] = useState<Record<string, { email: string; name: string; company: string }>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function assign(title: BridgeTitle, resend = false) {
+    const form = forms[title.id] ?? { email: "", name: "", company: "" };
+    const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
+    const email = (form.email || status?.pendingEmail || "").trim();
+    const name = (form.name || status?.pendingName || "").trim();
+    if (!email || !name) { setError("Owner email and name are required for " + title.name); return; }
+    setBusyId(title.id); setError(null); setMessage(null);
+    try {
+      const result = await assignTitleOwner({ data: { titleId: title.id, email, name, company: form.company.trim() || undefined, resend } });
+      setMessage(result.status === "assigned"
+        ? title.name + " assigned to " + email + " — owner can sign in and open the film in their dashboard."
+        : "Invite sent to " + email + " for " + title.name + " — film appears in their dashboard after signup with that email.");
+      await queryClient.invalidateQueries({ queryKey: ["title-owner-status"] });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Owner assignment failed");
+    } finally { setBusyId(null); }
+  }
+
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Cinema Owners</h3>
+        <span className="text-[11px] text-muted">Assign each film to its owner account; owners cannot publish or validate rights themselves</span>
+      </div>
+      {titles.map((title) => {
+        const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
+        const form = forms[title.id] ?? { email: "", name: "", company: "" };
+        const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
+        return (
+          <div key={title.id} className="space-y-2 border-t border-line pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold">{title.name}</p>
+                <p className="text-xs text-muted">
+                  {status?.ownerEmail
+                    ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") + (status.emailVerified ? " · verified" : " · unverified")
+                    : status?.pendingEmail
+                      ? "Invite pending: " + (status.pendingName ?? "—") + " · " + status.pendingEmail
+                      : "No owner account assigned yet"}
+                  {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
+                </p>
+              </div>
+              {status?.pendingEmail && !status?.ownerEmail ? (
+                <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void assign(title, true)}>
+                  {busyId === title.id ? "Sending…" : "Resend invite"}
+                </Button>
+              ) : null}
+            </div>
+            <div className="grid gap-2 sm:grid-cols-4">
+              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner email" value={form.email} onChange={(e) => set({ email: e.target.value })} />
+              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Company (optional)" value={form.company} onChange={(e) => set({ company: e.target.value })} />
+              <Button type="button" size="sm" disabled={busyId !== null} onClick={() => void assign(title)}>
+                {busyId === title.id ? "Assigning…" : "Assign / Invite owner"}
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+      {message ? <p className="text-xs text-emerald-500">{message}</p> : null}
+      {error ? <p role="alert" className="text-xs text-accent">{error}</p> : null}
     </section>
   );
 }
