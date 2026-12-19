@@ -46,10 +46,10 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
   return (
     <section aria-label="Start here" className="mb-6">
       <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold">Start here</h2>
-        <p className="text-xs text-muted">Prices shown up front. No surprises.</p>
+        <h2 className="font-display text-xl font-semibold">What do you want to do?</h2>
+        
       </div>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Link to="/submit-film" className={cardClass}>
           <span className="flex items-start justify-between gap-3">
             <strong className="font-display text-lg">Submit Finished Film</strong>
@@ -81,17 +81,6 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
           <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio ? "Submit a concept →" : storyCta}</span>
         </Link>
 
-        <Link to="/contact" className={`${cardClass} sm:col-span-2 lg:col-span-1`}>
-          <span className="flex items-start justify-between gap-3">
-            <strong className="font-display text-lg">Media Services</strong>
-            <PriceBadge tone="muted">Quote on enquiry</PriceBadge>
-          </span>
-          <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            Master &amp; artwork, technical QC review, subtitles &amp; dubbing, delivery and storage —
-            scoped and priced per project.
-          </p>
-          <span className={ctaOutlineClass}>Enquire about services →</span>
-        </Link>
       </div>
     </section>
   );

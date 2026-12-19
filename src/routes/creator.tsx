@@ -40,12 +40,13 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
+      {section ? null : (<>
+      <PrimaryNextStep title="Open your film" waitingOn="user"
+        detail="Upload files and see what Bridge needs next — in one place."
+        actionLabel="My Titles" onAction={() => setSection("titles")} />
       <NotificationsPanel actor={actor} />
-      <PrimaryNextStep title="Your next step" waitingOn="user"
-        detail="Submit a film or story, or open My Titles below. Anything Bridge sends you appears in Notifications above; anything waiting on Bridge is marked there."
-        actionLabel="Submit a film" href="/submit-film" />
-      <MappedTitlesForMe heading="Mapped for you" />
       <SellingHero story={storyAccessQ.data} />
+      <MappedTitlesForMe heading="Mapped for you" />
       <ManageList
         label="Manage your work"
         items={[
@@ -56,8 +57,9 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         ]}
       />
       <RevenueCatalogue audience="creator" />
+      </>)}
       {section ? (
-        <section className="mt-6 space-y-4" aria-live="polite">
+        <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Titles" : "My Submissions"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>

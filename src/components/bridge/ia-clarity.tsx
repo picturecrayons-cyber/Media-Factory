@@ -56,15 +56,32 @@ export function PrimaryNextStep({ title, detail, waitingOn, actionLabel, href, o
 }) {
   const cls = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-4 py-2 text-sm font-semibold text-bg";
   return (
-    <section aria-label="Your next step" className="mb-4 flex flex-col gap-3 rounded-2xl border border-accent/40 bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+    <section aria-label="Your next step" className="mb-4 flex flex-col gap-3 rounded-3xl border-2 border-accent/50 bg-surface p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="font-display text-base font-semibold">{title}</h2><ActorBadge actor={waitingOn} />
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">Do this next</p><h2 className="font-display text-xl font-semibold">{title}</h2><ActorBadge actor={waitingOn} />
         </div>
         <p className="mt-1 text-sm text-muted">{detail}</p>
       </div>
       {href ? <a href={href} className={cls}>{actionLabel} →</a>
         : <button type="button" onClick={onAction} className={cls}>{actionLabel} →</button>}
     </section>
+  );
+}
+
+/** Progressive disclosure: secondary work stays one tap away, never clutter. */
+export function MoreSection({ title, hint, children, defaultOpen = false }: {
+  title: string; hint?: string; children: ReactNode; defaultOpen?: boolean;
+}) {
+  return (
+    <details open={defaultOpen} className="group mb-4 scroll-mt-24 rounded-2xl border border-line bg-surface"
+      onToggle={(e) => { if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "start", behavior: "smooth" }); }}>
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+        <span><strong className="block text-sm">{title}</strong>{hint ? <span className="block text-xs text-muted">{hint}</span> : null}</span>
+        <span aria-hidden="true" className="shrink-0 text-sm font-semibold text-accent group-open:hidden">Show ↓</span>
+        <span aria-hidden="true" className="hidden shrink-0 text-sm font-semibold text-accent group-open:inline">Hide ↑</span>
+      </summary>
+      <div className="border-t border-line px-4 py-4">{children}</div>
+    </details>
   );
 }
