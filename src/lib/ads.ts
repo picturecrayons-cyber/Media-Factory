@@ -22,7 +22,7 @@ export function initAds() {
   const googleId = ADS.googleAdsId || ADS.ga4Id;
   if (googleId) {
     w.dataLayer = w.dataLayer || [];
-    w.gtag = function () { w.dataLayer!.push(arguments); } as AdsWindow["gtag"];
+    w.gtag = function () { w.dataLayer!.push(arguments); } as NonNullable<AdsWindow["gtag"]>;
     w.gtag("consent", "default", { ad_storage: "granted", analytics_storage: "granted", ad_user_data: "granted", ad_personalization: "granted" });
     w.gtag("js", new Date());
     if (ADS.googleAdsId) w.gtag("config", ADS.googleAdsId);
