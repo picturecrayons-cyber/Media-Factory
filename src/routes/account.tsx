@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { requestEmailVerification } from "@/lib/bridge/profiles";
+import { OrganizationProfileSection } from "@/components/bridge/organization-profile-section";
 
 export const Route = createFileRoute("/account")({ component: Account });
 
@@ -43,6 +44,10 @@ function Account() {
                   </div>
                 ) : null}
               </section>
+
+              {actor.accountType === "independent_creator" || actor.accountType === "studio" ? (
+                <OrganizationProfileSection />
+              ) : null}
 
               {isInternal ? (
                 <section className="border-t border-line pt-8">

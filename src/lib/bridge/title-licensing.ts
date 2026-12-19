@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, sharesStudioOrganization, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { APPROVED_LOOP_TVOD_TITLE_IDS, loopLicenseInput } from "./workflow-policy";
@@ -438,7 +438,11 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
       throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
-    if (!title || !canReadTitle(actor, title) || title.ownerUserId !== actor.userId)
+    // Studio titles are owned by the studio profile; any verified member of
+    // the same studio organisation may read its licence proposals (same rule
+    // as canReadTitle). Strict owner_user_id equality broke Jananam's owner
+    // view with a misleading "unavailable" error.
+    if (!title || !canReadTitle(actor, title) || (title.ownerUserId !== actor.userId && !sharesStudioOrganization(actor, title)))
       throw new Error("Not found");
     const sql = await getSql();
     const rows = await sql<{
@@ -451,7 +455,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
       g.territories,g.languages
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
-      where l.title_id=${data.titleId} and l.owner_user_id=${actor.userId}
+      where l.title_id=${data.titleId} and l.owner_user_id=${title.ownerUserId}
       order by l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
       ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
