@@ -310,6 +310,10 @@ export const acceptBridgeDigitalLicense = createServerFn({ method: "POST" })
 const approveLicenseInput = z.object({
   licenseId: z.string().uuid(),
   note: z.string().trim().min(8).max(2000),
+  // Solo-operator mode: legal approval is always a separate explicit action.
+  // The approver must confirm they reviewed the executed agreement and chain
+  // of title, even when the same Super Admin created the draft.
+  legalConfirmation: z.literal(true),
 });
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
@@ -325,12 +329,38 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   if (!APPROVED_LOOP_TVOD_TITLE_IDS.has(lic.title_id))
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
-  if (lic.created_by === actor.userId)
-    throw new Error("The licence author cannot approve their own licence");
+    throw new Error("The title must remain in RIGHTS_REVIEW until this legal approval");
+  // Solo-operator mode (owner decision 2026-12-19): the verified Super Admin
+  // holds every internal role and may approve a draft he created himself, as
+  // a separate confirmed legal action. Any other internal role still cannot
+  // approve its own draft, and creator/owner accounts have no rights-review
+  // permission at all. External owner acceptance above remains mandatory.
+  const sameOperator = lic.created_by === actor.userId;
+  if (sameOperator && actor.internalRole !== "super_admin")
+    throw new Error("Only the verified Super Admin may approve their own licence draft");
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
-  const [grant] = await tx<{ status: string; evidence: Array<{ documentId?: string; type?: string }> }>`select status,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{
+    status: string;
+    evidence: Array<{
+      documentId?: string;
+      type?: string;
+      agreementReference?: string;
+      ownershipReference?: string;
+    }>;
+    window_start: string;
+    window_end: string;
+  }>`select status,evidence,window_start,window_end from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
+  const grantEvidence = Array.isArray(grant.evidence) ? grant.evidence : [];
+  if (
+    !grantEvidence.some((entry) => entry.agreementReference?.trim()) ||
+    !grantEvidence.some((entry) => entry.ownershipReference?.trim())
+  )
+    throw new Error(
+      "Executed agreement and ownership/chain-of-title references are required before legal approval",
+    );
+  if (!(new Date(grant.window_start) < new Date(grant.window_end)))
+    throw new Error("Rights grant window must end after it starts");
   const attachedAgreementIds = (grant.evidence ?? [])
     .filter((entry) => entry.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && entry.documentId)
     .map((entry) => entry.documentId as string);
@@ -369,7 +399,15 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     message: "Bridge has approved your title-specific digital licence. Your title remains unpublished until a destination-specific publication authorization is issued and its readiness checks pass.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
-  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", { licenseId: lic.id, grantId: lic.rights_grant_id, note: data.note });
+  await audit(tx, actor.userId, lic.title_id, "license.digital_approved", {
+    licenseId: lic.id,
+    grantId: lic.rights_grant_id,
+    note: data.note,
+    internalRole: actor.internalRole,
+    actedAsRole: "legal_reviewer",
+    sameOperator,
+    legalConfirmation: data.legalConfirmation,
+  });
   return { status: "APPROVED" as const };
 }
 
@@ -441,6 +479,10 @@ const reviewInput = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
+  // Required server-side for LEGAL APPROVE (see reviewWorkflow): the reviewer
+  // must explicitly confirm they reviewed the executed agreement and chain
+  // of title. Optional in the schema so QC / REJECT calls are unaffected.
+  legalConfirmation: z.boolean().optional(),
 });
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
@@ -452,6 +494,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     poster_key: string | null;
   }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  let sameOperator = false;
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
   if (data.stage === "QC") {
@@ -469,17 +512,43 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
       ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
   } else {
+    if (data.decision === "APPROVE" && data.legalConfirmation !== true)
+      throw new Error(
+        "Explicit legal confirmation is required: confirm you reviewed the executed agreement and chain of title",
+      );
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
       status: string;
+      window_start: string;
       window_end: string;
       created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
+      evidence: Array<{ agreementReference?: string; ownershipReference?: string }>;
+    }>`select status,window_start,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
+    sameOperator = grant.created_by === actor.userId;
+    const [linkedLicense] = await tx<{ status: string }>`select status from bridge_title_licenses where rights_grant_id=${data.grantId} order by created_at desc limit 1 for update`;
+    if (linkedLicense) {
+      if (linkedLicense.status !== "OWNER_ACCEPTED" && data.decision === "APPROVE")
+        throw new Error("Owner acceptance is required before legal approval");
+      throw new Error(
+        "This grant is linked to a title licence; use Approve owner-accepted licence as Legal Reviewer",
+      );
+    }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
       throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
+    if (data.decision === "APPROVE") {
+      const grantEvidence = Array.isArray(grant.evidence) ? grant.evidence : [];
+      if (
+        !grantEvidence.some((entry) => entry.agreementReference?.trim()) ||
+        !grantEvidence.some((entry) => entry.ownershipReference?.trim())
+      )
+        throw new Error(
+          "Executed agreement and ownership/chain-of-title references are required before legal approval",
+        );
+      if (!(new Date(grant.window_start) < new Date(grant.window_end)))
+        throw new Error("License window must end after it starts");
+      if (new Date(grant.window_end) <= new Date()) throw new Error("License has expired");
+    }
     await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
       values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
       ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
@@ -498,7 +567,13 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     actor.userId,
     data.titleId,
     `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
+    {
+      grantId: data.grantId ?? null,
+      internalRole: actor.internalRole,
+      actedAsRole: data.stage === "QC" ? "qc_reviewer" : "legal_reviewer",
+      sameOperator,
+      legalConfirmation: data.legalConfirmation ?? false,
+    },
   );
   return { status: next };
 }
