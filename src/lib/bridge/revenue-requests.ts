@@ -1,0 +1,76 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql } from "@/lib/db";
+import { requireVerifiedActor } from "./session";
+import { assertNotDevUser } from "./guards";
+import { writeAudit } from "./audit";
+import { revenueProductByCode } from "./revenue-catalog";
+
+// Authenticated dashboard revenue requests reuse the existing Business
+// Enquiries queue (Super Admin already reviews it; Do-next surfaces it).
+// No price is charged here: unpriced products are quote-on-enquiry until
+// the founder confirms pricing, then the existing service quote/order/
+// Razorpay engine (service-revenue.ts) collects payment.
+
+const requestSchema = z.object({
+  productCode: z.string().trim().min(2).max(60),
+  note: z.string().trim().max(1000).optional().default(""),
+});
+
+const CATEGORY_BY_ACCOUNT: Record<string, string> = {
+  creator: "PRODUCER",
+  studio: "STUDIO",
+  buyer: "BUYER",
+  investor: "OTHER",
+};
+
+export const requestRevenueQuote = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(requestSchema)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const product = revenueProductByCode(data.productCode);
+    if (!product) throw new Error("Unknown product");
+    const audience = String(actor.accountType ?? "").toLowerCase();
+    if (!product.audiences.includes(audience as never) && !actor.internalRole) {
+      throw new Error("This product is not available for your account type");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${actor.userId + ":" + product.code}))`;
+      const recent = await tx<{ count: number }>`
+        select count(*)::int as count from bridge_business_enquiries
+        where submitter_user_id = ${actor.userId}
+          and source = ${"dashboard_revenue:" + product.code}
+          and created_at > now() - interval '1 day'`;
+      if ((recent[0]?.count ?? 0) >= 3) {
+        throw new Error("You already requested this today — Bridge will reply with a quote.");
+      }
+      const id = crypto.randomUUID();
+      const message =
+        `Dashboard revenue request: ${product.name} (${product.code}). ` +
+        `Account: ${audience || "internal"}. ` +
+        (data.note ? `Note: ${data.note}` : "Please send a quote.");
+      await tx`
+        insert into bridge_business_enquiries (
+          id, category, enquiry_type, contact_name, email, company_name,
+          phone, country, message, source, status, submitter_user_id,
+          created_at, updated_at
+        ) values (
+          ${id}, ${CATEGORY_BY_ACCOUNT[audience] ?? "OTHER"}, ${product.enquiryType},
+          ${actor.displayName}, ${actor.email.toLowerCase()},
+          ${actor.organizationName ?? ""}, null, 'India', ${message},
+          ${"dashboard_revenue:" + product.code}, 'NEW', ${actor.userId}, now(), now()
+        )`;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "revenue.quote_requested",
+        entityType: "bridge_business_enquiry",
+        entityId: id,
+        metadata: { productCode: product.code, audience },
+      }, tx);
+      return { ok: true, id, product: product.name };
+    });
+  });
