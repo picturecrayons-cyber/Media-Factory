@@ -61,7 +61,7 @@ export function SeoLandingPage(props: SeoLandingProps) {
       </section>
       <footer className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-xs text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
         <span>© 2026 StreamVista OPC Pvt Ltd · Crayons Bridge</span>
-        <nav className="flex gap-5"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/contact">Contact</Link></nav>
+        <nav className="flex flex-wrap gap-x-5 gap-y-1"><Link to="/privacy">Privacy</Link><Link to="/terms">Terms</Link><Link to="/contact">Contact</Link></nav>
       </footer>
     </main>
   );

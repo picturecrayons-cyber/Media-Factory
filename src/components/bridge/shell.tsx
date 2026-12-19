@@ -51,7 +51,7 @@ function NotificationBell({ actor, home }: { actor: BridgeActor; home: string })
     <a
       href={`${home}#notifications`}
       aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
-      className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted transition hover:border-accent hover:text-fg"
+      className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-line text-muted transition hover:border-accent hover:text-fg"
     >
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
@@ -70,7 +70,7 @@ export function BrandMark({ className }: { className?: string }) {
   return (
     <Link to="/" className={cn("inline-flex items-center shrink-0", className)} aria-label="Crayons Bridge">
       <img src="/logo/crayons-bridge-logo-3d.png" alt="Crayons Bridge" width="168" height="48"
-        className="bridge-logo block h-[48px] w-auto max-w-[180px] object-contain" fetchPriority="high" />
+        className="bridge-logo block h-10 w-auto max-w-[148px] object-contain sm:h-[48px] sm:max-w-[180px]" fetchPriority="high" />
     </Link>
   );
 }
@@ -80,7 +80,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
   return (
     <div className="min-h-screen bg-bg text-fg">
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] items-center gap-6 px-4 py-3.5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-4 py-3 sm:gap-6 sm:px-6 sm:py-3.5 sm:px-6 lg:px-8">
           <BrandMark />
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 md:flex">
             {navigation.map((item) => <NavLink key={item.to} item={item} />)}
@@ -96,7 +96,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           {navigation.map((item) => <NavLink key={item.to} item={item} />)}
         </nav>
       </header>
-      <main className="bridge-page mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+      <main className="bridge-page mx-auto w-full min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
           <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>

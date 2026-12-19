@@ -13,7 +13,7 @@ const styles: Record<Variant, string> = {
 
 const sizeStyles: Record<Size, string> = {
   default: "h-11 min-h-11 px-5 text-sm",
-  sm: "h-9 min-h-9 px-3.5 text-xs",
+  sm: "h-11 min-h-11 px-4 text-xs",
   lg: "h-12 min-h-12 px-6 text-base",
 };
 
@@ -26,7 +26,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 rounded-full font-semibold transition-[transform,background-color,filter,box-shadow] duration-200 ease-out hover:-translate-y-px active:translate-y-0 active:scale-[0.98] disabled:opacity-50 disabled:hover:translate-y-0",
+        "inline-flex max-w-full items-center justify-center text-center gap-2 rounded-full font-semibold transition-[transform,background-color,filter,box-shadow] duration-200 ease-out hover:-translate-y-px active:translate-y-0 active:scale-[0.98] disabled:opacity-50 disabled:hover:translate-y-0",
         sizeStyles[size],
         styles[variant],
         className,
