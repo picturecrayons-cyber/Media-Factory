@@ -104,6 +104,8 @@ async function fixture() {
       recipient_user_id text, category text, title text, message text,
       target_path text, source_type text, source_id text,
       read_at timestamptz, created_at timestamptz default now());
+    create table bridge_profiles(user_id text, internal_role text);
+    insert into bridge_profiles values ('super-admin','super_admin');
     create table bridge_creator_documents(
       id text primary key, document_type text, file_name text, status text,
       revoked_at timestamptz, verified_at timestamptz, owner_user_id text,

@@ -288,6 +288,19 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     message: "Your acceptance has been recorded. Bridge will complete its independent rights and publication review.",
     targetPath: `/title/${lic.title_id}?tab=licensing`,
   });
+  // Backend automation: notify every Super Admin in-app on owner acceptance
+  // so legal approval can proceed without manual informing.
+  await tx`
+    insert into bridge_notifications(
+      event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+    )
+    select ${`title-license:${lic.id}:owner-accepted-admin:`} || user_id,
+           user_id, 'LICENSING', 'Owner accepted licence — legal approval next',
+           'The cinema owner accepted the digital TVOD licence proposal. Review the executed agreement and chain of title, then approve as Legal Reviewer to make the grant VALID.',
+           ${`/title/${lic.title_id}?tab=licensing`}, 'bridge_title', ${lic.title_id}
+    from bridge_profiles
+    where internal_role = 'super_admin'
+    on conflict (event_key) do nothing`;
   await audit(tx, actor.userId, lic.title_id, "license.owner_accepted", { licenseId: lic.id, agreementVersion: lic.agreement_version });
   return { status: "OWNER_ACCEPTED" as const };
 }
