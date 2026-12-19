@@ -63,3 +63,20 @@ test("film status separations: draft, submitted, under review, licensed", () => 
   assert.ok(card.includes("stageOf"), "every film lands in exactly one stage section");
   assert.ok(card.includes("groupTitles"), "sections render only their own films");
 });
+
+test("next movement banner: whose turn is clear on title, agreement, dashboards", () => {
+  const ia = read("../../components/bridge/ia-clarity.tsx");
+  for (const label of ["Your turn", "Bridge's turn", "Owner's turn", "Super Admin's turn", "Next movement"]) {
+    assert.ok(ia.includes(label), label);
+  }
+  const title = read("../../routes/title.$id.tsx");
+  assert.ok(title.includes("<NextMovementBanner {...movement} />"));
+  assert.ok(title.includes('agreementStatus === "SENT"'), "sent agreement = owner turn");
+  assert.ok(title.includes("waiting for owner signature"));
+  assert.ok(title.includes("licenceProposed"), "pending proposal = owner turn");
+  const agreement = read("../../components/bridge/agreement-desk.tsx");
+  assert.ok(agreement.includes("NextMovementBanner"));
+  assert.ok(agreement.includes("Owner signs the agreement"));
+  const card = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(card.includes("NextMovementBanner"));
+});
