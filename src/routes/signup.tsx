@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { resendConfirmationEmail, signUpWithEmail } from "@/lib/auth/client";
 import { classifySignupResult } from "@/lib/auth/signup-classification";
 import { publicAccountTypeFrom } from "@/lib/auth/public-account-type";
@@ -7,8 +7,9 @@ import { BrandMark } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/signup")({
-  validateSearch: (search: Record<string, unknown>): { role?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { role?: string; invite?: string } => ({
     role: typeof search.role === "string" ? search.role : undefined,
+    invite: typeof search.invite === "string" ? search.invite : undefined,
   }),
   component: Signup,
 });
@@ -25,6 +26,14 @@ function Signup() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [accountType, setAccountType] = useState<AccountChoice>(initialChoice);
+
+  // Invitation link: keep the token for onboarding, where the server
+  // validates it and applies the invited role + title mapping.
+  useEffect(() => {
+    if (search.invite) {
+      try { localStorage.setItem("bridge-invite", search.invite); } catch { /* ignore */ }
+    }
+  }, [search.invite]);
 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
