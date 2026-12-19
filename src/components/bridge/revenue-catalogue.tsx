@@ -1,0 +1,49 @@
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { revenueProductsFor, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
+import { requestRevenueQuote } from "@/lib/bridge/revenue-requests";
+
+// Dashboard revenue catalogue: services and add-ons with one-click quote
+// requests. Prices are founder-to-confirm, so every item is honestly
+// "Quote on enquiry" — no checkout is offered for unpriced items. The
+// request lands in the Super Admin Business Enquiries queue.
+
+export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
+  const products = revenueProductsFor(audience);
+  const [sent, setSent] = useState<Record<string, boolean>>({});
+  const [error, setError] = useState("");
+  const mutation = useMutation({
+    mutationFn: (productCode: string) => requestRevenueQuote({ data: { productCode, note: "" } }),
+    onSuccess: (_data, productCode) => { setSent((s) => ({ ...s, [productCode]: true })); setError(""); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Request failed. Please retry."),
+  });
+  if (!products.length) return null;
+  return (
+    <section aria-label="Services and add-ons" className="mb-6">
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="font-display text-xl font-semibold">Services &amp; add-ons</h2>
+        <p className="text-xs text-muted">Quote on enquiry. No payment until you accept a quote.</p>
+      </div>
+      {error ? <p role="alert" className="mb-3 rounded-xl border border-line bg-surface p-3 text-sm">{error}</p> : null}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {products.map((p) => (
+          <article key={p.code} className="flex min-h-36 flex-col rounded-2xl border border-line bg-surface p-4">
+            <span className="flex items-start justify-between gap-3">
+              <strong className="font-display text-base">{p.name}</strong>
+              <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Quote</span>
+            </span>
+            <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>
+            <button
+              type="button"
+              disabled={sent[p.code] || mutation.isPending}
+              onClick={() => mutation.mutate(p.code)}
+              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-fg disabled:opacity-60"
+            >
+              {sent[p.code] ? "Quote requested ✓" : "Request quote"}
+            </button>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}

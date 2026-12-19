@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
+import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -38,6 +39,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       <NotificationsPanel actor={actor} />
       <SellingHero story={storyAccessQ.data} />
+      <RevenueCatalogue audience="creator" />
       <ManageList
         label="Manage your work"
         items={[
