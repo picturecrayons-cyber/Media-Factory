@@ -20,7 +20,7 @@ const VISIBLE_COUNT = 5;
 // (publish requests, QC/rights/legal pending, waiting acceptances, new
 // submissions) that clear when the underlying action is done.
 // Real records only, scoped server-side to the signed-in account/role.
-export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
+export function NotificationsPanel({ actor, compactEmpty = false }: { actor: BridgeActor; compactEmpty?: boolean }) {
   const qc = useQueryClient();
   const [showAll, setShowAll] = useState(false);
   const inbox = useQuery({
@@ -47,6 +47,18 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
   const badge = actor.internalRole ? actionCount : unread;
   const visible = showAll ? items : items.slice(0, VISIBLE_COUNT);
+
+  // Selling-first homes: an empty inbox collapses to one line so products
+  // get the space; anything needing action still renders the full panel.
+  if (compactEmpty && !inbox.isPending && !inbox.isError && items.length === 0) {
+    return (
+      <section id="notifications" aria-label="Notifications" className="mb-4 scroll-mt-28 rounded-xl border border-line bg-surface px-4 py-2.5">
+        <p className="text-sm text-muted">
+          <strong className="font-semibold text-fg">Notifications</strong> · No notifications yet — licence proposals and publish decisions will appear here.
+        </p>
+      </section>
+    );
+  }
 
   return (
     <section

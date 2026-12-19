@@ -132,6 +132,23 @@ export function permissionsFor(actor: Actor): Set<Permission> {
   return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
 }
 
+/**
+ * Delivery/vendor operations are internal work. Creator, Studio and cinema
+ * owner accounts only ever see the plain-language status of their own
+ * titles; they never create, assign, complete or sign off vendor jobs.
+ * Buyer and Investor accounts have no delivery surface at all.
+ */
+export function canManageDeliveryJobs(actor: Actor): boolean {
+  return Boolean(actor.internalRole) && hasPermission(actor, "title.deliver");
+}
+
+export function canViewOwnDeliveryStatus(actor: Actor): boolean {
+  if (!actor.emailVerified) return false;
+  if (canManageDeliveryJobs(actor)) return true;
+  return !actor.internalRole &&
+    (actor.accountType === "independent_creator" || actor.accountType === "studio");
+}
+
 export function canAccessDashboard(actor: Actor): boolean {
   return actor.emailVerified && actor.internalRole === "super_admin";
 }
