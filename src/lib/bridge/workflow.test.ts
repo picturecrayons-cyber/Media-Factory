@@ -153,7 +153,8 @@ async function fixture() {
       "./rbac": rbac,
       "./asset-roles": assetRoles,
       "./titles": {},
-    "./env": {bridgeEnv:{}},
+    "./env": { bridgeEnv: { appUrl: () => undefined } },
+    "./origin": { resolveBridgeCanonicalOrigin: () => "https://bridge.crayonspictures.in" },
       "./workflow-policy": policy,
     };
     const exports: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
