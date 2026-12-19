@@ -61,7 +61,7 @@ export const requestRevenueQuote = createServerFn({ method: "POST" })
           created_at, updated_at
         ) values (
           ${id}, ${CATEGORY_BY_ACCOUNT[audience] ?? "OTHER"}, ${product.enquiryType},
-          ${actor.displayName}, ${actor.email.toLowerCase()},
+          ${actor.displayName.trim().length >= 2 ? actor.displayName.trim() : 'Bridge user'}, ${actor.email.toLowerCase()},
           ${actor.organizationName ?? ""}, null, 'India', ${message},
           ${"dashboard_revenue:" + product.code}, 'NEW', ${actor.userId}, now(), now()
         )`;
