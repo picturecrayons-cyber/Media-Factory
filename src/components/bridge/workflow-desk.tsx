@@ -255,10 +255,8 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
     <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
       {actor.internalRoleAssignmentInvalid ? (
         <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
-          This profile has a stored Super Admin assignment that does not match its Studio account type.
-          Bridge has restricted this session to account-level permissions, so Super Admin-only rights
-          fields are hidden. Have an authorized administrator correct the account-role assignment;
-          do not change title rights or evidence to work around this restriction.
+          Your account access needs a correction by the Bridge team, so some sections are
+          hidden for now. Please contact Bridge — there is nothing you need to change here.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -293,11 +291,15 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
           {stage === "Prepare" ? (
             <div className="space-y-3">
               <p role="status" aria-live="polite">
-                {title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
-                  ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
-                  : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
-                    ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
-                    : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
+                {!actor.internalRole
+                  ? title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
+                    ? "Step 1: upload the main film. Step 2: add the posters. Step 3: submit for review."
+                    : "Your film is with Bridge for review. We will notify you if anything is needed from you."
+                  : title.status === "QC_REVIEW" && !hasPermission(actor, "title.qc_review")
+                    ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
+                    : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
+                      ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
+                      : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
               </p>
               {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
@@ -352,11 +354,18 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               <section className="space-y-3 rounded-xl border-2 border-accent p-4" aria-labelledby="next-agreement">
                 <div>
                   <h3 id="next-agreement" className="text-lg font-semibold">Next: agreement</h3>
-                  <p className="text-sm text-muted">
-                    Owner: {workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || "owner account"}.
-                    Prepare the agreement draft, send it to the owner to sign, then approve after documents are checked.
-                    Reference type cheyyanda — backend auto-generate cheyyum.
-                  </p>
+                  {actor.internalRole ? (
+                    <p className="text-sm text-muted">
+                      Owner: {workflow.data?.owner?.organization_name || workflow.data?.owner?.display_name || "owner account"}.
+                      Prepare the agreement draft, send it to the owner to sign, then approve after documents are checked.
+                      Reference type cheyyanda — backend auto-generate cheyyum.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-muted">
+                      Review and sign your agreement here when Bridge sends it. We will notify
+                      you when it is ready — nothing else is needed from you right now.
+                    </p>
+                  )}
                 </div>
                 <AgreementDesk key={title.id} title={title} actor={actor} />
               </section>
@@ -546,7 +555,7 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                     <li>Executed agreement — your signed distribution/licence agreement for this film (PDF/photo). No agreement yet? Sign the agreement draft Bridge sends you.</li>
                     <li>Ownership / chain-of-title — document proving you hold the rights (producer agreement, assignment, or rights transfer).</li>
                   </ul>
-                  <p className="text-xs text-muted">Sign the agreement draft Bridge sends you here, and share the chain-of-title document with Bridge for your document vault. References are created automatically — you do not type any reference numbers. Bridge legal review and Loop publishing wait for these documents.</p>
+                  <p className="text-xs text-muted">Sign the agreement draft Bridge sends you here, and share the chain-of-title document with Bridge for your document vault. References are created automatically — you do not type any reference numbers. Bridge needs these documents before your film can move forward.</p>
                 </section>
               ) : null}
               {!hasPermission(actor, "title.rights_review") && !actor.internalRole ? (
@@ -554,11 +563,11 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                   {gates?.licenceProposed
                     ? "A licence proposal is waiting for your acceptance below."
                     : gates?.licenceAccepted
-                      ? "Your licence acceptance is recorded. Bridge legal review is the next step — waiting on Bridge."
+                      ? "Your acceptance is recorded. Bridge is handling the next step — we will notify you."
                       : "No licence proposal yet — waiting on Bridge. Bridge will send the Loop licence proposal and notify you when it arrives; there is nothing for you to accept yet."}
                 </p>
               ) : null}
-              {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
+              {actor.internalRole || hasPermission(actor, "title.rights_review") ? Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
                 return (
@@ -741,7 +750,7 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                     ) : null}
                   </section>
                 );
-              })}
+              }) : null}
               {!grants.length && actor.internalRole ? (
                 <p className="text-sm text-muted">
                   No licence draft recorded yet. Next action (Bridge): create the draft rights grant
@@ -764,14 +773,14 @@ The owner sees this proposal under Licensing, signs/shares the documents, and ac
                     {gates?.published
                       ? "Your film is live in the Loop catalogue."
                       : gates?.licenceProposed
-                        ? "Next action is yours: accept the licence proposal under Business. Bridge then completes legal review and publication — you will be notified here."
+                        ? "Next action is yours: review and accept your agreement under Business. Bridge handles the rest — you will be notified here."
                         : gates?.licenceAccepted
-                          ? "Your acceptance is recorded. Bridge legal review, gate certification and final publication are next — waiting on Bridge. You will be notified here."
-                          : "Waiting on Bridge to send the Loop licence proposal. There is nothing for you to accept yet — you will be notified here when it arrives."}
+                          ? "Your acceptance is recorded. Bridge is handling the remaining steps — you will be notified here."
+                          : "Waiting on Bridge to send your agreement. There is nothing for you to accept yet — you will be notified here when it arrives."}
                   </p>
                   <p className="text-xs text-muted">
-                    The full publish checklist with every gate is below. Requesting publish never
-                    bypasses rights, QC or legal review.
+                    Bridge will notify you at each step. If anything is needed from you, it will
+                    appear here and in your notifications.
                   </p>
                 </div>
               ) : (

@@ -56,8 +56,8 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
             <PriceBadge tone="muted">Review-based</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            One clean submission to Super Admin. After review and agreement, your film can go to
-            Crayons Loop (public), Buyers and Investors (private listings).
+            One clean submission. After review and agreement, Bridge takes your film to the
+            right audience for you.
           </p>
           <span className={ctaClass}>Submit a film →</span>
         </Link>
@@ -69,7 +69,7 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
             {studio
-              ? "Submit a story or concept for internal curation as part of your studio workspace."
+              ? "Submit a story or concept as part of your studio workspace."
               : !story
                 ? "Submit a story or concept for Bridge review."
                 : !story.enabled

@@ -39,8 +39,8 @@ export function canManageChannels(internalRole: string | null, emailVerified: bo
 export function channelBadge(gates: GateState): { cleared: boolean; label: string } {
   const cleared = gates.rightsValid && gates.legalApproved && gates.qcPassed;
   return cleared
-    ? { cleared, label: "Rights, legal & QC cleared" }
-    : { cleared, label: "Licensing enquiries open — availability and terms confirmed during enquiry" };
+    ? { cleared, label: "Availability confirmed — enquire for terms" }
+    : { cleared, label: "Enquiries open — availability and terms confirmed during enquiry" };
 }
 
 export type CompletenessInput = {

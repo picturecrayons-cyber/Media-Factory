@@ -14,9 +14,9 @@ export const Route = createFileRoute("/for-studios")({
     sections={[
       { title: "Studio-scoped catalogue", body: "Organise titles under the verified studio organisation and keep ownership records distinct from individual accounts." },
       { title: "Production and submission flow", body: "Coordinate title submissions, team responsibilities and supporting production information." },
-      { title: "Media and QC readiness", body: "Track masters, artwork, subtitles and technical quality review before a delivery package is prepared." },
-      { title: "Rights and buyer workflow", body: "Keep ownership evidence, legal review, licensing scope and buyer discussions in their respective approval stages." },
+      { title: "Film preparation", body: "Bridge prepares your films, artwork and materials for their audience." },
+      { title: "Handled for you", body: "Bridge handles review, agreements and audience placement, notifying you at each step." },
     ]}
-    steps={["Request a verified Studio Workspace.", "Confirm organisation membership and access.", "Add or link authorised title records.", "Prepare assets and complete QC/evidence review.", "Progress approved licensing and delivery work."]}
+    steps={["Request a Studio Workspace.", "Confirm your studio details.", "Add your films.", "Bridge reviews and notifies you.", "Sign agreements and reach your audience."]}
   />
 });

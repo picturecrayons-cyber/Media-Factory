@@ -26,7 +26,7 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
   const request = useMutation({
     mutationFn: () => requestChannelAccess({ data: { channel } }),
     onSuccess: () => {
-      setNotice("Access requested. Bridge Super Admin will review and notify you.");
+      setNotice("Access requested. Bridge will review it and notify you.");
       void queryClient.invalidateQueries({ queryKey: ["private-listings", channel] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Access request failed"),
@@ -35,7 +35,7 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
     mutationFn: (titleId: string) =>
       submitChannelEnquiry({ data: { titleId, channel, message: messages[titleId]?.trim() ?? "" } }),
     onSuccess: (_data, titleId) => {
-      setNotice("Enquiry sent to Bridge Super Admin and the film owner.");
+      setNotice("Enquiry sent. Bridge will respond here.");
       setMessages((current) => ({ ...current, [titleId]: "" }));
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Enquiry failed"),
@@ -63,10 +63,10 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
         <div className="rounded-xl border border-line p-4">
           <p className="text-sm">
             {data.accessStatus === "pending"
-              ? "Your access request is with Bridge Super Admin. You will be notified when it is decided."
+              ? "Your access request is with Bridge. You will be notified when it is decided."
               : data.accessStatus === "rejected"
                 ? "Private listing access was not approved for this account. You can request again or contact Bridge."
-                : `Request access to see films Bridge has privately listed for ${channel}s.`}
+                : "Request access to see films available for your account."}
           </p>
           {data.accessStatus !== "pending" ? (
             <Button type="button" size="sm" className="mt-3" disabled={request.isPending} onClick={() => request.mutate()}>
@@ -76,7 +76,7 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
         </div>
       ) : !data.listings.length ? (
         <p className="rounded-xl border border-line p-4 text-sm text-muted">
-          No films are privately listed for {channel}s yet.
+          No films are available for your account yet.
         </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
@@ -87,7 +87,6 @@ export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) 
                 {listing.language}
                 {listing.year ? ` · ${listing.year}` : ""}
                 {listing.runtimeMinutes ? ` · ${listing.runtimeMinutes} min` : ""}
-                {` · ${listing.status.replaceAll("_", " ")}`}
               </p>
               {listing.headline ? <p className="text-sm">{listing.headline}</p> : null}
               <p className="line-clamp-4 text-sm text-muted">{listing.synopsis}</p>

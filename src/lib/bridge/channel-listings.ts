@@ -130,14 +130,14 @@ export async function notifySuperAdminOfSubmission(
       eventKey: `submission-missing:${titleId}`,
       category: "SUBMISSION",
       title: `Submission received: ${titleName} — ${missing.length} item(s) still needed`,
-      message: `Bridge received your submission and notified Super Admin. Still needed: ${missing.join(", ")}. Add them in the Title Workspace; Bridge re-checks automatically.`,
+      message: `Bridge received your submission. Still needed: ${missing.join(", ")}. Add them in your film workspace and we will notify you of the next step.`,
       targetPath: `/title/${titleId}`,
       sourceId: titleId,
     }).catch(() => undefined);
     await mailBestEffort(
       owner.email,
       `Bridge submission received: ${titleName}`,
-      `Your submission is with Bridge Super Admin. Still needed: ${missing.join(", ")}. Add them in the Title Workspace; Bridge re-checks automatically and notifies you on every channel decision.`,
+      `Your submission is with Bridge. Still needed: ${missing.join(", ")}. Add them in your film workspace — we will notify you at each step.`,
     );
   }
 }
@@ -359,8 +359,8 @@ export const setChannelListing = createServerFn({ method: "POST" })
           ? `${title.name} listed privately to ${data.channel === "buyer" ? "approved buyers" : "approved investors"}`
           : `${title.name} removed from the ${data.channel} private listing`,
         message: data.listed
-          ? "Bridge Super Admin listed your film on a private B2B channel. Enquiries will appear in your notifications."
-          : "Bridge Super Admin removed your film from that private channel.",
+          ? "Your film is now being shown to the right audience. Enquiries will appear in your notifications."
+          : "Your film listing has been updated. See your dashboard for the current status.",
         targetPath: "/creator",
         sourceId: data.titleId,
       });
@@ -370,8 +370,8 @@ export const setChannelListing = createServerFn({ method: "POST" })
           ? `${title.name} listed privately to ${data.channel === "buyer" ? "approved buyers" : "approved investors"}`
           : `${title.name} removed from the ${data.channel} private listing`,
         data.listed
-          ? "Bridge Super Admin listed your film on a private B2B channel. Enquiries will appear in your Bridge notifications."
-          : "Bridge Super Admin removed your film from that private channel. See your Bridge dashboard for current listing status.",
+          ? "Your film is now being shown to the right audience. Enquiries will appear in your Bridge notifications."
+          : "Your film listing has been updated. See your Bridge dashboard for the current status.",
       );
     }
     return { titleId: data.titleId, channel: data.channel, listed: data.listed };

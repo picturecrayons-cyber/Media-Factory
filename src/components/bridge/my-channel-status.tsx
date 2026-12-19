@@ -11,8 +11,8 @@ export function MyChannelStatus() {
   if (statusQ.isPending) return null;
   if (statusQ.isError || !statusQ.data.available || !statusQ.data.titles.length) return null;
   return (
-    <section className="space-y-3" aria-label="Where my films are listed">
-      <h3 className="font-display text-xl font-semibold">Where my films are listed</h3>
+    <section className="space-y-3" aria-label="My films">
+      <h3 className="font-display text-xl font-semibold">My films</h3>
       <div className="grid gap-3 sm:grid-cols-2">
         {statusQ.data.titles.map((title: ChannelBoardTitle) => (
           <article key={title.titleId} className="space-y-2 rounded-2xl border border-line bg-surface p-4">
@@ -22,10 +22,8 @@ export function MyChannelStatus() {
               {title.missing.length ? ` · Missing: ${title.missing.join(", ")}` : ""}
             </p>
             <ul className="space-y-1 text-sm">
-              <li>Loop (public): {title.loopPublished ? "Published" : "Not published"}</li>
-              <li>Buyers (private): {title.buyer.listed ? "Listed to approved buyers" : "Not listed"}</li>
-              <li>Investors (private): {title.investor.listed ? "Listed to approved investors" : "Not listed"}</li>
-              <li className="text-muted">{title.enquiryCount} channel enquir{title.enquiryCount === 1 ? "y" : "ies"} received</li>
+              <li>{title.loopPublished ? "Published on Crayons Loop" : title.buyer.listed || title.investor.listed ? "Being shown to the right audience" : "With Bridge for review"}</li>
+              <li className="text-muted">{title.enquiryCount} enquir{title.enquiryCount === 1 ? "y" : "ies"} received</li>
             </ul>
           </article>
         ))}

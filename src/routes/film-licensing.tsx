@@ -7,16 +7,16 @@ export const Route = createFileRoute("/film-licensing")({
   ] }),
   component: () => <SeoLandingPage
     eyebrow="Film rights & licensing"
-    title="Define the rights before you define the deal."
-    description="Crayons Bridge organises title-specific licensing discussions so rights owners and buyers can identify the exact use being considered before an agreement is finalised."
-    audience="A listing, screener, expression of interest or draft proposal is not a licence. Rights remain subject to ownership verification, legal review, authorised approval and an executed agreement."
+    title="Your film, licensed with clarity."
+    description="Bridge handles licensing discussions for your film and confirms every term with you in writing before anything is final."
+    audience="Nothing is licensed until you have reviewed and signed a written agreement. Bridge notifies you at each step."
     cta="Discuss Film Licensing"
     sections={[
-      { title: "Content and exploitation", body: "Identify the title/version and permitted use, such as SVOD, TVOD, AVOD, FAST, broadcast, theatrical or another agreed mode." },
+      { title: "Clear permitted use", body: "Every agreement states exactly how your film may be shown." },
       { title: "Territory and language", body: "Specify each territory and language covered. Do not infer rights from a title's original language or previous distribution." },
-      { title: "Window and exclusivity", body: "Record start/end dates, exclusive or non-exclusive scope, permitted promotion and any sublicensing terms." },
-      { title: "Commercial agreement", body: "Document fixed fee, minimum guarantee or revenue share, payment milestones, reporting and settlement obligations." },
+      { title: "Clear period", body: "Every agreement states the start and end dates in writing." },
+      { title: "Clear commercial terms", body: "Payment terms are confirmed with you in writing before you sign." },
     ]}
-    steps={["Identify the title, owner and buyer.", "Define platform, territory, language and permitted use.", "Agree the term, exclusivity and commercial model.", "Complete evidence and legal review.", "Execute the agreement and authorise eligible delivery."]}
+    steps={["Submit your film.", "Bridge reviews it and notifies you.", "Review the proposed terms.", "Sign the written agreement.", "Your film reaches its audience."]}
   />
 });

@@ -1006,7 +1006,7 @@ export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
       packagingStatus: row?.packaging_status ?? null,
       curationStatus: row?.curation_status ?? null,
       deliveryStatus: row?.delivery_status ?? null,
-    });
+    }, actor.internalRole ? "internal" : "owner");
     let requestStatus: "NONE" | "PENDING" | "REJECTED" | "APPROVED" = "NONE";
     let rejectionReason: string | null = null;
     if (row?.request_action === "loop.publish_requested") requestStatus = "PENDING";

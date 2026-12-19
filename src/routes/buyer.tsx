@@ -369,8 +369,8 @@ function BuyerEmptyState() {
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Buyer catalogue</p>
       <h2 className="mt-3 font-display text-2xl font-semibold">No titles are live for licensing yet.</h2>
       <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-muted">
-        The gallery is ready. Titles and approved poster artwork appear here only after the required
-        QC, Legal, rights, packaging, curation and delivery checks pass and Bridge authorizes publication.
+        Films available for your account will appear here. Bridge will notify you when new
+        titles are ready to review.
       </p>
     </section>
   );

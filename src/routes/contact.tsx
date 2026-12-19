@@ -119,7 +119,7 @@ function Contact() {
         <div className="flex items-center justify-between gap-4"><BrandMark /><Link to="/" className="text-sm font-semibold text-accent">← Home</Link></div>
         <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC Pvt Ltd</p>
         <h1 className="mt-3 font-display text-4xl font-semibold">Talk to Crayons Bridge</h1>
-        <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Send a business enquiry to the Bridge team. The enquiry is saved for authorised Admin review; this form does not approve film rights, licensing or publication.</p>
+        <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Send an enquiry to the Bridge team. We will respond to you directly.</p>
         {prefilled ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Prefilled from your signed-in account — edit anything that should be different for this enquiry.</p> : null}
         <form onSubmit={(event) => void onSubmit(event)} className="mt-8 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
