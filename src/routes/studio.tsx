@@ -6,6 +6,7 @@ import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { MyChannelStatus } from "@/components/bridge/my-channel-status";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 
@@ -56,7 +57,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
           </div>
 
-          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyStoryConcepts /></> : null}
+          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyChannelStatus /><MyStoryConcepts /></> : null}
 
           {section === "productions" ? (
             <div className="space-y-5">
