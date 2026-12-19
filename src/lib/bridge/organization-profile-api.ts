@@ -275,15 +275,20 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       throw new Error("GSTIN does not contain the PAN on file — check both numbers");
 
     const accountNumber = normalizeAccountNumber(data.payoutAccountNumber);
+    const upiChanged = Boolean(
+      data.payoutUpi.trim() && data.payoutUpi.trim() !== (existing?.payout_upi ?? ""),
+    );
     const routingChanged = Boolean(
-      payoutAlreadyOnFile &&
+      (payoutAlreadyOnFile &&
         ((accountNumber && accountNumber !== (existing?.payout_account_number ?? "")) ||
           (data.payoutIfsc.trim() &&
             normalizeIfsc(data.payoutIfsc) !== (existing?.payout_ifsc ?? "")) ||
           (data.payoutAccountHolder.trim() &&
-            data.payoutAccountHolder.trim() !== (existing?.payout_account_holder ?? ""))),
+            data.payoutAccountHolder.trim() !== (existing?.payout_account_holder ?? "")))) ||
+        (existing?.payout_upi && upiChanged),
     );
-    const payoutChanged = routingChanged || Boolean(accountNumber && !payoutAlreadyOnFile);
+    const payoutChanged =
+      routingChanged || Boolean(accountNumber && !payoutAlreadyOnFile) || upiChanged;
     if (routingChanged && !data.payoutChangeConfirmed)
       throw new Error("Confirm the payout bank change to continue");
 
@@ -447,15 +452,29 @@ export const confirmOrganizationDocumentUpload = createServerFn({ method: "POST"
     const doc = rows[0];
     if (!doc) throw new Error("Document not found");
     if (doc.status !== "PENDING_UPLOAD") return { document: toDocument(doc) };
-    const { verifyObject } = await import("./oci-object-storage.server");
+    const { verifyObject, sealVerifiedObject, deleteObject } =
+      await import("./oci-object-storage.server");
     const verified = await verifyObject(doc.storage_key, doc.content_type);
     if (!verified.byteSize || verified.byteSize > 10 * 1024 * 1024)
       throw new Error("Uploaded document size is invalid");
+    if (!verified.etag) throw new Error("Uploaded document could not be sealed");
+    // The signed upload URL stays writable until it expires, so copy the
+    // confirmed bytes to a sealed key the owner cannot write to and review
+    // only that copy; then remove the writable upload object.
+    const sealedKey = doc.storage_key.replace(
+      /^organization-kyc\//,
+      "organization-kyc-sealed/",
+    );
+    const sealed = await sealVerifiedObject(doc.storage_key, sealedKey, verified.etag);
+    if (!sealed.byteSize || sealed.byteSize > 10 * 1024 * 1024)
+      throw new Error("Uploaded document size is invalid");
     const updated = await sql<DocumentRow>`
       update bridge_organization_documents
-      set status = 'PENDING_REVIEW', byte_size = ${verified.byteSize}, updated_at = now()
+      set status = 'PENDING_REVIEW', byte_size = ${sealed.byteSize},
+          storage_key = ${sealedKey}, updated_at = now()
       where id = ${doc.id} and status = 'PENDING_UPLOAD'
       returning *`;
+    if (updated[0]) await deleteObject(doc.storage_key).catch(() => undefined);
     await sql`
       update bridge_organization_profiles set verification_status = 'pending', updated_at = now()
       where user_id = ${actor.userId}`;

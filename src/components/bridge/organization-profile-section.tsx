@@ -145,6 +145,7 @@ export function OrganizationProfileSection() {
 
   const completeness = query.data.completeness;
   const payoutOnFile = Boolean(profile?.payoutAccountNumberMasked);
+  const payoutChangeNeedsConfirm = Boolean(payoutOnFile || profile?.payoutUpiMasked);
 
   return (
     <section className="space-y-6 border-t border-line pt-8">
@@ -290,7 +291,7 @@ export function OrganizationProfileSection() {
               <input className={inputClass} value={form.payoutUpi} onChange={(e) => set("payoutUpi", e.target.value)} />
             </Field>
           </div>
-          {payoutOnFile ? (
+          {payoutChangeNeedsConfirm ? (
             <label className="flex items-start gap-3 text-sm">
               <input
                 type="checkbox"
