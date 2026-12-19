@@ -44,13 +44,12 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             content_type: string | null;
             byte_size: number | string;
           }>`
-            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, a.byte_size
+            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, coalesce(a.byte_size, 0) as byte_size
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
              and lower(a.kind) like '%trailer%'
-             and a.byte_size > 0
-             and a.byte_size <= ${MAX_TRAILER_BYTES}
+             and coalesce(a.byte_size, 0) <= ${MAX_TRAILER_BYTES}
             where (t.id = ${titleId} or lower(t.slug) = ${slug})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by
@@ -69,7 +68,6 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           if (
             !asset ||
             !ALLOWED_VIDEO_TYPES.has(assetType) ||
-            Number(asset.byte_size) <= 0 ||
             Number(asset.byte_size) > MAX_TRAILER_BYTES
           ) {
             return new Response(null, { status: 404 });
@@ -108,7 +106,7 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             if (value) headers.set(name, value);
           }
           if (!headers.has("content-length") && !range) {
-            headers.set("Content-Length", String(asset.byte_size));
+            if (Number(asset.byte_size) > 0) headers.set("Content-Length", String(asset.byte_size));
           }
 
           return new Response(upstream.body, {
