@@ -452,6 +452,27 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     order by d.verified_at desc nulls last limit 1`;
   if (!agreementDocument)
     throw new Error("Attach the verified executed agreement document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
+  // Auto-generated references never substitute for documents: a verified
+  // ownership / chain-of-title document, accepted as legal evidence, is
+  // also required before the grant can become VALID.
+  const attachedOwnershipIds = (grant.evidence ?? [])
+    .filter((entry) => entry.type === "OWNERSHIP_CHAIN_OF_TITLE" && entry.documentId)
+    .map((entry) => entry.documentId as string);
+  const [ownershipDocument] = await tx<{ id: string }>`select d.id
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${lic.title_id}
+    where dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+      and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
+      and d.status='VERIFIED' and d.revoked_at is null
+      and d.id=any(${attachedOwnershipIds}::text[])
+      and exists (
+        select 1 from bridge_legal_evidence_reviews r
+        where r.title_id=${lic.title_id} and r.source_kind='creator_document'
+          and r.document_id=d.id and r.decision='ACCEPTED_AS_EVIDENCE'
+      )
+    order by d.verified_at desc nulls last limit 1`;
+  if (!ownershipDocument)
+    throw new Error("Attach the verified ownership / chain-of-title document to this draft and record its legal evidence review as ACCEPTED_AS_EVIDENCE before approval");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
   await tx`update bridge_title_licenses set status='APPROVED',approved_at=now(),approved_by=${actor.userId},updated_at=now(),
     approved_rights_model='DIGITAL_NON_EXCLUSIVE',approved_term_type='FIXED_TERM',
@@ -749,7 +770,7 @@ export const requestOwnerDocuments = createServerFn({ method: "POST" })
         eventKey: `owner-documents:${data.titleId}:${missing.length}:${new Date().toISOString().slice(0,10)}`,
         category: "LICENSING",
         title: "Documents needed for Loop publishing",
-        message: `Bridge needs from you for ${title.name}: ${missing.join("; ")}. Upload them from your title workspace (Upload Files) or sign the agreement draft in your dashboard. Bridge cannot publish to Loop without these documents.`,
+        message: `Bridge needs from you for ${title.name}: ${missing.join("; ")}. Sign the agreement draft Bridge sends you in your dashboard, and share the chain-of-title document with Bridge so it can be recorded in your document vault. Bridge cannot publish to Loop without these documents.`,
         targetPath: `/title/${data.titleId}?tab=licensing`,
       });
       await audit(tx, actor.userId, data.titleId, "license.owner_documents_requested", { missing });

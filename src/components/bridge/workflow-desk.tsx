@@ -448,7 +448,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   </div>
                   <p className="text-sm">
                     References are generated automatically by the backend from the owner documents — you do not type them.
-                    The owner must upload the executed agreement and chain-of-title document, or sign the agreement draft,
+                    The owner must sign the agreement draft and share the chain-of-title document with Bridge for the document vault,
                     in their dashboard. Legal approval still requires those real documents.
                   </p>
                   <div className="flex flex-wrap gap-2" role="group" aria-label="Rights term">
@@ -531,7 +531,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     <li>Executed agreement — your signed distribution/licence agreement for this film (PDF/photo). No agreement yet? Sign the agreement draft Bridge sends you.</li>
                     <li>Ownership / chain-of-title — document proving you hold the rights (producer agreement, assignment, or rights transfer).</li>
                   </ul>
-                  <p className="text-xs text-muted">Upload from Upload Files in this title workspace. References are created automatically — you do not type any reference numbers. Bridge legal review and Loop publishing wait for these documents.</p>
+                  <p className="text-xs text-muted">Sign the agreement draft Bridge sends you here, and share the chain-of-title document with Bridge for your document vault. References are created automatically — you do not type any reference numbers. Bridge legal review and Loop publishing wait for these documents.</p>
                 </section>
               ) : null}
               {!hasPermission(actor, "title.rights_review") && !actor.internalRole ? (
