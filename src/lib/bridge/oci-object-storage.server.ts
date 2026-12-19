@@ -299,11 +299,11 @@ export class OciCopyInProgressError extends Error {
 async function pollWorkRequest(
   cfg: OciConfig,
   workRequestId: string,
-  opts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
+  opts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number; timeoutMs?: number },
 ) {
   const url = new URL(`/workRequests/${encodeURIComponent(workRequestId)}`, endpoint(cfg.region));
   const startTime = Date.now();
-  const deadline = startTime + 45_000;
+  const deadline = startTime + (opts?.timeoutMs ?? 45_000);
   const propagationGraceMs = opts?.propagationGracePeriodMs ?? 10_000;
   const pollIntervalMs = opts?.pollIntervalMs ?? 1_000;
   let lastStatus = "unknown";
@@ -360,7 +360,7 @@ export async function sealVerifiedObject(
   sourceKey: string,
   destinationKey: string,
   expectedEtag: string,
-  pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number },
+  pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number; timeoutMs?: number },
   destinationBucket?: string,
 ) {
   const cfg = config();

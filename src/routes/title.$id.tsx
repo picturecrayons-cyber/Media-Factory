@@ -855,7 +855,7 @@ function FilesPanel({
         try {
           result = await withTimeout(
             confirmAssetUpload({ data: { assetId, expectedByteSize: file.size } }),
-            55_000,
+            280_000,
             "Stored-object verification",
           );
         } catch (error) {

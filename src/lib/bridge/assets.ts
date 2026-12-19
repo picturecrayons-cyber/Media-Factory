@@ -224,7 +224,7 @@ export const confirmAssetUpload = createServerFn({ method: "POST" })
     }
     if (!sealed) {
       try {
-        sealed = await sealVerifiedObject(asset.s3_key, sealedKey, object.etag);
+        sealed = await sealVerifiedObject(asset.s3_key, sealedKey, object.etag, { timeoutMs: 240_000, pollIntervalMs: 2_000 });
       } catch (error) {
         if ((error as { code?: string })?.code === "OCI_COPY_IN_PROGRESS") {
           // Not a failure: the copy is still running in OCI. The client
