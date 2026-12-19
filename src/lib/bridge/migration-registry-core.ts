@@ -316,6 +316,27 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       ]
     }
   },
+  {
+    id: "20261219160000_bridge_paid_plans",
+    label: "Paid plan marking",
+    feature: "Super Admin mark offline-paid users (amount + GST) with PAID badge",
+    statements: [
+      "create table if not exists public.bridge_paid_plans (\n  user_id text primary key references public.bridge_profiles(user_id) on delete cascade,\n  plan_name text not null default 'Bridge paid plan',\n  amount_paise bigint not null check (amount_paise >= 0),\n  gst_paise bigint not null default 0 check (gst_paise >= 0),\n  paid_on date not null default current_date,\n  note text,\n  marked_by text not null,\n  created_at timestamptz not null default now(),\n  updated_at timestamptz not null default now()\n)",
+      "create index if not exists bridge_paid_plans_paid_on_idx on public.bridge_paid_plans (paid_on desc)",
+      "alter table public.bridge_paid_plans enable row level security",
+      "revoke all on public.bridge_paid_plans from public, anon, authenticated",
+      "grant select, insert, update, delete on public.bridge_paid_plans to service_role",
+      "drop policy if exists deny_anon_authenticated_bridge_paid_plans on public.bridge_paid_plans",
+      "create policy deny_anon_authenticated_bridge_paid_plans\n  on public.bridge_paid_plans for all to anon, authenticated\n  using (false) with check (false)",
+      "comment on table public.bridge_paid_plans is\n  'Founder-recorded offline paid plan per user (amount + GST + date). Not a payment-gateway record.'"
+],
+    verify: {
+      tables: ["bridge_paid_plans"],
+      columns: [["bridge_paid_plans", "amount_paise"], ["bridge_paid_plans", "gst_paise"], ["bridge_paid_plans", "paid_on"]],
+      indexes: ["bridge_paid_plans_paid_on_idx"],
+      policies: ["deny_anon_authenticated_bridge_paid_plans"],
+    },
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
