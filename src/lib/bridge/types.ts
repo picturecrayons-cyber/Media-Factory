@@ -71,6 +71,7 @@ export const ASSET_KINDS = [
   "poster",
   "poster_vertical",
   "poster_horizontal",
+  "backdrop_horizontal",
   "thumbnail",
   "screener",
   "master",

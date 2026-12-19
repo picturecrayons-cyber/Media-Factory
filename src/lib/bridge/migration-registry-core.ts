@@ -337,6 +337,17 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       policies: ["deny_anon_authenticated_bridge_paid_plans"],
     },
   },
+  {
+    id: "20261219170000_bridge_backdrop_asset_kind",
+    label: "Backdrop artwork kind (clean 16:9)",
+    feature: "Owner upload Backdrop slot; Loop hero uses clean backdrop, never poster",
+    statements: [
+      "alter table public.bridge_assets drop constraint if exists bridge_assets_kind_chk",
+      "alter table public.bridge_assets add constraint bridge_assets_kind_chk check (kind = any (array['poster','poster_vertical','poster_horizontal','backdrop_horizontal','thumbnail','screener','master','subtitle','technical','censor_certificate']))",
+      "create index if not exists bridge_assets_kind_idx on public.bridge_assets (kind)",
+    ],
+    verify: { tables: ["bridge_assets"], columns: [["bridge_assets", "kind"]], indexes: ["bridge_assets_kind_idx"], policies: [] },
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
