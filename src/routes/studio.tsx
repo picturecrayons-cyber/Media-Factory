@@ -44,7 +44,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         detail="Submit a film, or open Studio Titles below. Licence proposals from Bridge appear in Notifications above — sign there and it returns to Bridge automatically."
         actionLabel="Submit a film" href="/submit-film" />
       <SellingHero studio />
-      <RevenueCatalogue audience="studio" />
       <ManageList
         label="Manage your studio"
         items={[
@@ -55,6 +54,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
         ]}
       />
+      <RevenueCatalogue audience="studio" />
 
       {section ? (
         <section className="mt-6 space-y-4" aria-live="polite">

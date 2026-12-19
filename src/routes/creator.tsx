@@ -46,7 +46,6 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         actionLabel="Submit a film" href="/submit-film" />
       <MappedTitlesForMe heading="Mapped for you" />
       <SellingHero story={storyAccessQ.data} />
-      <RevenueCatalogue audience="creator" />
       <ManageList
         label="Manage your work"
         items={[
@@ -56,6 +55,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           { title: "Account & Organisation", description: "Profile, organisation, GST, invoice and payout details.", to: "/account" },
         ]}
       />
+      <RevenueCatalogue audience="creator" />
       {section ? (
         <section className="mt-6 space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
