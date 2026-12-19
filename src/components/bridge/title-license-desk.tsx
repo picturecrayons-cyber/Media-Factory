@@ -65,6 +65,13 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] }),
   });
   if (!enabled) return null;
+  // Business is one step only: an empty/accepted licence desk is clutter
+  // next to the agreement. Show it only while a proposal actually waits
+  // for the owner's acceptance.
+  const pendingProposal = licenses.data?.licenses.some(
+    (lic) => lic.status === "PENDING_OWNER_ACCEPTANCE",
+  );
+  if (section === "business" && !licenses.isPending && !pendingProposal) return null;
   return (
     <section className="space-y-4 rounded-xl border border-line bg-surface p-4">
       <div>
@@ -107,6 +114,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
           </p>
         ) : null}
       </div>
+      {section === "business" ? null : (
       <div className="space-y-2 border-t border-line pt-3">
         <h3 className="text-sm font-semibold">Title updates</h3>
         {inbox.isPending ? <p className="text-sm text-muted">Loading updates…</p> : null}
@@ -124,6 +132,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
         ))}
         {!inbox.isPending && !(inbox.data?.notifications.some((item) => item.source_id === titleId)) ? <p className="text-sm text-muted">No updates yet.</p> : null}
       </div>
+      )}
       </>
       ) : null}
       {section !== "business" ? (
