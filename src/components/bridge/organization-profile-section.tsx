@@ -1,0 +1,388 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  confirmOrganizationDocumentUpload,
+  getOwnOrganizationProfile,
+  requestOrganizationDocumentDownload,
+  requestOrganizationDocumentUpload,
+  saveOrganizationProfile,
+} from "@/lib/bridge/organization-profile-api";
+import {
+  EMPTY_ORGANIZATION_PROFILE,
+  ENTITY_TYPES,
+  ENTITY_TYPE_LABELS,
+  ORGANIZATION_DOCUMENT_LABELS,
+  ORGANIZATION_DOCUMENT_TYPES,
+  type OrganizationDocumentType,
+  type OrganizationProfileInput,
+} from "@/lib/bridge/organization-profile";
+
+const inputClass =
+  "h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-accent";
+const labelClass = "block text-xs font-medium uppercase tracking-[0.12em] text-muted";
+
+function Field({
+  label,
+  children,
+  hint,
+}: {
+  label: string;
+  children: React.ReactNode;
+  hint?: string;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <span className={labelClass}>{label}</span>
+      {children}
+      {hint ? <span className="block text-xs text-muted">{hint}</span> : null}
+    </label>
+  );
+}
+
+export function OrganizationProfileSection() {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["organization-profile"],
+    queryFn: () => getOwnOrganizationProfile(),
+    retry: 1,
+  });
+  const [form, setForm] = useState<OrganizationProfileInput>(EMPTY_ORGANIZATION_PROFILE);
+  const [docType, setDocType] = useState<OrganizationDocumentType>("GST_CERTIFICATE");
+
+  const profile = query.data?.profile ?? null;
+  useEffect(() => {
+    if (!profile) return;
+    setForm((prev) => ({
+      ...prev,
+      bannerName: profile.bannerName ?? "",
+      entityType: profile.entityType ?? "proprietorship",
+      legalName: profile.legalName ?? "",
+      signatoryName: profile.signatoryName ?? "",
+      signatoryRole: profile.signatoryRole ?? "",
+      registeredAddress: profile.registeredAddress ?? "",
+      state: profile.state ?? "",
+      pinCode: profile.pinCode ?? "",
+      phone: profile.phone ?? "",
+      billingEmail: profile.billingEmail ?? "",
+      gstRegistered: profile.gstRegistered,
+      registrationNumber: profile.registrationNumber ?? "",
+      payoutAccountHolder: profile.payoutAccountHolder ?? "",
+      payoutIfsc: profile.payoutIfsc ?? "",
+      payoutBankName: profile.payoutBankName ?? "",
+      payoutBranch: profile.payoutBranch ?? "",
+      // Sensitive fields stay blank: blank means "keep on file" (masked below).
+      gstin: "",
+      pan: "",
+      payoutAccountNumber: "",
+      payoutAccountNumberConfirm: "",
+      payoutUpi: "",
+      payoutChangeConfirmed: false,
+    }));
+    // Only seed once per loaded profile identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.updatedAt]);
+
+  const save = useMutation({
+    mutationFn: () => saveOrganizationProfile({ data: form }),
+    onSuccess: () => {
+      toast("Organisation profile saved");
+      queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not save organisation profile"),
+  });
+
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
+      const signed = await requestOrganizationDocumentUpload({
+        data: {
+          documentType: docType,
+          filename: file.name,
+          contentType: file.type as "application/pdf" | "image/jpeg" | "image/png" | "image/webp",
+          byteSize: file.size,
+        },
+      });
+      const res = await fetch(signed.url, {
+        method: "PUT",
+        headers: { "content-type": file.type },
+        body: file,
+      });
+      if (!res.ok) throw new Error(`Upload failed (${res.status})`);
+      return confirmOrganizationDocumentUpload({ data: { documentId: signed.documentId } });
+    },
+    onSuccess: () => {
+      toast("Document uploaded for verification");
+      queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Document upload failed"),
+  });
+
+  const set = <K extends keyof OrganizationProfileInput>(key: K, value: OrganizationProfileInput[K]) =>
+    setForm((prev) => ({ ...prev, [key]: value }));
+
+  if (query.isPending)
+    return (
+      <section className="border-t border-line pt-8">
+        <p className="text-sm text-muted">Loading organisation profile…</p>
+      </section>
+    );
+  if (query.isError)
+    return (
+      <section className="border-t border-line pt-8">
+        <p role="alert" className="text-sm text-accent">
+          Organisation profile unavailable. No details are assumed.
+        </p>
+      </section>
+    );
+  if (!query.data.enabled)
+    return (
+      <section className="border-t border-line pt-8">
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Organisation</p>
+        <p className="mt-2 text-sm text-muted">{query.data.message}</p>
+      </section>
+    );
+
+  const completeness = query.data.completeness;
+  const payoutOnFile = Boolean(profile?.payoutAccountNumberMasked);
+
+  return (
+    <section className="space-y-6 border-t border-line pt-8">
+      <div>
+        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">
+          Organisation / banner
+        </p>
+        <p className="mt-2 text-sm text-muted">
+          The production house, proprietorship or company behind this account. These details are
+          used for licence agreements, invoices, revenue statements and payout. They are private:
+          buyers, investors and other creators never see them.
+        </p>
+        <p className="mt-2 text-sm font-medium">
+          Verification: {profile?.verificationStatus?.replaceAll("_", " ") ?? "not submitted"}
+        </p>
+      </div>
+
+      <div className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-3">
+        {(
+          [
+            ["For licence agreement", completeness.agreement],
+            ["For invoice / statement", completeness.invoice],
+            ["For revenue payout", completeness.payout],
+          ] as const
+        ).map(([title, items]) => (
+          <div key={title}>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {items.map((item) => (
+                <li key={item.key} className={item.done ? "text-fg" : "text-muted"}>
+                  {item.done ? "✓" : "○"} {item.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+
+      <form
+        className="space-y-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Banner / production house name">
+            <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} required />
+          </Field>
+          <Field label="Entity type">
+            <select className={inputClass} value={form.entityType} onChange={(e) => set("entityType", e.target.value as OrganizationProfileInput["entityType"])}>
+              {ENTITY_TYPES.map((type) => (
+                <option key={type} value={type}>{ENTITY_TYPE_LABELS[type]}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Legal name" hint="Exact name for agreements and invoices">
+            <input className={inputClass} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} required />
+          </Field>
+          <Field label="CIN / LLP registration no." hint="For LLP and companies">
+            <input className={inputClass} value={form.registrationNumber} onChange={(e) => set("registrationNumber", e.target.value)} />
+          </Field>
+          <Field label="Authorised signatory name">
+            <input className={inputClass} value={form.signatoryName} onChange={(e) => set("signatoryName", e.target.value)} required />
+          </Field>
+          <Field label="Signatory role" hint="Proprietor, Director, Partner…">
+            <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} required />
+          </Field>
+        </div>
+
+        <Field label="Registered address">
+          <textarea className={`${inputClass} h-auto py-3`} rows={3} value={form.registeredAddress} onChange={(e) => set("registeredAddress", e.target.value)} required />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="State">
+            <input className={inputClass} value={form.state} onChange={(e) => set("state", e.target.value)} required />
+          </Field>
+          <Field label="PIN code">
+            <input className={inputClass} inputMode="numeric" value={form.pinCode} onChange={(e) => set("pinCode", e.target.value)} required />
+          </Field>
+          <Field label="Phone">
+            <input className={inputClass} value={form.phone} onChange={(e) => set("phone", e.target.value)} required />
+          </Field>
+          <Field label="Billing email" hint="Invoices and revenue statements go here">
+            <input className={inputClass} type="email" value={form.billingEmail} onChange={(e) => set("billingEmail", e.target.value)} required />
+          </Field>
+        </div>
+
+        <div className="space-y-4 rounded-2xl border border-line p-4">
+          <label className="flex items-center gap-3 text-sm font-medium">
+            <input
+              type="checkbox"
+              checked={form.gstRegistered}
+              onChange={(e) => set("gstRegistered", e.target.checked)}
+            />
+            GST registered
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field
+              label="GSTIN"
+              hint={profile?.gstinMasked ? `On file: ${profile.gstinMasked}. Leave blank to keep.` : "15 characters"}
+            >
+              <input className={inputClass} value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} disabled={!form.gstRegistered} placeholder={form.gstRegistered ? "32ABCDE1234F1Z5" : "Not GST registered"} />
+            </Field>
+            <Field
+              label="PAN"
+              hint={profile?.panMasked ? `On file: ${profile.panMasked}. Leave blank to keep.` : "For TDS and payout records"}
+            >
+              <input className={inputClass} value={form.pan} onChange={(e) => set("pan", e.target.value.toUpperCase())} placeholder="ABCDE1234F" />
+            </Field>
+          </div>
+        </div>
+
+        <div className="space-y-4 rounded-2xl border border-line p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Revenue payout bank</p>
+          {payoutOnFile ? (
+            <p className="text-sm text-muted">
+              Account on file: {profile?.payoutAccountNumberMasked}
+              {profile?.payoutIfsc ? ` · ${profile.payoutIfsc}` : ""}. Leave account number blank
+              to keep it; entering a new number changes payout bank and notifies Bridge admin.
+            </p>
+          ) : null}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Account holder name">
+              <input className={inputClass} value={form.payoutAccountHolder} onChange={(e) => set("payoutAccountHolder", e.target.value)} />
+            </Field>
+            <Field label="IFSC">
+              <input className={inputClass} value={form.payoutIfsc} onChange={(e) => set("payoutIfsc", e.target.value.toUpperCase())} placeholder="SBIN0123456" />
+            </Field>
+            <Field label="Account number">
+              <input className={inputClass} inputMode="numeric" autoComplete="off" value={form.payoutAccountNumber} onChange={(e) => set("payoutAccountNumber", e.target.value)} />
+            </Field>
+            <Field label="Confirm account number">
+              <input className={inputClass} inputMode="numeric" autoComplete="off" value={form.payoutAccountNumberConfirm} onChange={(e) => set("payoutAccountNumberConfirm", e.target.value)} />
+            </Field>
+            <Field label="Bank name">
+              <input className={inputClass} value={form.payoutBankName} onChange={(e) => set("payoutBankName", e.target.value)} />
+            </Field>
+            <Field label="Branch">
+              <input className={inputClass} value={form.payoutBranch} onChange={(e) => set("payoutBranch", e.target.value)} />
+            </Field>
+            <Field label="UPI ID (optional)" hint={profile?.payoutUpiMasked ? `On file: ${profile.payoutUpiMasked}` : undefined}>
+              <input className={inputClass} value={form.payoutUpi} onChange={(e) => set("payoutUpi", e.target.value)} />
+            </Field>
+          </div>
+          {payoutOnFile && form.payoutAccountNumber.trim() ? (
+            <label className="flex items-start gap-3 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={form.payoutChangeConfirmed}
+                onChange={(e) => set("payoutChangeConfirmed", e.target.checked)}
+              />
+              I confirm this payout bank change. Bridge admin will be notified before the next payout.
+            </label>
+          ) : null}
+        </div>
+
+        <Button type="submit" disabled={save.isPending}>
+          {save.isPending ? "Saving…" : "Save organisation profile"}
+        </Button>
+      </form>
+
+      <div className="space-y-4 rounded-2xl border border-line p-4">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted">ID / KYC documents</p>
+        <p className="text-sm text-muted">
+          PDF or image, up to 10 MB. Private storage; only you and Bridge Super Admin can open them.
+        </p>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Document type">
+            <select className={inputClass} value={docType} onChange={(e) => setDocType(e.target.value as OrganizationDocumentType)}>
+              {ORGANIZATION_DOCUMENT_TYPES.map((type) => (
+                <option key={type} value={type}>{ORGANIZATION_DOCUMENT_LABELS[type]}</option>
+              ))}
+            </select>
+          </Field>
+          <label className="inline-flex h-11 cursor-pointer items-center rounded-full border border-line-strong bg-surface px-5 text-sm font-semibold">
+            {upload.isPending ? "Uploading…" : "Upload document"}
+            <input
+              type="file"
+              accept="application/pdf,image/jpeg,image/png,image/webp"
+              className="hidden"
+              disabled={upload.isPending}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) upload.mutate(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
+        {query.data.documents.length ? (
+          <ul className="divide-y divide-line">
+            {query.data.documents.map((doc) => (
+              <li key={doc.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                <span>
+                  {ORGANIZATION_DOCUMENT_LABELS[doc.documentType as OrganizationDocumentType] ?? doc.documentType}
+                  {" · "}
+                  {doc.fileName}
+                  {" · "}
+                  <span className="font-medium">{doc.status.replaceAll("_", " ")}</span>
+                  {doc.reviewNote ? <span className="block text-muted">{doc.reviewNote}</span> : null}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const signed = await requestOrganizationDocumentDownload({ data: { documentId: doc.id } });
+                      window.open(signed.url, "_blank", "noopener,noreferrer");
+                    } catch (err) {
+                      toast(err instanceof Error ? err.message : "Could not open document");
+                    }
+                  }}
+                >
+                  Open
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No documents uploaded yet.</p>
+        )}
+      </div>
+
+      {query.data.agreementParty ? (
+        <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Agreement party</p>
+          <p className="mt-2 font-medium">{query.data.agreementParty.legalName}</p>
+          <p className="text-muted">
+            {query.data.agreementParty.entityTypeLabel ?? ""}
+            {query.data.agreementParty.signatoryName
+              ? ` · Represented by ${query.data.agreementParty.signatoryName} (${query.data.agreementParty.signatoryRole ?? ""})`
+              : ""}
+          </p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
