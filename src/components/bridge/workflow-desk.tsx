@@ -8,6 +8,7 @@ import {
 } from "@/lib/bridge/workflow";
 import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, submitLoopLicense } from "@/lib/bridge/title-licensing";
 import { setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { AgreementDesk } from "./agreement-desk";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -349,6 +350,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
           ) : null}
           {stage === "Business" ? (
             <div className="space-y-4">
+              <AgreementDesk title={title} actor={actor} />
               {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
                 <section className="space-y-3 rounded-xl border border-line p-4" aria-labelledby="auto-rights-snapshot">
                   <div>
