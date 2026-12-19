@@ -1066,7 +1066,7 @@ export const getTitleGateSummary = createServerFn({ method: "GET" })
           where l.title_id = b.id and l.owner_user_id = b.owner_user_id
             and l.status = 'PENDING_OWNER_ACCEPTANCE') as licence_proposed,
         g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
-        lt.published
+        (lt.published and p.window_start <= now() and p.window_end > now()) as published
       from bridge_titles b
       left join bridge_title_gate_certifications g on g.title_id = b.id
       left join bridge_loop_publications p on p.bridge_title_id = b.id
@@ -1098,7 +1098,7 @@ export const getTitlePublishGates = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "title.read_catalog");
+    if (!actor.internalRole) throw new Error("Not found");
     const sql = await getSql();
     const [row] = await sql<{
       name: string; slug: string; status: string;
@@ -1126,7 +1126,7 @@ export const getTitlePublishGates = createServerFn({ method: "GET" })
         exists(select 1 from bridge_legal_cases lc
           where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
         g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
-        l.published
+        (l.published and p.window_start <= now() and p.window_end > now()) as published
       from bridge_titles b
       left join bridge_title_gate_certifications g on g.title_id = b.id
       left join bridge_loop_publications p on p.bridge_title_id = b.id
