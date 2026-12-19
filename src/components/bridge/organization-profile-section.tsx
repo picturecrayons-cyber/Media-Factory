@@ -207,12 +207,13 @@ export function OrganizationProfileSection({
       </div>
 
       <form
-        className={isEditing ? "space-y-6" : "space-y-6 [&_input]:pointer-events-none [&_select]:pointer-events-none [&_textarea]:pointer-events-none [&_input]:opacity-70 [&_select]:opacity-70"}
+        className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
         }}
       >
+        <fieldset disabled={!isEditing} className="space-y-6 disabled:opacity-70">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Banner / production house name">
             <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} required />
@@ -325,6 +326,8 @@ export function OrganizationProfileSection({
             </label>
           ) : null}
         </div>
+
+        </fieldset>
 
         <SaveEditActions
           editing={isEditing}

@@ -1,23 +1,23 @@
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import test from "node:test";
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
 
-describe("save/edit pattern", () => {
-  it("saved state hides Save, shows Saved ✓ and Edit", () => {
-    const src = read("./save-edit-actions.tsx");
-    expect(src).toContain("Saved ✓");
-    expect(src).toContain("Edit");
-    expect(src).toContain("if (!editing)");
-  });
-  it("persistent forms use the shared pattern", () => {
-    for (const p of [
-      "./organization-profile-section.tsx",
-      "../../routes/admin-cms.tsx",
-      "../../routes/admin/services.tsx",
-      "../../routes/admin/enquiries.tsx",
-    ]) {
-      expect(read(p)).toContain("SaveEditActions");
-    }
-  });
+test("save/edit pattern: saved state hides Save, shows Saved ✓ and Edit", () => {
+  const src = read("./save-edit-actions.tsx");
+  assert.ok(src.includes("Saved ✓"));
+  assert.ok(src.includes("Edit"));
+  assert.ok(src.includes("if (!editing)"));
+});
+
+test("save/edit pattern: persistent forms use the shared pattern", () => {
+  for (const p of [
+    "./organization-profile-section.tsx",
+    "../../routes/admin-cms.tsx",
+    "../../routes/admin/services.tsx",
+    "../../routes/admin/enquiries.tsx",
+  ]) {
+    assert.ok(read(p).includes("SaveEditActions"), p);
+  }
 });
