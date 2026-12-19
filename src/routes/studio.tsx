@@ -4,6 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
+import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
@@ -38,6 +39,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       <NotificationsPanel actor={actor} />
       <SellingHero studio />
+      <RevenueCatalogue audience="studio" />
       <ManageList
         label="Manage your studio"
         items={[

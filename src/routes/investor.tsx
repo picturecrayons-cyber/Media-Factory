@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
 
@@ -34,6 +35,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
+      <RevenueCatalogue audience="investor" />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <button key={card.title} type="button" disabled={!card.active} onClick={() => setShowPortfolio(true)}
