@@ -3,6 +3,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import type { BridgeActor } from "@/lib/bridge/session";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
 
 export const Route = createFileRoute("/investor")({ component: Investor });
@@ -12,14 +14,15 @@ function Investor() {
     <RequireBridge allow="investor">
       {(actor) => (
         <BridgeShell actor={actor} title="Investor dashboard">
-          <InvestorHome userId={actor.userId} />
+          <InvestorHome actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function InvestorHome({ userId }: { userId: string }) {
+function InvestorHome({ actor }: { actor: BridgeActor }) {
+  const userId = actor.userId;
   const [showPortfolio, setShowPortfolio] = useState(false);
   const cards = [
     { title: "Portfolio", description: "View investments assigned to this account.", active: true },
@@ -30,6 +33,7 @@ function InvestorHome({ userId }: { userId: string }) {
   ];
   return (
     <div className="mx-auto max-w-6xl">
+      <NotificationsPanel actor={actor} />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <button key={card.title} type="button" disabled={!card.active} onClick={() => setShowPortfolio(true)}
