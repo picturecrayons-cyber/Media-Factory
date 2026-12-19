@@ -206,10 +206,7 @@ export async function signAgreementDraft(
           type: "EXECUTED_DISTRIBUTION_AGREEMENT", documentId,
           agreementReference: documentId, source: "bridge_agreement_drafts",
           signedName: data.typedName, agreementTextSha256: draft.agreement_text_sha256,
-        },
-        {
-          type: "OWNER_CHAIN_OF_TITLE_DECLARATION", documentId,
-          ownershipReference: documentId, source: "signed_agreement_warranty",
+          ownershipReference: documentId,
           note: "Owner chain-of-title warranty inside the signed agreement; documentary chain-of-title evidence remains subject to legal review.",
           commercialTerms: {
             rightsOwnerSharePct: 80, distributorSharePct: 20,
