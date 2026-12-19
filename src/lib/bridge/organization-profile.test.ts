@@ -171,3 +171,25 @@ test("privacy: buyers, investors and other creators never view or edit", () => {
   assert.equal(canEditOrganizationProfile(superAdmin, "owner-1"), true);
   assert.equal(canEditOrganizationProfile(finance, "owner-1"), false);
 });
+
+test("later saves keep GSTIN and bank on file when sensitive fields are blank", () => {
+  const laterSave = {
+    ...valid,
+    gstin: "",
+    pan: "",
+    payoutAccountNumber: "",
+    payoutAccountNumberConfirm: "",
+  };
+  assert.deepEqual(
+    validateOrganizationProfile(laterSave, {
+      payoutAlreadyOnFile: true,
+      gstinAlreadyOnFile: true,
+    }),
+    [],
+  );
+  const noGstinOnFile = validateOrganizationProfile(laterSave, {
+    payoutAlreadyOnFile: true,
+    gstinAlreadyOnFile: false,
+  });
+  assert.ok(noGstinOnFile.some((e) => e.includes("GSTIN is required")));
+});

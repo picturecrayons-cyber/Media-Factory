@@ -234,7 +234,7 @@ export function organizationCompleteness(
 /** Validate a save. Returns human-readable errors; empty means valid. */
 export function validateOrganizationProfile(
   input: OrganizationProfileInput,
-  opts: { payoutAlreadyOnFile: boolean },
+  opts: { payoutAlreadyOnFile: boolean; gstinAlreadyOnFile?: boolean },
 ): string[] {
   const errors: string[] = [];
   const required: Array<[keyof OrganizationProfileInput, string]> = [
@@ -260,7 +260,10 @@ export function validateOrganizationProfile(
     errors.push("Phone number looks too short");
 
   if (input.gstRegistered) {
-    if (!input.gstin.trim()) errors.push("GSTIN is required when GST registered");
+    // Blank GSTIN on a later save means "keep the one on file" (the UI only
+    // ever sees it masked), so it is only required when none is stored.
+    if (!input.gstin.trim() && !opts.gstinAlreadyOnFile)
+      errors.push("GSTIN is required when GST registered");
     else if (!isValidGstin(input.gstin)) errors.push("GSTIN format is invalid (15 characters)");
   } else if (input.gstin.trim() && !isValidGstin(input.gstin)) {
     errors.push("GSTIN format is invalid (15 characters)");
@@ -279,11 +282,11 @@ export function validateOrganizationProfile(
 
   const account = normalizeAccountNumber(input.payoutAccountNumber);
   const confirm = normalizeAccountNumber(input.payoutAccountNumberConfirm);
-  const payoutTouched = Boolean(
-    account || input.payoutAccountHolder.trim() || input.payoutIfsc.trim(),
-  );
-  if (payoutTouched || !opts.payoutAlreadyOnFile) {
-    if (payoutTouched) {
+  // A blank account number with one already on file means "keep it": holder
+  // / IFSC / bank edits are allowed without re-entering the full number.
+  const payoutTouched = Boolean(account);
+  if (payoutTouched) {
+    {
       if (!input.payoutAccountHolder.trim()) errors.push("Bank account holder name is required");
       if (!/^[0-9]{6,20}$/.test(account)) errors.push("Bank account number must be 6–20 digits");
       if (account && account !== confirm)

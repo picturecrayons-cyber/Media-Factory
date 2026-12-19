@@ -254,7 +254,10 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       throw error;
     }
     const payoutAlreadyOnFile = Boolean(existing?.payout_account_number);
-    const errors = validateOrganizationProfile(data, { payoutAlreadyOnFile });
+    const errors = validateOrganizationProfile(data, {
+      payoutAlreadyOnFile,
+      gstinAlreadyOnFile: Boolean(existing?.gstin),
+    });
     if (errors.length) throw new Error(errors.join(". "));
 
     // Blank sensitive fields mean "keep what is on file" — the UI only ever
@@ -477,7 +480,8 @@ export const requestOrganizationDocumentDownload = createServerFn({ method: "POS
     const rows = await sql<DocumentRow & { storage_key: string }>`
       select * from bridge_organization_documents where id = ${data.documentId} limit 1`;
     const doc = rows[0];
-    if (!doc || !canViewOrganizationProfile(actor, doc.user_id)) throw new Error("Not found");
+    if (!doc || (actor.userId !== doc.user_id && actor.internalRole !== "super_admin"))
+      throw new Error("Not found");
     if (doc.status === "PENDING_UPLOAD") throw new Error("Document upload is not complete");
     const { signDownload } = await import("./oci-object-storage.server");
     const signed = await signDownload({ key: doc.storage_key, expiresIn: 300 });
@@ -496,7 +500,7 @@ export const listOrganizationVerificationQueue = createServerFn({ method: "GET" 
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin" && actor.internalRole !== "admin")
+    if (actor.internalRole !== "super_admin")
       throw new Error("Super Admin access required");
     const sql = await getSql();
     try {
@@ -548,7 +552,7 @@ export const reviewOrganizationDocument = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (actor.internalRole !== "super_admin" && actor.internalRole !== "admin")
+    if (actor.internalRole !== "super_admin")
       throw new Error("Super Admin access required");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
