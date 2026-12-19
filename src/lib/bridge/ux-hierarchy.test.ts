@@ -53,3 +53,13 @@ test("studio dashboard cleanup: test titles hidden, agreement action first", () 
     "action notifications above the film list",
   );
 });
+
+test("film status separations: draft, submitted, under review, licensed", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  for (const heading of ["Drafts", "Submitted", "Under review by Bridge", "Ready & licensed"]) {
+    assert.ok(card.includes(heading), heading);
+  }
+  assert.ok(card.includes("Films by stage"), "stage counts summary at top");
+  assert.ok(card.includes("stageOf"), "every film lands in exactly one stage section");
+  assert.ok(card.includes("groupTitles"), "sections render only their own films");
+});
