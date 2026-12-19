@@ -8,6 +8,7 @@ import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { OrganizationVerificationQueue } from "@/components/bridge/organization-verification-queue";
 import { InvitationsDesk } from "@/components/bridge/invitations-desk";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
+import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
@@ -60,6 +61,8 @@ function AdminBody({ actor }: { actor: any }) {
           parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
           parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
+
+        <IntelligentAutomationPanel titles={titles} publications={publications} />
 
         <section aria-label="Production status" className="grid gap-3 sm:grid-cols-3">
           <Metric label="Production titles" value={metricValue(titlesQ.isPending, titlesQ.isError, titles.length)} />
