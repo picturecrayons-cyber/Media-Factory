@@ -764,7 +764,7 @@ export const requestOwnerDocuments = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "title.license");
     const sql = await getSql();
-    return sql.transaction(async (tx) => {
+    const result = await sql.transaction(async (tx) => {
       const [title] = await tx<{ name: string }>`select name from bridge_titles where id=${data.titleId}`;
       if (!title) throw new Error("Title not found");
       const docs = await tx<{ evidence_type: string }>`
@@ -777,7 +777,7 @@ export const requestOwnerDocuments = createServerFn({ method: "POST" })
         ...(hasAgreement ? [] : ["executed agreement (signed distribution/licence agreement)"]),
         ...(hasOwnership ? [] : ["ownership / chain-of-title document (proof you hold the rights)"]),
       ];
-      if (!missing.length) return { sent: false, missing };
+      if (!missing.length) return { sent: false, missing, titleName: title.name };
       await notifyTitleOwner(tx, {
         titleId: data.titleId,
         eventKey: `owner-documents:${data.titleId}:${missing.length}:${new Date().toISOString().slice(0,10)}`,
@@ -787,6 +787,23 @@ export const requestOwnerDocuments = createServerFn({ method: "POST" })
         targetPath: `/title/${data.titleId}?tab=licensing`,
       });
       await audit(tx, actor.userId, data.titleId, "license.owner_documents_requested", { missing });
-      return { sent: true, missing };
+      return { sent: true, missing, titleName: title.name };
     });
+    let ownerEmailSent = false;
+    if (result.sent) {
+      try {
+        const [owner] = await sql<{ email: string; display_name: string | null }>`
+          select p.email, p.display_name from bridge_titles t
+          join bridge_profiles p on p.user_id = t.owner_user_id
+          where t.id = ${data.titleId} limit 1`;
+        if (owner?.email) {
+          const origin = resolveBridgeCanonicalOrigin(bridgeEnv.appUrl());
+          const text = `Hello ${owner.display_name ?? "Cinema Owner"},\n\nBridge needs from you for ${result.titleName}: ${result.missing.join("; ")}.\n\nSign the agreement draft in your private Crayons Bridge dashboard and share the chain-of-title document:\n${origin}/title/${data.titleId}?tab=licensing\n`;
+          const { sendBridgeMail } = await import("./mail.server");
+          await sendBridgeMail({ to: owner.email, subject: `Documents needed for Loop publishing: ${result.titleName}`, text, html: `<p>${escapeHtml(text).replaceAll("\n", "<br>")}</p>` });
+          ownerEmailSent = true;
+        }
+      } catch { ownerEmailSent = false; }
+    }
+    return { sent: result.sent, missing: result.missing, ownerEmailSent };
   });
