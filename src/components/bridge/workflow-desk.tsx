@@ -480,11 +480,17 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     },
                     !title.language,
                   )}
-                  {button("Remind owner to upload documents", () =>
-                    requestOwnerDocuments({ data: { titleId: title.id } }))}
                   <p className="text-xs text-muted">
                     The owner sees this proposal under Licensing, uploads/signs the documents, and accepts the exact terms. You then view the documents, accept as legal evidence, and approve.
                   </p>
+                </section>
+              ) : null}
+              {!valid && hasPermission(actor, "title.license") ? (
+                <section className="space-y-2 rounded-xl border border-line p-4">
+                  <h3 className="font-semibold">Owner documents</h3>
+                  <p className="text-sm text-muted">Waiting on owner documents if the executed agreement or chain-of-title is missing. References are auto-generated.</p>
+                  {button("Remind owner to upload documents", () =>
+                    requestOwnerDocuments({ data: { titleId: title.id } }))}
                 </section>
               ) : null}
               {hasPermission(actor, "title.rights_review") ? (
