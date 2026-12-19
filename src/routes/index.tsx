@@ -61,30 +61,66 @@ function Home() {
   });
 
   if (isPending || (user && sessionQ.isPending)) {
-    return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Opening workspace…</p></main>;
+    return (
+      <main className="grid min-h-screen place-items-center bg-bg p-6">
+        <p className="text-sm text-muted">Opening workspace…</p>
+      </main>
+    );
   }
   if (user) {
-    if (sessionQ.data?.home) return <Navigate to={sessionQ.data.home as any} replace />;
+    if (sessionQ.data?.home)
+      return <Navigate to={sessionQ.data.home as any} replace />;
     if (!sessionQ.data?.profile) return <Navigate to="/onboarding" replace />;
   }
 
-  const feeLabel = storyFeeQ.data ? `${storyFeeQ.data.feeLabel} / submission` : "Per submission";
+  const feeLabel = storyFeeQ.data
+    ? `${storyFeeQ.data.feeLabel} / submission`
+    : "Per submission";
 
   return (
     <div className="min-h-screen bg-white text-fg antialiased selection:bg-accent/20">
       <header className="sticky top-0 z-50 border-b border-line bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6">
-          <Link to="/" aria-label="Crayons Bridge home" className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"><BrandMark /></Link>
-          <nav aria-label="Main navigation" className="hidden items-center gap-6 text-sm font-medium text-muted md:flex">
-            <a href="#films" className="hover:text-fg">Films</a>
-            <a href="#start" className="hover:text-fg">Start</a>
-            <a href="#services" className="hover:text-fg">Services</a>
-            <Link to="/film-licensing" className="hover:text-fg">Licensing</Link>
+          <Link
+            to="/"
+            aria-label="Crayons Bridge home"
+            className="focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+          >
+            <BrandMark />
+          </Link>
+          <nav
+            aria-label="Main navigation"
+            className="hidden items-center gap-6 text-sm font-medium text-muted md:flex"
+          >
+            <a href="#films" className="hover:text-fg">
+              Films
+            </a>
+            <a href="#start" className="hover:text-fg">
+              Start
+            </a>
+            <a href="#services" className="hover:text-fg">
+              Services
+            </a>
+            <Link to="/film-licensing" className="hover:text-fg">
+              Licensing
+            </Link>
           </nav>
           <SignedOut>
             <div className="flex items-center gap-3">
-              <Link to="/login" className="px-2 py-2 text-sm font-medium text-muted hover:text-fg">Sign in</Link>
-              <Link to="/signup"><Button size="sm" className="h-10 rounded-full px-5 text-sm font-semibold">Create account</Button></Link>
+              <Link
+                to="/login"
+                className="px-2 py-2 text-sm font-medium text-muted hover:text-fg"
+              >
+                Sign in
+              </Link>
+              <Link to="/signup">
+                <Button
+                  size="sm"
+                  className="h-10 rounded-full px-5 text-sm font-semibold"
+                >
+                  Create account
+                </Button>
+              </Link>
             </div>
           </SignedOut>
         </div>
@@ -94,30 +130,52 @@ function Home() {
         <section className="bg-[#0b1220] text-white">
           <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 pb-16 pt-14 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:pb-24 lg:pt-20">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-teal-300">Film rights · Licensing · Media services</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.22em] text-teal-300">
+                Film rights · Licensing · Media services
+              </p>
               <h1 className="mt-5 font-display text-5xl font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
-                Your film.<br />The right audience.
+                Your film.
+                <br />
+                The right audience.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
-                Submit a film or story. We review it, then take it to Crayons Loop, buyers and investors.
+                Submit a film or story. We review it, then take it to Crayons
+                Loop, buyers and investors.
               </p>
               <div className="mt-9 flex flex-wrap gap-3">
                 <Link to="/signup" search={{ role: "creator" }}>
-                  <Button className="h-12 rounded-full px-7 text-base font-semibold">Submit a film</Button>
+                  <Button className="h-12 rounded-full px-7 text-base font-semibold">
+                    Submit a film
+                  </Button>
                 </Link>
                 <Link to="/signup" search={{ role: "buyer" }}>
-                  <Button variant="outline" className="h-12 rounded-full border-white/30 bg-transparent px-7 text-base font-semibold text-white hover:bg-white/10 hover:text-white">Buyer access</Button>
+                  <Button
+                    variant="outline"
+                    className="h-12 rounded-full border-white/30 bg-transparent px-7 text-base font-semibold text-white hover:bg-white/10 hover:text-white"
+                  >
+                    Buyer access
+                  </Button>
                 </Link>
               </div>
             </div>
             <div className="grid grid-cols-3 gap-3" aria-hidden="true">
               {FEATURED.map((film, i) => (
-                <div key={film.title} className={`overflow-hidden rounded-2xl bg-white/10 ${i === 1 ? "mt-8" : ""}`}>
+                <div
+                  key={film.title}
+                  className={`overflow-hidden rounded-2xl bg-white/10 ${i === 1 ? "mt-8" : ""}`}
+                >
                   {film.poster ? (
-                    <img src={film.poster} alt="" className="aspect-[2/3] w-full object-cover" loading={i === 0 ? "eager" : "lazy"} />
+                    <img
+                      src={film.poster}
+                      alt=""
+                      className="aspect-[2/3] w-full object-cover"
+                      loading={i === 0 ? "eager" : "lazy"}
+                    />
                   ) : (
                     <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-teal-700 to-[#13233f] p-4">
-                      <span className="font-display text-lg font-semibold leading-tight">{film.title}</span>
+                      <span className="font-display text-lg font-semibold leading-tight">
+                        {film.title}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -126,33 +184,83 @@ function Home() {
           </div>
         </section>
 
-        <section id="start" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
-          <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Start here</h2>
+        <section
+          id="start"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20"
+        >
+          <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Start here
+          </h2>
           <p className="mt-2 text-muted">Prices up front. No surprises.</p>
           <div className="mt-9 grid gap-4 md:grid-cols-3">
             <article className="flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">{feeLabel}</span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Story / Concept</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">One payment, one submission credit. Reviewed for original series, film or documentary.</p>
-              <Link to="/signup" search={{ role: "creator" }} className="mt-7"><Button className="h-11 w-full rounded-full font-semibold">Submit a story</Button></Link>
+              <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
+                {feeLabel}
+              </span>
+              <h3 className="mt-5 font-display text-2xl font-semibold">
+                Story / Concept
+              </h3>
+              <p className="mt-2 flex-1 leading-7 text-muted">
+                One payment, one submission credit. Reviewed for original
+                series, film or documentary.
+              </p>
+              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
+                <Button className="h-11 w-full rounded-full font-semibold">
+                  Submit a story
+                </Button>
+              </Link>
             </article>
             <article className="flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">Review-based</span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">One clean submission. After review and agreement: Loop public, buyers and investors private.</p>
-              <Link to="/signup" search={{ role: "creator" }} className="mt-7"><Button variant="outline" className="h-11 w-full rounded-full font-semibold">Submit a film</Button></Link>
+              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+                Review-based
+              </span>
+              <h3 className="mt-5 font-display text-2xl font-semibold">
+                Finished Film
+              </h3>
+              <p className="mt-2 flex-1 leading-7 text-muted">
+                One clean submission. After review and agreement: Loop public,
+                buyers and investors private.
+              </p>
+              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
+                <Button
+                  variant="outline"
+                  className="h-11 w-full rounded-full font-semibold"
+                >
+                  Submit a film
+                </Button>
+              </Link>
             </article>
             <article className="flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">Quote on enquiry</span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Media Services</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">Master, QC, subtitles, delivery and storage — scoped and priced per project.</p>
-              <Link to="/contact" className="mt-7"><Button variant="outline" className="h-11 w-full rounded-full font-semibold">Enquire</Button></Link>
+              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+                Quote on enquiry
+              </span>
+              <h3 className="mt-5 font-display text-2xl font-semibold">
+                Media Services
+              </h3>
+              <p className="mt-2 flex-1 leading-7 text-muted">
+                Master, QC, subtitles, delivery and storage — scoped and priced
+                per project.
+              </p>
+              <Link to="/contact" className="mt-7">
+                <Button
+                  variant="outline"
+                  className="h-11 w-full rounded-full font-semibold"
+                >
+                  Enquire
+                </Button>
+              </Link>
             </article>
           </div>
           <div className="mt-8 flex flex-wrap items-center gap-x-8 gap-y-3 text-sm">
             {WORKSPACES.map((w) => (
-              <Link key={w.role} to="/signup" search={{ role: w.role }} className="font-semibold text-accent hover:underline">
-                {w.label} workspace <span className="font-normal text-muted">— {w.line} →</span>
+              <Link
+                key={w.role}
+                to="/signup"
+                search={{ role: w.role }}
+                className="font-semibold text-accent hover:underline"
+              >
+                {w.label} workspace{" "}
+                <span className="font-normal text-muted">— {w.line} →</span>
               </Link>
             ))}
           </div>
@@ -162,26 +270,55 @@ function Home() {
           <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Featured films</h2>
-                <p className="mt-2 text-white/60">Licensing enquiries open. Terms confirmed during enquiry.</p>
+                <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                  Featured films
+                </h2>
+                <p className="mt-2 text-white/60">
+                  Licensing enquiries open. Terms confirmed during enquiry.
+                </p>
               </div>
-              <Link to="/signup" search={{ role: "buyer" }} className="text-sm font-semibold text-teal-300 hover:underline">Request buyer access →</Link>
+              <Link
+                to="/signup"
+                search={{ role: "buyer" }}
+                className="text-sm font-semibold text-teal-300 hover:underline"
+              >
+                Request buyer access →
+              </Link>
             </div>
             <div className="mt-9 grid gap-4 sm:grid-cols-3">
               {FEATURED.map((film) => (
-                <article key={film.title} className="overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10">
+                <article
+                  key={film.title}
+                  className="overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10"
+                >
                   {film.poster ? (
-                    <img src={film.poster} alt={`${film.title} poster`} className="aspect-[2/3] w-full object-cover" loading="lazy" />
+                    <img
+                      src={film.poster}
+                      alt={`${film.title} poster`}
+                      className="aspect-[2/3] w-full object-cover"
+                      loading="lazy"
+                    />
                   ) : (
                     <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-teal-700 to-[#13233f] p-6">
-                      <span className="font-display text-3xl font-semibold leading-tight">{film.title}</span>
+                      <span className="font-display text-3xl font-semibold leading-tight">
+                        {film.title}
+                      </span>
                     </div>
                   )}
                   <div className="p-6">
-                    <h3 className="font-display text-xl font-semibold leading-snug">{film.title}</h3>
+                    <h3 className="font-display text-xl font-semibold leading-snug">
+                      {film.title}
+                    </h3>
                     <p className="mt-1 text-sm text-white/60">{film.meta}</p>
-                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-teal-200">Licensing enquiries open</span>
-                    <Link to="/contact" className="mt-5 block text-sm font-semibold text-teal-300 hover:underline">Licensing enquiry →</Link>
+                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-teal-200">
+                      Licensing enquiries open
+                    </span>
+                    <Link
+                      to="/contact"
+                      className="mt-5 block text-sm font-semibold text-teal-300 hover:underline"
+                    >
+                      Licensing enquiry →
+                    </Link>
                   </div>
                 </article>
               ))}
@@ -189,47 +326,102 @@ function Home() {
           </div>
         </section>
 
-        <section id="services" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
-          <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Media services</h2>
+        <section
+          id="services"
+          className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20"
+        >
+          <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Media services
+          </h2>
           <ul className="mt-8 grid gap-x-10 gap-y-4 text-lg sm:grid-cols-2 lg:grid-cols-3">
             {SERVICES.map((s) => (
-              <li key={s} className="flex items-center gap-3 border-b border-line pb-4">
-                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-accent" />{s}
+              <li
+                key={s}
+                className="flex items-center gap-3 border-b border-line pb-4"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-2 w-2 shrink-0 rounded-full bg-accent"
+                />
+                {s}
               </li>
             ))}
           </ul>
           <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-3xl bg-[#0b1220] p-8 text-white sm:flex-row sm:items-center lg:p-10">
             <div className="flex items-center gap-5">
-              <img src="/brand/crayons-loop-logo.png" alt="Crayons Loop" className="max-h-14 w-28 object-contain" loading="lazy" />
+              <img
+                src="/brand/crayons-loop-logo.png"
+                alt="Crayons Loop"
+                className="max-h-14 w-28 object-contain"
+                loading="lazy"
+              />
               <div>
-                <h2 className="font-display text-2xl font-semibold">Crayons Loop</h2>
+                <h2 className="font-display text-2xl font-semibold">
+                  Crayons Loop
+                </h2>
                 <p className="mt-1 text-white/60">Our streaming destination.</p>
               </div>
             </div>
-            <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#0b1220] hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+            <a
+              href="https://crayonsloop.in/"
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#0b1220] hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+            >
               Visit Crayons Loop ↗
             </a>
           </div>
           <div className="mt-16 text-center">
-            <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">Ready when you are.</h2>
-            <Link to="/signup" className="mt-7 inline-block"><Button className="h-12 rounded-full px-8 text-base font-semibold">Create account</Button></Link>
-            <p className="mx-auto mt-5 max-w-xl text-xs leading-5 text-muted">Access and fulfilment are subject to eligibility, review, availability and applicable agreements.</p>
+            <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+              Ready when you are.
+            </h2>
+            <Link to="/signup" className="mt-7 inline-block">
+              <Button className="h-12 rounded-full px-8 text-base font-semibold">
+                Create account
+              </Button>
+            </Link>
+            <p className="mx-auto mt-5 max-w-xl text-xs leading-5 text-muted">
+              Access and fulfilment are subject to eligibility, review,
+              availability and applicable agreements.
+            </p>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-line px-5 py-10 text-sm text-muted sm:px-6">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-5 sm:flex-row">
-          <p><span className="font-semibold text-fg">Crayons Bridge</span> · © 2026 StreamVista OPC Pvt Ltd.</p>
-          <nav aria-label="Footer links" className="flex flex-wrap justify-center gap-x-6 gap-y-2">
-            <Link to="/for-film-owners" className="hover:text-fg">Film Owners</Link>
-            <Link to="/for-studios" className="hover:text-fg">Studios</Link>
-            <Link to="/for-buyers" className="hover:text-fg">Buyers</Link>
-            <Link to="/film-licensing" className="hover:text-fg">Licensing</Link>
-            <Link to="/media-storage" className="hover:text-fg">Storage</Link>
-            <Link to="/privacy" className="hover:text-fg">Privacy</Link>
-            <Link to="/terms" className="hover:text-fg">Terms</Link>
-            <Link to="/contact" className="hover:text-fg">Contact</Link>
+          <p>
+            <span className="font-semibold text-fg">Crayons Bridge</span> · ©
+            2026 StreamVista OPC Pvt Ltd.
+          </p>
+          <nav
+            aria-label="Footer links"
+            className="flex flex-wrap justify-center gap-x-6 gap-y-2"
+          >
+            <Link to="/for-film-owners" className="hover:text-fg">
+              Film Owners
+            </Link>
+            <Link to="/for-studios" className="hover:text-fg">
+              Studios
+            </Link>
+            <Link to="/for-buyers" className="hover:text-fg">
+              Buyers
+            </Link>
+            <Link to="/film-licensing" className="hover:text-fg">
+              Licensing
+            </Link>
+            <Link to="/media-storage" className="hover:text-fg">
+              Storage
+            </Link>
+            <Link to="/privacy" className="hover:text-fg">
+              Privacy
+            </Link>
+            <Link to="/terms" className="hover:text-fg">
+              Terms
+            </Link>
+            <Link to="/contact" className="hover:text-fg">
+              Contact
+            </Link>
           </nav>
         </div>
       </footer>
