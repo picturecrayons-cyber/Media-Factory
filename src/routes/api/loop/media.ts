@@ -285,7 +285,6 @@ export const Route = createFileRoute("/api/loop/media")({
             storage_bucket: string | null;
             storage_verified_at: string | Date | null;
             checksum_sha256: string | null;
-            sha256?: string | null;
             byte_size: number | string | null;
             content_type: string | null;
             storage_business_state: string;
@@ -309,7 +308,7 @@ export const Route = createFileRoute("/api/loop/media")({
           } else if (input.role === "POSTER" && publication.poster_key) {
             assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state,
                      legal_hold, commercial_hold,
                      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
@@ -325,7 +324,7 @@ export const Route = createFileRoute("/api/loop/media")({
             // is the public trailer. A private buyer screener never serves.
             assetRows = (await sql<AssetRow>`
               select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, sha256, byte_size, content_type, storage_business_state, restore_state,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state,
                      legal_hold, commercial_hold,
                      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
@@ -371,7 +370,13 @@ export const Route = createFileRoute("/api/loop/media")({
           }
           const upstreamType = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
           const expectedType = (asset.content_type || "").split(";")[0].trim().toLowerCase();
-          if (!expectedType || upstreamType !== expectedType) {
+          // Legacy assets may have no recorded content_type; accept the
+          // upstream type when it fits the role instead of 502-ing the
+          // poster/trailer. A recorded type that disagrees still fails.
+          const roleTypeOk = input.role === "POSTER"
+            ? upstreamType.startsWith("image/")
+            : upstreamType.startsWith("video/");
+          if (!upstreamType || (expectedType && upstreamType !== expectedType) || (!expectedType && !roleTypeOk)) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
           }
@@ -391,6 +396,8 @@ export const Route = createFileRoute("/api/loop/media")({
         } catch (error) {
           console.error("[bridge] Loop media proxy denied or failed", {
             errorType: error instanceof Error ? error.name : "unknown",
+            errorCode: (error as { code?: string })?.code ?? null,
+            role: input.role,
           });
           return Response.json({ error: "Bridge media delivery unavailable" }, { status: 502 });
         }
