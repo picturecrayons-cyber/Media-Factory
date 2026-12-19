@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { OrganizationVerificationQueue } from "@/components/bridge/organization-verification-queue";
+import { InvitationsDesk } from "@/components/bridge/invitations-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
@@ -70,6 +71,7 @@ function AdminBody({ actor }: { actor: any }) {
         <StoryCreditsMigrationPanel />
 
         <OrganizationVerificationQueue />
+        <InvitationsDesk />
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
 

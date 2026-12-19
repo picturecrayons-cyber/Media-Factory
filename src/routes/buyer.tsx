@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
+import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { Button } from "@/components/ui/button";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
@@ -84,6 +85,7 @@ function BuyerHome({ userId }: { userId: string }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
         </Link>
       </section>
+      <MappedTitlesForMe heading="Mapped for you" />
       {workspace ? (
         <section className="mt-6 space-y-3" aria-live="polite">
           <div className="flex items-center justify-between gap-3">

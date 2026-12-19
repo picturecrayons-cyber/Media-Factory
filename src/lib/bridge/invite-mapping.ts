@@ -1,0 +1,634 @@
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { createHash, randomBytes } from "node:crypto";
+import { authMiddleware } from "@/lib/auth/middleware";
+import { getSql, type Sql } from "@/lib/db";
+import { writeAudit } from "./audit";
+import { assertNotDevUser } from "./guards";
+import { requireVerifiedActor, type BridgeActor } from "./session";
+import { bridgeEnv } from "./env";
+import { bridgeInvitationUrl } from "./origin";
+import {
+  INVITE_ROLES,
+  accountTypeForInviteRole,
+  canManageInvites,
+  channelForInviteRole,
+  inviteRoleLabel,
+  inviteStatus,
+  mappedTitleBadge,
+  validateLoopInvite,
+  type InviteRole,
+} from "./invite-mapping-logic";
+
+/**
+ * Super Admin one-click control (Abijith, 2026-12-19): clickable buttons
+ * for invitations and buyer/investor title mapping. One click and the
+ * backend does email, in-app notification, access and audit. Genuine
+ * human decisions stay human: who is invited, which titles map to whom,
+ * owner licence acceptance, legal approval, any comp preview.
+ *
+ * Compatible with the submission-to-channels flow: when its tables
+ * exist, mapping also lists the title on that private channel and an
+ * accepted buyer/investor invite approves channel access. Until then
+ * this layer works standalone and fails closed (available: false)
+ * before its own migration is applied.
+ */
+
+function isMissingSchema(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /bridge_(role_invites|title_audience_maps|loop_viewer_invites)/.test(message)
+    && /(does not exist|relation|undefined_table|42P01)/i.test(message);
+}
+
+function assertSuperAdmin(actor: BridgeActor) {
+  if (!canManageInvites(actor.internalRole, actor.emailVerified)) {
+    throw new Error("Super Admin required");
+  }
+}
+
+function tokenPair() {
+  const token = randomBytes(32).toString("hex");
+  return { token, hash: createHash("sha256").update(token).digest("hex") };
+}
+
+async function mailBestEffort(to: string, subject: string, text: string): Promise<string | null> {
+  try {
+    const { sendBridgeMail } = await import("./mail.server");
+    const escaped = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    await sendBridgeMail({ to, subject, text, html: `<p>${escaped.replaceAll("\n", "<br>")}</p>` });
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : "Email not sent";
+  }
+}
+
+async function notifyUser(sql: Sql, opts: {
+  recipientUserId: string; eventKey: string; title: string; message: string;
+  targetPath: string; sourceId: string;
+}) {
+  await sql`
+    insert into bridge_notifications(event_key, recipient_user_id, category, title, message, target_path, source_type, source_id)
+    values (${opts.eventKey}, ${opts.recipientUserId}, 'INVITE', ${opts.title}, ${opts.message}, ${opts.targetPath}, 'bridge_title', ${opts.sourceId})
+    on conflict (event_key) do nothing
+  `.catch(() => undefined);
+}
+
+/** Channels-flow integration, best-effort until that PR lands. */
+async function syncChannelListing(sql: Sql, titleId: string, channel: string, listed: boolean, actorId: string) {
+  if (channel !== "buyer" && channel !== "investor") return;
+  await sql`
+    insert into bridge_channel_listings (title_id, channel, status, listed_by, listed_at, unlisted_at)
+    values (${titleId}, ${channel}, ${listed ? "listed" : "unlisted"}, ${actorId},
+            ${listed ? new Date().toISOString() : null}, ${listed ? null : new Date().toISOString()})
+    on conflict (title_id, channel) do update
+      set status = excluded.status, listed_by = excluded.listed_by,
+          listed_at = case when excluded.status = 'listed' then now() else bridge_channel_listings.listed_at end,
+          unlisted_at = case when excluded.status = 'unlisted' then now() else bridge_channel_listings.unlisted_at end,
+          updated_at = now()
+  `.catch(() => undefined);
+}
+
+async function approveChannelAccess(sql: Sql, userId: string, channel: string, actorId: string) {
+  if (channel !== "buyer" && channel !== "investor") return;
+  await sql`
+    insert into bridge_channel_access (user_id, channel, status, note, decided_by, decided_at)
+    values (${userId}, ${channel}, 'approved', 'Approved by Super Admin invitation', ${actorId}, now())
+    on conflict (user_id, channel) do update
+      set status = 'approved', decided_by = excluded.decided_by, decided_at = now(), updated_at = now()
+  `.catch(() => undefined);
+}
+
+async function applyTitleMaps(sql: Sql, opts: {
+  titleIds: string[]; channel: string; userId: string; mappedBy: string;
+}) {
+  for (const titleId of opts.titleIds) {
+    await sql`
+      insert into bridge_title_audience_maps (title_id, channel, audience_scope, user_id, status, mapped_by)
+      values (${titleId}, ${opts.channel}, 'account', ${opts.userId}, 'active', ${opts.mappedBy})
+      on conflict (title_id, channel, user_id) where audience_scope = 'account'
+      do update set status = 'active', mapped_by = excluded.mapped_by, updated_at = now()
+    `;
+    await syncChannelListing(sql, titleId, opts.channel, true, opts.mappedBy);
+  }
+}
+
+const iso = (v: string | Date | null) => (v ? (v instanceof Date ? v.toISOString() : String(v)) : null);
+
+/* ---------------- Desk data ---------------- */
+
+export const listInviteMappingDesk = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    try {
+      const [invites, viewerInvites, titles, accounts, maps] = await Promise.all([
+        sql<any>`select * from bridge_role_invites order by created_at desc limit 200`,
+        sql<any>`select v.*, b.name as title_name from bridge_loop_viewer_invites v
+                 left join bridge_titles b on b.id = v.title_id
+                 order by v.created_at desc limit 200`,
+        sql<any>`select id, name, status, language, year from bridge_titles
+                 order by case when status = 'RIGHTS_REVIEW' then 0 else 1 end, updated_at desc limit 100`,
+        sql<any>`select user_id, email, display_name, account_type, organization_name
+                 from bridge_profiles
+                 where account_type in ('buyer','investor') and internal_role is null
+                 order by account_type, display_name limit 200`,
+        sql<any>`select m.*, b.name as title_name, p.display_name as user_name, p.email as user_email
+                 from bridge_title_audience_maps m
+                 join bridge_titles b on b.id = m.title_id
+                 left join bridge_profiles p on p.user_id = m.user_id
+                 where m.status = 'active' order by m.created_at desc limit 500`,
+      ]);
+      return {
+        available: true as const,
+        invites: invites.map((r: any) => ({
+          id: r.id, email: r.email, displayName: r.display_name, role: r.invite_role,
+          titleIds: r.title_ids ?? [], status: inviteStatus({ acceptedAt: r.accepted_at, revokedAt: r.revoked_at, expiresAt: r.expires_at }),
+          expiresAt: iso(r.expires_at), emailSentAt: iso(r.email_sent_at), emailError: r.email_error,
+          createdAt: iso(r.created_at),
+        })),
+        viewerInvites: viewerInvites.map((r: any) => ({
+          id: r.id, email: r.email, displayName: r.display_name, titleId: r.title_id,
+          titleName: r.title_name, accessKind: r.access_kind, compHours: r.comp_hours,
+          status: inviteStatus({ acceptedAt: r.accepted_at, revokedAt: r.revoked_at, expiresAt: r.expires_at }),
+          expiresAt: iso(r.expires_at), emailSentAt: iso(r.email_sent_at), emailError: r.email_error,
+          createdAt: iso(r.created_at),
+        })),
+        titles: titles.map((t: any) => ({ id: t.id, name: t.name, status: t.status, language: t.language, year: t.year })),
+        accounts: accounts.map((a: any) => ({
+          userId: a.user_id, email: a.email, displayName: a.display_name,
+          accountType: a.account_type, organizationName: a.organization_name,
+        })),
+        maps: maps.map((m: any) => ({
+          id: m.id, titleId: m.title_id, titleName: m.title_name, channel: m.channel,
+          scope: m.audience_scope, userId: m.user_id, userName: m.user_name, userEmail: m.user_email,
+        })),
+      };
+    } catch (error) {
+      if (isMissingSchema(error)) {
+        return { available: false as const, invites: [], viewerInvites: [], titles: [], accounts: [], maps: [] };
+      }
+      throw error;
+    }
+  });
+
+/* ---------------- Role invitations ---------------- */
+
+const roleInviteInput = z.object({
+  email: z.string().email(),
+  displayName: z.string().max(120).optional(),
+  role: z.enum(INVITE_ROLES),
+  titleIds: z.array(z.string().min(1)).max(50).default([]),
+});
+
+export const createRoleInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(roleInviteInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const email = data.email.trim().toLowerCase();
+    const role = data.role as InviteRole;
+    const { token, hash } = tokenPair();
+    const id = randomBytes(16).toString("hex");
+    const titleIds = [...new Set(data.titleIds)];
+    await sql`
+      insert into bridge_role_invites (id, email, display_name, invite_role, title_ids, token_hash, invited_by, expires_at)
+      values (${id}, ${email}, ${data.displayName?.trim() || null}, ${role}, ${titleIds}, ${hash},
+              ${actor.userId}, ${new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString()})
+    `;
+    const url = bridgeInvitationUrl(token, bridgeEnv.appUrl());
+    const channel = channelForInviteRole(role);
+
+    // Backend automation: if this person already has a matching account,
+    // apply mapping + channel access now instead of making them re-join.
+    const [existing] = await sql<{ user_id: string; account_type: string }>`
+      select user_id, account_type from bridge_profiles
+      where lower(email) = ${email} and internal_role is null limit 1
+    `;
+    let appliedToExisting = false;
+    if (existing && existing.account_type === accountTypeForInviteRole(role)) {
+      if (channel && titleIds.length) {
+        await applyTitleMaps(sql, { titleIds, channel, userId: existing.user_id, mappedBy: actor.userId });
+      }
+      if (channel) await approveChannelAccess(sql, existing.user_id, channel, actor.userId);
+      await sql`update bridge_role_invites
+                set accepted_at = now(), accepted_user_id = ${existing.user_id}, updated_at = now()
+                where id = ${id}`;
+      await notifyUser(sql, {
+        recipientUserId: existing.user_id,
+        eventKey: `role-invite-applied:${id}`,
+        title: `You were added as ${inviteRoleLabel(role)}`,
+        message: titleIds.length
+          ? `${titleIds.length} title(s) are now mapped to your account. Open your dashboard to view them.`
+          : "Your Bridge access was updated by Super Admin.",
+        targetPath: channel === "buyer" ? "/buyer" : channel === "investor" ? "/investor" : "/creator",
+        sourceId: titleIds[0] ?? id,
+      });
+      appliedToExisting = true;
+    }
+
+    const emailError = await mailBestEffort(
+      email,
+      `You are invited to Crayons Bridge as ${inviteRoleLabel(role)}`,
+      appliedToExisting
+        ? `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nCrayons Bridge Super Admin added you as ${inviteRoleLabel(role)}${titleIds.length ? ` and mapped ${titleIds.length} title(s) to your account` : ""}. Sign in to view your dashboard.\n`
+        : `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nYou are invited to join Crayons Bridge as ${inviteRoleLabel(role)}${titleIds.length ? `, with ${titleIds.length} title(s) mapped to your account` : ""}.\n\nAccept your invitation:\n${url}\n\nThis link expires in 14 days.\n`,
+    );
+    await sql`update bridge_role_invites
+              set email_sent_at = ${emailError ? null : new Date().toISOString()},
+                  email_error = ${emailError}, updated_at = now()
+              where id = ${id}`;
+    await writeAudit({
+      actorUserId: actor.userId, action: "invite.role_created",
+      entityType: "bridge_role_invite", entityId: id,
+      metadata: { email, role, titleIds, appliedToExisting, emailSent: !emailError },
+    });
+    return { id, inviteUrl: url, emailSent: !emailError, emailError, appliedToExisting };
+  });
+
+export const resendRoleInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const [row] = await sql<any>`select * from bridge_role_invites where id = ${data.id} limit 1`;
+    if (!row) throw new Error("Invite not found");
+    if (row.accepted_at) throw new Error("Invite already accepted");
+    if (row.revoked_at) throw new Error("Invite was revoked");
+    const { token, hash } = tokenPair();
+    await sql`update bridge_role_invites
+              set token_hash = ${hash},
+                  expires_at = ${new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString()},
+                  updated_at = now()
+              where id = ${data.id}`;
+    const url = bridgeInvitationUrl(token, bridgeEnv.appUrl());
+    const emailError = await mailBestEffort(
+      row.email,
+      `Reminder: your Crayons Bridge ${inviteRoleLabel(row.invite_role)} invitation`,
+      `Hello${row.display_name ? ` ${row.display_name}` : ""},\n\nYour invitation to join Crayons Bridge as ${inviteRoleLabel(row.invite_role)} is still open.\n\nAccept:\n${url}\n\nThis link expires in 14 days.\n`,
+    );
+    await sql`update bridge_role_invites
+              set email_sent_at = ${emailError ? null : new Date().toISOString()},
+                  email_error = ${emailError}, updated_at = now()
+              where id = ${data.id}`;
+    await writeAudit({
+      actorUserId: actor.userId, action: "invite.role_resent",
+      entityType: "bridge_role_invite", entityId: data.id,
+      metadata: { email: row.email, role: row.invite_role, emailSent: !emailError },
+    });
+    return { inviteUrl: url, emailSent: !emailError, emailError };
+  });
+
+export const revokeRoleInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const rows = await sql<{ id: string }>`
+      update bridge_role_invites set revoked_at = now(), updated_at = now()
+      where id = ${data.id} and accepted_at is null and revoked_at is null
+      returning id
+    `;
+    if (!rows.length) throw new Error("Invite is not pending");
+    await writeAudit({
+      actorUserId: actor.userId, action: "invite.role_revoked",
+      entityType: "bridge_role_invite", entityId: data.id, metadata: {},
+    });
+    return { revoked: true };
+  });
+
+/**
+ * Called from completeOnboarding when the signup carried an invite
+ * token. Returns the forced account type, or null when the token is
+ * not a role invite (internal invites keep their existing path).
+ */
+export async function consumeRoleInviteOnOnboarding(
+  sql: Sql,
+  opts: { token: string; email: string; userId: string },
+): Promise<{ accountType: string; role: InviteRole; displayName: string | null } | null> {
+  const hash = createHash("sha256").update(opts.token).digest("hex");
+  let rows: any[];
+  try {
+    rows = await sql<any>`select * from bridge_role_invites where token_hash = ${hash} limit 1`;
+  } catch (error) {
+    if (isMissingSchema(error)) return null;
+    throw error;
+  }
+  const inv = rows[0];
+  if (!inv) return null;
+  if (inv.accepted_at || inv.revoked_at || new Date(inv.expires_at) < new Date()) {
+    throw new Error("Invite is invalid or expired");
+  }
+  if (String(inv.email).toLowerCase() !== opts.email.toLowerCase()) {
+    throw new Error("Invite email does not match this account");
+  }
+  const role = inv.invite_role as InviteRole;
+  const channel = channelForInviteRole(role);
+  const titleIds: string[] = Array.isArray(inv.title_ids) ? inv.title_ids.map(String) : [];
+  // Applied after the profile row exists; caller invokes this post-insert
+  // via applyConsumedRoleInvite. Here we only validate + report the role.
+  void channel; void titleIds;
+  return { accountType: accountTypeForInviteRole(role), role, displayName: inv.display_name ?? null };
+}
+
+export async function applyConsumedRoleInvite(
+  sql: Sql,
+  opts: { token: string; userId: string },
+): Promise<void> {
+  const hash = createHash("sha256").update(opts.token).digest("hex");
+  const [inv] = await sql<any>`select * from bridge_role_invites where token_hash = ${hash} limit 1`
+    .catch(() => [] as any[]);
+  if (!inv || inv.accepted_at) return;
+  const role = inv.invite_role as InviteRole;
+  const channel = channelForInviteRole(role);
+  const titleIds: string[] = Array.isArray(inv.title_ids) ? inv.title_ids.map(String) : [];
+  if (channel && titleIds.length) {
+    await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
+  }
+  if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by);
+  await sql`update bridge_role_invites
+            set accepted_at = now(), accepted_user_id = ${opts.userId}, updated_at = now()
+            where id = ${inv.id} and accepted_at is null`;
+  await writeAudit({
+    actorUserId: opts.userId, action: "invite.role_accepted",
+    entityType: "bridge_role_invite", entityId: inv.id,
+    metadata: { role, titleIds },
+  }).catch(() => undefined);
+}
+
+/* ---------------- Title audience mapping ---------------- */
+
+export const mapTitleToAudience = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    titleId: z.string().min(1),
+    channel: z.enum(["buyer", "investor"]),
+    scope: z.enum(["account", "all_approved"]),
+    userIds: z.array(z.string().min(1)).max(200).default([]),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const [title] = await sql<{ id: string; name: string }>`
+      select id, name from bridge_titles where id = ${data.titleId} limit 1
+    `;
+    if (!title) throw new Error("Title not found");
+
+    let recipients: Array<{ user_id: string; email: string }> = [];
+    if (data.scope === "account") {
+      if (!data.userIds.length) throw new Error("Select at least one account");
+      recipients = await sql<{ user_id: string; email: string }>`
+        select user_id, email from bridge_profiles
+        where user_id = any(${[...new Set(data.userIds)]})
+          and account_type = ${data.channel} and internal_role is null
+      `;
+      if (recipients.length !== new Set(data.userIds).size) {
+        throw new Error(`Every selected account must be a ${data.channel} account`);
+      }
+      await applyTitleMaps(sql, {
+        titleIds: [data.titleId], channel: data.channel,
+        userId: recipients[0]!.user_id, mappedBy: actor.userId,
+      });
+      for (const r of recipients.slice(1)) {
+        await applyTitleMaps(sql, {
+          titleIds: [data.titleId], channel: data.channel, userId: r.user_id, mappedBy: actor.userId,
+        });
+      }
+    } else {
+      await sql`
+        insert into bridge_title_audience_maps (title_id, channel, audience_scope, user_id, status, mapped_by)
+        values (${data.titleId}, ${data.channel}, 'all_approved', null, 'active', ${actor.userId})
+        on conflict (title_id, channel) where audience_scope = 'all_approved'
+        do update set status = 'active', mapped_by = excluded.mapped_by, updated_at = now()
+      `;
+      await syncChannelListing(sql, data.titleId, data.channel, true, actor.userId);
+      recipients = await sql<{ user_id: string; email: string }>`
+        select user_id, email from bridge_profiles
+        where account_type = ${data.channel} and internal_role is null limit 200
+      `;
+    }
+
+    // Backend automation: every mapped account is notified + emailed.
+    const stamp = Date.now();
+    for (const r of recipients) {
+      await notifyUser(sql, {
+        recipientUserId: r.user_id,
+        eventKey: `title-mapped:${data.titleId}:${data.channel}:${r.user_id}:${stamp}`,
+        title: `New title for you: ${title.name}`,
+        message: `"${title.name}" was mapped to your ${data.channel} account by Crayons Bridge. Availability and terms are confirmed during enquiry.`,
+        targetPath: data.channel === "buyer" ? "/buyer" : "/investor",
+        sourceId: data.titleId,
+      });
+      await mailBestEffort(
+        r.email,
+        `Crayons Bridge: "${title.name}" is available for ${data.channel === "buyer" ? "licensing" : "investment"} enquiry`,
+        `Hello,\n\n"${title.name}" has been mapped to your Crayons Bridge ${data.channel} account.\n\nSign in to view the private listing and send an enquiry. Availability and terms are confirmed during enquiry.\n`,
+      );
+    }
+    await writeAudit({
+      actorUserId: actor.userId, action: "title.audience_mapped",
+      entityType: "bridge_title", entityId: data.titleId,
+      metadata: { channel: data.channel, scope: data.scope, userIds: recipients.map((r) => r.user_id) },
+    });
+    return { mapped: true, notified: recipients.length };
+  });
+
+export const unmapTitleAudience = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ mapId: z.string().uuid() }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const [row] = await sql<any>`
+      update bridge_title_audience_maps set status = 'unmapped', updated_at = now()
+      where id = ${data.mapId}::uuid and status = 'active'
+      returning title_id, channel, audience_scope, user_id
+    `;
+    if (!row) throw new Error("Mapping not found or already removed");
+    const [remaining] = await sql<{ n: number }>`
+      select count(*)::int as n from bridge_title_audience_maps
+      where title_id = ${row.title_id} and channel = ${row.channel} and status = 'active'
+    `;
+    if (!remaining?.n) await syncChannelListing(sql, row.title_id, row.channel, false, actor.userId);
+    await writeAudit({
+      actorUserId: actor.userId, action: "title.audience_unmapped",
+      entityType: "bridge_title", entityId: row.title_id,
+      metadata: { channel: row.channel, scope: row.audience_scope, userId: row.user_id },
+    });
+    return { unmapped: true };
+  });
+
+/** Private mapped titles for the signed-in buyer/investor/owner. */
+export const listMyMappedTitles = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole) return { available: true as const, titles: [] };
+    const channel = actor.accountType === "buyer" ? "buyer"
+      : actor.accountType === "investor" ? "investor"
+      : actor.accountType === "independent_creator" ? "owner" : null;
+    if (!channel) return { available: true as const, titles: [] };
+    const sql = await getSql();
+    try {
+      const rows = await sql<any>`
+        select distinct b.id, b.name, b.synopsis, b.language, b.year, b.runtime_minutes, b.status,
+          exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID') as rights_valid,
+          exists(select 1 from bridge_legal_cases lc where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+          exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED') as qc_passed
+        from bridge_title_audience_maps m
+        join bridge_titles b on b.id = m.title_id
+        where m.channel = ${channel} and m.status = 'active'
+          and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
+        order by b.name limit 100
+      `;
+      return {
+        available: true as const,
+        titles: rows.map((r: any) => ({
+          id: r.id, name: r.name, synopsis: r.synopsis, language: r.language,
+          year: r.year, runtimeMinutes: r.runtime_minutes, status: r.status,
+          badge: mappedTitleBadge({
+            rightsValid: Boolean(r.rights_valid),
+            legalApproved: Boolean(r.legal_approved),
+            qcPassed: Boolean(r.qc_passed),
+          }),
+        })),
+      };
+    } catch (error) {
+      if (isMissingSchema(error)) return { available: false as const, titles: [] };
+      throw error;
+    }
+  });
+
+/* ---------------- Loop viewer invitations ---------------- */
+
+export const createLoopViewerInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    email: z.string().email(),
+    displayName: z.string().max(120).optional(),
+    titleId: z.string().min(1).optional(),
+    accessKind: z.enum(["rent", "comp_preview"]).default("rent"),
+    compHours: z.number().int().min(1).max(168).optional(),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const problem = validateLoopInvite(data.accessKind, data.compHours ?? null);
+    if (problem) throw new Error(problem);
+    const sql = await getSql();
+    let titleName: string | null = null;
+    let titleSlug: string | null = null;
+    if (data.titleId) {
+      const [t] = await sql<{ name: string; slug: string }>`
+        select name, slug from bridge_titles where id = ${data.titleId} limit 1
+      `;
+      if (!t) throw new Error("Title not found");
+      titleName = t.name; titleSlug = t.slug;
+    }
+    const { token, hash } = tokenPair();
+    const id = randomBytes(16).toString("hex");
+    const email = data.email.trim().toLowerCase();
+    await sql`
+      insert into bridge_loop_viewer_invites
+        (id, email, display_name, title_id, access_kind, comp_hours, token_hash, invited_by, expires_at)
+      values (${id}, ${email}, ${data.displayName?.trim() || null}, ${data.titleId ?? null},
+              ${data.accessKind}, ${data.accessKind === "comp_preview" ? data.compHours : null},
+              ${hash}, ${actor.userId}, ${new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString()})
+    `;
+    const loopUrl = `https://crayonsloop.in${titleSlug ? `/film/${titleSlug}` : ""}?invite=${token}`;
+    const accessLine = data.accessKind === "comp_preview"
+      ? `Super Admin has approved a complimentary preview window of ${data.compHours} hours for you.`
+      : "You can rent and watch on Crayons Loop.";
+    const emailError = await mailBestEffort(
+      email,
+      titleName ? `You are invited to watch "${titleName}" on Crayons Loop` : "You are invited to Crayons Loop",
+      `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\n${titleName ? `You are invited to watch "${titleName}" on Crayons Loop.` : "You are invited to Crayons Loop, our streaming destination."} ${accessLine}\n\nOpen Crayons Loop:\n${loopUrl}\n`,
+    );
+    await sql`update bridge_loop_viewer_invites
+              set email_sent_at = ${emailError ? null : new Date().toISOString()},
+                  email_error = ${emailError}, updated_at = now()
+              where id = ${id}`;
+    await writeAudit({
+      actorUserId: actor.userId, action: "invite.loop_viewer_created",
+      entityType: "bridge_loop_viewer_invite", entityId: id,
+      metadata: { email, titleId: data.titleId ?? null, accessKind: data.accessKind, compHours: data.compHours ?? null, emailSent: !emailError },
+    });
+    return { id, inviteUrl: loopUrl, emailSent: !emailError, emailError };
+  });
+
+export const resendLoopViewerInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const [row] = await sql<any>`
+      select v.*, b.name as title_name, b.slug as title_slug
+      from bridge_loop_viewer_invites v left join bridge_titles b on b.id = v.title_id
+      where v.id = ${data.id} limit 1
+    `;
+    if (!row) throw new Error("Invite not found");
+    if (row.revoked_at) throw new Error("Invite was revoked");
+    const { token, hash } = tokenPair();
+    await sql`update bridge_loop_viewer_invites
+              set token_hash = ${hash},
+                  expires_at = ${new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString()},
+                  updated_at = now()
+              where id = ${data.id}`;
+    const loopUrl = `https://crayonsloop.in${row.title_slug ? `/film/${row.title_slug}` : ""}?invite=${token}`;
+    const emailError = await mailBestEffort(
+      row.email,
+      row.title_name ? `Reminder: watch "${row.title_name}" on Crayons Loop` : "Reminder: your Crayons Loop invitation",
+      `Hello${row.display_name ? ` ${row.display_name}` : ""},\n\nYour Crayons Loop invitation is still open.\n\n${loopUrl}\n`,
+    );
+    await sql`update bridge_loop_viewer_invites
+              set email_sent_at = ${emailError ? null : new Date().toISOString()},
+                  email_error = ${emailError}, updated_at = now()
+              where id = ${data.id}`;
+    await writeAudit({
+      actorUserId: actor.userId, action: "invite.loop_viewer_resent",
+      entityType: "bridge_loop_viewer_invite", entityId: data.id,
+      metadata: { email: row.email, emailSent: !emailError },
+    });
+    return { inviteUrl: loopUrl, emailSent: !emailError, emailError };
+  });
+
+export const revokeLoopViewerInvite = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ id: z.string().min(1) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+    const rows = await sql<{ id: string }>`
+      update bridge_loop_viewer_invites set revoked_at = now(), updated_at = now()
+      where id = ${data.id} and revoked_at is null
+      returning id
+    `;
+    if (!rows.length) throw new Error("Invite not found or already revoked");
+    await writeAudit({
+      actorUserId: actor.userId, action: "invite.loop_viewer_revoked",
+      entityType: "bridge_loop_viewer_invite", entityId: data.id, metadata: {},
+    });
+    return { revoked: true };
+  });

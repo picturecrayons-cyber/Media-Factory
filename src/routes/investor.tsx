@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
+import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 
 export const Route = createFileRoute("/investor")({ component: Investor });
 
@@ -41,6 +42,7 @@ function InvestorHome({ userId }: { userId: string }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
         </Link>
       </section>
+      <MappedTitlesForMe heading="Investment opportunities mapped for you" />
       {showPortfolio ? (
         <section className="mt-6 space-y-3" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
