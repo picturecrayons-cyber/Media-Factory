@@ -14,9 +14,9 @@ const TERRITORIES = ["IN", "GCC", "US", "CA", "GB", "AU", "Worldwide"];
 const EXPLOITATION = ["OTT / Streaming", "SVOD", "TVOD", "AVOD", "FAST", "Broadcast / TV", "Theatrical", "Educational", "Airline / Ancillary", "Festival / Screening"];
 const BUYERS = ["OTT platform", "Broadcaster", "Distributor", "Aggregator", "International buyer", "Educational buyer", "Festival / screening", "Crayons Loop", "Open to qualified buyers"];
 const CHANNELS = [
-  { id: "Crayons Loop", label: "Crayons Loop (public streaming)" },
-  { id: "Private buyers", label: "Buyers (private B2B listing)" },
-  { id: "Private investors", label: "Investors (private listing)" },
+  { id: "channel:loop", label: "Crayons Loop (public streaming)" },
+  { id: "channel:buyers", label: "Buyers (private B2B listing)" },
+  { id: "channel:investors", label: "Investors (private listing)" },
 ] as const;
 
 function RightsReadySubmission() {
@@ -38,7 +38,7 @@ function RightsReadySubmission() {
   const [authorityType, setAuthorityType] = useState("RIGHTS_OWNER");
   const [evidenceType, setEvidenceType] = useState("RIGHTS_AGREEMENT");
   const [buyers, setBuyers] = useState<string[]>(["Open to qualified buyers"]);
-  const [channels, setChannels] = useState<string[]>(["Crayons Loop", "Private buyers"]);
+  const [channels, setChannels] = useState<string[]>(["channel:loop", "channel:buyers"]);
   const [screenerMode, setScreenerMode] = useState<"NONE" | "PRIVATE_BRIDGE" | "SECURE_EXTERNAL">("PRIVATE_BRIDGE");
   const [screenerUrl, setScreenerUrl] = useState("");
   const [confirmed, setConfirmed] = useState(false);

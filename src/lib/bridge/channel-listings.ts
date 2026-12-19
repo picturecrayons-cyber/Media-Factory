@@ -225,7 +225,8 @@ function mapBoardRow(row: BoardRow) {
     },
     enquiryCount: Number(row.enquiry_count ?? 0),
     requestedChannels: (Array.isArray(row.buyer_channels) ? row.buyer_channels : [])
-      .filter((c): c is string => typeof c === "string" && ["Crayons Loop", "Private buyers", "Private investors"].includes(c)),
+      .filter((c): c is string => typeof c === "string" && c.startsWith("channel:"))
+      .map((c) => ({ "channel:loop": "Crayons Loop", "channel:buyers": "Private buyers", "channel:investors": "Private investors" })[c] ?? c),
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
   };
 }
