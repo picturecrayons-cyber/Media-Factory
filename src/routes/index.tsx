@@ -17,20 +17,25 @@ const FEATURED = [
   {
     title: "Jananam 1947 Pranayam Thudarunnu",
     meta: "Malayalam · 2024 · Drama",
-    poster: "/posters/jananam.jpg",
+    poster:
+      "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
+    focal: "50% 30%",
   },
   {
     title: "Pranayam 1947",
     meta: "Telugu · Drama",
-    poster: "/posters/pranayam-1947.jpg",
+    poster:
+      "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
+    focal: "50% 38%",
   },
   {
     title: "Malayalakkara Residency",
     meta: "Malayalam · 2014 · Comedy",
-    // Verified owner poster artwork served by the allowlisted public
-    // featured-poster route (no public static asset exists yet).
+    // Verified owner artwork via the allowlisted featured-poster route,
+    // vertical variant for 2:3 slots (static 480x720 posters pixelate).
     poster:
-      "/api/public/featured-poster?slug=malayalakkara-residency" as string | null,
+      "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as string | null,
+    focal: "58% 42%",
   },
 ];
 
@@ -171,8 +176,14 @@ function Home() {
                     <img
                       src={film.poster}
                       alt=""
+                      width={480}
+                      height={720}
+                      sizes="(max-width: 640px) 30vw, 220px"
+                      style={{ objectPosition: film.focal }}
                       className="aspect-[2/3] w-full object-cover"
                       loading={i === 0 ? "eager" : "lazy"}
+                      fetchPriority={i === 0 ? "high" : "auto"}
+                      decoding="async"
                     />
                   ) : (
                     <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4">
@@ -307,8 +318,13 @@ function Home() {
                     <img
                       src={film.poster}
                       alt={`${film.title} poster`}
+                      width={480}
+                      height={720}
+                      sizes="(max-width: 640px) 92vw, (max-width: 1024px) 30vw, 400px"
+                      style={{ objectPosition: film.focal }}
                       className="aspect-[2/3] w-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                   ) : (
                     <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6">

@@ -20,6 +20,13 @@ function isImage(asset: PreviewAsset) {
     Boolean(asset.contentType?.toLowerCase().startsWith("image/"));
 }
 
+/** Crop focal point by artwork kind so faces/title stay in frame. */
+function focalForKind(kind: string) {
+  if (kind === "poster_horizontal" || kind === "thumbnail") return "50% 38%";
+  if (kind === "poster_vertical" || kind === "poster") return "50% 22%";
+  return "50% 50%";
+}
+
 function prettySize(bytes: number | null) {
   if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return "Size unavailable";
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -55,6 +62,9 @@ export function AssetPosterSlot({ assets, titleName }: { assets: PreviewAsset[];
         <img
           src={url}
           alt="Verified vertical poster"
+          width={480}
+          height={720}
+          decoding="async"
           className="h-full w-full object-contain"
           onError={() => setFailed(true)}
         />
@@ -152,9 +162,9 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
               >
                 <div className="relative aspect-[4/3] overflow-hidden bg-black/5">
                   {isImage(asset) && thumbs[asset.id] ? (
-                    <img src={thumbs[asset.id]} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <img src={thumbs[asset.id]} alt="" loading="lazy" decoding="async" width={640} height={480} style={{ objectPosition: focalForKind(asset.kind) }} className="h-full w-full object-cover" />
                   ) : isVideo(asset) && backdrop && thumbs[backdrop.id] ? (
-                    <img src={thumbs[backdrop.id]} alt="" loading="lazy" className="h-full w-full object-cover opacity-80" />
+                    <img src={thumbs[backdrop.id]} alt="" loading="lazy" decoding="async" width={640} height={480} style={{ objectPosition: focalForKind(backdrop.kind) }} className="h-full w-full object-cover opacity-80" />
                   ) : (
                     <div className="grid h-full place-items-center text-2xl text-muted" aria-hidden="true">{isVideo(asset) ? "▶" : isImage(asset) ? "▦" : "▤"}</div>
                   )}
