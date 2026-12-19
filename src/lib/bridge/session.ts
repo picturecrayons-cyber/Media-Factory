@@ -149,8 +149,12 @@ export async function loadActor(authUserId: string): Promise<BridgeActor | null>
     return loadActorByBridgeUserId(bridgeUserId);
   })()
     .then((actor) => {
-      if (actorCache.size > 500) actorCache.clear();
-      actorCache.set(authUserId, { actor, expiresAt: Date.now() + ACTOR_CACHE_TTL_MS });
+      // Never cache a missing actor: onboarding creates the profile and
+      // immediately re-reads it; a cached null would break signup.
+      if (actor) {
+        if (actorCache.size > 500) actorCache.clear();
+        actorCache.set(authUserId, { actor, expiresAt: Date.now() + ACTOR_CACHE_TTL_MS });
+      }
       return actor;
     })
     .finally(() => actorInFlight.delete(authUserId));
