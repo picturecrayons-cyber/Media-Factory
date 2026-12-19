@@ -34,9 +34,9 @@ function NavLink({ item }: { item: NavItem }) {
 // pending-action count for internal roles. Links to the notifications
 // panel at the top of the signed-in role's dashboard home.
 function NotificationBell({ actor, home }: { actor: BridgeActor; home: string }) {
-  const enabled = Boolean(actor.internalRole)
-    || actor.accountType === "independent_creator"
-    || actor.accountType === "studio";
+  // Every signed-in role has an inbox now: creators/studios/owners,
+  // buyers and investors (channel access + enquiry decisions), internal.
+  const enabled = true;
   const inbox = useQuery({
     queryKey: ["bridge-role-notifications", actor.userId],
     queryFn: () => getRoleNotifications(),

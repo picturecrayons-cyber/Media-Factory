@@ -3,9 +3,10 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { listInvestorInvestments } from "@/lib/bridge/investor";
+import { PrivateListings } from "@/components/bridge/private-listings";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { listInvestorInvestments } from "@/lib/bridge/investor";
 
 export const Route = createFileRoute("/investor")({ component: Investor });
 
@@ -24,9 +25,10 @@ function Investor() {
 function InvestorHome({ actor }: { actor: BridgeActor }) {
   const userId = actor.userId;
   const [showPortfolio, setShowPortfolio] = useState(false);
+  const [showOpportunities, setShowOpportunities] = useState(false);
   const cards = [
     { title: "Portfolio", description: "View investments assigned to this account.", active: true },
-    { title: "Investment Opportunities", description: "Opportunity listings are not connected yet.", active: false },
+    { title: "Investment Opportunities", description: "Private listings for approved investors.", active: true },
     { title: "Financial Reports", description: "Verified financial reports are not connected yet.", active: false },
     { title: "Performance", description: "Performance analytics are not connected yet.", active: false },
     { title: "Documents", description: "Investor document workspace is not connected yet.", active: false },
@@ -36,7 +38,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
-          <button key={card.title} type="button" disabled={!card.active} onClick={() => setShowPortfolio(true)}
+          <button key={card.title} type="button" disabled={!card.active} onClick={() => card.title === "Investment Opportunities" ? setShowOpportunities(true) : setShowPortfolio(true)}
             className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition enabled:hover:border-accent disabled:cursor-not-allowed disabled:opacity-70">
             <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
           </button>
@@ -45,6 +47,15 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
         </Link>
       </section>
+      {showOpportunities ? (
+        <section className="mt-6 space-y-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">Investment Opportunities</h2>
+            <button type="button" onClick={() => setShowOpportunities(false)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+          </div>
+          <PrivateListings channel="investor" />
+        </section>
+      ) : null}
       {showPortfolio ? (
         <section className="mt-6 space-y-3" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
