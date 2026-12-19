@@ -40,3 +40,19 @@ test("film status lives on the dashboard landing, not in pages", () => {
     assert.ok(read(route).includes("<FilmStatusCards />"), route);
   }
 });
+
+test("next movement banner: whose turn is clear on title, agreement, dashboards", () => {
+  const ia = read("../../components/bridge/ia-clarity.tsx");
+  for (const label of ["Your turn", "Bridge's turn", "Owner's turn", "Super Admin's turn", "Next movement"]) {
+    assert.ok(ia.includes(label), label);
+  }
+  const title = read("../../routes/title.$id.tsx");
+  assert.ok(title.includes("<NextMovementBanner {...movement} />"));
+  assert.ok(title.includes('agreementStatus === "SENT"'), "sent agreement = owner turn");
+  assert.ok(title.includes("waiting for owner signature"));
+  const agreement = read("../../components/bridge/agreement-desk.tsx");
+  assert.ok(agreement.includes("NextMovementBanner"));
+  assert.ok(agreement.includes("Owner signs the agreement"));
+  const card = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(card.includes("NextMovementBanner"));
+});

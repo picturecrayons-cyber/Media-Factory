@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
-import { hierarchy } from "@/components/bridge/ia-clarity";
+import { NextMovementBanner, hierarchy } from "@/components/bridge/ia-clarity";
 
 /**
  * Film status on the dashboard landing itself (Abijith, 2026-12-19):
@@ -151,12 +151,14 @@ export function FilmStatusCards() {
                 ) : null}
               </ul>
 
-              <p className="mt-3 flex-1 text-sm">
-                <span className={`mr-2 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${step.yours ? "border-accent/50 text-accent" : "border-line text-muted"}`}>
-                  {step.yours ? "Your turn" : "Bridge's turn"}
-                </span>
-                {step.text}
-              </p>
+              <div className="mt-3 flex-1">
+                <NextMovementBanner
+                  turn={step.yours ? "you" : "bridge"}
+                  action={step.text.replace(/^Next:\s*/, "")}
+                  detail={step.yours ? "You do this next — open the film below." : "Nothing to do — Bridge will notify you."}
+                  compact
+                />
+              </div>
 
               <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.secondary}`}>
                 Open film →

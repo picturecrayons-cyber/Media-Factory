@@ -44,6 +44,8 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
+import { NextMovementBanner, type NextTurn } from "@/components/bridge/ia-clarity";
+import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -187,6 +189,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     enabled: Boolean(actor.internalRole),
   });
 
+  // Same cache key as AgreementDesk: whose move is next needs the
+  // agreement state (sent = owner's turn, signed = Super Admin's turn).
+  const agreementQ = useQuery({
+    queryKey: ["agreement-drafts", id],
+    queryFn: () => listBridgeAgreementDrafts({ data: { titleId: id } }),
+    enabled: !buyerView && (actor.internalRole === "super_admin" || !actor.internalRole),
+  });
   const gateSummaryQ = useQuery({
     queryKey: ["title-gate-summary", id, actor.userId],
     queryFn: () => getTitleGateSummary({ data: { titleId: id } }),
@@ -239,8 +248,43 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 : "With Bridge for review";
   const statusLabel = internalView ? title.status : plainStatus;
 
+  // Next movement: whose move is next, clear for Super Admin and owner
+  // alike (Abijith, 2026-12-19). One banner at the very top of the title.
+  const agreementStatus = agreementQ.data?.drafts?.[0]?.status;
+  const preparing = ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status);
+  const movement: { turn: NextTurn; action: string; detail: string } = distributionReady
+    ? { turn: "done", action: "Live on Loop 🎉", detail: "Nothing to do — the film is streaming." }
+    : preparing
+      ? ownerView
+        ? { turn: "you", action: "Upload your film files", detail: "Main film first, then posters, then submit for review." }
+        : { turn: "owner", action: "Owner uploads the film files", detail: "Waiting on the owner. Super Admin: nothing to do now." }
+      : agreementStatus === "SENT"
+        ? ownerView
+          ? { turn: "you", action: "Accept & sign the agreement", detail: "Open 2 · Agreement below, read it, and sign. That is the only next step." }
+          : { turn: "owner", action: "Owner signs the agreement", detail: "Agreement sent — waiting for owner signature. Super Admin: nothing to do now; you will be notified when signed." }
+        : agreementStatus === "CHANGES_REQUESTED"
+          ? ownerView
+            ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Nothing to do — Bridge will notify you when it is resent." }
+            : { turn: "super_admin", action: "Fix the agreement and resend", detail: "Owner asked for changes. Open Business, fix, and send again." }
+          : agreementStatus === "SIGNED" && !rightsReady
+            ? ownerView
+              ? { turn: "bridge", action: "Bridge legal approval", detail: "You signed. Nothing to do — Bridge will notify you." }
+              : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner signed. Check documents, legal-approve in Business, then Publish to Loop." }
+            : !legalReady
+              ? ownerView
+                ? { turn: "bridge", action: "Bridge will send the agreement", detail: "Nothing to do — you will be notified to sign." }
+                : { turn: "super_admin", action: "Send the agreement to owner", detail: "Open Business: check details, tick confirmations, Send to owner." }
+              : packageReady
+                ? ownerView
+                  ? { turn: "bridge", action: "Bridge is publishing your film", detail: "Nothing to do — Bridge will notify you when live." }
+                  : { turn: "super_admin", action: "Publish to Loop", detail: "Every gate passes. Publish at ₹99 rent from Distribution." }
+                : ownerView
+                  ? { turn: "bridge", action: "Bridge is reviewing your film", detail: "Nothing to do right now. Bridge will notify you." }
+                  : { turn: "super_admin", action: "Finish the release gates", detail: "Open Distribution and clear the remaining gates, then publish." };
+
   return (
     <div className="space-y-4 pb-20">
+      {!buyerView ? <NextMovementBanner {...movement} /> : null}
       {ownerView ? (
         <section aria-label="Your next step" className="rounded-2xl border-2 border-accent/50 bg-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
