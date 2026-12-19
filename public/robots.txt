@@ -1,10 +1,9 @@
-# Robots policy for the public Crayons Pictures domain.
-# This is a crawler hint, not an access-control mechanism.
-User-agent: *
-Allow: /
-
+# Crayons Bridge — canonical domain https://bridge.crayonspictures.in/
 # Workflow pages publish a noindex meta directive and must remain crawlable
 # so compliant search engines can read it.
-# Keep private server-function and API endpoints out of crawler discovery.
+User-agent: *
+Allow: /
 Disallow: /_serverFn/
 Disallow: /api/
+
+Sitemap: https://bridge.crayonspictures.in/sitemap.xml
