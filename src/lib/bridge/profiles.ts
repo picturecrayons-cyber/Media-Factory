@@ -373,6 +373,11 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       throw error;
     }
 
+    if (roleInvite && data.inviteToken) {
+      const { applyConsumedRoleInvite } = await import("./invite-mapping");
+      await applyConsumedRoleInvite(sql, { token: data.inviteToken, userId: bridgeUserId });
+    }
+
     await writeAudit({
       actorUserId: bridgeUserId!,
       action: "profile.onboard",
