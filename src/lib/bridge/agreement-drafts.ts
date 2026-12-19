@@ -230,7 +230,7 @@ export async function signAgreementDraft(
     'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${windowStart},${windowEnd},
     ${AGREEMENT_VERSION},${documentId},now(),${actor.userId},${draft.created_by}) returning id`;
 
-  await tx`update bridge_agreement_drafts set status='SIGNED',signed_name=${data.typedName},
+  await tx`update bridge_agreement_drafts set status='SIGNED',agreement_text=${signedText},signed_name=${data.typedName},
     signed_at=now(),signed_ip=${signedIp},document_id=${documentId},
     rights_grant_id=${grant.id},license_id=${license.id},updated_at=now() where id=${draft.id}`;
   await notify(tx, {
@@ -318,15 +318,20 @@ export const listBridgeAgreementDrafts = createServerFn({ method: "GET" })
     const isSuperAdmin = actor.emailVerified && actor.internalRole === "super_admin";
     const isOwner = title.owner_user_id === actor.userId && (!actor.internalRole || actor.internalRole === "super_admin");
     if (!isSuperAdmin && !isOwner) throw new Error("Forbidden");
-    const rows = await sql<{
+    type DraftRow = {
       id: string; status: string; terms: AgreementTerms; agreement_text: string;
       change_note: string | null; signed_name: string | null;
       signed_at: string | Date | null; sent_at: string | Date | null;
       created_at: string | Date;
-    }>`select id,status,terms,agreement_text,change_note,signed_name,signed_at,sent_at,created_at
-       from bridge_agreement_drafts where title_id=${data.titleId}
-       ${isOwner ? sql`and status in ('SENT','CHANGES_REQUESTED','SIGNED')` : sql``}
-       order by created_at desc limit 10`;
+    };
+    const rows = isOwner && !isSuperAdmin
+      ? await sql<DraftRow>`select id,status,terms,agreement_text,change_note,signed_name,signed_at,sent_at,created_at
+         from bridge_agreement_drafts where title_id=${data.titleId}
+         and status in ('SENT','CHANGES_REQUESTED','SIGNED')
+         order by created_at desc limit 10`
+      : await sql<DraftRow>`select id,status,terms,agreement_text,change_note,signed_name,signed_at,sent_at,created_at
+         from bridge_agreement_drafts where title_id=${data.titleId}
+         order by created_at desc limit 10`;
     return {
       drafts: rows.map((r) => ({
         ...r,
