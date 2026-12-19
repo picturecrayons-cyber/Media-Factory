@@ -27,5 +27,5 @@ test("each title stage is its own page, no stacked title card", () => {
 test("owner licence desk shows only a pending proposal step", () => {
   const desk = read("../../components/bridge/title-license-desk.tsx");
   assert.ok(desk.includes("pendingProposal"));
-  assert.ok(desk.includes('section === "business" && !licenses.isPending && !pendingProposal'));
+  assert.ok(desk.includes('section === "business" && !licenses.isPending && !licenses.isError && !pendingProposal'));
 });
