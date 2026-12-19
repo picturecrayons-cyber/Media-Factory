@@ -21,4 +21,11 @@ test("replacement archives, notifies owner, audits; no physical delete", () => {
   const title = read("../../routes/title.$id.tsx");
   assert.ok(title.includes("Request fresh trailer + vertical poster"));
   assert.ok(title.includes("replacementPending"));
+  // Queue stores posters as POSTER; request alone opens a missing slot;
+  // archived artwork is never served by the public featured endpoints.
+  assert.ok(assets.includes('"POSTER", "POSTER_VERTICAL"'));
+  assert.ok(assets.includes("bridge_audit_logs"));
+  for (const route of ["../../routes/api/public/featured-poster.ts", "../../routes/api/public/featured-trailer.ts"]) {
+    assert.ok(read(route).includes("archived_at' is null"), route);
+  }
 });
