@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
+import { ChannelBoard } from "@/components/bridge/channel-board";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
@@ -66,6 +67,7 @@ function AdminBody({ actor }: { actor: any }) {
         </section>
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
+        <ChannelBoard />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
