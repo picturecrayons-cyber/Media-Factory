@@ -7,10 +7,13 @@ import { getSql } from "@/lib/db";
 // and every other title are never served here. The poster is the owner's
 // verified artwork already shown in the title workspace; serving it does
 // not imply rights/legal clearance (homepage/Loop badges stay honest).
-const FEATURED_SLUGS = new Set([
-  "jananam-1947-pranayam-thudarunnu",
-  "pranayam-1947",
-  "malayalakkara-residency",
+// Slug -> canonical Bridge title id (same ids as APPROVED_LOOP_TVOD_TITLE_IDS
+// in workflow-policy). Matching by id as well as slug: production slug
+// values are not guaranteed to equal the marketing slug.
+const FEATURED_TITLES = new Map([
+  ["jananam-1947-pranayam-thudarunnu", "cb8c141dc72d727a53a4f35d8851e100"],
+  ["pranayam-1947", "f15e0a5385aaf8365f6ad730de747da0"],
+  ["malayalakkara-residency", "858f0ec5a11bc9acd2e9c20266541a3a"],
 ]);
 
 const MAX_POSTER_BYTES = 20 * 1024 * 1024;
@@ -31,24 +34,24 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           )
             .toLowerCase()
             .trim();
-          if (!FEATURED_SLUGS.has(slug)) {
+          const titleId = FEATURED_TITLES.get(slug);
+          if (!titleId) {
             return new Response(null, { status: 404 });
           }
 
           const sql = await getSql();
           const rows = await sql<{
             s3_key: string;
-            content_type: string;
+            content_type: string | null;
             byte_size: number | string;
           }>`
-            select a.s3_key, a.content_type, a.byte_size
+            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, a.byte_size
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
              and a.kind in ('poster', 'poster_vertical')
              and a.byte_size > 0
              and a.byte_size <= ${MAX_POSTER_BYTES}
-             and a.content_type is not null
              and (
                not (to_jsonb(a) ? 'storage_business_state')
                or to_jsonb(a)->>'storage_business_state' = 'ACTIVE'
@@ -57,7 +60,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
                not (to_jsonb(a) ? 'restore_state')
                or to_jsonb(a)->>'restore_state' = 'READY'
              )
-            where lower(t.slug) = ${slug}
+            where (t.id = ${titleId} or lower(t.slug) = ${slug})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by
               (a.s3_key = t.poster_key) desc,
@@ -67,9 +70,15 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           `;
 
           const asset = rows[0];
+          // Stored content_type can be null for verified poster uploads;
+          // poster kinds default to image/jpeg (same rule as preview-url).
+          const assetType = (
+            asset?.content_type?.split(";")[0]?.trim().toLowerCase() ||
+            "image/jpeg"
+          );
           if (
             !asset ||
-            !ALLOWED_IMAGE_TYPES.has(asset.content_type.toLowerCase()) ||
+            !ALLOWED_IMAGE_TYPES.has(assetType) ||
             Number(asset.byte_size) <= 0 ||
             Number(asset.byte_size) > MAX_POSTER_BYTES
           ) {
@@ -89,9 +98,12 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           const upstreamSize = Number(
             upstream.headers.get("content-length") ?? "",
           );
+          const servedType = ALLOWED_IMAGE_TYPES.has(upstreamType)
+            ? upstreamType
+            : assetType;
           if (
-            !ALLOWED_IMAGE_TYPES.has(upstreamType) ||
-            (upstreamSize > 0 && upstreamSize !== Number(asset.byte_size))
+            upstreamSize > 0 &&
+            upstreamSize !== Number(asset.byte_size)
           ) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
@@ -100,7 +112,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           return new Response(upstream.body, {
             status: 200,
             headers: {
-              "Content-Type": upstreamType,
+              "Content-Type": servedType,
               "Content-Length": String(asset.byte_size),
               "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
               "Cross-Origin-Resource-Policy": "cross-origin",
