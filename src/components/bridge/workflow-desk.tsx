@@ -228,6 +228,12 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
     valid ||
     workflow.data?.licenses?.some((item) =>
       ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(item.status),
+    ) ||
+    // Externally signed agreement: an existing grant backed by a recorded
+    // agreement reference still needs legal review even without a digital
+    // title licence, so do not hide that section.
+    grants.some(
+      (grant) => summarizeGrantEvidence(grant.evidence, linkedDocuments).agreementReference,
     ),
   );
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (

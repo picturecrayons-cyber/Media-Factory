@@ -71,7 +71,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
   const pendingProposal = licenses.data?.licenses.some(
     (lic) => lic.status === "PENDING_OWNER_ACCEPTANCE",
   );
-  if (section === "business" && !licenses.isPending && !pendingProposal) return null;
+  if (section === "business" && !licenses.isPending && !licenses.isError && !pendingProposal) return null;
   return (
     <section className="space-y-4 rounded-xl border border-line bg-surface p-4">
       <div>
