@@ -27,6 +27,10 @@ test("completed steps collapse, only next stays prominent", () => {
   assert.ok(notes.includes("doneItems"), "read/done notifications collapse");
   assert.ok(notes.includes("done / read"), "done line is honest, nothing deleted");
   assert.ok(notes.includes("activeItems.slice(0, VISIBLE_COUNT)"), "front shows needing-attention only");
+  assert.ok(
+    notes.split("doneItems.map")[1]?.includes("item.message"),
+    "expanded done/read items keep their message text",
+  );
 
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes('stage.id === "licensed"'), "ready & licensed stage collapses by default");

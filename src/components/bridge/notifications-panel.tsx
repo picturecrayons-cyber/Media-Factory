@@ -186,9 +186,14 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
           <ul className="mt-2 space-y-1.5 opacity-70">
             {doneItems.map((item) => (
               <li key={item.id}>
-                <a href={safeTargetPath(item.target_path)} className="flex items-baseline justify-between gap-3 rounded-lg border border-line px-3 py-2 hover:border-accent">
-                  <span className="truncate text-sm text-muted">{item.title}</span>
-                  <span className="shrink-0 text-xs text-muted">{formatNotificationTime(item.created_at)}</span>
+                <a href={safeTargetPath(item.target_path)} className="block rounded-lg border border-line px-3 py-2 hover:border-accent">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm text-muted">{item.title}</span>
+                    <span className="shrink-0 text-xs text-muted">{formatNotificationTime(item.created_at)}</span>
+                  </span>
+                  {item.message ? (
+                    <span className="mt-0.5 line-clamp-2 block text-sm text-muted">{item.message}</span>
+                  ) : null}
                 </a>
               </li>
             ))}
