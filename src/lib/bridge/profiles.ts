@@ -195,14 +195,31 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       return { home: workspaceHome(existing), profile: existing };
     }
 
-    // Investor access is granted only after a reviewed access request. Enforce
-    // this at the authenticated server endpoint, not only in the signup UI.
-    if (data.accountType === "investor") {
-      throw new Error("Investor access requires a reviewed access request.");
-    }
-
     const email = context.userEmail;
     if (!email) throw new Error("Account email is required from Supabase session");
+
+    // Super Admin role invitation: the invited role wins over the signup
+    // choice, and an investor invite is itself the reviewed approval.
+    let roleInvite: { accountType: string; role: string; displayName: string | null } | null = null;
+    if (data.inviteToken) {
+      const { consumeRoleInviteOnOnboarding } = await import("./invite-mapping");
+      roleInvite = await consumeRoleInviteOnOnboarding(sql, {
+        token: data.inviteToken, email, userId: context.userId,
+      });
+      if (roleInvite) {
+        (data as { accountType: string }).accountType = roleInvite.accountType;
+        if (!data.organizationName) {
+          (data as { organizationName?: string }).organizationName =
+            roleInvite.displayName || data.displayName || email;
+        }
+      }
+    }
+
+    // Investor access is granted only after a reviewed access request. Enforce
+    // this at the authenticated server endpoint, not only in the signup UI.
+    if (data.accountType === "investor" && !roleInvite) {
+      throw new Error("Investor access requires a reviewed access request.");
+    }
     const verified = true;
 
     // Email uniqueness is a safety boundary, not an ownership signal. If this
@@ -217,7 +234,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
     let internalRole: string | null = null;
     let invitedBy: string | null = null;
     let inviteId: string | null = null;
-    if (data.inviteToken) {
+    if (data.inviteToken && !roleInvite) {
       const hash = createHash("sha256").update(data.inviteToken).digest("hex");
       const invites = await sql<{
         id: string;
@@ -349,6 +366,11 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       throw error;
     }
 
+    if (roleInvite && data.inviteToken) {
+      const { applyConsumedRoleInvite } = await import("./invite-mapping");
+      await applyConsumedRoleInvite(sql, { token: data.inviteToken, userId: bridgeUserId })
+        .catch(() => undefined);
+    }
     await writeAudit({
       actorUserId: bridgeUserId!,
       action: "profile.onboard",

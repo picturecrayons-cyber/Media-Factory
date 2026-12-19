@@ -8,6 +8,7 @@ import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { InvitationsDesk } from "@/components/bridge/invitations-desk";
 import { applyStoryCreditsMigration, getStoryCreditsMigrationStatus, STORY_CREDITS_MIGRATION_ID } from "@/lib/bridge/story-credits-migration";
 
 export const Route = createFileRoute("/admin")({
@@ -69,6 +70,7 @@ function AdminBody({ actor }: { actor: any }) {
         <StoryCreditsMigrationPanel />
 
         <ReleasePreflight titles={titles} publications={publications} requests={requestsQ.data?.requests ?? []} />
+        <InvitationsDesk />
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
