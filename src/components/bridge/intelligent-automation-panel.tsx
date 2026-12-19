@@ -71,7 +71,7 @@ export function IntelligentAutomationPanel({
     run("migrations", async () => {
       const done: string[] = [];
       for (const m of pendingMigrations) {
-        await applyRegisteredMigration({ data: { migrationId: m.id, confirm: true } });
+        await applyRegisteredMigration({ data: { migrationId: m.id, confirm: true as const } });
         done.push(m.label);
       }
       return done.length ? `Applied: ${done.join(", ")}` : "All database updates already applied.";
@@ -85,12 +85,12 @@ export function IntelligentAutomationPanel({
           const r = await submitLoopLicense({
             data: {
               titleId: title.id,
-              territories: ["WORLDWIDE"],
+              territories: ["WORLDWIDE"] as const,
               languages: [title.language],
               ...licenceWindow(termYears),
-              exclusivity: "NON_EXCLUSIVE",
-              rightsOwnerSharePct: 80,
-              distributorSharePct: 20,
+              exclusivity: "NON_EXCLUSIVE" as const,
+              rightsOwnerSharePct: 80 as const,
+              distributorSharePct: 20 as const,
             },
           });
           results.push(`${title.name}: proposal sent to ${ownerOf(title.id)?.ownerEmail ?? "owner"}${r.ownerEmailSent ? " (email + notification)" : " (notification; email not sent)"}`);
@@ -114,7 +114,7 @@ export function IntelligentAutomationPanel({
   const archiveAll = () =>
     run("archive", async () => {
       if (!testTitles.length) return "No test titles to archive.";
-      const r = await archiveTestTitles({ data: { titleIds: testTitles.map((t) => t.id), confirm: true } });
+      const r = await archiveTestTitles({ data: { titleIds: testTitles.map((t) => t.id), confirm: true as const } });
       return `Archived ${r.archived.length} test title${r.archived.length === 1 ? "" : "s"}${r.skipped.length ? `, skipped ${r.skipped.length}` : ""}.`;
     });
 
