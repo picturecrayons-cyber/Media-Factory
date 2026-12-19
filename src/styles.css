@@ -168,3 +168,98 @@
   @media (hover: hover) { main a:hover img, main article:hover img { transform: scale(1.03); } }
   @media (prefers-reduced-motion: reduce) { main img { transition: none; } main a:hover img, main article:hover img { transform: none; } }
 }
+
+/* ---- Mobile responsive pass (2026-12-19): 360/390/430px + tablet ----
+   Global safety layer so every dashboard/public route benefits without
+   editing each route file. Unlayered rules intentionally win over
+   Tailwind's layered utilities at the same specificity. */
+html, body {
+  /* clip (not hidden) prevents horizontal scroll without breaking
+     position: sticky headers in modern browsers. */
+  overflow-x: clip;
+  max-width: 100%;
+}
+body { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+img, video, iframe, canvas, svg { max-width: 100%; }
+img, video { height: auto; } /* Tailwind h-* classes still win when set */
+main :where(p, li, td, th, dd, dt, span, a) { overflow-wrap: break-word; }
+main :where(.flex, .grid) > * { min-width: 0; } /* flex/grid children can shrink */
+pre, code { overflow-wrap: anywhere; }
+pre { max-width: 100%; overflow-x: auto; }
+/* Any table wrapper becomes scroll-safe even if a route forgot it. */
+:where(div, section):has(> table) {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+/* Fixed bottom bars (title publish bar, update banner): keep clear of
+   the iPhone home indicator. Needs viewport-fit=cover to be non-zero. */
+div[class~="fixed"][class~="bottom-0"] {
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+[data-sonner-toaster] { margin-bottom: env(safe-area-inset-bottom, 0px); }
+
+@media (max-width: 1023px) {
+  /* Featured/dashboard card grids: 1 col phone, 2 col small tablet,
+     instead of 3 cramped columns from 640px. */
+  .sm\:grid-cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .sm\:grid-cols-3, .sm\:grid-cols-2 { grid-template-columns: minmax(0, 1fr); }
+  /* Forms: single column on phones. */
+  form .grid-cols-2, form .grid-cols-3 { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 767px) {
+  /* Fluid type: hero/section headings scale with viewport, never overflow. */
+  main h1[class*="text-4xl"], main h1[class*="text-5xl"],
+  main h1[class*="text-6xl"], main h1[class*="text-7xl"] {
+    font-size: clamp(1.9rem, 9vw, 3rem);
+    line-height: 1.05;
+  }
+  main h2[class*="text-3xl"], main h2[class*="text-4xl"] {
+    font-size: clamp(1.45rem, 6.5vw, 2.25rem);
+    line-height: 1.15;
+  }
+  /* iOS Safari zooms into inputs under 16px; force 16px + 44px height. */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select, textarea {
+    font-size: 16px;
+    min-height: 44px;
+    max-width: 100%;
+  }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  /* Tap targets >= 44px for interactive controls. */
+  button, [role="button"], summary { min-height: 44px; }
+  header a, footer a, .bridge-nav-item {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .bridge-nav-item { flex: none; padding: 0.5rem 0.75rem; }
+  nav[aria-label="Mobile primary navigation"] {
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-padding-inline: 1rem;
+  }
+  nav[aria-label="Mobile primary navigation"]::-webkit-scrollbar { display: none; }
+  /* Content clears fixed bottom action bars. */
+  main.bridge-page { padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px)); }
+  /* Modals become full-screen sheets on phones. */
+  [role="dialog"] { padding: 0 !important; }
+  [role="dialog"] > div {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
+@media (pointer: coarse) and (min-width: 768px) {
+  /* Tablet touch: keep primary controls comfortably tappable. */
+  button, [role="button"] { min-height: 44px; }
+  .bridge-nav-item { min-height: 44px; }
+}
