@@ -112,9 +112,9 @@ export const Route = createFileRoute("/api/loop/media")({
               and t.merged_into_title_id is null
             limit 1
           `;
-          const publication = isComingSoon
-            ? { master_key: null, poster_key: comingSoonPosterKey } as (typeof publications)[number]
-            : publications[0];
+          const publication = (isComingSoon
+            ? { master_key: null, poster_key: comingSoonPosterKey }
+            : publications[0] ?? { master_key: null, poster_key: null }) as (typeof publications)[number];
           const now = Date.now();
           if (!isComingSoon && !publication)
             return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
