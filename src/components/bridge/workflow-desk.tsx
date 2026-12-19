@@ -6,7 +6,13 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence } from "@/lib/bridge/title-licensing";
+import {
+  attachDraftEvidence,
+  approveBridgeDigitalLicense,
+  assignLegalReviewerAction,
+  listEligibleLegalReviewers,
+  reviewLicenseEvidenceAction,
+} from "@/lib/bridge/title-licensing";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
   authorizeLoopPublication,
@@ -93,12 +99,21 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   const [statementRef, setStatementRef] = useState("");
   const [settlementAmount, setSettlementAmount] = useState("");
   const [note, setNote] = useState("");
+  const [selectedReviewerId, setSelectedReviewerId] = useState("");
+  const [assignmentReason, setAssignmentReason] = useState("");
+  const [legalReviewReason, setLegalReviewReason] = useState("");
+  const [superAdminApprovalNote, setSuperAdminApprovalNote] = useState("");
   const [error, setError] = useState("");
   const qc = useQueryClient();
   const workflow = useQuery({
     queryKey: ["title-workflow", title.id],
     queryFn: () => getTitleWorkflow({ data: { titleId: title.id } }),
     enabled: Boolean(actor.internalRole) || actor.accountType !== "buyer",
+  });
+  const eligibleReviewers = useQuery({
+    queryKey: ["eligible-legal-reviewers", title.id],
+    queryFn: () => listEligibleLegalReviewers(),
+    enabled: actor.internalRole === "super_admin",
   });
   const publication = useQuery({
     queryKey: ["loop-pub", title.id],
@@ -158,6 +173,15 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
   }
   const grants = workflow.data?.grants ?? [];
   const linkedDocuments = (workflow.data?.documents ?? []) as LinkedTitleDocument[];
+  const reviewerAssignments = workflow.data?.reviewerAssignments ?? [];
+  const activeReviewerAssignment = reviewerAssignments.find((item) => item.status === "ACTIVE" && !item.revoked_at);
+  const legalEvidenceReviews = workflow.data?.legalEvidenceReviews ?? [];
+  const acceptanceRecords = workflow.data?.acceptanceRecords ?? [];
+  const titleLicenses = workflow.data?.licenses ?? [];
+  const canAssignLegalReviewer = actor.internalRole === "super_admin";
+  const canReviewLegalEvidence = actor.internalRole === "legal_reviewer" &&
+    activeReviewerAssignment?.reviewer_user_id === actor.userId;
+  const assignedReviewerId = activeReviewerAssignment?.reviewer_user_id ?? null;
   const latestGrant = grants[0];
   const latestGrantEvidence = summarizeGrantEvidence(latestGrant?.evidence, linkedDocuments);
   const grantsByAgreement = grants.reduce<Record<string, typeof grants>>((groups, grant) => {
@@ -165,7 +189,51 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
     (groups[reference] ??= []).push(grant);
     return groups;
   }, {});
-  const valid = grants.find((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
+  const grantSignatures = grants.map((grant) => ({
+    id: grant.id,
+    key: JSON.stringify({
+      status: grant.status,
+      territories: [...(grant.territories ?? [])].map((value) => value.toUpperCase()).sort(),
+      languages: [...(grant.languages ?? [])].map((value) => value.toUpperCase()).sort(),
+      media: [...(grant.media ?? [])].map((value) => value.toUpperCase()).sort(),
+      start: grant.window_start ?? null,
+      end: grant.window_end ?? null,
+      exclusivity: grant.exclusivity,
+      commercialTerms: summarizeGrantEvidence(grant.evidence).commercialTerms ?? null,
+    }),
+  }));
+  const duplicateGrantIds = new Set<string>();
+  const seenGrantSignatures = new Set<string>();
+  for (const item of grantSignatures) {
+    if (seenGrantSignatures.has(item.key)) duplicateGrantIds.add(item.id);
+    else seenGrantSignatures.add(item.key);
+  }
+  const hasDuplicateGrantCandidates = duplicateGrantIds.size > 0;
+  const valid = grants.find((g) => {
+    const coversTitleLanguage = g.languages?.some((language) =>
+      ["ALL", "*"].includes(language.trim().toUpperCase()) ||
+      language.trim().toUpperCase() === title.language.trim().toUpperCase(),
+    );
+    const activeWindow = Boolean(g.window_start && g.window_end) &&
+      Number.isFinite(new Date(g.window_start).getTime()) &&
+      Number.isFinite(new Date(g.window_end).getTime()) &&
+      new Date(g.window_start) <= new Date() &&
+      new Date(g.window_end) > new Date();
+    const evidence = summarizeGrantEvidence(g.evidence, linkedDocuments);
+    const hasExecutedEvidence =
+      Boolean(evidence.agreementDocument) && Boolean(evidence.ownershipDocument);
+    const terms = evidence.commercialTerms;
+    const splitValid =
+      Number.isInteger(terms?.rightsOwnerSharePct) &&
+      Number.isInteger(terms?.distributorSharePct) &&
+      Number(terms?.rightsOwnerSharePct) >= 0 &&
+      Number(terms?.distributorSharePct) >= 0 &&
+      Number(terms?.rightsOwnerSharePct) + Number(terms?.distributorSharePct) === 100 &&
+      terms?.exploitationModel === "TVOD" &&
+      Boolean(terms?.agreementVersion?.trim());
+    return g.status === "VALID" && coversTitleLanguage && activeWindow &&
+      hasExecutedEvidence && splitValid;
+  });
   const pub = publication.data?.publication;
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
@@ -352,12 +420,93 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 </section>
               ) : null}
 
-              {input("Legal review note", note, setNote)}
-              <p className="text-xs text-muted" aria-live="polite">
-                {note.trim().length < 8
-                  ? `Enter at least 8 characters (${note.trim().length}/8).`
-                  : "Review note meets the minimum length."}
-              </p>
+              <section className="space-y-4 rounded-xl border border-line p-4">
+                <div>
+                  <h3 className="font-semibold">Independent Legal and Super Admin review</h3>
+                  <p className="mt-1 text-xs text-muted">Reviewer assignment does not approve evidence. Legal evidence acceptance does not approve a licence. Super Admin approval is a separate final Bridge licensing decision.</p>
+                </div>
+                <div className="rounded-lg bg-elevated p-3 text-sm">
+                  <p className="text-xs text-muted">Active independent Legal Reviewer</p>
+                  <p className="mt-1 font-medium">{activeReviewerAssignment?.reviewer_user_id ?? "Not assigned"}</p>
+                  {activeReviewerAssignment ? <p className="mt-1 text-xs text-muted">Assigned {safeDateLabel(activeReviewerAssignment.assigned_at)} · {activeReviewerAssignment.reason}</p> : null}
+                </div>
+                {reviewerAssignments.length > 0 ? (
+                  <div className="space-y-1 text-xs text-muted">
+                    <p className="font-semibold">Assignment history</p>
+                    {reviewerAssignments.map((assignment) => (
+                      <p key={assignment.id}>{assignment.reviewer_user_id} · {assignment.reviewer_role} · {assignment.status} · {safeDateLabel(assignment.assigned_at)}</p>
+                    ))}
+                  </div>
+                ) : null}
+                {canAssignLegalReviewer ? (
+                  <div className="space-y-2 rounded-lg border border-line p-3">
+                    <h4 className="text-sm font-semibold">Super Admin: assign independent Legal Reviewer</h4>
+                    <p className="text-xs text-muted">The title owner and assigning Super Admin are excluded by the server.</p>
+                    <label className="grid gap-1 text-sm">
+                      Verified Legal Reviewer
+                      <select value={selectedReviewerId} onChange={(event) => setSelectedReviewerId(event.target.value)} className="w-full rounded-lg border border-line bg-elevated p-3">
+                        <option value="">Select reviewer</option>
+                        {(eligibleReviewers.data?.reviewers ?? []).filter((reviewer) => reviewer.user_id !== title.ownerUserId && reviewer.user_id !== actor.userId).map((reviewer) => (
+                          <option key={reviewer.user_id} value={reviewer.user_id}>{reviewer.display_name} · {reviewer.email}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {input("Assignment reason", assignmentReason, setAssignmentReason)}
+                    <button type="button" disabled={action.isPending || !selectedReviewerId || assignmentReason.trim().length < 8} className="rounded-lg border border-line px-4 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => assignLegalReviewerAction({data:{titleId:title.id,reviewerUserId:selectedReviewerId,reason:assignmentReason}}))}>Assign independent reviewer</button>
+                    {eligibleReviewers.isError ? <p role="alert" className="text-xs text-muted">Unable to load eligible Legal Reviewers.</p> : null}
+                    {!eligibleReviewers.isPending && !(eligibleReviewers.data?.reviewers ?? []).filter((reviewer) => reviewer.user_id !== title.ownerUserId && reviewer.user_id !== actor.userId).length ? <p className="text-xs text-muted">No eligible independent Legal Reviewer exists. Do not self-assign or reclassify the title owner.</p> : null}
+                  </div>
+                ) : null}
+                {canReviewLegalEvidence ? (
+                  <div className="space-y-3 rounded-lg border border-line p-3">
+                    <h4 className="text-sm font-semibold">Assigned Legal Reviewer: evidence decisions</h4>
+                    <p className="text-xs text-muted">Review the linked executed agreement and ownership-chain document separately.</p>
+                    {linkedDocuments.filter((document) => ["OWNERSHIP_CHAIN_OF_TITLE","FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(document.document_type)).map((document) => {
+                      const latestDecision = legalEvidenceReviews.find((review) => review.document_id === document.document_id);
+                      const licence = titleLicenses.find((item) => item.status === "OWNER_ACCEPTED");
+                      if (!licence) return (
+                        <article key={document.document_id} className="border-t border-line pt-3 text-xs text-muted">
+                          {document.file_name} · Owner acceptance of a title-specific licence is required before Legal review.
+                        </article>
+                      );
+                      return (
+                        <article key={document.document_id} className="space-y-2 border-t border-line pt-3">
+                          <p className="text-sm font-medium">{document.file_name}</p>
+                          <p className="break-all text-xs text-muted">{document.document_type} · {document.document_id}</p>
+                          <p className="text-xs text-muted">Document: {document.status} · Checksum: {document.checksum_sha256 ? "recorded" : "missing"} · Latest Legal decision: {latestDecision?.decision ?? "PENDING"}</p>
+                          {input("Legal review reason", legalReviewReason, setLegalReviewReason)}
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" disabled={action.isPending || document.status !== "VERIFIED" || !document.checksum_sha256 || legalReviewReason.trim().length < 8} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => reviewLicenseEvidenceAction({data:{titleId:title.id,licenseId:licence.id,documentId:document.document_id,decision:"APPROVE",reason:legalReviewReason}}))}>Accept evidence</button>
+                            <button type="button" disabled={action.isPending || document.status !== "VERIFIED" || !document.checksum_sha256 || legalReviewReason.trim().length < 8} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => reviewLicenseEvidenceAction({data:{titleId:title.id,licenseId:licence.id,documentId:document.document_id,decision:"REJECT",reason:legalReviewReason}}))}>Reject evidence</button>
+                          </div>
+                        </article>
+                      );
+                    })}
+                    {!linkedDocuments.length ? <p className="text-xs text-muted">No linked title evidence documents are available.</p> : null}
+                  </div>
+                ) : null}
+                <div className="space-y-2 rounded-lg border border-line p-3">
+                  <h4 className="text-sm font-semibold">Owner acceptance</h4>
+                  {titleLicenses.map((license) => {
+                    const accepted = acceptanceRecords.some((record) => record.license_id === license.id && record.authority_confirmed && record.agreement_accepted);
+                    return <p key={license.id} className="text-xs text-muted">Licence {license.id} · {license.status} · Owner acceptance: {accepted ? "recorded" : "pending"} · Version: {license.agreement_version}</p>;
+                  })}
+                  {!titleLicenses.length ? <p className="text-xs text-muted">No title licence exists. The owner-accepted licence is required before Legal review.</p> : null}
+                </div>
+                {canAssignLegalReviewer ? (
+                  <div className="space-y-2 rounded-lg border border-line p-3">
+                    <h4 className="text-sm font-semibold">Super Admin: final licence approval</h4>
+                    {input("Final approval reason", superAdminApprovalNote, setSuperAdminApprovalNote)}
+                    {titleLicenses.filter((license) => license.status === "OWNER_ACCEPTED").map((license) => {
+                      const accepted = acceptanceRecords.some((record) => record.license_id === license.id && record.authority_confirmed && record.agreement_accepted && record.agreement_version === license.agreement_version);
+                      const expectedDocs = linkedDocuments.filter((document) => ["OWNERSHIP_CHAIN_OF_TITLE","FINISHED_FILM_AGREEMENT","DISTRIBUTION_AGREEMENT"].includes(document.document_type));
+                      const evidenceAccepted = expectedDocs.length >= 2 && expectedDocs.every((document) => legalEvidenceReviews.some((review) => review.document_id === document.document_id && review.decision === "ACCEPTED_AS_EVIDENCE" && review.reviewer_user_id === assignedReviewerId));
+                      return <button key={license.id} type="button" disabled={action.isPending || superAdminApprovalNote.trim().length < 8 || !accepted || !activeReviewerAssignment || !evidenceAccepted} className="rounded-lg border border-line px-3 py-2 text-sm disabled:opacity-50" onClick={() => action.mutate(() => approveBridgeDigitalLicense({data:{licenseId:license.id,note:superAdminApprovalNote}}))}>Approve accepted licence</button>;
+                    })}
+                    <p className="text-xs text-muted">The server rechecks current grant scope, title language, document hashes, owner-acceptance snapshot, reviewer identity, Super Admin identity and validity window before writing approval.</p>
+                  </div>
+                ) : null}
+              </section>
               {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
@@ -368,6 +517,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                       <p className="text-xs text-muted">
                         {agreementGrants.length} license records · Select one record to review
                       </p>
+                      {agreementGrants.some((grant) => duplicateGrantIds.has(grant.id)) ? (
+                        <p className="mt-2 text-xs text-muted" role="status">
+                          Possible duplicate grant detected. Compare the full terms and documentary evidence; do not create or approve another copy. Historical records are retained.
+                        </p>
+                      ) : null}
                     </div>
                     <label className="grid gap-1 text-sm">
                       Choose license record
@@ -447,21 +601,34 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const titleLanguageCovered = selectedGrant.languages.some((language) =>
+                              ["ALL", "*"].includes(language.trim().toUpperCase()) ||
+                              language.trim().toUpperCase() === title.language.trim().toUpperCase(),
+                            );
+                            const validSplit =
+                              Number.isInteger(ownerShare) &&
+                              Number.isInteger(distributorShare) &&
+                              Number(ownerShare) >= 0 &&
+                              Number(distributorShare) >= 0 &&
+                              Number(ownerShare) + Number(distributorShare) === 100 &&
+                              terms?.exploitationModel === "TVOD" &&
+                              Boolean(terms?.agreementVersion?.trim());
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
                               Number.isFinite(new Date(selectedGrant.window_start).getTime()) &&
                               Number.isFinite(new Date(selectedGrant.window_end).getTime()) &&
+                              new Date(selectedGrant.window_start) <= new Date() &&
                               new Date(selectedGrant.window_end) > new Date(selectedGrant.window_start) &&
                               new Date(selectedGrant.window_end) > new Date();
                             const checks = [
-                              ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
-                              ["Agreement reference recorded", Boolean(evidence.agreementReference)],
+                              ["Title-language scope matches " + title.language, titleLanguageCovered],
+                              ["Verified ownership chain-of-title document", Boolean(evidence.ownershipDocument)],
+                              ["Verified executed agreement document", Boolean(evidence.agreementDocument)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
-                              ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
-                              ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
+                              ["Negotiated whole-number TVOD shares total 100% · agreement version", validSplit],
+                              ["Territory and active validity window recorded", selectedGrant.territories.length > 0 && validWindow],
+                              ["Independent Super Admin approval recorded", selectedGrant.status === "VALID" && Boolean(evidence.agreementDocument) && Boolean(evidence.ownershipDocument) && titleLanguageCovered && validSplit && validWindow],
                             ] as const;
                             return (
                               <>
@@ -504,36 +671,17 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                           return titleLicense?.status === "OWNER_ACCEPTED" &&
                             hasEvidence &&
                             hasPermission(actor, "title.rights_review") ? (
-                              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                                {button(
-                                  "Approve owner-accepted title licence",
-                                  () => approveBridgeDigitalLicense({
-                                    data: { licenseId: titleLicense.id, note },
-                                  }),
-                                  note.trim().length < 8,
-                                )}
-                              </div>
+                              <p className="border-t border-line pt-3 text-xs text-muted">
+                                Owner acceptance is separate from independent Legal evidence review and final Super Admin approval. The legacy one-step approval action is disabled.
+                              </p>
                             ) : null;
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         hasPermission(actor, "title.rights_review") ? (
-                          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                            {button(
-                              "Review existing rights grant",
-                              () =>
-                                reviewTitleWorkflow({
-                                  data: {
-                                    titleId: title.id,
-                                    stage: "LEGAL",
-                                    decision: "APPROVE",
-                                    note,
-                                    grantId: selectedGrant.id,
-                                  },
-                                }),
-                              note.trim().length < 8,
-                            )}
-                          </div>
+                          <p className="border-t border-line pt-3 text-xs text-muted">
+                            Legacy grant-only approval is disabled. Attach verified title-linked ownership and executed agreement documents, then use the owner-accepted title-licence review workflow.
+                          </p>
                         ) : null}
                       </article>
                     ) : null}
@@ -541,6 +689,11 @@ export function WorkflowDesk({ title, actor }: { title: BridgeTitle; actor: Brid
                 );
               })}
               {!grants.length ? <p>No license draft recorded.</p> : null}
+              {hasDuplicateGrantCandidates ? (
+                <p className="text-xs text-muted" role="status">
+                  Potential duplicates are flagged for comparison only. No grant has been merged, deleted, revoked, or changed.
+                </p>
+              ) : null}
             </div>
           ) : null}
           {stage === "Distribution" ? (

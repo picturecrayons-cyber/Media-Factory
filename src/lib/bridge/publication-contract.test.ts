@@ -49,6 +49,7 @@ function harness(
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
     agreement_document_id: "agreement-1",
+    agreement_version: "jananam-digital-nonexclusive-tvod-80-20-v1",
   };
   const verifiedAssets = [
     {
@@ -215,14 +216,17 @@ test("publication requires all four release certifications", async () => {
   ];
   for (const gates of incompleteGateSets) {
     const h = harness([grant], true, false, gates);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Distribution Authorization Blocked|negotiated TVOD share split/,
+    );
     assert.equal(h.writes.length, 0);
   }
 });
 
 
-test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () => {
-  const valid = {
+test("negotiated TVOD licence drafts require integer whole percentages", () => {
+  const base = {
     titleId: "cb8c141dc72d727a53a4f35d8851e100",
     territories: ["WORLDWIDE"],
     languages: ["Malayalam"],
@@ -231,12 +235,27 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
     exclusivity: "NON_EXCLUSIVE",
     agreementReference: "executed-agreement-reference",
     ownershipReference: "verified-ownership-evidence",
-    rightsOwnerSharePct: 80,
-    distributorSharePct: 20,
   };
-  assert.equal(loopLicenseInput.safeParse(valid).success, true);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 0, distributorSharePct: 100 }).success, false);
-  assert.equal(loopLicenseInput.safeParse({ ...valid, rightsOwnerSharePct: 50, distributorSharePct: 50 }).success, false);
+  for (const [owner, distributor] of [[80, 20], [75, 25], [50, 50], [0, 100]] as const) {
+    assert.equal(
+      loopLicenseInput.safeParse({
+        ...base,
+        rightsOwnerSharePct: owner,
+        distributorSharePct: distributor,
+      }).success,
+      true,
+    );
+  }
+  for (const [owner, distributor] of [[80, 25], [50, 40], [50.5, 49.5], [-1, 101], [101, -1]] as const) {
+    assert.equal(
+      loopLicenseInput.safeParse({
+        ...base,
+        rightsOwnerSharePct: owner,
+        distributorSharePct: distributor,
+      }).success,
+      false,
+    );
+  }
   assert.equal(producerSharePaise(10000, 80), 8000);
   assert.equal(producerSharePaise(10000, 20), 2000);
 });
@@ -250,7 +269,10 @@ test("Loop publication rejects a wrong revenue split, exploitation model or agre
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
-    await assert.rejects(h.authorize({ context, data }), /Distribution Authorization Blocked/);
+    await assert.rejects(
+      h.authorize({ context, data }),
+      /Distribution Authorization Blocked|negotiated TVOD share split/,
+    );
     assert.equal(h.writes.length, 0);
   }
 });

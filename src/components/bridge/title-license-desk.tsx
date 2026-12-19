@@ -12,7 +12,9 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; titleId: string }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
-  const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const [authorityConfirmed, setAuthorityConfirmed] = useState<Record<string, boolean>>({});
+  const [agreementAccepted, setAgreementAccepted] = useState<Record<string, boolean>>({});
+  const enabled = actor.accountType === "studio" || actor.accountType === "independent_creator";
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
@@ -24,8 +26,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
     enabled,
   });
   const accept = useMutation({
-    mutationFn: (licenseId: string) => acceptBridgeDigitalLicense({
-      data: { licenseId, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    mutationFn: (input: { licenseId: string; agreementVersion: string }) => acceptBridgeDigitalLicense({
+      data: { ...input, authorityConfirmed: true, agreementAccepted: true },
     }),
     onSuccess: async () => {
       setError("");
@@ -72,18 +74,42 @@ export function OwnerTitleLicenseDesk({ actor, titleId }: { actor: BridgeActor; 
               <p className="text-sm font-semibold">{lic.scope.replaceAll("_", " ")}</p>
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status}</span>
             </div>
-            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / 20% Loop</p>
+            <p className="text-sm text-muted">
+              Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} ·{" "}
+              {Number(lic.commercialTerms?.rightsOwnerSharePct ?? lic.revenue_share_percent)}% rights-holder share /{" "}
+              {Number(lic.commercialTerms?.distributorSharePct ?? (100 - Number(lic.revenue_share_percent)))}% Crayons Loop share
+            </p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (
-              <button
-                type="button"
-                disabled={accept.isPending}
-                onClick={() => accept.mutate(lic.id)}
-                className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
-              >
-                {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
-              </button>
+              <div className="space-y-3 rounded-lg bg-elevated p-3">
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(authorityConfirmed[lic.id])}
+                    onChange={(event) => setAuthorityConfirmed((current) => ({ ...current, [lic.id]: event.target.checked }))}
+                    className="mt-1"
+                  />
+                  <span>I confirm that I am the rights holder or have documented authority to bind the rights holder for this title.</span>
+                </label>
+                <label className="flex items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(agreementAccepted[lic.id])}
+                    onChange={(event) => setAgreementAccepted((current) => ({ ...current, [lic.id]: event.target.checked }))}
+                    className="mt-1"
+                  />
+                  <span>I have reviewed and accept this exact title-specific agreement, including its rights, territory, language, media, term and revenue-share terms.</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={accept.isPending || !authorityConfirmed[lic.id] || !agreementAccepted[lic.id]}
+                  onClick={() => accept.mutate({ licenseId: lic.id, agreementVersion: lic.agreement_version })}
+                  className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50"
+                >
+                  {accept.isPending ? "Recording acceptance…" : "Submit owner acceptance"}
+                </button>
+              </div>
             ) : null}
             {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p> : null}
           </article>

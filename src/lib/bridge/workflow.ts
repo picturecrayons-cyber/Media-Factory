@@ -81,59 +81,39 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
     status: string;
+    language: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+  }>`select status,language,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);
-  if (data.stage === "QC") {
-    const assets = await tx<{
-      id: string;
-      kind: string;
-      s3_key: string;
-    }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
-    if (
-      data.decision === "APPROVE" &&
-      !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
-    )
-      throw new Error("Verified current master and artwork are required");
-    await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
-      ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
-  } else {
-    if (!data.grantId) throw new Error("Select a license draft");
-    const [grant] = await tx<{
-      status: string;
-      window_end: string;
-      created_by: string;
-    }>`select status,window_end,created_by from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
-    if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
-    if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
-      throw new Error("Only the verified Super Admin may approve their own license draft");
-    if (data.decision === "APPROVE" && new Date(grant.window_end) <= new Date())
-      throw new Error("License has expired");
-    await tx`insert into bridge_legal_cases(title_id,status,evidence,reviewed_by,reviewed_at)
-      values (${data.titleId},${data.decision === "APPROVE" ? "APPROVED" : "REJECTED"},
-      ${JSON.stringify([{ grantId: data.grantId, note: data.note }])}::jsonb,${actor.userId},now())`;
-    await tx`update bridge_rights_grants set status=${data.decision === "APPROVE" ? "VALID" : "REVOKED"} where id=${data.grantId}`;
+
+  if (data.stage === "LEGAL") {
+    throw new Error(
+      "Legacy grant-only Legal review is disabled. Use the assigned, document-specific Legal review and separate Super Admin approval workflow. No title, grant or publication record was changed.",
+    );
   }
-  const next =
-    data.decision === "REJECT"
-      ? "PREPARING"
-      : data.stage === "QC"
-        ? "RIGHTS_REVIEW"
-        : "LICENSING_READY";
+
+  const assets = await tx<{
+    id: string;
+    kind: string;
+    s3_key: string;
+  }>`select id,kind,s3_key from bridge_assets where title_id=${data.titleId} and byte_size>0`;
+  if (
+    data.decision === "APPROVE" &&
+    !hasVerifiedMasterAndArtwork(assets, title.master_key, title.poster_key)
+  ) {
+    throw new Error("Verified current master and artwork are required");
+  }
+  await tx`insert into bridge_qc_cases(title_id,status,reviewer_findings,reviewed_by,reviewed_at)
+    values (${data.titleId},${data.decision === "APPROVE" ? "PASSED" : "ACTION_REQUIRED"},
+    ${JSON.stringify([{ note: data.note, masterKey: title.master_key, posterKey: title.poster_key }])}::jsonb,${actor.userId},now())`;
+  const next = data.decision === "APPROVE" ? "RIGHTS_REVIEW" : "PREPARING";
   await tx`update bridge_titles set status=${next},updated_at=now() where id=${data.titleId}`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note) values (${data.titleId},${title.status},${next},${actor.userId},${data.note})`;
-  await audit(
-    tx,
-    actor.userId,
-    data.titleId,
-    `workflow.${data.stage.toLowerCase()}.${data.decision.toLowerCase()}`,
-    { grantId: data.grantId ?? null },
-  );
-  return { status: next };
+  await audit(tx,actor.userId,data.titleId,`workflow.qc.${data.decision.toLowerCase()}`,{assetMasterKey:title.master_key,posterKey:title.poster_key});
+  return {status:next};
 }
 
 export const reviewTitleWorkflow = createServerFn({ method: "POST" })
@@ -195,6 +175,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       status: string;
       territories: string[];
       languages: string[];
+      media: string[];
       window_start: string | Date;
       window_end: string | Date;
       exclusivity: string;
@@ -211,7 +192,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
         recorded_at?: string;
         commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
       }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
+    }>`select id,status,territories,languages,media,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
 
     const documents = canReadLegal ? await sql<{
       document_id: string;
@@ -256,6 +237,46 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       reviewed_at: string | Date;
     }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
 
+    const reviewerAssignments = canReadLegal ? await sql<{
+      id:string;reviewer_user_id:string;assigned_by:string;reason:string;status:string;reviewer_role:string;assigned_at:string|Date;revoked_at:string|Date|null;
+    }>`select id,reviewer_user_id,assigned_by,reason,status,reviewer_role,assigned_at,revoked_at
+      from bridge_title_legal_reviewer_assignments
+      where title_id=${data.titleId}
+      order by assigned_at desc limit 10` : [];
+
+    const legalEvidenceReviews = canReadLegal ? await sql<{
+      id:string;source_kind:string;document_id:string;decision:string;reason:string;reviewer_user_id:string;reviewer_role:string;reviewed_at:string|Date;
+    }>`select id,source_kind,document_id,decision,reason,reviewer_user_id,reviewer_role,reviewed_at
+      from bridge_legal_evidence_reviews
+      where title_id=${data.titleId}
+      order by reviewed_at desc limit 50` : [];
+
+    const acceptanceRecords = canReadLegal ? await sql<{
+      id:string;license_id:string;owner_user_id:string;agreement_version:string;agreement_sha256:string;
+      authority_confirmed:boolean;agreement_accepted:boolean;accepted_at:string|Date;
+      snapshot_title_id:string|null;snapshot_license_id:string|null;snapshot_version:string|null;
+      snapshot_scope:string|null;snapshot_exclusivity:string|null;snapshot_rights_owner_share:number|null;
+      snapshot_distributor_share:number|null;snapshot_exploitation_model:string|null;
+      executed_agreement_document_id:string|null;executed_agreement_checksum:string|null;
+      ownership_document_id:string|null;ownership_checksum:string|null;
+    }>`select id,license_id,owner_user_id,agreement_version,agreement_sha256,authority_confirmed,agreement_accepted,accepted_at,
+        agreement_snapshot->>'titleId' as snapshot_title_id,
+        agreement_snapshot->>'licenseId' as snapshot_license_id,
+        agreement_snapshot->>'agreementVersion' as snapshot_version,
+        agreement_snapshot->>'scope' as snapshot_scope,
+        agreement_snapshot->>'exclusivity' as snapshot_exclusivity,
+        nullif(agreement_snapshot->>'rightsOwnerSharePct','')::numeric as snapshot_rights_owner_share,
+        nullif(agreement_snapshot->>'distributorSharePct','')::numeric as snapshot_distributor_share,
+        agreement_snapshot->>'exploitationModel' as snapshot_exploitation_model,
+        agreement_snapshot->'documents'->'executedAgreement'->>'documentId' as executed_agreement_document_id,
+        agreement_snapshot->'documents'->'executedAgreement'->>'checksumSha256' as executed_agreement_checksum,
+        agreement_snapshot->'documents'->'ownershipChain'->>'documentId' as ownership_document_id,
+        agreement_snapshot->'documents'->'ownershipChain'->>'checksumSha256' as ownership_checksum
+      from bridge_title_license_acceptances
+      where title_id=${data.titleId}
+      order by accepted_at desc limit 10` : [];
+
+
     return {
       owner: ownerProfile[0] ?? null,
       licenses: licenses.map((row) => ({
@@ -281,6 +302,10 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
+
+      reviewerAssignments: reviewerAssignments.map((row)=>({...row,assigned_at:safeIsoDate(row.assigned_at),revoked_at:row.revoked_at?safeIsoDate(row.revoked_at):null})),
+      legalEvidenceReviews: legalEvidenceReviews.map((row)=>({...row,reviewed_at:safeIsoDate(row.reviewed_at)})),
+      acceptanceRecords: acceptanceRecords.map((row)=>({...row,accepted_at:safeIsoDate(row.accepted_at)})),
     };
   });
 
