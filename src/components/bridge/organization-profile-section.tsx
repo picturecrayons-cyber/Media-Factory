@@ -290,7 +290,7 @@ export function OrganizationProfileSection() {
               <input className={inputClass} value={form.payoutUpi} onChange={(e) => set("payoutUpi", e.target.value)} />
             </Field>
           </div>
-          {payoutOnFile && form.payoutAccountNumber.trim() ? (
+          {payoutOnFile ? (
             <label className="flex items-start gap-3 text-sm">
               <input
                 type="checkbox"

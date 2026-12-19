@@ -275,10 +275,16 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       throw new Error("GSTIN does not contain the PAN on file — check both numbers");
 
     const accountNumber = normalizeAccountNumber(data.payoutAccountNumber);
-    const payoutChanged = Boolean(
-      accountNumber && accountNumber !== (existing?.payout_account_number ?? ""),
+    const routingChanged = Boolean(
+      payoutAlreadyOnFile &&
+        ((accountNumber && accountNumber !== (existing?.payout_account_number ?? "")) ||
+          (data.payoutIfsc.trim() &&
+            normalizeIfsc(data.payoutIfsc) !== (existing?.payout_ifsc ?? "")) ||
+          (data.payoutAccountHolder.trim() &&
+            data.payoutAccountHolder.trim() !== (existing?.payout_account_holder ?? ""))),
     );
-    if (payoutChanged && payoutAlreadyOnFile && !data.payoutChangeConfirmed)
+    const payoutChanged = routingChanged || Boolean(accountNumber && !payoutAlreadyOnFile);
+    if (routingChanged && !data.payoutChangeConfirmed)
       throw new Error("Confirm the payout bank change to continue");
 
     const clean = (v: string) => v.trim() || null;
@@ -362,7 +368,7 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
         tx,
       );
 
-      if (payoutChanged && payoutAlreadyOnFile) {
+      if (routingChanged) {
         await notifySuperAdmins(tx, {
           eventKey: `org-payout-changed:${targetUserId}:${Date.now()}`,
           title: "Payout bank details changed",
@@ -452,7 +458,7 @@ export const confirmOrganizationDocumentUpload = createServerFn({ method: "POST"
       returning *`;
     await sql`
       update bridge_organization_profiles set verification_status = 'pending', updated_at = now()
-      where user_id = ${actor.userId} and verification_status <> 'verified'`;
+      where user_id = ${actor.userId}`;
     await notifySuperAdmins(sql, {
       eventKey: `org-document-review:${doc.id}`,
       title: "Organisation document to verify",
@@ -568,13 +574,18 @@ export const reviewOrganizationDocument = createServerFn({ method: "POST" })
       // Profile is verified once no document is rejected/pending and at
       // least one KYC document is verified; rejection keeps it pending
       // action by the owner.
-      const counts = await tx<{ pending: number; rejected: number; verified: number }>`
-        select
-          count(*) filter (where status = 'PENDING_REVIEW')::int as pending,
-          count(*) filter (where status = 'REJECTED')::int as rejected,
-          count(*) filter (where status = 'VERIFIED')::int as verified
-        from bridge_organization_documents where user_id = ${doc.user_id}`;
-      const c = counts[0] ?? { pending: 0, rejected: 0, verified: 0 };
+      // Only the latest document per type counts: a rejected upload that was
+      // replaced by a verified correction must not block verification forever.
+      const latest = await tx<{ status: string }>`
+        select distinct on (document_type) status
+        from bridge_organization_documents
+        where user_id = ${doc.user_id} and status <> 'PENDING_UPLOAD'
+        order by document_type, created_at desc`;
+      const c = {
+        pending: latest.filter((d) => d.status === "PENDING_REVIEW").length,
+        rejected: latest.filter((d) => d.status === "REJECTED").length,
+        verified: latest.filter((d) => d.status === "VERIFIED").length,
+      };
       const profileStatus =
         data.decision === "REJECTED" ? "rejected"
         : c.pending === 0 && c.rejected === 0 && c.verified > 0 ? "verified"
