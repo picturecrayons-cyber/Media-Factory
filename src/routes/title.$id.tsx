@@ -640,6 +640,9 @@ function FilesPanel({
   const [declared, setDeclared] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageKind, setMessageKind] = useState<"status" | "success" | "error">("status");
+  // Separate error state: a queued/next upload announcing status must not
+  // remove the error modal before the user taps OK.
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [notificationPermission, setNotificationPermission] = useState<"default" | "granted" | "denied" | "unsupported">(() =>
     typeof window === "undefined" || !("Notification" in window) ? "unsupported" : Notification.permission,
   );
@@ -684,8 +687,12 @@ function FilesPanel({
   }, [assets, titleId, uploadingKinds]);
 
   function announce(text: string, kind: "status" | "success" | "error" = "status", desktop = false) {
-    setMessage(text);
-    setMessageKind(kind);
+    if (kind === "error") {
+      setErrorMessage(text);
+    } else {
+      setMessage(text);
+      setMessageKind(kind);
+    }
     if (desktop) notifyUpload(text);
   }
 
@@ -693,13 +700,13 @@ function FilesPanel({
   // (FileTypeCard clears its input on change), so the next file can be chosen
   // immediately — the app is ready for the next upload as soon as OK is tapped.
   useEffect(() => {
-    if (!message || messageKind !== "error") return;
+    if (!errorMessage) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMessage(null);
+      if (e.key === "Escape") setErrorMessage(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [message, messageKind]);
+  }, [errorMessage]);
 
   async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, phase: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1132,7 +1139,7 @@ function FilesPanel({
           </div>
         </div>
       ) : null}
-      {message && messageKind !== "error" ? (
+      {message ? (
         <p
           className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
           role="status"
@@ -1141,11 +1148,11 @@ function FilesPanel({
           {message}
         </p>
       ) : null}
-      {message && messageKind === "error" ? (
+      {errorMessage ? (
         <div
           className="fixed inset-0 z-[200] grid place-items-center bg-black/50 p-4"
           role="presentation"
-          onClick={() => setMessage(null)}
+          onClick={() => setErrorMessage(null)}
         >
           <div
             role="alertdialog"
@@ -1156,11 +1163,11 @@ function FilesPanel({
           >
             <p className="text-2xl" aria-hidden="true">⚠️</p>
             <h3 className="mt-2 font-display text-base font-semibold">Upload problem</h3>
-            <p className="mt-2 text-sm text-muted">{message}</p>
+            <p className="mt-2 text-sm text-muted">{errorMessage}</p>
             <button
               type="button"
               autoFocus
-              onClick={() => setMessage(null)}
+              onClick={() => setErrorMessage(null)}
               className="mt-4 w-full rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-white"
             >
               OK
