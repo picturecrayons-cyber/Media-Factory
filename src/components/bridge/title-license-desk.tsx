@@ -17,7 +17,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, section = "all" }: {
 }) {
   const qc = useQueryClient();
   const [error, setError] = useState("");
-  const enabled = !actor.internalRole && (actor.accountType === "studio" || actor.accountType === "independent_creator");
+  const enabled = (!actor.internalRole || (actor.internalRole === "super_admin" && actor.accountType === "independent_creator")) && (actor.accountType === "studio" || actor.accountType === "independent_creator");
   const licenses = useQuery({
     queryKey: ["bridge-owner-licenses", titleId, actor.userId],
     queryFn: () => getOwnTitleLicenses({ data: { titleId } }),
