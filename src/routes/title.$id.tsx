@@ -689,6 +689,18 @@ function FilesPanel({
     if (desktop) notifyUpload(text);
   }
 
+  // Error modal: OK / Escape dismisses and the upload inputs are already reset
+  // (FileTypeCard clears its input on change), so the next file can be chosen
+  // immediately — the app is ready for the next upload as soon as OK is tapped.
+  useEffect(() => {
+    if (!message || messageKind !== "error") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMessage(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [message, messageKind]);
+
   async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, phase: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -1001,9 +1013,9 @@ function FilesPanel({
       const cancelled = cancelRequestedRef.current.has(kind);
       let detail = raw;
       if (raw.includes("STORAGE_UNAVAILABLE")) {
-        detail = "Storage service is currently unavailable. Check the isolated Preview configuration, then select the file again to retry.";
+        detail = "Storage is temporarily unavailable. Nothing was marked Ready. Please select the file again in a few minutes.";
       } else if (error instanceof TypeError) {
-        detail = "The browser could not reach OCI storage. Check the OCI bucket CORS rule for this Preview origin, PUT method and Content-Type header, then select the file again to retry.";
+        detail = "Connection to storage was interrupted. Nothing was marked Ready. Check your internet, then select the file again to retry.";
       } else if (raw.includes("Stored-object verification timed out")) {
         // A browser timeout cannot cancel server-side verification. Avoid claiming
         // the asset is unverified or encouraging a blind retry while that request runs.
@@ -1026,7 +1038,7 @@ function FilesPanel({
     if (queuedAt >= 0) {
       uploadQueueRef.current.splice(queuedAt, 1);
       setQueuedKinds((prev) => prev.filter((k) => k !== kind));
-      announce(`${kindLabel(kind)} removed from the upload queue.`, "error", true);
+      announce(`${kindLabel(kind)} removed from the upload queue.`, "status", true);
       return;
     }
     cancelRequestedRef.current.add(kind);
@@ -1039,7 +1051,7 @@ function FilesPanel({
       void abortAssetMultipart({ data: { assetId: session.assetId, partBaseUrl: session.partBaseUrl } }).catch(() => undefined);
     }
     setProgressFor(kind, null);
-    announce(`${kindLabel(kind)} upload cancelled. Completed parts from this attempt were discarded.`, "error", true);
+    announce(`${kindLabel(kind)} upload cancelled. You can choose a file again when ready.`, "status", true);
     setUploadingKinds((prev) => prev.filter((k) => k !== kind));
   }
 
@@ -1120,14 +1132,42 @@ function FilesPanel({
           </div>
         </div>
       ) : null}
-      {message ? (
+      {message && messageKind !== "error" ? (
         <p
-          className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "error" ? "border-red-300 bg-red-50 text-red-700" : messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
-          role={messageKind === "error" ? "alert" : "status"}
-          aria-live={messageKind === "error" ? "assertive" : "polite"}
+          className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
+          role="status"
+          aria-live="polite"
         >
           {message}
         </p>
+      ) : null}
+      {message && messageKind === "error" ? (
+        <div
+          className="fixed inset-0 z-[200] grid place-items-center bg-black/50 p-4"
+          role="presentation"
+          onClick={() => setMessage(null)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Upload problem"
+            className="w-full max-w-sm rounded-2xl border border-line bg-surface p-5 text-center shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-2xl" aria-hidden="true">⚠️</p>
+            <h3 className="mt-2 font-display text-base font-semibold">Upload problem</h3>
+            <p className="mt-2 text-sm text-muted">{message}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setMessage(null)}
+              className="mt-4 w-full rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-white"
+            >
+              OK
+            </button>
+            <p className="mt-2 text-xs text-muted">Tap OK — then choose the next file. Bridge is ready.</p>
+          </div>
+        </div>
       ) : null}
 
       <label className="mt-4 flex items-start gap-3 rounded-2xl border border-line bg-elevated p-4 text-sm">
