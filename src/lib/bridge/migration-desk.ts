@@ -15,14 +15,15 @@ import {
 } from "./migration-registry-core";
 
 /**
- * Unified Super Admin "Database updates" desk.
+ * Unified Super Admin "Database updates" desk — status + manual fallback.
  *
- * Generalises the Story credits migration button: every registered
- * production migration (see migration-registry-core.ts) shows its real
- * applied/pending status, verified by reading the schema back, with an
- * Apply + Confirm button. Free route — the Bridge server runtime already
- * holds the production database connection; no SQL Editor step, no paid
- * service.
+ * Registered migrations are applied AUTOMATICALLY on the first database
+ * use after a production deploy (migration-auto.ts, wired in getSql).
+ * This desk shows the real applied/pending status, verified by reading
+ * the schema back, and keeps an Apply + Confirm button only as a retry
+ * fallback if an automatic pass ever fails. Free route — the Bridge
+ * server runtime already holds the production database connection; no
+ * SQL Editor step, no paid service.
  *
  * Safety contract (same as story-credits-migration.ts):
  * - Verified Super Admin only, checked server-side on every call.
@@ -45,6 +46,7 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
     indexes: number | string;
     policies: number | string;
     rls: number | string;
+    constraints: number | string;
   }>(
     `select
        (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -58,13 +60,24 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
          where schemaname = 'public' and policyname = any($5::text[])) as policies,
        (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
          where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
-           and c.relname = any($1::text[])) as rls`,
+           and c.relname = any($1::text[])) as rls,
+       (select count(*) from pg_constraint con
+          join pg_class c on c.oid = con.conrelid
+          join pg_namespace n on n.oid = c.relnamespace
+          join unnest($6::text[], $7::text[], $8::text[])
+            as spec(tbl, name, needle)
+            on c.relname = spec.tbl and con.conname = spec.name
+           and pg_get_constraintdef(con.oid) like '%' || spec.needle || '%'
+         where n.nspname = 'public') as constraints`,
     [
       [...v.tables],
       v.columns.map((c) => c[0]),
       v.columns.map((c) => c[1]),
       [...v.indexes],
       [...v.policies],
+      (v.constraints ?? []).map((c) => c.table),
+      (v.constraints ?? []).map((c) => c.name),
+      (v.constraints ?? []).map((c) => c.definitionIncludes),
     ],
   );
   const row = rows[0];
@@ -74,6 +87,7 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
     indexes: Number(row.indexes),
     policies: Number(row.policies),
     rls: Number(row.rls),
+    constraints: Number(row.constraints),
   };
 }
 

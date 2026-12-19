@@ -7,6 +7,7 @@ import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { archiveTestTitles, createTitle, listArchivedTitles, listTitles, unarchiveTitle } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { dedupeTitles } from "@/lib/bridge/clutter-cleanup";
+import { archiveDuplicateMasters, previewDuplicateMasters, restoreArchivedMaster } from "@/lib/bridge/duplicate-master-cleanup-api";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
@@ -95,7 +96,7 @@ export function TestTitleCleanup() {
     onError: (err) => toast(err instanceof Error ? err.message : "Restore failed"),
   });
   if (!candidates.length && !duplicateTitles.length && !showArchived) {
-    return <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicates in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div>;
+    return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicates in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div><DuplicateMasterCleanup /></div>;
   }
   return (
     <div className="space-y-3">
@@ -118,6 +119,76 @@ export function TestTitleCleanup() {
           <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm"><span>{t.name}</span><Button type="button" variant="outline" disabled={unarchiveMut.isPending} onClick={() => unarchiveMut.mutate(t.id)}>Restore</Button></div>
         ))}
       </div> : null}
+      <DuplicateMasterCleanup />
+    </div>
+  );
+}
+
+export function DuplicateMasterCleanup() {
+  const qc = useQueryClient();
+  const [checked, setChecked] = useState(false);
+  const previewQ = useQuery({
+    queryKey: ["bridge-duplicate-masters"],
+    queryFn: () => previewDuplicateMasters(),
+    enabled: checked,
+    staleTime: 0,
+  });
+  const invalidate = () => { void qc.invalidateQueries({ queryKey: ["bridge-duplicate-masters"] }); void qc.invalidateQueries({ queryKey: ["bridge-title-assets"] }); };
+  const archiveMut = useMutation({
+    mutationFn: (g: { titleId: string; titleName: string; keepId: string; ids: string[] }) =>
+      archiveDuplicateMasters({ data: { titleId: g.titleId, keepAssetId: g.keepId, duplicateAssetIds: g.ids, confirm: true } }),
+    onSuccess: (res) => { toast(`Archived ${res.archived.length} exact duplicate master(s) — kept master untouched, Restore available`); invalidate(); },
+    onError: (err) => toast(err instanceof Error ? err.message : "Archive failed"),
+  });
+  const restoreMut = useMutation({
+    mutationFn: (assetId: string) => restoreArchivedMaster({ data: { assetId } }),
+    onSuccess: () => { toast("Master restored"); invalidate(); },
+    onError: (err) => toast(err instanceof Error ? err.message : "Restore failed"),
+  });
+  const gb = (bytes: number) => `${(bytes / 1e9).toFixed(1)} GB`;
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <p className="text-sm font-semibold">Duplicate masters in storage</p>
+      <p className="text-sm text-muted">Same film master uploaded more than once? Check verifies exact size + checksum in storage first. One master is always kept; exact duplicates archive reversibly (Restore anytime) — nothing is deleted by this step.</p>
+      {!checked ? (
+        <Button type="button" variant="outline" onClick={() => setChecked(true)}>Check duplicates</Button>
+      ) : previewQ.isPending ? (
+        <p className="text-sm text-muted">Verifying masters in storage…</p>
+      ) : previewQ.isError ? (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-accent"><p>Could not check duplicates.</p><Button type="button" variant="outline" onClick={() => void previewQ.refetch()}>Retry</Button></div>
+      ) : previewQ.data ? (
+        <div className="space-y-3">
+          {!previewQ.data.migrationApplied ? <p className="text-sm text-muted">First apply Database Updates → “Duplicate master archive”, then archive here.</p> : null}
+          {!previewQ.data.groups.length ? <p className="text-sm text-muted">No duplicate masters found.</p> : previewQ.data.groups.map((g) => {
+            const exactIds = g.duplicates.filter((d) => d.exact).map((d) => d.id);
+            return (
+              <div key={`${g.titleId}-${g.keep.id}`} className="space-y-2 rounded-lg border border-line px-3 py-2">
+                <p className="text-sm"><span className="font-semibold">{g.titleName}</span> · master {gb(g.byteSize)} · {g.duplicates.length} duplicate record(s), {exactIds.length} exact ({gb(g.reclaimableBytes)} reclaimable)</p>
+                {g.duplicates.filter((d) => !d.exact).map((d) => (
+                  <p key={d.id} className="text-xs text-muted">Not eligible: {d.blockers.join("; ")}</p>
+                ))}
+                {exactIds.length ? (
+                  <Button type="button" disabled={!previewQ.data.migrationApplied || archiveMut.isPending}
+                    onClick={() => { if (window.confirm(`Archive ${exactIds.length} exact duplicate master(s) of ${g.titleName}? The kept master stays. This is reversible with Restore.`)) archiveMut.mutate({ titleId: g.titleId, titleName: g.titleName, keepId: g.keep.id, ids: exactIds }); }}>
+                    {archiveMut.isPending ? "Archiving…" : `Archive ${exactIds.length} exact duplicate(s)`}
+                  </Button>
+                ) : null}
+              </div>
+            );
+          })}
+          {previewQ.data.archived.length ? (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">Archived duplicate masters</p>
+              {previewQ.data.archived.map((a) => (
+                <div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+                  <span>{a.titleName} · {gb(a.byteSize)}</span>
+                  <Button type="button" variant="outline" disabled={restoreMut.isPending} onClick={() => restoreMut.mutate(a.id)}>Restore</Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
