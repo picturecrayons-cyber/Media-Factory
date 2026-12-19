@@ -78,7 +78,7 @@ export async function notifySuperAdminOfSubmission(sql: Sql, titleId: string, ti
     await mailBestEffort(
       admin.email,
       `New Bridge submission: ${titleName}`,
-      `A new film submission "${titleName}" is waiting in the Super Admin submissions inbox.\nOpen Bridge Super Admin to review completeness and route it to Loop, Buyers or Investors.`,
+      `A new film submission "${titleName}" (${titleId}) is waiting in the Super Admin submissions inbox.\nOpen Bridge Super Admin to review completeness and route it to Loop, Buyers or Investors.`,
     );
   }
 }
