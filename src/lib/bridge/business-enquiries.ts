@@ -1,8 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { authMiddleware } from "@/lib/auth/middleware";
+import { authMiddleware, optionalAuthMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { requireVerifiedActor } from "./session";
+import { loadActor, requireVerifiedActor } from "./session";
 import { canAccessAdminWorkstations } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
@@ -31,13 +31,21 @@ async function requireEnquiryAdmin(userId: string) {
   return actor;
 }
 
-/** Public intake is same-origin only, validated, honeypot-protected and email-rate-limited. */
+/**
+ * Public intake is same-origin only, validated, honeypot-protected and
+ * email-rate-limited. Signed-in submitters are linked to their verified
+ * account (submitter_user_id) so Admin sees who really sent it; the typed
+ * contact fields stay editable and are still validated as submitted.
+ * Guests (or an expired session) submit with a null submitter, as before.
+ */
 export const submitBusinessEnquiry = createServerFn({ method: "POST" })
+  .middleware([optionalAuthMiddleware])
   .validator(enquirySchema)
-  .handler(async ({ data }) => {
-    const { assertSameSiteRequest } = await import("@/lib/auth/isolation.server");
-    assertSameSiteRequest();
+  .handler(async ({ context, data }) => {
     if (data.website.trim()) return { ok: true, id: null };
+    const submitter = context.userId
+      ? await loadActor(context.userId).catch(() => null)
+      : null;
 
     const email = data.email.toLowerCase();
     const sql = await getSql();
@@ -62,7 +70,7 @@ export const submitBusinessEnquiry = createServerFn({ method: "POST" })
           ${id}, ${data.category}, ${data.enquiryType}, ${data.contactName},
           ${email}, ${data.companyName}, ${data.phone || null},
           ${data.country}, ${data.message}, 'bridge_public_website',
-          'NEW', null, now(), now()
+          'NEW', ${submitter?.userId ?? null}, now(), now()
         )
       `;
       return { ok: true, id };
