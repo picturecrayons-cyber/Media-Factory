@@ -302,7 +302,7 @@ export const Route = createFileRoute("/api/loop/media")({
               where title_id = ${input.bridgeTitleId} and kind = 'master'
                 and (s3_key = ${publication.master_key} or verified_object_key = ${publication.master_key}
                   or s3_key || '.verified/' || id::text = ${publication.master_key})
-              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 1
+              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
           } else if (input.role === "POSTER" && publication.poster_key) {
             assetRows = await sql<AssetRow>`
@@ -315,7 +315,7 @@ export const Route = createFileRoute("/api/loop/media")({
                 and kind in ('poster', 'poster_vertical')
                 and (s3_key = ${publication.poster_key} or verified_object_key = ${publication.poster_key}
                   or s3_key || '.verified/' || id::text = ${publication.poster_key})
-              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 1
+              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
           } else if (input.role === "TRAILER") {
             assetRows = await sql<AssetRow>`
@@ -327,24 +327,29 @@ export const Route = createFileRoute("/api/loop/media")({
               where title_id = ${input.bridgeTitleId} and kind = 'trailer'
                 and byte_size > 0
                 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
-              order by created_at desc limit 1
+              order by created_at desc limit 20
             `;
           } else {
             return Response.json({ error: "Requested asset is not available" }, { status: 404 });
           }
 
-          const asset = assetRows[0];
-          const bucket = bridgeEnv.ociBucket();
-          // DIT-mirrored, sealed-upload and legacy verified assets are all
-          // served from the exact recorded object; the upstream OCI fetch
-          // below proves the object currently exists. A recorded DIT bucket
-          // that differs from the configured bucket still fails closed.
           const pointer =
             input.role === "MASTER"
               ? publication.master_key
               : input.role === "POSTER"
                 ? publication.poster_key
                 : null;
+          // Same selection as publish: first publishable row backing the
+          // pointer, so an unusable newer duplicate cannot shadow playback.
+          const asset =
+            assetRows.find((row) => !row.archived_at && isPublishableAsset(row)) ??
+            assetRows.find((row) => isReferencedArchivedAsset(row, pointer)) ??
+            assetRows[0];
+          const bucket = bridgeEnv.ociBucket();
+          // DIT-mirrored, sealed-upload and legacy verified assets are all
+          // served from the exact recorded object; the upstream OCI fetch
+          // below proves the object currently exists. A recorded DIT bucket
+          // that differs from the configured bucket still fails closed.
           const objectKey = pointer ? publishObjectKey(asset, pointer) : assetObjectKey(asset);
           if (
             !asset || !bucket || !objectKey ||
