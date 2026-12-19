@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { buildNextActions } from "@/lib/bridge/next-actions";
+import { ActorBadge, FlowBadge } from "@/components/bridge/ia-clarity";
 import { listPendingStoryConcepts, listStoryConceptPayments } from "@/lib/bridge/story-concept-api";
 import { listBusinessEnquiries } from "@/lib/bridge/business-enquiries";
 import { listOrganizationVerificationQueue } from "@/lib/bridge/organization-profile-api";
@@ -79,7 +80,7 @@ export function NextActionsPanel({
         <p className="text-sm text-muted">All caught up. Nothing needs your decision right now.</p>
       ) : (
         <ol className="space-y-2">
-          {actions.map((action, index) => (
+          {actions.slice(0, 5).map((action, index) => (
             <li
               key={action.id}
               className="flex flex-col gap-2 rounded-xl border border-line bg-bg p-3 sm:flex-row sm:items-center sm:justify-between"
@@ -90,6 +91,7 @@ export function NextActionsPanel({
                   {action.what}
                 </p>
                 <p className="mt-1 text-sm text-muted">{action.why}</p>
+                <p className="mt-2 flex flex-wrap gap-2"><ActorBadge actor={action.actor} /><FlowBadge stage={action.flow} /></p>
               </div>
               <a
                 href={action.href}
@@ -101,6 +103,9 @@ export function NextActionsPanel({
           ))}
         </ol>
       )}
+      {actions.length > 5 ? (
+        <p className="text-xs text-muted">+{actions.length - 5} more waiting — open the desk below that matches it. Top 5 only here, so this page stays clear.</p>
+      ) : null}
       {incomplete ? (
         <p role="alert" className="text-xs text-accent">
           Some lists could not be checked just now, so this queue may be incomplete.

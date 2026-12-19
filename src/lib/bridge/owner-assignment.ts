@@ -194,6 +194,7 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
       owner_company: string | null;
       email_verified: boolean | null;
       licence_status: string | null;
+      licence_updated_at: string | null;
       pending_email: string | null;
       pending_name: string | null;
     }>`
@@ -202,6 +203,8 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
              p.organization_name as owner_company, p.email_verified,
              (select l.status from bridge_title_licenses l
                where l.title_id = t.id order by l.created_at desc limit 1) as licence_status,
+             (select coalesce(l.updated_at, l.created_at)::text from bridge_title_licenses l
+               where l.title_id = t.id order by l.created_at desc limit 1) as licence_updated_at,
              (select a.metadata::jsonb->>'email' from bridge_audit_logs a
                where a.action = 'owner.assignment_pending'
                  and a.entity_type = 'bridge_title' and a.entity_id = t.id
@@ -240,6 +243,7 @@ export const listTitleOwnerStatus = createServerFn({ method: "GET" })
         ownerCompany: r.owner_company,
         emailVerified: Boolean(r.email_verified),
         licenceStatus: r.licence_status,
+        licenceUpdatedAt: r.licence_updated_at,
         pendingEmail: r.pending_email,
         pendingName: r.pending_name,
       })),
