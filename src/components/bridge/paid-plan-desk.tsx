@@ -1,0 +1,68 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getMyPaidPlan, listPaidPlanUsers, markPaidPlan } from "@/lib/bridge/paid-plans";
+
+const inr = (paise: number) => "₹" + Math.round(paise / 100).toLocaleString("en-IN");
+
+/** Super Admin: mark a user who paid offline (amount + GST + date). */
+export function PaidPlanDesk() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["paid-plan-users"], queryFn: () => listPaidPlanUsers() });
+  const [email, setEmail] = useState("");
+  const [amount, setAmount] = useState("50000");
+  const [gst, setGst] = useState("9000");
+  const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
+  const [note, setNote] = useState("");
+  const [msg, setMsg] = useState("");
+  const mutation = useMutation({
+    mutationFn: () => markPaidPlan({ data: { email, planName: "Bridge paid plan",
+      amountRupees: Number(amount) || 0, gstRupees: Number(gst) || 0, paidOn, note } }),
+    onSuccess: (r) => { setMsg(`✓ ${r.displayName} marked paid. Notification sent to the user.`);
+      qc.invalidateQueries({ queryKey: ["paid-plan-users"] }); },
+    onError: (e) => setMsg(e instanceof Error ? e.message : "Failed. Retry."),
+  });
+  const input = "min-h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm";
+  return (
+    <section aria-label="Paid plan marking" className="rounded-2xl border border-line bg-surface p-4">
+      <h2 className="font-display text-xl font-semibold">Paid users</h2>
+      <p className="mt-1 text-sm text-muted">User offline pay cheythittundel ivide mark cheyyuka — amount, GST, date. Fake payment create aavilla; user-ku notification pokum.</p>
+      {q.data && !q.data.tableReady ? (
+        <p role="alert" className="mt-3 rounded-xl border border-line p-3 text-sm">
+          First apply <strong>Database Updates → Paid plan marking</strong>, then mark here.
+        </p>) : null}
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="text-xs font-semibold">User email<input className={input} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="user@example.com" /></label>
+        <label className="text-xs font-semibold">Paid date<input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
+        <label className="text-xs font-semibold">Amount ₹<input inputMode="numeric" className={input} value={amount} onChange={(e) => { setAmount(e.target.value); setGst(String(Math.round((Number(e.target.value) || 0) * 0.18))); }} /></label>
+        <label className="text-xs font-semibold">GST ₹ (18%)<input inputMode="numeric" className={input} value={gst} onChange={(e) => setGst(e.target.value)} /></label>
+        <label className="text-xs font-semibold sm:col-span-2">Note<input className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Bridge dashboard paid" /></label>
+      </div>
+      <button type="button" disabled={!email || mutation.isPending} onClick={() => mutation.mutate()}
+        className="mt-4 inline-flex min-h-11 items-center rounded-full bg-accent px-5 text-sm font-semibold text-accent-fg disabled:opacity-60">
+        {mutation.isPending ? "Marking…" : "Mark paid ✓"}
+      </button>
+      {msg ? <p role="status" className="mt-3 text-sm">{msg}</p> : null}
+      <ul className="mt-4 space-y-2">
+        {(q.data?.users ?? []).filter((u) => u.planName).map((u) => (
+          <li key={u.userId} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-3 text-sm">
+            <strong>{u.displayName}</strong><span className="text-muted">{u.email}</span>
+            <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">PAID ✓</span>
+            <span>{inr(u.amountPaise ?? 0)} + GST {inr(u.gstPaise ?? 0)} · {u.paidOn}</span>
+          </li>))}
+      </ul>
+    </section>
+  );
+}
+
+/** User-facing paid badge (creator/studio dashboard). Renders nothing if unpaid. */
+export function MyPaidPlanBadge() {
+  const q = useQuery({ queryKey: ["my-paid-plan"], queryFn: () => getMyPaidPlan() });
+  if (!q.data?.paid) return null;
+  const p = q.data.paid;
+  return (
+    <p className="mb-4 inline-flex flex-wrap items-center gap-2 rounded-full border border-line bg-surface px-4 py-2 text-sm font-semibold">
+      <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">PAID ✓</span>
+      {p.planName} · {inr(p.amountPaise)} + GST {inr(p.gstPaise)} · {p.paidOn}
+    </p>
+  );
+}

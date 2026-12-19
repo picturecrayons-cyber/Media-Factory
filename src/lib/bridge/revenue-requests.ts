@@ -72,6 +72,18 @@ export const requestRevenueQuote = createServerFn({ method: "POST" })
         entityId: id,
         metadata: { productCode: product.code, audience },
       }, tx);
+      // Notify every Super Admin in-app so the quote request is seen at once.
+      const admins = await tx<{ user_id: string }>`
+        select user_id from bridge_profiles where internal_role = 'super_admin'`;
+      for (const admin of admins) {
+        await tx`
+          insert into bridge_notifications (event_key, recipient_user_id, category, title, message, target_path, source_type, source_id)
+          values (${"quote-request:" + id + ":" + admin.user_id}, ${admin.user_id}, 'BUSINESS',
+            ${"Quote requested: " + product.name},
+            ${actor.displayName + " (" + actor.email + ") requested a quote for " + product.name + ". Open Business Enquiries to reply."},
+            '/admin/enquiries', 'bridge_business_enquiry', ${id})
+          on conflict (event_key) do nothing`.catch(() => undefined);
+      }
       return { ok: true, id, product: product.name };
     });
   });

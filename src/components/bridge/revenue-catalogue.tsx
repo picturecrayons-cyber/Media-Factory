@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { revenueProductsFor, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
 import { requestRevenueQuote } from "@/lib/bridge/revenue-requests";
+import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
 
 // Dashboard revenue catalogue: services and add-ons with one-click quote
 // requests. Prices are founder-to-confirm, so every item is honestly
@@ -11,6 +12,7 @@ import { requestRevenueQuote } from "@/lib/bridge/revenue-requests";
 export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   const products = revenueProductsFor(audience);
   const [sent, setSent] = useState<Record<string, boolean>>({});
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
   const mutation = useMutation({
     mutationFn: (productCode: string) => requestRevenueQuote({ data: { productCode, note: "" } }),
@@ -20,10 +22,13 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   if (!products.length) return null;
   return (
     <section aria-label="Services and add-ons" className="mb-6">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold">Services &amp; add-ons</h2>
-        <p className="text-xs text-muted">Quote on enquiry. No payment until you accept a quote.</p>
-      </div>
+      <MyPaidPlanBadge />
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
+        className="mb-3 flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 text-left">
+        <span className="font-display text-lg font-semibold">Services &amp; add-ons</span>
+        <span className="text-xs text-muted">Quote on enquiry · {open ? "Hide ▲" : "Show ▼"}</span>
+      </button>
+      {open ? (<>
       {error ? <p role="alert" className="mb-3 rounded-xl border border-line bg-surface p-3 text-sm">{error}</p> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {products.map((p) => (
@@ -52,6 +57,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
           </article>
         ))}
       </div>
+      </>) : null}
     </section>
   );
 }
