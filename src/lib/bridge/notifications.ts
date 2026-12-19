@@ -191,6 +191,29 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
       }
     }
 
+    // Internal users also receive stored inbox rows addressed to them
+    // personally (e.g. buyer interest in a mapped story concept). Merge
+    // their own unread/recent inbox so those notifications actually show.
+    const inbox = await sql<{
+      id: string; category: string; title: string; message: string;
+      target_path: string; read_at: string | Date | null; created_at: string | Date;
+    }>`select id,category,title,message,target_path,read_at,created_at
+      from bridge_notifications
+      where recipient_user_id=${actor.userId}
+      order by created_at desc limit 50`.catch(() => []);
+    for (const row of inbox) {
+      items.push({
+        id: row.id,
+        category: row.category,
+        title: row.title,
+        message: row.message,
+        target_path: row.target_path,
+        read_at: row.read_at ? iso(row.read_at) : null,
+        created_at: iso(row.created_at),
+        markable: true,
+        actionNeeded: !row.read_at,
+      });
+    }
     if (actor.internalRole === "super_admin") {
       // Unified submission flow: new Creator/Studio submissions land in
       // the Super Admin inbox until routed to a channel.

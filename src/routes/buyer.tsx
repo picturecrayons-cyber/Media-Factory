@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
+import { OriginalConceptsForBuyer } from "@/components/bridge/original-concepts";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
 import { PrivateListings } from "@/components/bridge/private-listings";
@@ -89,6 +90,7 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
         </Link>
       </section>
+      <OriginalConceptsForBuyer />
       <div className="mt-6"><PrivateListings channel="buyer" /></div>
       {workspace ? (
         <section className="mt-6 space-y-3" aria-live="polite">
