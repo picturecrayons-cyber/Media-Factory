@@ -48,10 +48,10 @@ function Internal() {
 
 function LegalHome() {
   const cards = [
-    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
-    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
-    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
-    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
+    { title: "Pending Reviews", description: "Open pending technical and title review queues.", to: "/admin/workstations?tab=Titles" },
+    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations?tab=Rights" },
+    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/admin/workstations?tab=Titles" },
+    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations?tab=Rights" },
     { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },
     { title: "Account", description: "Manage your account.", to: "/account" },
   ];

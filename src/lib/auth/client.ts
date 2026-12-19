@@ -117,7 +117,7 @@ export async function signOut(redirectTo = "/"): Promise<void> {
     console.warn("[auth] signOut error:", err);
   }
   if (typeof window !== "undefined") {
-    window.localStorage.removeItem("crayons-bridge.sb-auth-token");
+    window.localStorage.removeItem("crayons-loop.sb-auth-token");
     window.location.assign(redirectTo);
   }
 }
@@ -134,7 +134,7 @@ export function subscribeAuthChange(listener: (event: string, session: Session |
 export function getStoredSupabaseUser(): User | null {
   if (typeof window !== "undefined") {
     try {
-      const stored = window.localStorage.getItem("crayons-bridge.sb-auth-token");
+      const stored = window.localStorage.getItem("crayons-loop.sb-auth-token");
       if (stored) {
         const parsed = JSON.parse(stored);
         if (parsed?.user) return parsed.user as User;

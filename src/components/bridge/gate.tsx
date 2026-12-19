@@ -6,7 +6,7 @@ import { retryWorkspaceSession } from "@/lib/auth/workspace-session-retry";
 import { supabase } from "@/lib/supabase";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession, type BridgeActor } from "@/lib/bridge/session";
-import { canAccessTitleWorkspace } from "@/lib/bridge/rbac";
+import { canAccessMediaStorageWorkspace, canAccessTitleWorkspace } from "@/lib/bridge/rbac";
 import { requestEmailVerification } from "@/lib/bridge/profiles";
 import { Button } from "@/components/ui/button";
 import { BrandMark } from "./shell";
@@ -27,7 +27,7 @@ export function RequireBridge({
   allow,
 }: {
   children: (actor: BridgeActor) => ReactNode;
-  allow?: "creator" | "studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace";
+  allow?: "creator" | "studio" | "buyer" | "investor" | "internal" | "super_admin" | "workspace" | "media_storage";
 }) {
   const qc = useQueryClient();
   const [retrying, setRetrying] = useState(false);
@@ -105,6 +105,12 @@ export function RequireBridge({
   if (allow === "workspace" && !canAccessTitleWorkspace(profile)) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
+  // Media Storage is currently available only to verified Creator and Studio
+  // accounts. Buyer delivery access is title-scoped; Investor access is
+  // portfolio-scoped. Neither grants a general storage workspace.
+  if (allow === "media_storage" && !canAccessMediaStorageWorkspace(profile)) {
+    return <Navigate to={sessionQ.data?.home ?? "/"} />;
+  }
 
   // Role-specific workspaces use account-type checks. The shared title workspace
   // has already applied its own explicit Creator/Studio and internal catalog-read
@@ -112,7 +118,7 @@ export function RequireBridge({
   // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
   if (allow === "super_admin" && profile.internalRole !== "super_admin") return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
-  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && (profile.internalRole || profile.accountType !== (
+  if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && allow !== "media_storage" && (profile.internalRole || profile.accountType !== (
     allow === "creator" ? "independent_creator" : allow
   ))) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
