@@ -90,7 +90,7 @@ export function buildPublishChecklist(state: PublishGateState): PublishGateItem[
             done: false,
             actor: "bridge" as const,
             nextAction:
-              "Waiting on Bridge: Super Admin creates the draft rights grant in the Business desk (executed agreement + chain-of-title references and rights window). The owner is notified here when the proposal arrives — there is nothing for the owner to accept yet.",
+              "Waiting on Bridge to send the licence proposal. Owner: please upload your executed agreement and chain-of-title documents (or sign the agreement draft) — references are generated automatically — there is nothing for the owner to accept yet.",
           },
     {
       key: "rights",
