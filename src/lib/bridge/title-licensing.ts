@@ -504,7 +504,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
         verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
         source: "bridge_creator_documents",
         recorded_at: new Date().toISOString(),
-      } as (typeof evidenceNow)[number]);
+      } as unknown as (typeof evidenceNow)[number]);
       await audit(tx, actor.userId, lic.title_id, "license.draft_evidence_attached", {
         grantId: lic.rights_grant_id,
         documentId: document.id,
