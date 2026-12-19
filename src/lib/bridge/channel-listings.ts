@@ -313,8 +313,11 @@ export const setChannelListing = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertSuperAdmin(actor);
     const sql = await getSql();
-    const [title] = await sql<{ id: string; name: string; owner_user_id: string }>`
-      select id, name, owner_user_id from bridge_titles where id = ${data.titleId} limit 1
+    const [title] = await sql<{ id: string; name: string; owner_user_id: string; owner_email: string | null }>`
+      select b.id, b.name, b.owner_user_id, p.email as owner_email
+      from bridge_titles b
+      left join bridge_profiles p on p.user_id = b.owner_user_id
+      where b.id = ${data.titleId} limit 1
     `;
     if (!title) throw new Error("Title not found");
     try {
@@ -361,6 +364,15 @@ export const setChannelListing = createServerFn({ method: "POST" })
         targetPath: "/creator",
         sourceId: data.titleId,
       });
+      await mailBestEffort(
+        title.owner_email,
+        data.listed
+          ? `${title.name} listed privately to ${data.channel === "buyer" ? "approved buyers" : "approved investors"}`
+          : `${title.name} removed from the ${data.channel} private listing`,
+        data.listed
+          ? "Bridge Super Admin listed your film on a private B2B channel. Enquiries will appear in your Bridge notifications."
+          : "Bridge Super Admin removed your film from that private channel. See your Bridge dashboard for current listing status.",
+      );
     }
     return { titleId: data.titleId, channel: data.channel, listed: data.listed };
   });
