@@ -48,39 +48,24 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
-             and a.kind = 'trailer'
-             and (a.verified_object_key is not null or a.storage_verified_at is not null)
+             and lower(a.kind) = 'trailer'
              and a.byte_size > 0
              and a.byte_size <= ${MAX_TRAILER_BYTES}
-             and (
-               not (to_jsonb(a) ? 'storage_business_state')
-               or to_jsonb(a)->>'storage_business_state' = 'ACTIVE'
-             )
-             and (
-               not (to_jsonb(a) ? 'restore_state')
-               or to_jsonb(a)->>'restore_state' = 'READY'
-             )
-             and (
-               not (to_jsonb(a) ? 'legal_hold')
-               or to_jsonb(a)->>'legal_hold' = 'false'
-             )
-             and (
-               not (to_jsonb(a) ? 'commercial_hold')
-               or to_jsonb(a)->>'commercial_hold' = 'false'
-             )
             where (t.id = ${titleId} or lower(t.slug) = ${slug})
               and to_jsonb(t)->>'merged_into_title_id' is null
-            order by a.created_at desc
+            order by
+              (a.verified_object_key is not null) desc,
+              (a.storage_verified_at is not null) desc,
+              a.created_at desc
             limit 1
           `;
 
           const asset = rows[0];
           const rawType =
             asset?.content_type?.split(";")[0]?.trim().toLowerCase() || "";
-          const assetType =
-            rawType === "" || rawType === "application/octet-stream"
-              ? "video/mp4"
-              : rawType;
+          const assetType = ALLOWED_VIDEO_TYPES.has(rawType)
+            ? rawType
+            : "video/mp4";
           if (
             !asset ||
             !ALLOWED_VIDEO_TYPES.has(assetType) ||
