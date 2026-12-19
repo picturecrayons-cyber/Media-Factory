@@ -27,7 +27,10 @@ const FEATURED = [
   {
     title: "Malayalakkara Residency",
     meta: "Malayalam · 2014 · Comedy",
-    poster: null as string | null,
+    // Verified owner poster artwork served by the allowlisted public
+    // featured-poster route (no public static asset exists yet).
+    poster:
+      "/api/public/featured-poster?slug=malayalakkara-residency" as string | null,
   },
 ];
 
