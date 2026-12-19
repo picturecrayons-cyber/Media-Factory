@@ -105,7 +105,6 @@ export const Route = createRootRoute({
       },
     ],
     links: [
-      { rel: "canonical", href: "https://bridge.crayonspictures.in/" },
       { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
       { rel: "apple-touch-icon", href: "/logo/crayons-bridge-logo-3d.png" },
       { rel: "manifest", href: "/site.webmanifest" },
