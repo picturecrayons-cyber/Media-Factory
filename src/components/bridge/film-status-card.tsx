@@ -35,7 +35,11 @@ function plainStatus(status: string): string {
   }
 }
 
-function nextStep(status: string, missing: string[]): { text: string; yours: boolean } {
+function nextStep(
+  status: string,
+  missing: string[],
+  agreementPending: boolean,
+): { text: string; yours: boolean } {
   if (status === "DRAFT") return { text: "Next: start uploading your film files.", yours: true };
   if (status === "UPLOADING" || status === "PREPARING")
     return {
@@ -46,7 +50,16 @@ function nextStep(status: string, missing: string[]): { text: string; yours: boo
     };
   if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
     return { text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
-  return { text: "Nothing to do right now — Bridge is reviewing and will notify you.", yours: false };
+  // In review, the owner may be the one holding things up: an agreement
+  // Bridge sent still needs their signature. Never tell them to just wait.
+  if (missing.length)
+    return { text: `Next: add ${missing.slice(0, 2).join(" and ")}.`, yours: true };
+  if (agreementPending)
+    return {
+      text: "Next: open the film and check your agreement — sign it if Bridge has sent it.",
+      yours: true,
+    };
+  return { text: "Bridge is reviewing and will notify you of the next step.", yours: false };
 }
 
 export function FilmStatusCards() {
@@ -88,12 +101,16 @@ export function FilmStatusCards() {
         {titles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
-          const step = nextStep(title.status, missing);
-          const listed = channel?.loopPublished
-            ? "Published on Crayons Loop"
-            : channel?.buyer.listed || channel?.investor.listed
-              ? "Being shown to the right audience"
-              : "Not listed yet — after review and agreement";
+          const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
+          // Channel status pending/unavailable is unknown, not "not listed":
+          // a published film must never be shown as unlisted.
+          const listed = !channel
+            ? "Checking listing status…"
+            : channel.loopPublished
+              ? "Published on Crayons Loop"
+              : channel.buyer.listed || channel.investor.listed
+                ? "Being shown to the right audience"
+                : "Not listed yet — after review and agreement";
           return (
             <article key={title.id} className="flex flex-col rounded-3xl border border-line bg-surface p-5">
               <div className="flex flex-wrap items-start justify-between gap-2">
