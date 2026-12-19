@@ -31,8 +31,11 @@ import {
 import { validateArtworkDimensions } from "@/lib/bridge/asset-mapping";
 import { asciiUploadName } from "@/lib/bridge/latin1";
 import {
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_GB,
   MULTIPART_MIN_FILE,
-  MULTIPART_PART_SIZE,
+  partSizeFor,
+  plainUploadError,
   type UploadSession,
   loadedBytes,
   nextPart,
@@ -674,7 +677,7 @@ function FilesPanel({
       const percent = Math.floor((loadedBytes(session.completedParts, session.fileSize, session.partSize) / session.fileSize) * 100);
       announce(
         session.committed
-          ? `${kindLabel(kind)} is in storage and still needs verification. Do not select a different file.`
+          ? `${kindLabel(kind)} received safely — Bridge is verifying it in the background. You can upload the next file now. Do not upload ${kindLabel(kind)} again.`
           : `${kindLabel(kind)} paused at ${percent}%. Choose the same file to continue. A refresh or connection drop keeps the completed parts.`,
       );
       return;
@@ -814,7 +817,7 @@ function FilesPanel({
         fileName: file.name,
         fileSize: file.size,
         lastModified: file.lastModified,
-        partSize: MULTIPART_PART_SIZE,
+        partSize: partSizeFor(file.size),
         completedParts: [],
         committed: false,
         expiresAt: started.expiresAt,
@@ -895,6 +898,10 @@ function FilesPanel({
       announce(validation.message, "error");
       return;
     }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      announce(`This file is too large for Bridge upload (maximum ${MAX_UPLOAD_GB} GB). Export a smaller master (H.264/H.265) and try again — nothing was uploaded.`, "error");
+      return;
+    }
 
     if (["poster_vertical","poster_horizontal","backdrop_horizontal","thumbnail"].includes(kind)) {
       void createImageBitmap(file).then((bmp) => {
@@ -964,7 +971,7 @@ function FilesPanel({
       }
 
       setProgressFor(kind, { kind, phase: "verifying", percent: null, etaSeconds: null, loaded: file.size, total: file.size });
-      announce(`File received. Verifying ${kindLabel(kind)} before it can show Ready…`);
+      announce(`✅ ${kindLabel(kind)} received safely. Bridge is verifying it in the background — you can upload the next file now. We will notify you when it is Ready.`);
       assertAttemptActive();
       // Large files copy inside OCI for minutes. Confirmation is idempotent,
       // so keep retrying while the server reports pending (or a single
@@ -987,7 +994,7 @@ function FilesPanel({
         if (Date.now() > verifyDeadline) {
           throw new Error("Verification is taking longer than usual. The file is stored safely — refresh the asset list in a few minutes to see it Ready. Do not upload it again.");
         }
-        announce(`Still verifying ${kindLabel(kind)} in storage — large files take a few minutes. You can keep this page open.`);
+        announce(`⏳ Still verifying ${kindLabel(kind)} in the background — large files take a few minutes. You can upload the next file now; this page refreshes automatically.`);
         await new Promise((resolve) => setTimeout(resolve, 5_000));
         void Promise.resolve(onAssetsChanged()).catch(() => undefined);
       }
@@ -1004,7 +1011,7 @@ function FilesPanel({
     } catch (error) {
       // A cancelled/superseded attempt must not overwrite the status of a newer upload.
       if (uploadAttemptRef.current.get(kind) !== attemptId) return;
-      const raw = error instanceof Error ? error.message : "Upload failed";
+      const raw = plainUploadError(error instanceof Error ? error.message : "Upload failed");
       setProgressFor(kind, null);
       const cancelled = cancelRequestedRef.current.has(kind);
       let detail = raw;
@@ -1094,6 +1101,18 @@ function FilesPanel({
     .flatMap((group) => group.items)
     .filter(([kind]) => verifiedFor(assets, kind)).length;
 
+  const verifyingKinds = Object.values(progressByKind).filter((p) => p && (p.phase === "verifying" || p.phase === "refreshing")).map((p) => p!.kind);
+  const processingAssets = assets.filter((asset) => !asset.verified);
+  const backgroundVerifying = verifyingKinds.length > 0 || processingAssets.length > 0;
+  const nextMissing = groups.flatMap((group) => group.items).find(([kind]) => !verifiedFor(assets, kind) && !uploadingKinds.includes(kind) && !queuedKinds.includes(kind));
+  // Auto-refresh while Bridge verifies in the background so Ready appears
+  // without the user reloading or feeling stuck.
+  useEffect(() => {
+    if (!backgroundVerifying) return;
+    const timer = setInterval(() => { void Promise.resolve(onAssetsChanged()).catch(() => undefined); }, 10_000);
+    return () => clearInterval(timer);
+  }, [backgroundVerifying, onAssetsChanged]);
+
   return (
     <section className="rounded-2xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1103,6 +1122,29 @@ function FilesPanel({
           <p className="mt-1 text-sm text-muted">{readyCount} of 8 ready ✓ · Main film first, then posters.</p>
         </div>
       </div>
+
+      {backgroundVerifying ? (
+        <div className="mt-4 flex items-start gap-3 rounded-2xl border border-accent/40 bg-accent-soft p-4" role="status" aria-live="polite">
+          <span className="mt-0.5 h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-accent border-t-transparent" aria-hidden="true" />
+          <div className="text-sm">
+            <p className="font-semibold">Bridge is verifying your file in the background ⏳</p>
+            <p className="mt-1 text-muted">
+              File received safely — no need to wait or upload it again.
+              {nextMissing ? <> You can upload the next file now: <strong className="text-fg">{kindLabel(nextMissing[0])}</strong>.</> : " All files are in."}
+              {" "}This page refreshes automatically and we will notify you when it shows Ready ✓.
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {message ? (
+        <p
+          className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "error" ? "border-red-300 bg-red-50 text-red-700" : messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
+          role={messageKind === "error" ? "alert" : "status"}
+          aria-live={messageKind === "error" ? "assertive" : "polite"}
+        >
+          {message}
+        </p>
+      ) : null}
 
       <label className="mt-4 flex items-start gap-3 rounded-2xl border border-line bg-elevated p-4 text-sm">
         <input type="checkbox" checked={declared} onChange={(e) => setDeclared(e.target.checked)} className="mt-1 h-4 w-4" />
@@ -1171,15 +1213,6 @@ function FilesPanel({
           </div>
         ))}
       </div>
-      {message ? (
-        <p
-          className={`mt-4 rounded-lg border px-3 py-2 text-sm ${messageKind === "error" ? "border-red-300 bg-red-50 text-red-700" : messageKind === "success" ? "border-green-300 bg-green-50 text-green-800" : "border-line bg-elevated text-fg"}`}
-          role={messageKind === "error" ? "alert" : "status"}
-          aria-live={messageKind === "error" ? "assertive" : "polite"}
-        >
-          {message}
-        </p>
-      ) : null}
       <div className="mt-3">
         {notificationPermission === "default" ? (
           <button
@@ -1202,7 +1235,7 @@ function FilesPanel({
       </div>
       {assets.some((asset) => !asset.verified) ? (
         <p className="mt-4 text-sm text-muted">
-          Still processing: {assets.filter((asset) => !asset.verified).map((asset) => displayKind(asset.kind)).join(", ")}. For a large film, choose the same file to continue. Do not upload it again from the start.
+          ⏳ Bridge is still verifying: {processingAssets.map((asset) => displayKind(asset.kind)).join(", ")}. You can upload other files now — this page refreshes automatically. Do not upload these again.
         </p>
       ) : null}
       <AssetPreviewGallery assets={assets} />
