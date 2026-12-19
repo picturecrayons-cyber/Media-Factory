@@ -930,7 +930,9 @@ export const getLoopPublication = createServerFn({ method: "GET" })
 // ---------------------------------------------------------------------------
 
 async function requireOwnTitle(sql: Sql, actor: { userId: string; accountType: string; internalRole: string | null; organizationId?: string | null; emailVerified?: boolean }, titleId: string) {
-  if (actor.internalRole || !["studio", "independent_creator"].includes(actor.accountType))
+  const founderDualCapability =
+    actor.internalRole === "super_admin" && actor.accountType === "independent_creator";
+  if ((actor.internalRole && !founderDualCapability) || !["studio", "independent_creator"].includes(actor.accountType))
     throw new Error("Forbidden");
   const [title] = await sql<{ id: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; name: string; slug: string; status: string }>`
     select id, owner_user_id, owner_account_type, owner_organization_id, name, slug, status from bridge_titles where id = ${titleId} limit 1`;
