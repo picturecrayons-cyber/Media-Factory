@@ -14,6 +14,16 @@
   --color-accent-soft: #eaf9fd;
   --color-accent-fg: #ffffff;
   --color-ok: #18864b;
+  /* Crayons Bridge logo palette: graphite "crayons", cyan-to-blue "bridge". */
+  --color-brand-graphite: #5b6472;
+  --color-brand-cyan: #00a9e0;
+  --color-brand-blue: #0072bc;
+  --color-brand-deep: #005f78;
+  --color-brand-navy: #0b1220;
+  --color-brand-sky: #eaf9fd;
+  --shadow-brand: 0 12px 32px rgba(0, 114, 188, .14);
+  --shadow-brand-lift: 0 20px 44px rgba(0, 114, 188, .20);
+  --ease-brand: cubic-bezier(.22, 1, .36, 1);
   --color-warn: #b7791f;
   --font-display: "Avenir Next", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Avenir Next", "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -108,4 +118,53 @@
     border: 1px solid #d7e7f2;
     box-shadow: 0 12px 32px rgba(8, 80, 120, .08);
   }
+}
+
+
+/* ---- Bridge grand polish: logo-matched colour + purposeful motion ---- */
+@keyframes bridge-page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes bridge-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+@keyframes bridge-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes bridge-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes bridge-check-pop { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes bridge-reveal-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+@layer components {
+  .bridge-page { animation: bridge-page-in .45s var(--ease-brand) both; }
+  .bridge-gradient { background-image: linear-gradient(120deg, var(--color-brand-deep), var(--color-brand-blue) 55%, var(--color-brand-cyan)); }
+  .bridge-gradient-text { background-image: linear-gradient(100deg, var(--color-brand-cyan), var(--color-brand-blue)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .bridge-card { transition: transform .35s var(--ease-brand), box-shadow .35s var(--ease-brand), border-color .35s var(--ease-brand); }
+  .bridge-poster { transition: transform .5s var(--ease-brand), box-shadow .5s var(--ease-brand); will-change: transform; }
+  .bridge-hero-poster { animation: bridge-float 7s ease-in-out infinite; }
+  .bridge-hero-poster-delayed { animation: bridge-float 7s ease-in-out -2.3s infinite; }
+  .bridge-badge-pop { animation: bridge-pop .4s var(--ease-brand) both; }
+  .bridge-success-check { animation: bridge-check-pop .45s var(--ease-brand) both; }
+  .bridge-skeleton {
+    background-image: linear-gradient(100deg, var(--color-brand-sky) 40%, #ffffff 50%, var(--color-brand-sky) 60%);
+    background-size: 200% 100%;
+    animation: bridge-shimmer 1.4s linear infinite;
+  }
+  [role="tabpanel"] { animation: bridge-page-in .35s var(--ease-brand) both; }
+  [data-sonner-toast][data-type="success"] [data-icon] { animation: bridge-check-pop .45s var(--ease-brand) both; color: var(--color-brand-blue); }
+  :focus-visible { outline: 2px solid var(--color-brand-cyan); outline-offset: 2px; }
+  @media (hover: hover) {
+    .bridge-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-brand-lift); border-color: var(--color-brand-cyan); }
+    .bridge-poster:hover { transform: translateY(-4px) scale(1.02); box-shadow: var(--shadow-brand-lift); }
+    .bridge-panel, .bridge-stat { transition: transform .35s var(--ease-brand), box-shadow .35s var(--ease-brand); }
+    .bridge-panel:hover, .bridge-stat:hover { transform: translateY(-2px); box-shadow: var(--shadow-brand); }
+  }
+  @supports (animation-timeline: view()) {
+    .bridge-reveal { animation: bridge-reveal-in .7s var(--ease-brand) both; animation-timeline: view(); animation-range: entry 0% entry 45%; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bridge-hero-poster, .bridge-hero-poster-delayed, .bridge-reveal, .bridge-page,
+  .bridge-badge-pop, .bridge-success-check, .bridge-skeleton { animation: none !important; }
+  .bridge-card:hover, .bridge-poster:hover, .bridge-panel:hover, .bridge-stat:hover { transform: none; }
+}
+@layer components {
+  /* Gallery + dashboard thumbnails: gentle zoom, no layout shift. */
+  main img { transition: transform .5s var(--ease-brand); }
+  @media (hover: hover) { main a:hover img, main article:hover img { transform: scale(1.03); } }
+  @media (prefers-reduced-motion: reduce) { main img { transition: none; } main a:hover img, main article:hover img { transform: none; } }
 }

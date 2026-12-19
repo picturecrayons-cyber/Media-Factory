@@ -58,7 +58,7 @@ function NotificationBell({ actor, home }: { actor: BridgeActor; home: string })
         <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
       </svg>
       {unread > 0 ? (
-        <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-semibold text-accent-fg">
+        <span className="bridge-badge-pop absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-semibold text-accent-fg">
           {unread > 9 ? "9+" : unread}
         </span>
       ) : null}
@@ -87,7 +87,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           </nav>
           <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
           <div className="ml-auto flex items-center gap-3">
-            {actor.internalRole ? <span className="hidden rounded-full border border-line px-3 py-1 text-xs text-muted sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
+            {actor.internalRole ? <span className="hidden rounded-full border border-brand-cyan/40 bg-brand-sky px-3 py-1 text-xs font-semibold text-brand-deep sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
             <NotificationBell actor={actor} home={navigation[0].to} />
             <UserButton />
           </div>
@@ -96,7 +96,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           {navigation.map((item) => <NavLink key={item.to} item={item} />)}
         </nav>
       </header>
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+      <main className="bridge-page mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
           <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
