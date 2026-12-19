@@ -138,7 +138,12 @@ export function ChannelBoard() {
             <div className="rounded-xl border border-line p-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Loop · Public</p>
               <p className="mt-1 text-sm">{title.loopPublished ? "Published on Loop" : "Not published"}</p>
-              <p className="text-xs text-muted">Use Publish to Loop above — rights/QC/legal gates apply.</p>
+              <p className="text-xs text-muted">
+                <a className="font-semibold text-accent hover:underline" href={`/title/${title.titleId}?tab=distribution`}>
+                  Open Publish to Loop
+                </a>{" "}
+                — rights/QC/legal gates apply.
+              </p>
             </div>
             {(["buyer", "investor"] as const).map((channel) => {
               const state = title[channel];
