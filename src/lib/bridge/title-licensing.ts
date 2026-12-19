@@ -99,11 +99,14 @@ export async function saveLoopLicense(
       }])}::jsonb,'DRAFT',${actor.userId}) returning id`;
   const [license] = await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,created_by
+    effective_at,expires_at,agreement_version,created_by,
+    requested_rights_model,requested_term_type,requested_third_party_distribution_policy,
+    rights_owner_share_percent,distributor_share_percent
   ) values (
     ${data.titleId},${grant.id},${title.owner_user_id},'PENDING_OWNER_ACCEPTANCE',
     'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${data.windowStart},${data.windowEnd},
-    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId}
+    ${DEFAULT_DIGITAL_LICENSE.agreementVersion},${actor.userId},
+    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',80,20
   ) returning id`;
   await notifyTitleOwner(tx, {
     titleId: data.titleId,
@@ -135,7 +138,15 @@ export const submitLoopLicense = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const result = await sql.transaction((tx) => saveLoopLicense(tx, actor, data));
+    let result;
+    try {
+      result = await sql.transaction((tx) => saveLoopLicense(tx, actor, data));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (/bridge_title_licenses|check constraint|violates/i.test(message))
+        throw new Error("The licence proposal could not be created because its agreement schedule was incomplete. Nothing was sent to the owner — please retry, and tell Don if it happens again.");
+      throw error;
+    }
     // The in-app bridge_notifications entry is written inside the
     // transaction (notifyTitleOwner). Also email the registered owner so
     // they actually receive the proposal and can accept it themselves in
