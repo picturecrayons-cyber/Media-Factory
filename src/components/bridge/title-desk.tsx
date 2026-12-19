@@ -37,7 +37,12 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
 
 export function TitlePosterGallery({ titles: rawTitles }: { titles: BridgeTitle[] }) {
   const [view, setView] = useState<"gallery" | "list">("gallery");
-  const { items: titles, hiddenDuplicates } = dedupeTitles(rawTitles);
+  // Only exact record duplicates collapse here — same-name titles are
+  // independent records with their own uploads/licensing, listed in
+  // the Library cleanup panel instead of hidden.
+  const seen = new Set<string>();
+  const titles = rawTitles.filter((t) => !t.archivedAt && !seen.has(t.id) && seen.add(t.id));
+  const hiddenDuplicates = rawTitles.length - titles.length;
   if (!titles.length) return null;
   return (
     <div>
@@ -103,8 +108,8 @@ export function TestTitleCleanup() {
         </div>
       </> : null}
       {duplicateTitles.length ? <div className="space-y-1">
-        <p className="text-sm font-semibold">Duplicate catalogue rows hidden from gallery ({duplicateTitles.reduce((n, t) => n + t.duplicateCount, 0)}) — records kept, nothing deleted</p>
-        <ul className="list-inside list-disc text-sm text-muted">{duplicateTitles.map((t) => <li key={t.id}>{t.name} <span className="text-xs">({t.duplicateCount} duplicate{t.duplicateCount === 1 ? "" : "s"} hidden)</span></li>)}</ul>
+        <p className="text-sm font-semibold">Possible duplicate catalogue rows ({duplicateTitles.reduce((n, t) => n + t.duplicateCount, 0)}) — records kept, nothing deleted; open each to compare</p>
+        <ul className="space-y-1 text-sm text-muted">{duplicateTitles.map((t) => <li key={t.id} className="flex flex-wrap items-center gap-2"><span>{t.name}</span>{t.duplicateIds.map((id, i) => <Link key={id} to="/title/$id" params={{ id }} className="text-xs font-semibold text-accent hover:underline">Open record {i + 1}</Link>)}</li>)}</ul>
         <Button type="button" variant="outline" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
       </div> : null}
       {showArchived ? <div className="space-y-2">
