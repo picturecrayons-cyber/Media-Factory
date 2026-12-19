@@ -198,9 +198,29 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       return { home: workspaceHome(existing), profile: existing };
     }
 
+    const inviteEmail = context.userEmail;
+    if (!inviteEmail) throw new Error("Account email is required from Supabase session");
+
+    // Super Admin role invitation: the invited role wins over the signup
+    // choice, and an investor invite is itself the reviewed approval.
+    let roleInvite: { accountType: string; role: string; displayName: string | null } | null = null;
+    if (data.inviteToken) {
+      const { consumeRoleInviteOnOnboarding } = await import("./invite-mapping");
+      roleInvite = await consumeRoleInviteOnOnboarding(sql, {
+        token: data.inviteToken, email: inviteEmail, userId: context.userId,
+      });
+      if (roleInvite) {
+        (data as { accountType: string }).accountType = roleInvite.accountType;
+        if (!data.organizationName) {
+          (data as { organizationName?: string }).organizationName =
+            roleInvite.displayName || data.displayName || inviteEmail;
+        }
+      }
+    }
+
     // Investor access is granted only after a reviewed access request. Enforce
     // this at the authenticated server endpoint, not only in the signup UI.
-    if (data.accountType === "investor") {
+    if (data.accountType === "investor" && !roleInvite) {
       throw new Error("Investor access requires a reviewed access request.");
     }
 
@@ -220,7 +240,7 @@ export const completeOnboarding = createServerFn({ method: "POST" })
     let internalRole: string | null = null;
     let invitedBy: string | null = null;
     let inviteId: string | null = null;
-    if (data.inviteToken) {
+    if (data.inviteToken && !roleInvite) {
       const hash = createHash("sha256").update(data.inviteToken).digest("hex");
       const invites = await sql<{
         id: string;

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
@@ -75,6 +76,7 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
+      <MappedTitlesForMe heading="Mapped for you" />
       <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <button key={card.title} type="button" onClick={() => setWorkspace(card.tab)}
