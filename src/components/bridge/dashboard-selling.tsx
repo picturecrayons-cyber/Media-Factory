@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { hierarchy } from "@/components/bridge/ia-clarity";
 
 // Selling-first dashboard home sections (Abijith, 2026-12-19): products
 // with prices get maximum attention on landing; management links move to a
@@ -17,7 +18,7 @@ function PriceBadge({ children, tone = "accent" }: { children: React.ReactNode; 
     <span
       className={
         tone === "accent"
-          ? "rounded-full bg-accent px-3 py-1 text-sm font-bold text-accent-fg"
+          ? "rounded-full border border-accent/50 px-3 py-1 text-sm font-bold text-accent"
           : "rounded-full border border-line px-3 py-1 text-sm font-semibold text-muted"
       }
     >
@@ -28,10 +29,10 @@ function PriceBadge({ children, tone = "accent" }: { children: React.ReactNode; 
 
 const cardClass =
   "flex min-h-44 flex-col rounded-2xl border border-line bg-surface p-5 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const ctaClass =
-  "mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-accent px-5 text-sm font-semibold text-accent-fg";
-const ctaOutlineClass =
-  "mt-4 inline-flex min-h-11 items-center justify-center rounded-full border border-line px-5 text-sm font-semibold hover:border-accent";
+// Choice cards are secondary: the screen's one filled primary is the
+// "Do this next" button above them.
+const ctaClass = `mt-4 ${hierarchy.secondary}`;
+const ctaOutlineClass = ctaClass;
 
 export function SellingHero({ story, studio = false }: { story?: StorySellingState; studio?: boolean }) {
   // Server-authoritative fee only; no hardcoded amount (env override safe).
@@ -45,9 +46,10 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
         : `Pay ${feeLabel} & submit`;
   return (
     <section aria-label="Start here" className="mb-6">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="font-display text-xl font-semibold">What do you want to do?</h2>
-        
+      <div className="mb-3">
+        <p className={hierarchy.label}>2 · Choose one</p>
+        <h2 className="mt-0.5 font-display text-xl font-semibold">What do you want to do?</h2>
+        <p className={hierarchy.caption}>Pick one. Prices are shown before you start.</p>
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Link to="/submit-film" className={cardClass}>
@@ -96,7 +98,8 @@ export type ManageItem = {
 export function ManageList({ items, label }: { items: ManageItem[]; label: string }) {
   return (
     <section aria-label={label} className="mb-6">
-      <h2 className="mb-3 font-display text-base font-semibold text-muted">Manage</h2>
+      <p className={`mb-1 ${hierarchy.label}`}>3 · Manage</p>
+      <p className={`mb-3 ${hierarchy.caption}`}>Your films, submissions and account.</p>
       <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
         {items.map((item) => (
           <li key={item.title}>

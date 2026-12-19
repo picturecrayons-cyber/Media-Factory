@@ -85,9 +85,15 @@ function SubmitFilm() {
       <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-2xl space-y-6 rounded-3xl border border-line bg-surface p-6 md:p-8">
         <BrandMark />
         <header>
-          <h1 className="font-display text-3xl">Submit your film</h1>
-          <p className="mt-2 text-sm text-muted">Tell Bridge about your film. We handle the rest and notify you at each step.</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Submit a film</p>
+          <h1 className="mt-1 font-display text-3xl">Submit your film</h1>
+          <p className="mt-2 text-sm leading-6 text-muted">Three short steps. Bridge handles the rest and notifies you at each step.</p>
         </header>
+
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Step 1</p>
+          <h2 className="mt-0.5 font-display text-lg font-semibold">About your film</h2>
+        </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-sm sm:col-span-2">Film title<input required value={name} onChange={(e) => setName(e.target.value)} className={inputCls} /></label>
@@ -98,7 +104,8 @@ function SubmitFilm() {
         </div>
 
         <div>
-          <p className="text-sm font-medium">Where should Bridge take your film?</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Step 2</p>
+          <h2 className="mt-0.5 font-display text-lg font-semibold">Where should Bridge take your film?</h2>
           <div className="mt-2 flex flex-wrap gap-2">
             {CHANNELS.map((channel) => (
               <label key={channel.id} className="rounded-full border border-line px-3 py-2 text-sm">
@@ -110,6 +117,10 @@ function SubmitFilm() {
           <p className="mt-2 text-xs text-muted">Bridge reviews first. Nothing is shown anywhere without your agreement.</p>
         </div>
 
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Step 3</p>
+          <h2 className="mt-0.5 font-display text-lg font-semibold">Confirm and submit</h2>
+        </div>
         <label className="flex items-start gap-3 rounded-xl border border-line p-3 text-sm">
           <input required type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-1" />
           <span><strong>I own this film</strong> (or the owner authorised me). I will give agreement / chain-of-title proof when Bridge asks.</span>

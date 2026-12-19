@@ -41,7 +41,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
             {p.stages ? (
               <ol aria-label={`${p.name} stages`} className="mt-3 flex flex-wrap gap-1.5">
                 {p.stages.map((stage, i) => (
-                  <li key={stage} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${i === 0 ? "bg-accent text-accent-fg" : "border border-line text-muted"}`}>{stage}</li>
+                  <li key={stage} className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${i === 0 ? "border-accent text-accent" : "border border-line text-muted"}`}>{stage}</li>
                 ))}
               </ol>
             ) : null}
@@ -50,7 +50,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
               type="button"
               disabled={sent[p.code] || mutation.isPending}
               onClick={() => mutation.mutate(p.code)}
-              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full bg-accent px-4 text-sm font-semibold text-accent-fg disabled:opacity-60"
+              className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-line px-4 text-sm font-semibold text-muted transition hover:border-accent hover:text-fg disabled:opacity-60"
             >
               {sent[p.code] ? "Quote requested ✓" : "Request quote"}
             </button>

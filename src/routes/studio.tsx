@@ -4,6 +4,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -43,6 +44,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <PrimaryNextStep title="Open your film" waitingOn="user"
         detail="Upload files, sign agreements and see what is next — in one place."
         actionLabel="Studio Titles" onAction={() => setSection("titles")} />
+      <FilmStatusCards />
       <NotificationsPanel actor={actor} />
       <SellingHero studio />
       <ManageList
@@ -62,7 +64,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
-            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 
           {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyChannelStatus /><MyStoryConcepts /></> : null}
