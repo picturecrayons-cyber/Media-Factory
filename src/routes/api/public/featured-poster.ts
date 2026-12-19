@@ -1,6 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { getSql } from "@/lib/db";
+import {
+  parseFeaturedPosterVariant,
+  rankFeaturedPosterAssets,
+} from "@/lib/bridge/featured-poster-variant";
 
 // Public marketing poster for the featured / Coming Soon slate only.
 // Allowlisted slugs, poster-kind assets only — master, trailer, documents
@@ -34,6 +38,9 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           )
             .toLowerCase()
             .trim();
+          const variant = parseFeaturedPosterVariant(
+            new URL(request.url).searchParams.get("variant"),
+          );
           const titleId = FEATURED_TITLES.get(slug);
           if (!titleId) {
             return new Response(null, { status: 404 });
@@ -42,14 +49,16 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           const sql = await getSql();
           const rows = await sql<{
             s3_key: string;
+            kind: string;
             content_type: string | null;
             byte_size: number | string;
+            created_at: string | Date | null;
           }>`
-            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, a.byte_size
+            select coalesce(a.verified_object_key, a.s3_key) as s3_key, a.kind, a.content_type, a.byte_size, a.created_at
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
-             and a.kind in ('poster', 'poster_vertical')
+             and a.kind in ('poster', 'poster_vertical', 'poster_horizontal', 'thumbnail')
              and a.byte_size > 0
              and a.byte_size <= ${MAX_POSTER_BYTES}
              and (
@@ -62,14 +71,11 @@ export const Route = createFileRoute("/api/public/featured-poster")({
              )
             where (t.id = ${titleId} or lower(t.slug) = ${slug})
               and to_jsonb(t)->>'merged_into_title_id' is null
-            order by
-              (a.s3_key = t.poster_key) desc,
-              (a.kind = 'poster_vertical') desc,
-              a.created_at desc
-            limit 1
+            order by a.created_at desc
+            limit 24
           `;
 
-          const asset = rows[0];
+          const asset = rankFeaturedPosterAssets(rows, variant)[0];
           // Stored content_type can be null for verified poster uploads;
           // poster kinds default to image/jpeg (same rule as preview-url).
           const assetType = (
@@ -85,6 +91,18 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             return new Response(null, { status: 404 });
           }
 
+          const etag = `"${variant}-${asset.kind}-${asset.byte_size}"`;
+          if (request.headers.get("if-none-match") === etag) {
+            return new Response(null, {
+              status: 304,
+              headers: {
+                ETag: etag,
+                "Cache-Control":
+                  "public, max-age=86400, stale-while-revalidate=604800",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+              },
+            });
+          }
           const upstream = await fetchObjectResponse(asset.s3_key);
           if (!upstream.ok || !upstream.body) {
             await upstream.body?.cancel();
@@ -117,6 +135,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
               "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
               "Cross-Origin-Resource-Policy": "cross-origin",
               "X-Content-Type-Options": "nosniff",
+              ETag: etag,
             },
           });
         } catch (error) {
