@@ -261,6 +261,63 @@ export const acceptBridgeDigitalLicense = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => acceptDigitalLicense(tx, actor, data));
   });
 
+const legalEvidenceReviewInput = z.object({
+  titleId: z.string().min(8),
+  documentId: z.string().min(8),
+  decision: z.enum(["ACCEPTED_AS_EVIDENCE", "REQUEST_CHANGES", "REJECTED_AS_EVIDENCE"]),
+  reason: z.string().trim().min(8).max(2000),
+  // Explicit confirmation that the reviewer inspected the actual document.
+  reviewedConfirmation: z.literal(true),
+});
+
+/**
+ * Records a legal evidence review for a verified, title-linked creator
+ * document. This is the missing writer for bridge_legal_evidence_reviews:
+ * approveDigitalLicense requires an ACCEPTED_AS_EVIDENCE row for the
+ * executed agreement, but previously no UI/server action could create one.
+ * The DB trigger still enforces reviewer independence (document owner /
+ * creator cannot review their own document) and append-only records.
+ */
+export async function recordLegalEvidenceReview(
+  tx: Sql,
+  actor: Actor,
+  data: z.infer<typeof legalEvidenceReviewInput>,
+) {
+  data = legalEvidenceReviewInput.parse(data);
+  assertPermission(actor, "title.rights_review");
+  const [document] = await tx<{ id: string; evidence_type: string }>`
+    select d.id, dl.evidence_type
+    from bridge_creator_documents d
+    join bridge_title_document_links dl on dl.document_id = d.id and dl.title_id = ${data.titleId}
+    where d.id = ${data.documentId} and d.status = 'VERIFIED' and d.revoked_at is null
+    limit 1`;
+  if (!document)
+    throw new Error("Verified document linked to this title was not found");
+  const [review] = await tx<{ id: string }>`
+    insert into bridge_legal_evidence_reviews
+      (title_id, source_kind, document_id, decision, reason, reviewer_user_id)
+    values (${data.titleId}, 'creator_document', ${data.documentId}, ${data.decision},
+      ${data.reason}, ${actor.userId})
+    returning id`;
+  await audit(tx, actor.userId, data.titleId, "legal.evidence_reviewed", {
+    documentId: data.documentId,
+    evidenceType: document.evidence_type,
+    decision: data.decision,
+    reason: data.reason,
+    actedAsRole: "legal_reviewer",
+    internalRole: actor.internalRole,
+  });
+  return { reviewId: review.id, decision: data.decision };
+}
+
+export const recordBridgeLegalEvidenceReview = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(legalEvidenceReviewInput)
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    return (await getSql()).transaction((tx) => recordLegalEvidenceReview(tx, actor, data));
+  });
+
 const approveLicenseInput = z.object({
   licenseId: z.string().uuid(),
   note: z.string().trim().min(8).max(2000),

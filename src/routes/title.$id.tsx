@@ -1,7 +1,7 @@
 import { canOperateOnTitle } from "@/lib/bridge/rbac";
 import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
-import { WorkflowDesk } from "@/components/bridge/workflow-desk";
+import { WorkflowDesk, type WorkflowStage } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
@@ -97,6 +97,7 @@ function TitlePage() {
 
 function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const [chosenTab, setChosenTab] = useState<WorkspaceTab | null>(null);
+  const [stage, setStage] = useState<WorkflowStage>("Prepare");
   const buyerView = actor.accountType === "buyer" && !actor.internalRole;
 
   const titleQ = useQuery({
@@ -114,10 +115,11 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryFn: () => listProductionAssets({ data: { titleId: id } }),
     enabled: !buyerView,
   });
+  // Internal-only endpoint (title.read_catalog); owners must not call it.
   const pubQ = useQuery({
     queryKey: ["loop-pub", id, actor.userId],
     queryFn: () => getLoopPublication({ data: { bridgeTitleId: id } }),
-    enabled: !buyerView,
+    enabled: Boolean(actor.internalRole),
   });
 
   const reviewQ = useQuery({
@@ -139,28 +141,29 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     return <p role="alert">Title workspace unavailable: {titleQ.error.message}</p>;
   if (!title) return <p className="text-sm text-muted">Title not found.</p>;
 
-  const qcReady =
-    reviewQ.data?.qc?.status === "PASSED" &&
-    reviewQ.data.qc.reviewer_findings[0]?.masterKey === title.masterKey;
-  const legalReady = [
-    "LICENSING_READY",
-    "LIVE_FOR_BUYERS",
-    "IN_NEGOTIATION",
-    "LICENSED",
-    "DELIVERED",
-  ].includes(title.status);
-  const rightsReady =
-    reviewQ.data?.legal?.status === "APPROVED" &&
-    reviewQ.data.grants.some((g) => g.status === "VALID" && new Date(g.window_end) > new Date());
-  const packageReady = Boolean(qcReady && legalReady);
+  // Single source of truth: server gate booleans computed from the same
+  // predicates as the Publish to Loop checklist, for every role.
+  const gates = reviewQ.data?.gates;
+  const qcReady = Boolean(gates?.qcCurrent);
+  const legalReady = Boolean(gates?.licenceAccepted);
+  const rightsReady = Boolean(gates?.legalApproved && gates?.validGrant);
+  const packageReady = Boolean(
+    qcReady && rightsReady && gates?.ottReady && gates?.packagingComplete &&
+    gates?.curationApproved && gates?.deliveryReady,
+  );
   const distributionReady = Boolean(
-    pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd),
+    gates?.published ||
+    (pub && publicationIsActive(pub.authorizationStatus, pub.windowStart, pub.windowEnd)),
   );
 
   return (
     <div className="space-y-5">
-      <WorkflowDesk title={title} actor={actor} />
-      <OwnerTitleLicenseDesk actor={actor} titleId={title.id} />
+      <WorkflowDesk title={title} actor={actor} stage={stage} onStageChange={setStage} />
+      {stage === "Business" ? (
+        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="business" />
+      ) : stage === "Distribution" ? (
+        <OwnerTitleLicenseDesk actor={actor} titleId={title.id} section="distribution" />
+      ) : null}
       {assetsQ.isError ? <p role="alert">Assets unavailable: {assetsQ.error.message}</p> : null}
       <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
         <div className="grid gap-5 md:grid-cols-[180px_1fr]">
@@ -208,10 +211,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               ) : null}
             </div>
             {!buyerView ? (
+              <div className="mt-4 flex flex-wrap gap-2 text-xs" aria-label="Publish gate summary">
+                <span className="rounded-full border border-line px-3 py-1">QC {qcReady ? "READY" : "PENDING"}</span>
+                <span className="rounded-full border border-line px-3 py-1">Rights {rightsReady ? "READY" : "PENDING"}</span>
+                <span className="rounded-full border border-line px-3 py-1">Licensing {legalReady ? "READY" : "PENDING"}</span>
+                <span className="rounded-full border border-line px-3 py-1">Publish {distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"}</span>
+              </div>
+            ) : null}
+            {!buyerView ? (
               <div className="mt-5 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => setChosenTab("Files")}
+                  onClick={() => { setStage("Prepare"); setChosenTab("Files"); }}
                   className="rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg"
                 >
                   Upload Files
@@ -223,6 +234,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         </div>
       </section>
 
+      {buyerView || stage === "Prepare" ? (
+      <>
       <nav
         aria-label="Title Workspace Sections"
         className="flex gap-1 overflow-x-auto border-b border-line pb-3"
@@ -291,6 +304,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           loading={productionAssetsQ.isPending}
           error={productionAssetsQ.error instanceof Error ? productionAssetsQ.error.message : null}
         />
+      ) : null}
+      </>
       ) : null}
     </div>
   );

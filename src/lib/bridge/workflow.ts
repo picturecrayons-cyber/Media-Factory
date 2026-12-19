@@ -258,6 +258,40 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     // reviewer identity or internal review timestamps.
     const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
 
+    // Owner-safe gate booleans from the same predicates as the Publish to
+    // Loop checklist (loop-publication.ts), so status chips agree with the
+    // checklist/header for every role without leaking findings or grants.
+    const [gateRow] = await sql<{
+      qc_current: boolean; legal_approved: boolean; valid_grant: boolean;
+      licence_accepted: boolean; licence_proposed: boolean; published: boolean | null;
+      ott_preparation_status: string | null; packaging_status: string | null;
+      curation_status: string | null; delivery_status: string | null;
+    }>`select
+        exists(select 1 from bridge_qc_cases q
+          where q.title_id = b.id and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = b.master_key
+            and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_current,
+        exists(select 1 from bridge_legal_cases lc
+          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+        exists(select 1 from bridge_rights_grants g
+          where g.title_id = b.id and g.status = 'VALID'
+            and g.territories @> '["WORLDWIDE"]'::jsonb
+            and (b.language is null or g.languages @> jsonb_build_array(b.language))
+            and g.window_start <= now() and g.window_end > now()) as valid_grant,
+        exists(select 1 from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+            and l.status in ('OWNER_ACCEPTED','APPROVED','AUTHORIZED')) as licence_accepted,
+        exists(select 1 from bridge_title_licenses l
+          where l.title_id = b.id and l.owner_user_id = b.owner_user_id
+            and l.status = 'PENDING_OWNER_ACCEPTANCE') as licence_proposed,
+        g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
+        lt.published
+      from bridge_titles b
+      left join bridge_title_gate_certifications g on g.title_id = b.id
+      left join bridge_loop_publications p on p.bridge_title_id = b.id
+      left join loop_titles lt on lt.id = p.loop_title_id
+      where b.id = ${data.titleId} limit 1`;
+
     const legal = canReadLegal ? await sql<{
       status: string;
       reviewed_at: string | Date;
@@ -288,6 +322,18 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
       legal: canReadLegal && legal[0]
         ? { ...legal[0], reviewed_at: new Date(legal[0].reviewed_at).toISOString() }
         : null,
+      gates: {
+        qcCurrent: Boolean(gateRow?.qc_current),
+        legalApproved: Boolean(gateRow?.legal_approved),
+        validGrant: Boolean(gateRow?.valid_grant),
+        licenceAccepted: Boolean(gateRow?.licence_accepted),
+        licenceProposed: Boolean(gateRow?.licence_proposed),
+        published: Boolean(gateRow?.published),
+        ottReady: gateRow?.ott_preparation_status === "READY",
+        packagingComplete: gateRow?.packaging_status === "COMPLETE",
+        curationApproved: gateRow?.curation_status === "APPROVED",
+        deliveryReady: gateRow?.delivery_status === "READY",
+      },
     };
   });
 
