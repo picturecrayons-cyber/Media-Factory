@@ -395,8 +395,14 @@ export const listTitles = createServerFn({ method: "GET" })
         const posters = await sql<{ id: string; title_id: string }>`
           select distinct on (title_id) id, title_id from bridge_assets
           where title_id = any(${titleIds}::text[])
-            and kind in ('poster_vertical','poster') and coalesce(byte_size,0) > 0
-          order by title_id, case kind when 'poster_vertical' then 0 else 1 end, created_at desc`;
+            and kind in ('poster_vertical','poster','thumbnail','poster_horizontal')
+            and coalesce(byte_size,0) > 0
+          -- Web derivative first: a 273 KB thumbnail beats an 18 MB print
+          -- poster in library cards; kind preference within the web tier.
+          order by title_id,
+            case when byte_size <= 1048576 then 0 else 1 end,
+            case kind when 'poster_vertical' then 0 when 'poster' then 1 when 'thumbnail' then 2 else 3 end,
+            byte_size asc, created_at desc`;
         for (const p of posters) posterByTitle.set(p.title_id, p.id);
       }
     } catch (error) { console.error("[bridge] poster batch lookup failed", error); }
