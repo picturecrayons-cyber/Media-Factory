@@ -35,15 +35,37 @@ export function TitleList({ empty, query = "", records }: { empty: string; query
 }
 
 export function TitlePosterGallery({ titles }: { titles: BridgeTitle[] }) {
+  const [view, setView] = useState<"gallery" | "list">("gallery");
   if (!titles.length) return null;
-  return <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}</div>;
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-xs text-muted">{titles.length} title{titles.length === 1 ? "" : "s"}</p>
+        <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="View">
+          {(["gallery", "list"] as const).map((v) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`min-h-9 rounded-full px-3.5 text-xs font-semibold capitalize ${view === v ? "bg-fg text-bg" : "text-muted"}`}>{v === "gallery" ? "▦ Gallery" : "☰ List"}</button>
+          ))}
+        </div>
+      </div>
+      {view === "gallery" ? (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{titles.map((title) => <TitleGalleryCard key={title.id} title={title} />)}</div>
+      ) : (
+        <div className="divide-y divide-line rounded-xl border border-line">{titles.map((title) => (
+          <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="flex min-h-14 items-center justify-between gap-3 px-3 py-2 hover:bg-elevated/50" aria-label={`Open ${title.name}`}>
+            <span className="min-w-0"><span className="block truncate text-sm font-semibold">{title.name}</span><span className="block truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</span></span>
+            <span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span>
+          </Link>
+        ))}</div>
+      )}
+    </div>
+  );
 }
 
 function TitleGalleryCard({ title }: { title: BridgeTitle }) {
   return (
     <Link to="/title/$id" params={{ id: title.id }} className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent" aria-label={`Open ${title.name}`}>
       <AssetPosterSlot titleName={title.name} assets={title.posterAssetId ? [{ id: title.posterAssetId, kind: "poster_vertical", contentType: "image/jpeg", byteSize: 1, verified: true }] : []} />
-      <div className="space-y-1 p-3"><p className="line-clamp-2 min-h-10 text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</p><p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</p></div>
+      <div className="space-y-0.5 p-2.5"><p className="line-clamp-2 min-h-9 text-[13px] font-semibold leading-snug group-hover:text-accent">{title.name}</p><p className="truncate text-[11px] text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p><span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span></div>
     </Link>
   );
 }
