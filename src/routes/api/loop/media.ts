@@ -21,6 +21,15 @@ function covers(values: unknown, expected: string, wildcards: string[] = []) {
   return set.has(expected.toUpperCase()) || wildcards.some((v) => set.has(v));
 }
 
+// Coming Soon slate: poster/trailer only may be served pre-rights for these
+// titles so Loop can show trailers. MASTER is never served through this path;
+// rent/watch still requires the full publication/rights/QC/legal gates below.
+const COMING_SOON_SLUGS = new Set([
+  "jananam-1947-pranayam-thudarunnu",
+  "pranayam-1947",
+  "malayalakkara-residency",
+]);
+
 function safeRole(value: unknown): value is MediaRole {
   return value === "MASTER" || value === "POSTER" || value === "TRAILER";
 }
@@ -59,7 +68,24 @@ export const Route = createFileRoute("/api/loop/media")({
 
         try {
           const sql = await getSql();
-          const publications = await sql<{
+          // Coming Soon exception (poster/trailer only, allowlisted slugs):
+          // skip publication/rights gates; asset verification below still
+          // requires the exact recorded, storage-verified poster/trailer key.
+          let comingSoonPosterKey: string | null = null;
+          let isComingSoon = false;
+          if (input.role === "POSTER" || input.role === "TRAILER") {
+            const csTitles = await sql<{ slug: string | null; poster_key: string | null }>`
+              select slug, poster_key from bridge_titles
+              where id = ${input.bridgeTitleId} and merged_into_title_id is null
+              limit 1
+            `;
+            const csSlug = String(csTitles[0]?.slug || "").toLowerCase().trim();
+            if (COMING_SOON_SLUGS.has(csSlug)) {
+              isComingSoon = true;
+              comingSoonPosterKey = csTitles[0]?.poster_key ?? null;
+            }
+          }
+          const publications = isComingSoon ? [] : await sql<{
             authorization_status: string;
             window_start: string | Date | null;
             window_end: string | Date | null;
@@ -86,9 +112,11 @@ export const Route = createFileRoute("/api/loop/media")({
               and t.merged_into_title_id is null
             limit 1
           `;
-          const publication = publications[0];
+          const publication = isComingSoon
+            ? { master_key: null, poster_key: comingSoonPosterKey } as (typeof publications)[number]
+            : publications[0];
           const now = Date.now();
-          if (
+          if (!isComingSoon && (
             !publication ||
             !["AUTHORIZED", "LIVE"].includes(String(publication.authorization_status).toUpperCase()) ||
             !["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(String(publication.title_status).toUpperCase()) ||
@@ -96,14 +124,15 @@ export const Route = createFileRoute("/api/loop/media")({
             !publication.window_start ||
             new Date(String(publication.window_start)).getTime() > now ||
             (publication.window_end && new Date(String(publication.window_end)).getTime() <= now)
-          ) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
+          )) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
 
-          if (
+          if (!isComingSoon && (
             !covers(publication.territories, input.territory, ["WORLDWIDE", "GLOBAL", "ALL", "*"]) ||
             !covers(publication.languages, publication.language, ["ALL", "*"]) ||
             !covers(publication.exploitation_models, "TVOD")
-          ) return Response.json({ error: "Publication does not authorize this territory or access model" }, { status: 403 });
+          )) return Response.json({ error: "Publication does not authorize this territory or access model" }, { status: 403 });
 
+          if (!isComingSoon) {
           const grants = await sql<{
             id: string;
             status: string;
@@ -219,6 +248,7 @@ export const Route = createFileRoute("/api/loop/media")({
             gates[0]?.curation_status !== "APPROVED" ||
             gates[0]?.delivery_status !== "READY"
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
+          }
 
           if (input.role === "MASTER") {
             const identities = await sql<{ bridge_user_id: string }>`
