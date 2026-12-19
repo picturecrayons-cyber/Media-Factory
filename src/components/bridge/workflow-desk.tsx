@@ -164,6 +164,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
         qc.invalidateQueries({ queryKey: ["bridge-title", title.id] }),
         qc.invalidateQueries({ queryKey: ["loop-pub", title.id] }),
         qc.invalidateQueries({ queryKey: ["title-publish-gates", title.id] }),
+        qc.invalidateQueries({ queryKey: ["title-gate-summary", title.id] }),
         qc.invalidateQueries({ queryKey: ["bridge-titles"] }),
         qc.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
         qc.invalidateQueries({ queryKey: ["bridge-audit"] }),
