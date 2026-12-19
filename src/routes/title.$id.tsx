@@ -28,6 +28,7 @@ import {
   getOttIngestAccept,
   validateOttIngestFile,
 } from "@/lib/bridge/ott-ingest-spec";
+import { validateArtworkDimensions } from "@/lib/bridge/asset-mapping";
 import { asciiUploadName } from "@/lib/bridge/latin1";
 import {
   MULTIPART_MIN_FILE,
@@ -584,7 +585,7 @@ function ProductionAssetsPanel({
   );
 }
 
-type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate";
+type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "backdrop_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate";
 type UploadProgress = {
   kind: SimpleAssetKind;
   phase: "preparing" | "transferring" | "verifying" | "refreshing";
@@ -659,7 +660,7 @@ function FilesPanel({
   const announcedPause = useRef<string | null>(null);
 
   useEffect(() => {
-    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
+    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "backdrop_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
       if (uploadingKinds.includes(kind)) continue;
       const session = readUploadSession(titleId, kind);
       if (!session) continue;
@@ -895,6 +896,20 @@ function FilesPanel({
       return;
     }
 
+    if (file.type.startsWith("image/")) {
+      void createImageBitmap(file).then((bmp) => {
+        const dims = validateArtworkDimensions(kind, bmp.width, bmp.height);
+        bmp.close();
+        if (!dims.ok) { announce(dims.message, "error"); return; }
+        if (dims.warning) announce(dims.warning);
+        queueUpload(kind, file);
+      }).catch(() => queueUpload(kind, file));
+      return;
+    }
+    queueUpload(kind, file);
+  }
+
+  function queueUpload(kind: SimpleAssetKind, file: File) {
     uploadQueueRef.current.push({ kind, file });
     setQueuedKinds((prev) => [...prev, kind]);
     announce(`${kindLabel(kind)} queued. Up to ${MAX_PARALLEL_UPLOADS} files upload at the same time.`);
@@ -1052,10 +1067,11 @@ function FilesPanel({
     },
     {
       title: "2 · Artwork",
-      hint: "Vertical poster, horizontal artwork, and thumbnail.",
+      hint: "Poster 2:3 for cards · Backdrop clean 16:9 no text for Loop hero · Thumbnail 16:9.",
       items: [
         ["poster_vertical", "Recommended"],
-        ["poster_horizontal", "Recommended"],
+        ["poster_horizontal", "Optional"],
+        ["backdrop_horizontal", "Recommended"],
         ["thumbnail", "Recommended"],
       ],
     },
@@ -1084,7 +1100,7 @@ function FilesPanel({
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">1 · Upload</p>
           <h2 className="mt-0.5 font-display text-lg font-semibold">Upload package</h2>
-          <p className="mt-1 text-sm text-muted">{readyCount} of 7 ready ✓ · Main film first, then posters.</p>
+          <p className="mt-1 text-sm text-muted">{readyCount} of 8 ready ✓ · Main film first, then posters.</p>
         </div>
       </div>
 
@@ -1220,7 +1236,7 @@ function clearUploadSession(titleId: string, kind: string) {
 
 function displayKind(kind: string) {
   if (kind === "poster") return "Vertical poster";
-  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate") {
+  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "backdrop_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate") {
     return kindLabel(kind);
   }
   return kind.replaceAll("_", " ");
@@ -1230,7 +1246,8 @@ function kindLabel(kind: SimpleAssetKind) {
   if (kind === "master") return "Main film";
   if (kind === "screener") return "Trailer";
   if (kind === "poster_vertical") return "Vertical poster";
-  if (kind === "poster_horizontal") return "Horizontal artwork";
+  if (kind === "poster_horizontal") return "Horizontal poster";
+  if (kind === "backdrop_horizontal") return "Backdrop (clean, no text)";
   if (kind === "thumbnail") return "Thumbnail";
   if (kind === "subtitle") return "Subtitles";
   return "Censor certificate";
