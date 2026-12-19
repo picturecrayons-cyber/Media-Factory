@@ -1,5 +1,4 @@
 import { canOperateOnTitle } from "@/lib/bridge/rbac";
-import { getTitleWorkflow } from "@/lib/bridge/workflow";
 import { OwnerTitleLicenseDesk } from "@/components/bridge/title-license-desk";
 import { WorkflowDesk, type WorkflowStage } from "@/components/bridge/workflow-desk";
 import { publicationIsActive } from "@/lib/bridge/workflow-policy";
@@ -125,11 +124,6 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const gateSummaryQ = useQuery({
     queryKey: ["title-gate-summary", id, actor.userId],
     queryFn: () => getTitleGateSummary({ data: { titleId: id } }),
-    enabled: !buyerView,
-  });
-  const reviewQ = useQuery({
-    queryKey: ["title-workflow", id, actor.userId, actor.internalRole ?? actor.accountType],
-    queryFn: () => getTitleWorkflow({ data: { titleId: id } }),
     enabled: !buyerView,
   });
   const title = titleQ.data?.title;
