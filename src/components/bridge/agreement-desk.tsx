@@ -29,6 +29,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
   const [typedName, setTypedName] = useState("");
   const [signConfirm, setSignConfirm] = useState(false);
   const [changeNote, setChangeNote] = useState("");
+  const [chainNote, setChainNote] = useState("");
   const [error, setError] = useState("");
   const [showText, setShowText] = useState<string | null>(null);
 
@@ -91,6 +92,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
             {field("Rights owner legal name", ownerName, setOwnerName)}
             {field("Window start", windowStart, setWindowStart, "date")}
             {field("Window end", windowEnd, setWindowEnd, "date")}
+            {field("Chain-of-title note (document / basis)", chainNote, setChainNote)}
           </div>
           <label className="grid gap-1 text-sm">
             Unresolved [CONFIRM] items (one per line — clear a line only when confirmed)
@@ -112,6 +114,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
                 ownerName: ownerName.trim(),
                 windowStart: windowStart || null,
                 windowEnd: windowEnd || null,
+                chainOfTitleNote: chainNote.trim() || undefined,
                 confirmations: confirmations.split("\n").map((s) => s.trim()).filter(Boolean),
               },
             }),
@@ -161,7 +164,7 @@ export function AgreementDesk({ title, actor }: { title: BridgeTitle; actor: Bri
             </pre>
           ) : null}
 
-          {isOwner && latest.status === "SENT" ? (
+          {latest.status === "SENT" ? (
             <div className="space-y-3 border-t border-line pt-3">
               {field("Type your full legal name to sign", typedName, setTypedName)}
               <label className="flex items-start gap-2 text-sm">

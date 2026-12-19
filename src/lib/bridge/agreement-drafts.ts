@@ -156,7 +156,7 @@ export async function signAgreementDraft(
   tx: Sql, actor: Actor, input: z.infer<typeof signInput>, signedIp: string | null,
 ) {
   const data = signInput.parse(input);
-  if (!actor.emailVerified || actor.internalRole)
+  if (!actor.emailVerified || (actor.internalRole && actor.internalRole !== "super_admin"))
     throw new Error("Only the verified title owner may sign this agreement");
   const [draft] = await tx<{
     id: string; title_id: string; owner_user_id: string; status: string;
@@ -173,9 +173,10 @@ export async function signAgreementDraft(
     throw new Error("Agreement window is invalid");
 
   const [title] = await tx<{
-    owner_account_type: string; owner_organization_id: string | null; language: string;
-  }>`select owner_account_type,owner_organization_id,language from bridge_titles where id=${draft.title_id} for update`;
+    owner_user_id: string; owner_account_type: string; owner_organization_id: string | null; language: string;
+  }>`select owner_user_id,owner_account_type,owner_organization_id,language from bridge_titles where id=${draft.title_id} for update`;
   if (!title) throw new Error("Title not found");
+  if (title.owner_user_id !== actor.userId) throw new Error("Title ownership changed; this agreement can no longer be signed by the former owner");
 
   // Signed copy stored as the executed-agreement document (verified record of
   // the in-app signature; legal evidence review is still a separate step).
@@ -186,7 +187,7 @@ export async function signAgreementDraft(
     content_type,byte_size,storage_key,status,created_by,verified_at
   ) values (${documentId},${actor.userId},${title.owner_account_type},${title.owner_organization_id},
     'DISTRIBUTION_AGREEMENT',${`loop-tvod-agreement-${draft.id}.md`},'text/markdown',
-    ${Buffer.byteLength(signedText)},${`agreement-drafts/${draft.id}.md`},'VERIFIED',${actor.userId},now())
+    ${Buffer.byteLength(signedText)},${`bridge_agreement_drafts:${draft.id}`},'VERIFIED',${actor.userId},now())
   on conflict (id) do nothing`;
   await tx`insert into bridge_title_document_links(id,title_id,document_id,evidence_type,linked_by)
     values (${`link-${draft.id}`},${draft.title_id},${documentId},'DISTRIBUTION_AGREEMENT',${actor.userId})
@@ -273,7 +274,7 @@ const changesInput = z.object({
 
 export async function requestAgreementChanges(tx: Sql, actor: Actor, input: z.infer<typeof changesInput>) {
   const data = changesInput.parse(input);
-  if (!actor.emailVerified || actor.internalRole)
+  if (!actor.emailVerified || (actor.internalRole && actor.internalRole !== "super_admin"))
     throw new Error("Only the verified title owner may request changes");
   const [draft] = await tx<{ id: string; title_id: string; owner_user_id: string; status: string; created_by: string }>`
     select id,title_id,owner_user_id,status,created_by from bridge_agreement_drafts
@@ -281,6 +282,8 @@ export async function requestAgreementChanges(tx: Sql, actor: Actor, input: z.in
   if (!draft || draft.owner_user_id !== actor.userId)
     throw new Error("Agreement not found for this owner");
   if (draft.status !== "SENT") throw new Error("Agreement is not awaiting your response");
+  const [currentTitle] = await tx<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${draft.title_id} for update`;
+  if (!currentTitle || currentTitle.owner_user_id !== actor.userId) throw new Error("Title ownership changed; former owner cannot respond");
   await tx`update bridge_agreement_drafts set status='CHANGES_REQUESTED',change_note=${data.note},updated_at=now()
     where id=${draft.id}`;
   await notify(tx, {
@@ -313,7 +316,7 @@ export const listBridgeAgreementDrafts = createServerFn({ method: "GET" })
       select owner_user_id from bridge_titles where id=${data.titleId}`;
     if (!title) throw new Error("Not found");
     const isSuperAdmin = actor.emailVerified && actor.internalRole === "super_admin";
-    const isOwner = !actor.internalRole && title.owner_user_id === actor.userId;
+    const isOwner = title.owner_user_id === actor.userId && (!actor.internalRole || actor.internalRole === "super_admin");
     if (!isSuperAdmin && !isOwner) throw new Error("Forbidden");
     const rows = await sql<{
       id: string; status: string; terms: AgreementTerms; agreement_text: string;
