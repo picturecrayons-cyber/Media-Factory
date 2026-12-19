@@ -8,6 +8,7 @@ import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
+import { MyChannelStatus } from "@/components/bridge/my-channel-status";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
@@ -36,7 +37,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
-      <NotificationsPanel actor={actor} />
+      <NotificationsPanel actor={actor} compactEmpty />
       <SellingHero story={storyAccessQ.data} />
       <ManageList
         label="Manage your work"
@@ -54,7 +55,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
           </div>
           <TitleList empty="No title records are currently available for this account." />
-          {section === "submissions" ? <MyStoryConcepts /> : null}
+          {section === "submissions" ? <><MyChannelStatus /><MyStoryConcepts /></> : null}
         </section>
       ) : null}
     </div>
