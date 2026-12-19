@@ -450,6 +450,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   // accepted legal evidence in the same audited action. Genuine documents
   // are still required — nothing is invented, and a missing verified
   // document stops approval with a plain message.
+  // A recorded/attached document is never substituted: if the licence's
+  // signed agreement is unavailable or revoked, approval stops plainly.
   const findVerifiedDocument = async (
     evidenceTypes: string[],
     preferredIds: Array<string | null | undefined>,
@@ -470,7 +472,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
           d.owner_user_id=${lic.title_owner_user_id}
           or (${lic.title_owner_account_type}='studio' and d.owner_organization_id=${lic.title_owner_organization_id})
         )
-      order by (d.id=any(${preferred}::text[])) desc, d.verified_at desc nulls last
+        and (${preferred.length === 0} or d.id=any(${preferred}::text[]))
+      order by d.verified_at desc nulls last
       limit 1`;
     return document ?? null;
   };

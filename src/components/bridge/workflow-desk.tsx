@@ -702,6 +702,15 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
                 <details className="space-y-3 rounded-xl border border-line p-4">
                   <summary className="cursor-pointer font-semibold">Evidence &amp; records — only if needed (tap to open)</summary>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={legalEvidenceConfirm}
+                      onChange={(e) => setLegalEvidenceConfirm(e.target.checked)}
+                      className="mt-1"
+                    />
+                    <span>I have inspected the actual document and confirm this legal evidence decision.</span>
+                  </label>
                   <div>
                     <h3 id="auto-rights-snapshot" className="font-semibold">Automatically loaded title and rights record</h3>
                     <p className="text-xs text-muted">Read-only snapshot from the canonical title, rights-grant and reviewer records. Missing evidence stays pending.</p>
