@@ -23,12 +23,12 @@ test("horizontal slots get poster_horizontal for hero/modal/backdrop", () => {
   assert.equal(rankFeaturedPosterAssets(assets, "horizontal")[0].kind, "poster_horizontal");
 });
 
-test("falls back to the original poster when no derivative exists", () => {
+test("never swaps orientation: vertical poster is not served horizontally", () => {
   const ranked = rankFeaturedPosterAssets(
     [{ kind: "poster", byte_size: 18_607_442 }],
     "horizontal",
   );
-  assert.equal(ranked[0].kind, "poster");
+  assert.equal(ranked.length, 0);
 });
 
 test("variant parsing defaults to vertical", () => {
@@ -49,7 +49,7 @@ test("newest replacement wins over older larger derivative", () => {
   assert.equal(ranked[0].byte_size, 120_000);
 });
 
-test("right-sized thumbnail beats 18 MB poster original in vertical slot", () => {
+test("vertical slot never takes thumbnail/horizontal even when far smaller", () => {
   const ranked = rankFeaturedPosterAssets(
     [
       { kind: "poster", byte_size: 18_607_442 },
@@ -58,7 +58,7 @@ test("right-sized thumbnail beats 18 MB poster original in vertical slot", () =>
     ],
     "vertical",
   );
-  assert.ok(ranked[0].byte_size <= 300_000);
+  assert.deepEqual(ranked.map((a) => a.kind), ["poster"]);
 });
 
 test("right-sized thumbnail beats 7 MB horizontal original", () => {

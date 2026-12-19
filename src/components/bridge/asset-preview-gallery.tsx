@@ -46,11 +46,14 @@ function signedPreviewUrl(asset: PreviewAsset): Promise<string | null> {
   return pending;
 }
 
-/** Smallest verified web derivative first; a print original is last resort. */
+/** Vertical slot: vertical artwork only, never thumbnail/horizontal swapped
+ * in for speed. Smallest verified web derivative first within orientation. */
 function pickPosterAsset(assets: PreviewAsset[]): PreviewAsset | undefined {
-  const images = assets.filter((asset) => asset.verified && isImage(asset));
+  const images = assets.filter(
+    (asset) => asset.verified && (asset.kind === "poster_vertical" || asset.kind === "poster"),
+  );
   const rank = (asset: PreviewAsset) => {
-    const kindRank = ["poster_vertical", "poster", "thumbnail", "poster_horizontal"].indexOf(asset.kind);
+    const kindRank = ["poster_vertical", "poster"].indexOf(asset.kind);
     const web = asset.byteSize != null && asset.byteSize > 0 && asset.byteSize <= WEB_IMAGE_BYTES;
     return { web, kindRank: kindRank === -1 ? 9 : kindRank, bytes: asset.byteSize ?? Number.MAX_SAFE_INTEGER };
   };
@@ -209,10 +212,10 @@ export function AssetPreviewGallery({ assets }: { assets: PreviewAsset[] }) {
                 className="group block w-full text-left disabled:cursor-wait"
                 aria-label={`Preview ${asset.kind.replaceAll("_", " ")}`}
               >
-                <div className="relative aspect-[4/3] animate-pulse overflow-hidden bg-black/5">
+                <div className={`relative animate-pulse overflow-hidden bg-black/5 ${asset.kind === "poster_vertical" || asset.kind === "poster" ? "aspect-[2/3]" : isVideo(asset) || asset.kind === "poster_horizontal" || asset.kind === "thumbnail" ? "aspect-video" : "aspect-[4/3]"}`}>
                   {isImage(asset) && thumbs[asset.id] ? (
-                    <img src={thumbs[asset.id]} alt="" loading="lazy" decoding="async" width={640} height={480} style={{ objectPosition: focalForKind(asset.kind) }} className="h-full w-full object-cover" />
-                  ) : backdrop && thumbs[backdrop.id] ? (
+                    <img src={thumbs[asset.id]} alt="" loading="lazy" decoding="async" width={asset.kind === "poster_vertical" || asset.kind === "poster" ? 480 : 640} height={asset.kind === "poster_vertical" || asset.kind === "poster" ? 720 : 360} style={{ objectPosition: focalForKind(asset.kind) }} className="h-full w-full object-contain" />
+                  ) : isVideo(asset) && backdrop && thumbs[backdrop.id] ? (
                     <img src={thumbs[backdrop.id]} alt="" loading="lazy" decoding="async" width={640} height={480} style={{ objectPosition: focalForKind(backdrop.kind) }} className="h-full w-full object-cover opacity-80" />
                   ) : (
                     <div className="grid h-full place-items-center text-2xl text-muted" aria-hidden="true">{isVideo(asset) ? "▶" : isImage(asset) ? "▦" : "▤"}</div>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getOttIngestAccept, validateOttIngestFile } from "./ott-ingest-spec.ts";
+import { getOttIngestAccept, validateArtworkOrientation, validateOttIngestFile } from "./ott-ingest-spec.ts";
 
 test("OTT ingest accepts expected master formats", () => {
   assert.equal(validateOttIngestFile({ kind: "master", filename: "feature.MP4", contentType: "video/mp4" }).ok, true);
@@ -51,4 +51,14 @@ test("picker accept filter includes extensions and MIME types", () => {
   assert.match(technical, /\.aml/);
   assert.match(technical, /\.xml/);
   assert.match(technical, /\.pkg/);
+});
+
+test("artwork orientation is strict, never swapped", () => {
+  assert.equal(validateArtworkOrientation({ kind: "poster_vertical", width: 480, height: 720 }).ok, true);
+  assert.equal(validateArtworkOrientation({ kind: "poster_vertical", width: 1280, height: 720 }).ok, false);
+  assert.equal(validateArtworkOrientation({ kind: "poster", width: 4000, height: 5840 }).ok, true);
+  assert.equal(validateArtworkOrientation({ kind: "poster_horizontal", width: 1280, height: 720 }).ok, true);
+  assert.equal(validateArtworkOrientation({ kind: "poster_horizontal", width: 480, height: 720 }).ok, false);
+  assert.equal(validateArtworkOrientation({ kind: "thumbnail", width: 640, height: 360 }).ok, true);
+  assert.equal(validateArtworkOrientation({ kind: "master", width: 480, height: 720 }).ok, true);
 });

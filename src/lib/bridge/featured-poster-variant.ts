@@ -8,11 +8,12 @@
 // the variant matching its aspect ratio instead of one image for everything:
 //   variant=vertical   -> 2:3 cards (poster_vertical first)
 //   variant=horizontal -> 16:9 hero/modal/backdrop (poster_horizontal first)
-// A right-sized web derivative (<= 3 MB) beats a multi-MB original even
-// when it is a neighbouring artwork kind: a 273 KB thumbnail cropped by the
-// slot focal point is usable immediately, while an 18 MB print poster looks
-// missing for seconds on mobile. Kind preference decides within the
-// right-sized tier; if no derivative exists the smallest original is served.
+// Orientation is strict and never swapped (Abijith 2026-12-19): a vertical
+// slot only ever serves vertical artwork (poster_vertical / legacy poster)
+// and a horizontal slot only horizontal artwork (poster_horizontal /
+// thumbnail). A small horizontal file must never fill a vertical slot just
+// because it loads faster. Within the correct orientation, a right-sized
+// web derivative (<= 3 MB) beats a multi-MB original.
 
 export type FeaturedPosterVariant = "vertical" | "horizontal";
 
@@ -23,8 +24,8 @@ export interface FeaturedPosterAsset {
 }
 
 const KIND_PREFERENCE: Record<FeaturedPosterVariant, string[]> = {
-  vertical: ["poster_vertical", "poster", "thumbnail", "poster_horizontal"],
-  horizontal: ["poster_horizontal", "thumbnail", "poster", "poster_vertical"],
+  vertical: ["poster_vertical", "poster"],
+  horizontal: ["poster_horizontal", "thumbnail"],
 };
 
 export const FEATURED_POSTER_KINDS = [
@@ -55,7 +56,7 @@ export function rankFeaturedPosterAssets<T extends FeaturedPosterAsset>(
     return i === -1 ? preference.length : i;
   };
   return [...assets]
-    .filter((a) => FEATURED_POSTER_KINDS.includes(a.kind as never))
+    .filter((a) => preference.includes(a.kind))
     .sort((a, b) => {
       const aBytes = Number(a.byte_size) || 0;
       const bBytes = Number(b.byte_size) || 0;

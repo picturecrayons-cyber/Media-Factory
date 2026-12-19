@@ -29,12 +29,9 @@ const STATIC_VERTICAL_POSTERS = new Map([
   ["jananam-1947-pranayam-thudarunnu", "/posters/jananam.jpg"],
   ["pranayam-1947", "/posters/pranayam-1947.jpg"],
 ]);
-// Pranayam's only horizontal artwork is a 7 MB original; the 69 KB static
-// vertical derivative serves (slots crop with object-cover + focal point)
-// until a right-sized horizontal upload exists.
-const STATIC_HORIZONTAL_POSTERS = new Map([
-  ["pranayam-1947", "/posters/pranayam-1947.jpg"],
-]);
+// Orientation strict: no static vertical derivative in a horizontal slot.
+// Pranayam horizontal serves its real horizontal artwork until a
+// right-sized horizontal upload exists.
 const POSTER_CACHE_CONTROL =
   "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
 const ALLOWED_IMAGE_TYPES = new Set([
@@ -86,10 +83,6 @@ export const Route = createFileRoute("/api/public/featured-poster")({
                not (to_jsonb(a) ? 'restore_state')
                or to_jsonb(a)->>'restore_state' = 'READY'
              )
-             and (
-               not (to_jsonb(a) ? 'archived_at')
-               or to_jsonb(a)->>'archived_at' is null
-             )
             where (t.id = ${titleId} or lower(t.slug) = ${slug})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by a.created_at desc
@@ -108,10 +101,7 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           const staticPoster =
             variant === "vertical" && !hasWebKind(["poster_vertical", "poster"])
               ? STATIC_VERTICAL_POSTERS.get(slug)
-              : variant === "horizontal" &&
-                  !hasWebKind(["poster_horizontal", "thumbnail"])
-                ? STATIC_HORIZONTAL_POSTERS.get(slug)
-                : undefined;
+              : undefined;
           if (staticPoster) {
             return new Response(null, {
               status: 302,
