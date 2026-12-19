@@ -4,8 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { StatusChip } from "@/components/bridge/status-rail";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
+import type { BridgeActor } from "@/lib/bridge/session";
+import { StatusChip } from "@/components/bridge/status-rail";
 import { Button } from "@/components/ui/button";
 import { getBearerToken } from "@/lib/auth/client";
 import { listTitles } from "@/lib/bridge/titles";
@@ -54,14 +56,15 @@ function Buyer() {
     <RequireBridge allow="buyer">
       {(actor) => (
         <BridgeShell actor={actor} title="Buyer dashboard">
-          <BuyerHome userId={actor.userId} />
+          <BuyerHome actor={actor} />
         </BridgeShell>
       )}
     </RequireBridge>
   );
 }
 
-function BuyerHome({ userId }: { userId: string }) {
+function BuyerHome({ actor }: { actor: BridgeActor }) {
+  const userId = actor.userId;
   const [workspace, setWorkspace] = useState<"discover" | "listing" | "licenses" | null>(null);
   const cards = [
     { title: "Discover Titles", description: "Browse titles currently available to buyers.", tab: "discover" as const },
@@ -71,6 +74,8 @@ function BuyerHome({ userId }: { userId: string }) {
   ];
   return (
     <div className="mx-auto max-w-6xl">
+      <NotificationsPanel actor={actor} />
+      <MappedTitlesForMe heading="Mapped for you" />
       <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
           <button key={card.title} type="button" onClick={() => setWorkspace(card.tab)}
@@ -85,7 +90,6 @@ function BuyerHome({ userId }: { userId: string }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
         </Link>
       </section>
-      <MappedTitlesForMe heading="Mapped for you" />
       {workspace ? (
         <section className="mt-6 space-y-3" aria-live="polite">
           <div className="flex items-center justify-between gap-3">

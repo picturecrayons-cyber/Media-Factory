@@ -492,7 +492,31 @@ function Onboarding() {
 
         {error ? <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">{error}</div> : null}
         <div className="flex flex-col gap-3 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-xs leading-relaxed text-muted">© 2026 StreamVista OPC Pvt Ltd. Crayons Bridge is the media supply chain, rights and licensing control plane.</p>
+          {accountType !== "buyer" ? (() => {
+          const missing: string[] = [];
+          if (!displayName.trim()) missing.push("Your name");
+          if (accountType === "studio" && !organizationName.trim()) missing.push("Studio / company name");
+          if (!titleName.trim()) missing.push("Title name");
+          if (synopsis.trim().length < 20) missing.push("Synopsis (at least 20 characters)");
+          if (!territories.length) missing.push("Territories");
+          if (!rightsLanguages.length) missing.push("Rights languages");
+          if (!media.length) missing.push("Exploitation / media");
+          if (!destinations.length) missing.push("Delivery destinations");
+          if (!windowStart || !windowEnd) missing.push("Rights window dates");
+          if (!authorizationEvidenceType) missing.push("Authorization evidence type");
+          if (!authorizationAttested) missing.push("Authority confirmation");
+          return (
+            <div className="rounded-xl border border-line bg-elevated p-4 text-sm" aria-live="polite">
+              <p className="font-semibold">{missing.length ? "Still needed before you submit" : "Ready to submit"}</p>
+              {missing.length ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">{missing.map((item) => <li key={item}>{item}</li>)}</ul>
+              ) : (
+                <p className="mt-1 text-muted">Everything required is filled in. After submission, Super Admin reviews it and you will be asked to accept the Loop terms before publishing.</p>
+              )}
+            </div>
+          );
+        })() : null}
+        <p className="text-xs leading-relaxed text-muted">© 2026 StreamVista OPC Pvt Ltd. Crayons Bridge is the media supply chain, rights and licensing control plane.</p>
           {accountType !== "buyer" ? (
             <Button type="button" variant="outline" disabled={busy} onClick={() => void onCreateWorkspaceOnly()} className="h-11 rounded-full px-6 font-semibold">
               {busy ? "Creating…" : "Create workspace without submitting a title"}
