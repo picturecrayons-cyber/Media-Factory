@@ -241,13 +241,23 @@ export async function signAgreementDraft(
         owner_user_id=${actor.userId},status='OWNER_ACCEPTED',term_years=${termYears},
         effective_at=${windowStart},expires_at=${windowEnd},agreement_version=${AGREEMENT_VERSION},
         agreement_document_id=${documentId},owner_accepted_at=now(),owner_accepted_by=${actor.userId},
+        requested_rights_model='DIGITAL_NON_EXCLUSIVE',requested_term_type='FIXED_TERM',
+        requested_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED',
+        rights_owner_share_percent=80,distributor_share_percent=20,
+        approved_rights_model='DIGITAL_NON_EXCLUSIVE',approved_term_type='FIXED_TERM',
+        approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED',
         updated_at=now() where id=${pendingLicense.id} returning id`
     : await tx<{ id: string }>`insert into bridge_title_licenses(
     title_id,rights_grant_id,owner_user_id,status,scope,exclusivity,revenue_share_percent,term_years,
-    effective_at,expires_at,agreement_version,agreement_document_id,owner_accepted_at,owner_accepted_by,created_by
+    effective_at,expires_at,agreement_version,agreement_document_id,owner_accepted_at,owner_accepted_by,created_by,
+    requested_rights_model,requested_term_type,requested_third_party_distribution_policy,
+    rights_owner_share_percent,distributor_share_percent,
+    approved_rights_model,approved_term_type,approved_third_party_distribution_policy
   ) values (${draft.title_id},${grant.id},${actor.userId},'OWNER_ACCEPTED',
     'DIGITAL_DISTRIBUTION','NON_EXCLUSIVE',80,${termYears},${windowStart},${windowEnd},
-    ${AGREEMENT_VERSION},${documentId},now(),${actor.userId},${draft.created_by}) returning id`;
+    ${AGREEMENT_VERSION},${documentId},now(),${actor.userId},${draft.created_by},
+    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED',80,20,
+    'DIGITAL_NON_EXCLUSIVE','FIXED_TERM','BRIDGE_APPROVAL_REQUIRED') returning id`;
 
   await tx`update bridge_agreement_drafts set status='SIGNED',agreement_text=${signedText},signed_name=${data.typedName},
     signed_at=now(),signed_ip=${signedIp},document_id=${documentId},
