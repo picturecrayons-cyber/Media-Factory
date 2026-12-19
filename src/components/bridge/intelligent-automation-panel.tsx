@@ -8,6 +8,7 @@ import { listTitles, archiveTestTitles } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { chooseNextAction, filmProgress, licenceWindow, proposalNeedsSending } from "@/lib/bridge/intelligent-automation";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { DoneCollapse } from "@/components/bridge/ia-clarity";
 
 /**
  * Intelligent automation: one primary "Do next" button executes the next
@@ -155,19 +156,29 @@ export function IntelligentAutomationPanel({
         {busy ? "Working…" : next.label}
       </Button>
 
+      {/* Completed bulk work disappears: a button with nothing left to
+          do is not shown at all, never left greyed on the front. */}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="outline" disabled={busy !== null || !pendingMigrations.length} onClick={() => void applyAll()}>
-          Apply all database updates{pendingMigrations.length ? ` (${pendingMigrations.length})` : ""}
-        </Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy !== null || !proposalsToSend.length} onClick={() => void sendAllProposals()}>
-          Send proposals to all owners{proposalsToSend.length ? ` (${proposalsToSend.length})` : ""}
-        </Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy !== null || !titles.length} onClick={() => void remindAll()}>
-          Remind all owners for documents
-        </Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy !== null || !testTitles.length} onClick={() => void archiveAll()}>
-          Archive all test titles{testTitles.length ? ` (${testTitles.length})` : ""}
-        </Button>
+        {pendingMigrations.length ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void applyAll()}>
+            Apply all database updates ({pendingMigrations.length})
+          </Button>
+        ) : null}
+        {proposalsToSend.length ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void sendAllProposals()}>
+            Send proposals to all owners ({proposalsToSend.length})
+          </Button>
+        ) : null}
+        {titles.length ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void remindAll()}>
+            Remind all owners for documents
+          </Button>
+        ) : null}
+        {testTitles.length ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void archiveAll()}>
+            Archive all test titles ({testTitles.length})
+          </Button>
+        ) : null}
       </div>
 
       {message ? <p role="status" className="text-xs text-muted">{message}</p> : null}
@@ -193,11 +204,20 @@ export function IntelligentAutomationPanel({
               <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${title.name} progress`}>
                 <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progress.percent}%` }} />
               </div>
-              <ul className="mt-2 space-y-0.5 text-xs text-muted">
-                {progress.steps.map((s) => (
-                  <li key={s.label}><span className={s.done ? "bridge-verified-tick" : undefined}><span aria-hidden="true">{s.done ? "✓" : "○"}</span><span className="sr-only">{s.done ? "Done: " : "Pending: "}</span></span> {s.label}</li>
+              {/* Only pending steps stay on the front; done steps
+                  collapse into one muted line. */}
+              <ul className="mt-2 space-y-0.5 text-xs">
+                {progress.steps.filter((s) => !s.done).map((s) => (
+                  <li key={s.label}><span aria-hidden="true">○</span><span className="sr-only">Pending: </span> {s.label}</li>
                 ))}
               </ul>
+              <div className="mt-1.5">
+                <DoneCollapse count={progress.steps.filter((s) => s.done).length}>
+                  <p className="text-xs text-muted">
+                    {progress.steps.filter((s) => s.done).map((s) => "✓ " + s.label).join(" · ")}
+                  </p>
+                </DoneCollapse>
+              </div>
               <p className="mt-2 text-xs font-semibold">Next: {progress.nextActor}</p>
             </article>
           );

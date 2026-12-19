@@ -44,7 +44,7 @@ function AdminBody({ actor }: { actor: any }) {
         <MoreSection title="Automatic actions" hint="Bulk send, reminders and clean-up — only when you choose.">
           <IntelligentAutomationPanel titles={titles} publications={publications} />
         </MoreSection>
-        <MoreSection title="Film progress" hint="Where each film is, and who acts next.">
+        <MoreSection title="Film progress" hint="Next step per film only — done steps stay hidden until opened.">
           <FilmFlowList />
         </MoreSection>
         <MoreSection title="All desks" hint="One page each — open only the desk you need.">

@@ -153,12 +153,11 @@ export function FilmStatusCards() {
       {STAGES.map((stage) => {
         const groupTitles = titles.filter((t) => stageOf(t.status) === stage.id);
         if (!groupTitles.length) return null;
-        return (
-          <div key={stage.id} id={`film-stage-${stage.id}`} className="mt-5 scroll-mt-24">
-            <div className="flex flex-wrap items-baseline gap-x-2">
-              <h3 className="font-display text-base font-semibold">{stage.heading}</h3>
-              <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] font-semibold text-accent">{groupTitles.length}</span>
-            </div>
+        // Ready & licensed = completed work: collapsed by default so
+        // films still needing action own the front of the dashboard.
+        const completedStage = stage.id === "licensed";
+        const stageBody = (
+          <>
             <p className={hierarchy.caption}>{stage.caption}</p>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
         {groupTitles.map((title) => {
@@ -190,7 +189,7 @@ export function FilmStatusCards() {
                 </span>
               </div>
 
-              {channel ? (
+              {channel && channel.completenessPercent < 100 ? (
                 <div className="mt-3">
                   <div className="flex items-center justify-between text-xs text-muted">
                     <span>Submission complete</span>
@@ -239,6 +238,27 @@ export function FilmStatusCards() {
           );
         })}
             </div>
+          </>
+        );
+        return (
+          <div key={stage.id} id={`film-stage-${stage.id}`} className="mt-5 scroll-mt-24">
+            {completedStage ? (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-2 [&::-webkit-details-marker]:hidden">
+                  <h3 className="font-display text-base font-semibold text-muted">✓ {stage.heading}</h3>
+                  <span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-muted">{groupTitles.length} done — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span></span>
+                </summary>
+                <div className="mt-2 opacity-80">{stageBody}</div>
+              </details>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <h3 className="font-display text-base font-semibold">{stage.heading}</h3>
+                  <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] font-semibold text-accent">{groupTitles.length}</span>
+                </div>
+                {stageBody}
+              </>
+            )}
           </div>
         );
       })}
