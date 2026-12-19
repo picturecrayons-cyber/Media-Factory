@@ -9,6 +9,8 @@ import {
 } from "@/lib/bridge/agreement-drafts";
 import { defaultTermsForTitle } from "@/lib/bridge/agreement-template";
 import { hierarchy } from "./ia-clarity";
+import { usePersistedTicks } from "./persisted-tick";
+import { tickKey } from "@/lib/bridge/tick-persist";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -17,9 +19,10 @@ import type { BridgeTitle } from "@/lib/bridge/types";
 //   Super Admin: 1 check details -> 2 tick confirmations -> 3 ONE primary
 //   "Send to owner" (prepares + sends digitally; no download needed).
 //   Owner: read -> ONE primary "Accept & sign"; changes are collapsed.
-// Confirmations are plain checkboxes, never pre-ticked: ticking one is the
-// Super Admin stating that item is genuinely confirmed. The server still
-// refuses to send while any [CONFIRM] placeholder remains.
+// Confirmations are plain checkboxes: ticking one is the Super Admin
+// stating that item is genuinely confirmed. Ticks persist per user + title
+// (2026-12-19) so returning does not mean ticking everything again; the
+// server still refuses to send while any [CONFIRM] placeholder remains.
 
 const PLAIN_CONFIRM: Array<[RegExp, string]> = [
   [/owner legal name and signing authority/i, "Owner name below is correct, and that person can sign for the owner"],
@@ -73,7 +76,10 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
   const windowStart = localIso(today);
   const endDate = new Date(today); endDate.setFullYear(endDate.getFullYear() + termYears);
   const windowEnd = localIso(endDate);
-  const [confirmed, setConfirmed] = useState<string[]>([]);
+  const [confirmed, setConfirmed] = usePersistedTicks(
+    tickKey(actor.userId, title.id, "agreement-confirmations"),
+    confirmItems,
+  );
   const [typedName, setTypedName] = useState("");
   const [signConfirm, setSignConfirm] = useState(false);
   const [changeNote, setChangeNote] = useState("");
