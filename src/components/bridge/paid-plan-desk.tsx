@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getMyPaidPlan, listPaidPlanUsers, markPaidPlan } from "@/lib/bridge/paid-plans";
+import { validateOfflinePayment } from "@/lib/bridge/users-access-safeguards";
 
 const inr = (paise: number) => "₹" + Math.round(paise / 100).toLocaleString("en-IN");
 
@@ -19,6 +20,9 @@ export function PaidPlanDesk() {
   const [gst, setGst] = useState("9000");
   const [paidOn, setPaidOn] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState("");
+  const [reference, setReference] = useState("");
+  const [evidence, setEvidence] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [msg, setMsg] = useState("");
   const amountRupees = parseRupees(amount);
   const gstRupees = gst.trim() === "" ? 0 : parseRupees(gst);
@@ -28,10 +32,13 @@ export function PaidPlanDesk() {
     mutationFn: () => {
       if (!amountValid) throw new Error("Enter a valid amount greater than ₹0 (e.g. 50000 or 50,000).");
       if (!gstValid) throw new Error("Enter a valid GST amount (e.g. 9000 or 9,000), or leave it blank for ₹0.");
+      const invalid = validateOfflinePayment({ amountRupees, gstRupees, paidOn, paymentReference: reference, evidenceConfirmed: evidence });
+      if (invalid) throw new Error(invalid);
       return markPaidPlan({ data: { email, planName: "Bridge paid plan",
-        amountRupees, gstRupees, paidOn, note } });
+        amountRupees, gstRupees, paidOn, note, paymentReference: reference,
+        evidenceConfirmed: true, confirmReplace } });
     },
-    onSuccess: (r) => { setMsg(`✓ ${r.displayName} marked paid. Notification sent to the user.`);
+    onSuccess: (r) => { setMsg(`✓ ${r.displayName} marked paid${r.replaced ? " (record replaced)" : ""}. Notification sent to the user.`); setReference(""); setEvidence(false); setConfirmReplace(false);
       qc.invalidateQueries({ queryKey: ["paid-plan-users"] }); },
     onError: (e) => setMsg(e instanceof Error ? e.message : "Failed. Retry."),
   });
@@ -39,7 +46,7 @@ export function PaidPlanDesk() {
   return (
     <section aria-label="Paid plan marking" className="rounded-2xl border border-line bg-surface p-4">
       <h2 className="font-display text-xl font-semibold">Paid users</h2>
-      <p className="mt-1 text-sm text-muted">User offline pay cheythittundel ivide mark cheyyuka — amount, GST, date. Fake payment create aavilla; user-ku notification pokum.</p>
+      <p className="mt-1 text-sm text-muted">User offline pay cheythittundel ivide mark cheyyuka — amount, GST, date. Offline payment mathram — Razorpay record alla. Payment reference + evidence check nirbandham; duplicate reference veendum record aavilla.</p>
       {q.data && !q.data.tableReady ? (
         <p role="alert" className="mt-3 rounded-xl border border-line p-3 text-sm">
           First apply <strong>Database Updates → Paid plan marking</strong>, then mark here.
@@ -49,14 +56,17 @@ export function PaidPlanDesk() {
         <label className="text-xs font-semibold">Paid date<input type="date" className={input} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} /></label>
         <label className="text-xs font-semibold">Amount ₹<input inputMode="numeric" className={input} value={amount} onChange={(e) => { setAmount(e.target.value); setGst(String(Math.round((parseRupees(e.target.value) || 0) * 0.18))); }} /></label>
         <label className="text-xs font-semibold">GST ₹ (18%)<input inputMode="numeric" className={input} value={gst} onChange={(e) => setGst(e.target.value)} /></label>
-        <label className="text-xs font-semibold sm:col-span-2">Note<input className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Bridge dashboard paid" /></label>
+        <label className="text-xs font-semibold">Payment reference *<input className={input} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Bank / UPI / receipt ID" /></label>
+        <label className="text-xs font-semibold">Note<input className={input} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Bridge dashboard paid" /></label>
+        <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={evidence} onChange={(e) => setEvidence(e.target.checked)} /> I checked the payment evidence (bank/UPI/receipt) for this reference.</label>
+        <label className="flex items-start gap-2 text-sm sm:col-span-2"><input type="checkbox" className="mt-1" checked={confirmReplace} onChange={(e) => setConfirmReplace(e.target.checked)} /> Replace existing paid record (only for a genuine correction / new payment).</label>
       </div>
       {!amountValid ? (
         <p role="alert" className="mt-3 text-sm">Enter a valid amount greater than ₹0 (e.g. 50000 or 50,000).</p>
       ) : !gstValid ? (
         <p role="alert" className="mt-3 text-sm">Enter a valid GST amount (e.g. 9000 or 9,000), or leave it blank for ₹0.</p>
       ) : null}
-      <button type="button" disabled={!email || !amountValid || !gstValid || mutation.isPending} onClick={() => mutation.mutate()}
+      <button type="button" disabled={!email || !amountValid || !gstValid || reference.trim().length < 4 || !evidence || mutation.isPending} onClick={() => mutation.mutate()}
         className="mt-4 inline-flex min-h-11 items-center rounded-full bg-accent px-5 text-sm font-semibold text-accent-fg disabled:opacity-60">
         {mutation.isPending ? "Marking…" : "Mark paid ✓"}
       </button>
@@ -66,7 +76,7 @@ export function PaidPlanDesk() {
           <li key={u.userId} className="flex flex-wrap items-center gap-2 rounded-xl border border-line p-3 text-sm">
             <strong>{u.displayName}</strong><span className="text-muted">{u.email}</span>
             <span className="rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">PAID ✓</span>
-            <span>{inr(u.amountPaise ?? 0)} + GST {inr(u.gstPaise ?? 0)} · {u.paidOn}</span>
+            <span>{inr(u.amountPaise ?? 0)} + GST {inr(u.gstPaise ?? 0)} · {u.paidOn} · {u.paymentSource ?? "offline"}{u.paymentReference ? ` · Ref ${u.paymentReference}` : " · Ref not recorded (old record)"}</span>
           </li>))}
       </ul>
     </section>
