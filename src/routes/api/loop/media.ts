@@ -22,6 +22,7 @@ import {
 } from "@/lib/bridge/asset-provenance";
 import {
   POSTER_DERIVATIVE_MAX_INPUT_BYTES,
+  BACKDROP_DERIVATIVE_WIDTH,
   POSTER_DERIVATIVE_WIDTH,
   derivePosterJpeg,
   isDerivablePosterType,
@@ -30,7 +31,7 @@ import {
   shouldDerivePoster,
 } from "@/lib/bridge/poster-derivative";
 
-type MediaRole = "MASTER" | "POSTER" | "TRAILER";
+type MediaRole = "MASTER" | "POSTER" | "BACKDROP" | "TRAILER";
 
 type MediaRequest = {
   loopTitleId: string;
@@ -56,7 +57,7 @@ const COMING_SOON_SLUGS = new Set([
 ]);
 
 function safeRole(value: unknown): value is MediaRole {
-  return value === "MASTER" || value === "POSTER" || value === "TRAILER";
+  return value === "MASTER" || value === "POSTER" || value === "BACKDROP" || value === "TRAILER";
 }
 
 export const Route = createFileRoute("/api/loop/media")({
@@ -98,7 +99,7 @@ export const Route = createFileRoute("/api/loop/media")({
           // requires the exact recorded, storage-verified poster/trailer key.
           let comingSoonPosterKey: string | null = null;
           let isComingSoon = false;
-          if (input.role === "POSTER" || input.role === "TRAILER") {
+          if (input.role === "POSTER" || input.role === "BACKDROP" || input.role === "TRAILER") {
             const csTitles = await sql<{ slug: string | null; poster_key: string | null }>`
               select slug, poster_key from bridge_titles
               where id = ${input.bridgeTitleId} and merged_into_title_id is null
@@ -344,6 +345,23 @@ export const Route = createFileRoute("/api/loop/media")({
                   or s3_key || '.verified/' || id::text = ${publication.poster_key})
               order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
+          } else if (input.role === "BACKDROP") {
+            // Hero artwork is horizontal only (Abijith, 2026-12-20):
+            // clean backdrop first, then the horizontal poster/thumbnail.
+            // A vertical poster never fills the hero slot; cards keep it.
+            assetRows = await sql<AssetRow>`
+              select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state,
+                     legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+              from bridge_assets
+              where title_id = ${input.bridgeTitleId}
+                and kind in ('backdrop_horizontal', 'poster_horizontal', 'thumbnail')
+                and byte_size > 0
+                and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
+              order by case kind when 'backdrop_horizontal' then 0 when 'poster_horizontal' then 1 else 2 end,
+                       created_at desc limit 20
+            `;
           } else if (input.role === "TRAILER") {
             // Trailer uploads are stored as screener assets; only a
             // trailer-named, trailer-sized screener (or trailer-kind asset)
@@ -405,6 +423,10 @@ export const Route = createFileRoute("/api/loop/media")({
               contentType: asset.content_type,
             })
           ) {
+            const derivativeWidth =
+              input.role === "BACKDROP"
+                ? BACKDROP_DERIVATIVE_WIDTH
+                : POSTER_DERIVATIVE_WIDTH;
             const derivativeHeaders = (byteLength: number, source: string) =>
               new Headers({
                 "Content-Type": "image/jpeg",
@@ -413,9 +435,9 @@ export const Route = createFileRoute("/api/loop/media")({
                 "Vary": "Authorization",
                 "Cross-Origin-Resource-Policy": "same-site",
                 "X-Content-Type-Options": "nosniff",
-                "X-Poster-Derivative": `${source};w=${POSTER_DERIVATIVE_WIDTH}`,
+                "X-Poster-Derivative": `${source};w=${derivativeWidth}`,
               });
-            const cacheKey = posterDerivativeCacheKey(asset);
+            const cacheKey = posterDerivativeCacheKey(asset, derivativeWidth);
             const cached = posterDerivativeCache.get(cacheKey);
             if (cached) {
               return new Response(cached as BodyInit, {
@@ -475,7 +497,7 @@ export const Route = createFileRoute("/api/loop/media")({
                 const original = new Uint8Array(await full.arrayBuffer());
                 if (original.byteLength <= POSTER_DERIVATIVE_MAX_INPUT_BYTES) {
                   try {
-                    const derived = await derivePosterJpeg(original);
+                    const derived = await derivePosterJpeg(original, derivativeWidth);
                     if (derived.byteLength < original.byteLength) {
                       posterDerivativeCache.set(cacheKey, derived);
                       return new Response(derived as BodyInit, {
@@ -594,7 +616,7 @@ export const Route = createFileRoute("/api/loop/media")({
           // Legacy assets may have no recorded content_type; accept the
           // upstream type when it fits the role instead of 502-ing the
           // poster/trailer. A recorded type that disagrees still fails.
-          const roleTypeOk = input.role === "POSTER"
+          const roleTypeOk = input.role === "POSTER" || input.role === "BACKDROP"
             ? upstreamType.startsWith("image/")
             : upstreamType.startsWith("video/");
           if (!upstreamType || (expectedType && upstreamType !== expectedType) || (!expectedType && !roleTypeOk)) {

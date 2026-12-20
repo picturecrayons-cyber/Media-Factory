@@ -14,7 +14,7 @@
 // checks, for one object, and expires. Poster artwork keeps the derived
 // JPEG path; it is never PAR-delivered at print-original size.
 
-export type LoopMediaRole = "MASTER" | "POSTER" | "TRAILER";
+export type LoopMediaRole = "MASTER" | "POSTER" | "BACKDROP" | "TRAILER";
 
 /**
  * PAR lifetime per role, capped by the earliest authorization expiry
