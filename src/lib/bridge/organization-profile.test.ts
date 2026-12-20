@@ -6,6 +6,7 @@ import {
   billingHeader,
   canEditOrganizationProfile,
   canViewOrganizationProfile,
+  isStreamVistaAuthorisedOwnerCandidate,
   isValidGstin,
   isValidIfsc,
   isValidPan,
@@ -13,6 +14,8 @@ import {
   maskPan,
   maskTail,
   organizationCompleteness,
+  organizationWorkflowSteps,
+  requiredOrganizationDocuments,
   validateOrganizationProfile,
   type OrganizationProfileInput,
   type OrganizationProfileRecord,
@@ -97,6 +100,7 @@ test("masking never reveals full PAN, GSTIN or bank account", () => {
 });
 
 const record: OrganizationProfileRecord = {
+  organizationId: null,
   bannerName: "New Darsan Creations",
   entityType: "proprietorship",
   legalName: "K. Mathew",
@@ -192,4 +196,79 @@ test("later saves keep GSTIN and bank on file when sensitive fields are blank", 
     gstinAlreadyOnFile: false,
   });
   assert.ok(noGstinOnFile.some((e) => e.includes("GSTIN is required")));
+});
+
+
+test("StreamVista association candidate is exact verified Super Admin only", () => {
+  assert.equal(
+    isStreamVistaAuthorisedOwnerCandidate({
+      email: "streamvistaltd@gmail.com",
+      internalRole: "super_admin",
+      emailVerified: true,
+    }),
+    true,
+  );
+  assert.equal(
+    isStreamVistaAuthorisedOwnerCandidate({
+      email: "streamvistaltd@gmail.com",
+      internalRole: null,
+      emailVerified: true,
+    }),
+    false,
+  );
+  assert.equal(
+    isStreamVistaAuthorisedOwnerCandidate({
+      email: "other@example.com",
+      internalRole: "super_admin",
+      emailVerified: true,
+    }),
+    false,
+  );
+});
+
+test("draft can be prepared incomplete; submit still requires legal details", () => {
+  const incomplete = { ...EMPTY_ORGANIZATION_PROFILE, entityType: "private_limited" as const };
+  assert.deepEqual(
+    validateOrganizationProfile(incomplete, { payoutAlreadyOnFile: false, draft: true }),
+    [],
+  );
+  assert.ok(
+    validateOrganizationProfile(incomplete, { payoutAlreadyOnFile: false }).some((e) =>
+      e.includes("Legal name is required"),
+    ),
+  );
+});
+
+test("private limited workflow: association done, profile is next, not submitted", () => {
+  const profile: OrganizationProfileRecord = {
+    ...record,
+    organizationId: "org-1",
+    bannerName: "STREAMVISTA OPC PVT LTD",
+    entityType: "private_limited",
+    legalName: "STREAMVISTA OPC PVT LTD",
+    signatoryName: null,
+    signatoryRole: null,
+    verificationStatus: "not_submitted",
+  };
+  assert.deepEqual(requiredOrganizationDocuments(profile), [
+    "INCORPORATION_OR_REGISTRATION",
+    "PAN_CARD",
+    "SIGNATORY_ID",
+    "CANCELLED_CHEQUE",
+    "GST_CERTIFICATE",
+  ]);
+  const steps = organizationWorkflowSteps({
+    profile,
+    association: {
+      organizationId: "org-1",
+      legalName: "STREAMVISTA OPC PVT LTD",
+      role: "owner",
+      status: "invited",
+    },
+    documents: [],
+  });
+  assert.equal(steps[0]?.state, "done");
+  assert.equal(steps[1]?.state, "next");
+  assert.equal(steps.find((step) => step.key === "submit")?.state, "waiting");
+  assert.equal(steps.find((step) => step.key === "verified")?.state, "waiting");
 });
