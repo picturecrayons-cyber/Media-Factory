@@ -25,7 +25,6 @@ import { plainStatusLabel } from "@/lib/bridge/ia-clarity";
  */
 
 const inputCls = "h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm";
-const chipCls = "rounded-full border border-line px-2.5 py-1 text-xs font-semibold";
 
 function StatusChip({ status }: { status: string }) {
   return <StatusBadge status={status} />;
