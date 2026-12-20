@@ -10,6 +10,7 @@ import {
 import { defaultTermsForTitle } from "@/lib/bridge/agreement-template";
 import { getTitleGateSummary } from "@/lib/bridge/loop-publication";
 import { NextMovementBanner, hierarchy, type NextTurn } from "./ia-clarity";
+import { OwnerReminderModule } from "./owner-reminder";
 import { usePersistedTicks } from "./persisted-tick";
 import { tickKey } from "@/lib/bridge/tick-persist";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -178,7 +179,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
           latest.status === "SENT"
             ? viewerIsOwner
               ? { turn: "you", action: "Accept & sign the agreement", detail: "Read it below, type your legal name, tick, and sign. Nothing else is needed." }
-              : { turn: "owner", action: "Owner signs the agreement", detail: "Sent to owner — waiting for signature. Super Admin: nothing to do now; you will be notified when signed." }
+              : { turn: "owner", action: "Owner signs the agreement", detail: "Sent to owner — waiting for signature. Next step: intimate the owner below (one click mail + notification + WhatsApp). You will be notified when signed." }
             : latest.status === "SIGNED"
               ? gatesQ.data?.published
                 ? { turn: "done", action: "Live on Loop 🎉", detail: "Agreement signed and film published. Nothing to do." }
@@ -196,7 +197,14 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
                 : isOwner
                   ? { turn: "bridge", action: "Bridge will send the agreement", detail: STATUS_LABEL[latest.status] ?? latest.status }
                   : { turn: "super_admin", action: "Send the agreement to owner", detail: STATUS_LABEL[latest.status] ?? latest.status };
-        return <NextMovementBanner {...movement} />;
+        return (
+          <>
+            <NextMovementBanner {...movement} />
+            {latest.status === "SENT" && isSuperAdmin && !viewerIsOwner ? (
+              <OwnerReminderModule titleId={title.id} ownerName={prefillOwnerName} />
+            ) : null}
+          </>
+        );
       })() : null}
 
       {isSuperAdmin && !alreadySent ? (
