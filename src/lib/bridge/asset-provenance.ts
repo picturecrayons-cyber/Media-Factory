@@ -190,10 +190,11 @@ export function isPublicTrailerAsset(
  *
  * Suitability is bitrate-based against the title runtime so a trailer
  * can never pose as the film and a second heavy master gains nothing:
- * 1–20 Mbps (1080p H.265 ~8 Mbps, H.264 ~12 Mbps). Without a runtime,
+ * 2.5–20 Mbps (1080p H.265 ~8 Mbps, H.264 ~12 Mbps; the floor keeps
+ * a trailer/teaser file from ever passing as the full film). Without a runtime,
  * fall back to an absolute 300 MB–12 GB window.
  */
-export const STREAMING_COPY_MIN_MBPS = 1;
+export const STREAMING_COPY_MIN_MBPS = 2.5;
 export const STREAMING_COPY_MAX_MBPS = 20;
 
 export function isSuitableStreamingAsset(
@@ -208,7 +209,7 @@ export function isSuitableStreamingAsset(
     // trailer-sized screeners are the public trailer, never the film
     // (Jananam's screener is its 170 MB trailer).
     if (isPublicTrailerAsset(asset)) return false;
-    if (/trailer/i.test(asset.s3_key || "") || /trailer/i.test(asset.verified_object_key || "")) {
+    if (/trailer|teaser|promo/i.test(asset.s3_key || "") || /trailer|teaser|promo/i.test(asset.verified_object_key || "")) {
       return false;
     }
   } else if (kind !== "streaming_copy") {

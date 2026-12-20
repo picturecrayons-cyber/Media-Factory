@@ -7,9 +7,10 @@ import { ASSET_KINDS, type AssetKind } from "./types.ts";
 import { persistVerifiedAsset } from "./asset-confirmation.ts";
 import { validateOttIngestFile } from "./ott-ingest-spec.ts";
 
-test("all 9 supported asset types are valid in OTT ingest specification", () => {
+test("all 10 supported asset types are valid in OTT ingest specification", () => {
   const expectedKinds: AssetKind[] = [
     "master",
+    "streaming_copy",
     "screener",
     "poster_vertical",
     "poster_horizontal",
@@ -27,6 +28,7 @@ test("all 9 supported asset types are valid in OTT ingest specification", () => 
   // Verify valid filenames for each asset type pass ingest validation
   const testFiles: Record<AssetKind, { filename: string; contentType: string }> = {
     master: { filename: "film_master.mp4", contentType: "video/mp4" },
+    streaming_copy: { filename: "film_streaming_1080p.mp4", contentType: "video/mp4" },
     screener: { filename: "trailer.mp4", contentType: "video/mp4" },
     poster_vertical: { filename: "poster_v.jpg", contentType: "image/jpeg" },
     poster_horizontal: { filename: "poster_h.png", contentType: "image/png" },

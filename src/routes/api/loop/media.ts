@@ -327,7 +327,7 @@ export const Route = createFileRoute("/api/loop/media")({
           if (input.role === "MASTER") {
             // Smooth playback first (0-cost, 2026-12-20): a suitable
             // streaming copy (or genuine full-film screener) at
-            // 1-20 Mbps plays instead of the ~50 Mbps master, which
+            // 2.5-20 Mbps plays instead of the ~50 Mbps master, which
             // stuck on ordinary connections. Same gates above; the
             // master remains the fallback and is never replaced.
             const candidates = await sql<AssetRow>`
