@@ -258,7 +258,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   const ownerAcceptedLicense = workflow.data?.licenses?.find(
     (item) => item.status === "OWNER_ACCEPTED",
   );
-  const legalDone = Boolean(valid || gates?.legalApproved);
+  const legalDone = Boolean(valid); // current valid grant only — a historical approval must not hide a replacement review
   const showPrimaryApprove = Boolean(
     ownerAcceptedLicense && !valid && hasPermission(actor, "title.rights_review"),
   );
