@@ -772,8 +772,107 @@ try {
     throw new Error("The one-time Studio owner mapping did not complete in replay");
   }
 
+  // Post-snapshot candidates are deliberately replayed only after the exact
+  // historical Production ledger has passed. They are never counted as
+  // Production migrations and are never applied to a hosted database.
+  const candidateFiles = [
+    {
+      name: "20261219180000_bridge_licence_schedule_fix.sql",
+      bytes: 1547,
+      sha256: "482da64bcd4e3716ebc1b9943d0e3b2ff7699913aeb9e147a9ee4e7afaf3d881",
+    },
+    {
+      name: "20261220100000_bridge_streaming_copy_kind.sql",
+      bytes: 783,
+      sha256: "53b5018f3d493e61da5e4c64cfcf56e5e783486daf13187ccb5599fd292d2592",
+    },
+    {
+      name: "20261220160000_bridge_paid_plan_reference.sql",
+      bytes: 689,
+      sha256: "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
+    },
+  ];
+
+  // This post-snapshot base migration is a local-only dependency for the
+  // payment-reference candidate. It remains outside the historical manifest.
+  const paidPlanBaseName = "20261219160000_bridge_paid_plans.sql";
+  const paidPlanBase = await readFile(join(MIGRATIONS_DIR, paidPlanBaseName));
+  const paidPlanBaseSha = createHash("sha256").update(paidPlanBase).digest("hex");
+  if (paidPlanBase.byteLength !== 1356 || paidPlanBaseSha !== "4d5a3451c653d5277b22f5e9c84d68307957c2dd7498d9fa4a7542e95a058913") {
+    throw new Error("Paid-plan base candidate source integrity mismatch");
+  }
+  await client.query("BEGIN");
+  try {
+    await client.query(paidPlanBase.toString("utf8"));
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw new Error("Local-only paid-plan dependency replay failed: " + (error?.message || error));
+  }
+  console.log("[migration-replay] applied local-only paid-plan base dependency");
+
+  for (const candidate of candidateFiles) {
+    const contents = await readFile(join(MIGRATIONS_DIR, candidate.name));
+    const actualSha = createHash("sha256").update(contents).digest("hex");
+    if (contents.byteLength !== candidate.bytes || actualSha !== candidate.sha256) {
+      throw new Error("Post-snapshot candidate integrity mismatch: " + candidate.name);
+    }
+    await client.query("BEGIN");
+    try {
+      await client.query(contents.toString("utf8"));
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw new Error("Post-snapshot candidate replay failed: " + candidate.name + ": " + (error?.message || error));
+    }
+    console.log("[migration-replay] applied post-snapshot candidate locally: " + candidate.name);
+  }
+
+  const candidateChecks = await client.query(`
+    select
+      exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'bridge_title_licenses'
+          and column_name = 'requested_rights_model'
+      ) as licence_schedule_column,
+      exists (
+        select 1 from pg_constraint
+        where conrelid = 'public.bridge_title_licenses'::regclass
+          and conname = 'bridge_title_licenses_require_agreement_schedule'
+          and not convalidated
+      ) as licence_schedule_constraint_not_valid,
+      exists (
+        select 1 from pg_constraint
+        where conrelid = 'public.bridge_assets'::regclass
+          and conname = 'bridge_assets_kind_chk'
+          and position('streaming_copy' in pg_get_constraintdef(oid)) > 0
+          and not convalidated
+      ) as streaming_copy_kind_constraint,
+      exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'bridge_paid_plans'
+          and column_name = 'payment_reference'
+      ) as paid_plan_reference_column,
+      exists (
+        select 1 from pg_indexes
+        where schemaname = 'public' and tablename = 'bridge_paid_plans'
+          and indexname = 'bridge_paid_plans_payment_reference_uidx'
+      ) as paid_plan_reference_unique_index
+  `);
+  const candidateState = candidateChecks.rows[0];
+  if (
+    !candidateState.licence_schedule_column ||
+    !candidateState.licence_schedule_constraint_not_valid ||
+    !candidateState.streaming_copy_kind_constraint ||
+    !candidateState.paid_plan_reference_column ||
+    !candidateState.paid_plan_reference_unique_index
+  ) {
+    throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
+  }
+  console.log("[migration-replay] PASS: three post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
+
   console.log(
-    `[migration-replay] PASS: all ${names.length} Production-ledger migrations replayed in a fresh local Supabase stack.`,
+    `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,
   );
 } finally {
   client.release();
