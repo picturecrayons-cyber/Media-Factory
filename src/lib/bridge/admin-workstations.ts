@@ -8,6 +8,7 @@ import { writeAudit } from "./audit";
 import { auditActorMetadata, auditTitleMetadata, grantCoversTitleLanguage, requireDecisionReason } from "./audit-reconciliation";
 import { assertNotDevUser } from "./guards";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { reconcileLicensingTitle, languageCovered } from "./licensing-reconciliation";
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
@@ -32,11 +33,11 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
             or a.s3_key || '.verified/' || a.id::text = t.poster_key)
       ) assets order by created_at desc`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
-      sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 200`,
-      sql`select id, title_id, status, classification, evidence, restrictions, reviewed_by, reviewed_at, created_at from bridge_legal_cases order by created_at desc limit 200`,
-      sql`select id, title_id, grant_type, territories, languages, media, window_start, window_end, exclusivity, status, created_by, created_at from bridge_rights_grants order by created_at desc limit 200`,
-      sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at, commercial_model, distributor_exclusivity, revenue_share_percent from bridge_destination_packages order by created_at desc limit 200`,
-      sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
+      sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 2000`,
+      sql`select id, title_id, status, classification, evidence, restrictions, reviewed_by, reviewed_at, created_at from bridge_legal_cases order by created_at desc limit 2000`,
+      sql`select id, title_id, grant_type, territories, languages, media, window_start, window_end, exclusivity, status, created_by, created_at from bridge_rights_grants order by created_at desc limit 2000`,
+      sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at, commercial_model, distributor_exclusivity, revenue_share_percent from bridge_destination_packages order by created_at desc limit 2000`,
+      sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 2000`,
       sql`select a.id, a.actor_user_id, a.action, a.entity_type, a.entity_id, a.metadata, a.created_at,
              bp.display_name as actor_name, bp.email as actor_email, bp.internal_role as actor_role,
              t.name as title_name, t.language as title_language, t.status as title_status
@@ -45,7 +46,25 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
            left join bridge_titles t on a.entity_type = 'bridge_title' and t.id = a.entity_id
            order by a.created_at desc limit 200`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const plain = JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const byId = new Map<string, { id: string; name: string; language: string }>(plain.titles.map((t: { id: string; name: string; language: string }) => [t.id, t] as const));
+    for (const t of plain.titles) {
+      const r = reconcileLicensingTitle({ title: t, rights: plain.rights, legal: plain.legal, qc: plain.qc, packages: plain.packages, publications: plain.publications });
+      t.reconciliation = r.state;
+      t.reconciliation_reasons = r.reasons.join(" ");
+    }
+    for (const p of plain.packages) {
+      const t = byId.get(p.title_id);
+      p.title_name = t?.name ?? p.title_id;
+      p.title_language = t?.language ?? null;
+    }
+    for (const p of plain.publications) {
+      const t = byId.get(p.bridge_title_id);
+      p.title_name = t?.name ?? p.bridge_title_id;
+      p.title_language = t?.language ?? null;
+      p.language_match = t ? (languageCovered(t.language, p.languages) ? "✓ covers title language" : "✕ does not cover title language") : "unknown title";
+    }
+    return plain;
   });
 
 const reviewInput = z.object({
