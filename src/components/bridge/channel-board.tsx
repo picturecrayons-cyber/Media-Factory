@@ -10,6 +10,7 @@ import {
   type ChannelBoardTitle,
   type ChannelEnquiry,
 } from "@/lib/bridge/channel-listings";
+import { StatusBadge } from "./ia-clarity";
 
 /**
  * Super Admin submissions inbox + channel controls.
@@ -192,8 +193,8 @@ export function ChannelBoard() {
               <span>
                 <strong className="text-fg">{enquiry.titleName}</strong> · {enquiry.channel} ·{" "}
                 {enquiry.enquirerName ?? enquiry.enquirerEmail ?? "Account"} — {enquiry.message}
-                {" "}· {enquiry.status}
               </span>
+              <StatusBadge status={enquiry.status} />
               {enquiry.status === "new" ? (
                 <span className="flex gap-2">
                   <Button type="button" size="sm" variant="outline" disabled={enquiryStatus.isPending}

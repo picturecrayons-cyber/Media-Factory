@@ -6,6 +6,8 @@ import { authorizeLanguagePackage, createLanguageRight, createLicensePackage, li
 import { createLicenseOrder, verifyLicensePayment } from "@/lib/bridge/payments";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
+import { StatusBadge } from "./ia-clarity";
+import { plainStatusLabel } from "@/lib/bridge/ia-clarity";
 
 type Props = { titleId: string; actor: BridgeActor };
 type RzCtor = new (opts: { key: string; amount: number; currency: string; order_id: string; handler: (res: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => void }) => { open: () => void };
@@ -159,14 +161,14 @@ export function MultilingualRightsPanel({ titleId, actor }: Props) {
 
       {rights.length ? (
         <div className="overflow-x-auto rounded-xl border border-line">
-          <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Language</th><th className="px-3 py-3">Right</th><th className="px-3 py-3">Territory</th><th className="px-3 py-3">Window</th><th className="px-3 py-3">Status</th></tr></thead><tbody>{rights.map((r) => <tr key={r.id} className="border-b border-line last:border-0"><td className="px-3 py-3 font-medium">{r.language}</td><td className="px-3 py-3">{r.rightType}</td><td className="px-3 py-3">{r.territories.join(", ")}</td><td className="px-3 py-3">{r.windowStart ? new Date(r.windowStart).toLocaleDateString() : "Open"} – {r.windowEnd ? new Date(r.windowEnd).toLocaleDateString() : "Open"}</td><td className="px-3 py-3">{r.status}</td></tr>)}</tbody></table>
+          <table className="w-full text-left text-sm"><thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr><th className="px-3 py-3">Language</th><th className="px-3 py-3">Right</th><th className="px-3 py-3">Territory</th><th className="px-3 py-3">Window</th><th className="px-3 py-3">Status</th></tr></thead><tbody>{rights.map((r) => <tr key={r.id} className="border-b border-line last:border-0"><td className="px-3 py-3 font-medium">{r.language}</td><td className="px-3 py-3">{r.rightType}</td><td className="px-3 py-3">{r.territories.join(", ")}</td><td className="px-3 py-3">{r.windowStart ? new Date(r.windowStart).toLocaleDateString() : "Open"} – {r.windowEnd ? new Date(r.windowEnd).toLocaleDateString() : "Open"}</td><td className="px-3 py-3"><StatusBadge status={r.status} /></td></tr>)}</tbody></table>
         </div>
       ) : <p className="text-sm text-muted">No language rights recorded yet.</p>}
 
       {packages.length ? (
         <div className="space-y-2">
           <h3 className="font-semibold">Buyer packages</h3>
-          {packages.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-4"><div><p className="font-medium">{p.name}</p><p className="text-sm text-muted">{p.languages.join(", ")} · {p.territories.join(", ")} · {p.media.join(", ")} · {p.exclusivity}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold">₹{(p.pricePaise / 100).toLocaleString("en-IN")}</span>{actor.accountType === "buyer" && p.status === "READY" ? <Button type="button" onClick={() => void buyPackage(p.id)}>License package</Button> : canPackage && p.status === "LICENSED" && p.deliveryStatus !== "AUTHORIZED" ? <Button type="button" disabled={authorizePackage.isPending} onClick={() => authorizePackage.mutate(p.id)}>Authorize Loop delivery</Button> : <span className="text-xs text-muted">{p.status} · delivery {p.deliveryStatus}</span>}</div></div>)}
+          {packages.map((p) => <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line p-4"><div><p className="font-medium">{p.name}</p><p className="text-sm text-muted">{p.languages.join(", ")} · {p.territories.join(", ")} · {p.media.join(", ")} · {p.exclusivity}</p></div><div className="flex items-center gap-3"><span className="text-sm font-semibold">₹{(p.pricePaise / 100).toLocaleString("en-IN")}</span>{actor.accountType === "buyer" && p.status === "READY" ? <Button type="button" onClick={() => void buyPackage(p.id)}>License package</Button> : canPackage && p.status === "LICENSED" && p.deliveryStatus !== "AUTHORIZED" ? <Button type="button" disabled={authorizePackage.isPending} onClick={() => authorizePackage.mutate(p.id)}>Authorize Loop delivery</Button> : <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted"><StatusBadge status={p.status} /> delivery {plainStatusLabel(p.deliveryStatus)}</span>}</div></div>)}
         </div>
       ) : null}
     </section>

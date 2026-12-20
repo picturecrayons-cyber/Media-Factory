@@ -15,6 +15,8 @@ import {
 } from "@/lib/bridge/invite-mapping";
 import { INVITE_ROLES, inviteRoleLabel, type InviteRole } from "@/lib/bridge/invite-mapping-logic";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
+import { StatusBadge } from "./ia-clarity";
+import { plainStatusLabel } from "@/lib/bridge/ia-clarity";
 
 /**
  * Super Admin one-click desk (Abijith, 2026-12-19): invite people,
@@ -22,14 +24,11 @@ import { isObviousTestTitle } from "@/lib/bridge/test-title";
  * the backend sends email + notification, applies access and audits.
  */
 
-const inputCls = "h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm";
 const chipCls = "rounded-full border border-line px-2.5 py-1 text-xs font-semibold";
+const inputCls = "h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm";
 
 function StatusChip({ status }: { status: string }) {
-  const tone = status === "accepted" || status === "active"
-    ? "text-accent border-accent"
-    : status === "pending" ? "text-muted" : "text-muted opacity-70";
-  return <span className={`${chipCls} ${tone}`}>{status}</span>;
+  return <StatusBadge status={status} />;
 }
 
 export function InvitationsDesk() {
@@ -175,7 +174,7 @@ export function InvitationsDesk() {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <select aria-label="Title to map" value={mapTitleId} onChange={(e) => setMapTitleId(e.target.value)} className={inputCls}>
             <option value="">Select title…</option>
-            {realTitles.map((t) => <option key={t.id} value={t.id}>{t.name} · {t.status}</option>)}
+            {realTitles.map((t) => <option key={t.id} value={t.id}>{t.name} · {plainStatusLabel(t.status)}</option>)}
           </select>
           <div className="flex gap-2" role="group" aria-label="Channel">
             {(["buyer", "investor"] as const).map((c) => (
