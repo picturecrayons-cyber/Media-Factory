@@ -31,7 +31,7 @@ test("licence window defaults to term years", () => {
 
 test("one-click command chain runs every safe step in order, human gates excluded", () => {
   const chain = commandChain({ pendingMigrations: 1, proposalsToSend: 2, ownersToRemind: 1, testTitlesToArchive: 12 });
-  assert.deepEqual(chain.map((c) => c.kind), ["apply-migrations", "send-proposals", "remind-owners", "archive-test-titles"]);
+  assert.deepEqual(chain.map((c) => c.kind), ["apply-migrations", "send-proposals", "remind-owners"], "bulk archive stays out of one-click chain");
   assert.deepEqual(commandChain({ pendingMigrations: 0, proposalsToSend: 0, ownersToRemind: 0, testTitlesToArchive: 0 }), []);
   // Proposals sent in this run also get reminded in this run.
   assert.deepEqual(commandChain({ pendingMigrations: 0, proposalsToSend: 2, ownersToRemind: 0, testTitlesToArchive: 0 }).map((c) => c.kind), ["send-proposals", "remind-owners"]);
