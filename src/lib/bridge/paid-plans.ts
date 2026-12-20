@@ -84,6 +84,16 @@ export const markPaidPlan = createServerFn({ method: "POST" })
         select user_id from bridge_paid_plans where payment_reference = ${data.paymentReference} limit 1`;
       if (refOwner[0] && refOwner[0].user_id !== target.user_id)
         throw new Error("This payment reference is already recorded for a different user. Check the reference before marking.");
+      // A replaced record frees its old reference in the table; the audit
+      // history still proves that payment was recorded once — never reuse it.
+      const priorRef = await tx<{ id: string }>`
+        select id from bridge_audit_logs
+        where action in ('paid_plan.marked', 'paid_plan.replaced')
+          and (metadata->>'paymentReference' = ${data.paymentReference}
+               or metadata->'before'->>'paymentReference' = ${data.paymentReference})
+        limit 1`.catch(() => []);
+      if (priorRef[0] && existing?.paymentReference !== data.paymentReference)
+        throw new Error("This payment reference was already recorded before (see audit history). Duplicate not recorded again.");
       await tx`
         insert into bridge_paid_plans (user_id, plan_name, amount_paise, gst_paise, paid_on, note, marked_by, payment_reference, payment_source)
         values (${target.user_id}, ${data.planName}, ${Math.round(data.amountRupees * 100)},
