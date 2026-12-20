@@ -393,17 +393,28 @@ export const listTitles = createServerFn({ method: "GET" })
       const titleIds = rows.map((row) => row.id);
       if (titleIds.length > 0) {
         const posters = await sql<{ id: string; title_id: string }>`
-          select distinct on (title_id) id, title_id from bridge_assets
-          where title_id = any(${titleIds}::text[])
-            and kind in ('poster_vertical','poster')
-            and coalesce(byte_size,0) > 0
+          select distinct on (a.title_id) a.id, a.title_id
+          from bridge_assets a
+          join bridge_titles t on t.id = a.title_id
+          where a.title_id = any(${titleIds}::text[])
+            and a.kind in ('poster_vertical','poster')
+            and coalesce(a.byte_size,0) > 0
+            -- Archived artwork (e.g. archived duplicates) must never be
+            -- picked for a library card; schema-safe where the column
+            -- does not exist yet.
+            and (to_jsonb(a)->>'archived_at') is null
           -- Library cards are vertical slots: vertical artwork only, never
-          -- thumbnail/poster_horizontal swapped in for speed. Web-sized
-          -- vertical derivative first within the correct orientation.
-          order by title_id,
-            case when byte_size <= 1048576 then 0 else 1 end,
-            case kind when 'poster_vertical' then 0 else 1 end,
-            byte_size asc, created_at desc`;
+          -- thumbnail/poster_horizontal swapped in for speed. The sealed
+          -- current poster pointer wins first, then web-sized vertical
+          -- derivatives within the correct orientation.
+          order by a.title_id,
+            case when t.poster_key is not null
+              and (a.s3_key = t.poster_key
+                or t.poster_key = a.s3_key || '.verified/' || a.id::text)
+              then 0 else 1 end,
+            case when a.byte_size <= 1048576 then 0 else 1 end,
+            case a.kind when 'poster_vertical' then 0 else 1 end,
+            a.byte_size asc, a.created_at desc`;
         for (const p of posters) posterByTitle.set(p.title_id, p.id);
       }
     } catch (error) { console.error("[bridge] poster batch lookup failed", error); }
