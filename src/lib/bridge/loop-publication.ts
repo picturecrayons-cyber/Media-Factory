@@ -11,6 +11,7 @@ import { writeAudit } from "./audit";
 import { isObviousTestTitle } from "./test-title";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { buildPublishChecklist } from "./publish-gates";
+import { testTitleRoutingBlock } from "./test-title";
 import {
   assetMatchesTitlePointer,
   assetObjectKey,
@@ -149,6 +150,8 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  const testBlock = testTitleRoutingBlock(title.name);
+  if (testBlock) reasons.push(testBlock);
   const requestedModels = rightsRequest ? loopExploitationModels(rightsRequest.exploitationModels) : [];
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
