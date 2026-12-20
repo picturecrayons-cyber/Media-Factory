@@ -12,7 +12,7 @@ export function downloadDecision(opts: {
   accountType: string;
   hasLicenseEntitlement: boolean;
 }): DownloadDecision {
-  if (opts.kind === "master") {
+  if (opts.kind === "master" || opts.kind === "streaming_copy") {
     if (!opts.actorIsOwner && !opts.actorIsInternal) {
       return {
         allow: false,

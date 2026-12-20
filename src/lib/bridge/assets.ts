@@ -88,6 +88,11 @@ async function uploadAllowedForKind(
   kind: string,
 ): Promise<boolean> {
   if (UPLOADABLE.has(title.status)) return true;
+  // A streaming copy is a playback rendition, not a package change: it may
+  // be added/replaced after licensing/publish (Jananam went live with only
+  // a ~50 Mbps master and stuck on mobile, 2026-12-20) without reopening
+  // master/poster uploads. Permission checks still apply at the caller.
+  if (kind === "streaming_copy") return true;
   const pending = await replacementPendingKinds(sql, title.id);
   return pending.some((k) => REPLACEMENT_ASSET_KINDS[k].includes(kind));
 }
@@ -125,7 +130,7 @@ export const requestAssetUpload = createServerFn({ method: "POST" })
     if (!canOperateOnTitle(actor, title, "asset.sign_upload", "asset.sign_upload")) throw new Error("Forbidden");
     if (!(await uploadAllowedForKind(await getSql(), title, data.kind)))
       throw new Error("Uploads are closed for this status");
-    if (!["master", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
+    if (!["master", "streaming_copy", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "screener", "technical", "censor_certificate"].includes(data.kind))
       throw new Error("This asset kind is not supported by the OTT ingest uploader");
     const ingestValidation = validateOttIngestFile({
       kind: data.kind as OttIngestKind,
@@ -455,7 +460,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     return {
       replacementPending: buyer ? [] : await replacementPendingKinds(sql, title.id),
       assets: rows
-        .filter((r) => !buyer || !["master", "technical", "censor_certificate"].includes(r.kind))
+        .filter((r) => !buyer || !["master", "streaming_copy", "technical", "censor_certificate"].includes(r.kind))
         .map((r) => ({
           id: r.id,
           kind: r.kind,

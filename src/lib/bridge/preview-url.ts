@@ -11,7 +11,7 @@ export function previewUrlFor(signedUrl: string, kind: string, contentType: stri
 function inlineContentType(kind: string, contentType: string | null) {
   const stored = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
   if (stored.startsWith("video/") || stored.startsWith("image/")) return stored;
-  if (kind === "master" || kind === "screener" || kind === "trailer") return "video/mp4";
+  if (kind === "master" || kind === "streaming_copy" || kind === "screener" || kind === "trailer") return "video/mp4";
   if (kind === "poster" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail") return "image/jpeg";
   return null;
 }

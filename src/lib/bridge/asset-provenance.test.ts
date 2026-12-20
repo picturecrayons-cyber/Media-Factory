@@ -90,3 +90,27 @@ test("public trailer: trailer kind or trailer-named trailer-sized screener only"
   assert.equal(isPublicTrailerAsset({ kind: "trailer", s3_key: "uploads/trailer.mp4", byte_size: 0 }), false);
   assert.equal(isPublicTrailerAsset(undefined), false);
 });
+
+test("streaming copy: suitable bitrate preferred, trailer/heavy copy never poses as film", async () => {
+  const { isSuitableStreamingAsset, pickStreamingAsset } = await import("./asset-provenance.ts");
+  const gb = 1024 * 1024 * 1024;
+  const runtime = 106; // Jananam
+  const copy = { ...base, id: "sc1", kind: "streaming_copy", s3_key: "titles/t1/streaming.mp4.verified/sc1", byte_size: 6 * gb };
+  assert.equal(isSuitableStreamingAsset(copy, runtime), true); // ~8 Mbps
+  // Trailer-sized upload in the streaming slot is rejected by bitrate.
+  assert.equal(isSuitableStreamingAsset({ ...copy, byte_size: 170 * 1024 * 1024 }, runtime), false);
+  // A second heavy master gains nothing.
+  assert.equal(isSuitableStreamingAsset({ ...copy, byte_size: 39 * gb }, runtime), false);
+  // Jananam's screener is its trailer: never the film.
+  const trailerScreener = { ...base, id: "s1", kind: "screener", s3_key: "uploads/TRAILER_JANANAM.mp4", byte_size: 170 * 1024 * 1024 };
+  assert.equal(isSuitableStreamingAsset(trailerScreener, runtime), false);
+  // A screener never stands in for the film, even at streaming bitrate
+  // with an arbitrary filename.
+  const filmScreener = { ...base, id: "s2", kind: "screener", s3_key: "uploads/film.mp4", byte_size: 4 * gb };
+  assert.equal(isSuitableStreamingAsset(filmScreener, runtime), false);
+  assert.equal(pickStreamingAsset([filmScreener, copy], runtime)?.id, "sc1");
+  assert.equal(pickStreamingAsset([filmScreener], runtime), null);
+  assert.equal(pickStreamingAsset([{ ...copy, archived_at: "2026-12-20T00:00:00.000Z" }], runtime), null);
+  assert.equal(pickStreamingAsset([{ ...copy, legal_hold: true }], runtime), null);
+  assert.equal(pickStreamingAsset([], runtime), null);
+});

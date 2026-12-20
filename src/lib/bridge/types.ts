@@ -74,6 +74,7 @@ export const ASSET_KINDS = [
   "thumbnail",
   "screener",
   "master",
+  "streaming_copy",
   "subtitle",
   "technical",
   "censor_certificate",

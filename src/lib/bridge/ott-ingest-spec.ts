@@ -1,4 +1,4 @@
-export type OttIngestKind = "master" | "poster" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "technical" | "censor_certificate";
+export type OttIngestKind = "master" | "streaming_copy" | "poster" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "technical" | "censor_certificate";
 
 type OttIngestRule = {
   label: string;
@@ -16,6 +16,15 @@ export const OTT_INGEST_SPEC: Record<OttIngestKind, OttIngestRule> = {
       ".mp4": ["video/mp4"],
       ".mov": ["video/quicktime"],
       ".mxf": ["application/mxf", "video/mxf"],
+    },
+  },
+  streaming_copy: {
+    label: "Streaming copy (smaller full film for Loop playback)",
+    extensions: [".mp4", ".mov"],
+    mimeTypes: ["video/mp4", "video/quicktime"],
+    mimeByExtension: {
+      ".mp4": ["video/mp4"],
+      ".mov": ["video/quicktime"],
     },
   },
   poster: {

@@ -179,3 +179,47 @@ export function isPublicTrailerAsset(
   if (kind !== "screener") return false;
   return /trailer/i.test(asset.s3_key || "") || /trailer/i.test(asset.verified_object_key || "");
 }
+
+/**
+ * Streaming rendition selection (0-cost smooth playback, 2026-12-20).
+ * Jananam published with only a 39.7 GB / 106 min master (~50 Mbps), so
+ * Loop playback stuck on ordinary connections even with direct OCI
+ * delivery. A smaller full-film copy fixes that without any paid
+ * transcoding service: the owner exports one 1080p H.264/H.265 MP4 and
+ * uploads it as `streaming_copy`; playback prefers it, master untouched.
+ *
+ * Suitability is bitrate-based against the title runtime so a trailer
+ * can never pose as the film and a second heavy master gains nothing:
+ * 2.5–20 Mbps (1080p H.265 ~8 Mbps, H.264 ~12 Mbps; the floor keeps
+ * a trailer/teaser file from ever passing as the full film). Without a runtime,
+ * fall back to an absolute 300 MB–12 GB window.
+ */
+export const STREAMING_COPY_MIN_MBPS = 2.5;
+export const STREAMING_COPY_MAX_MBPS = 20;
+
+export function isSuitableStreamingAsset(
+  asset: ProvenanceAsset | undefined | null,
+  runtimeMinutes: number | null | undefined,
+): boolean {
+  if (!asset || !isPublishableAsset(asset) || asset.archived_at) return false;
+  const kind = String(asset.kind ?? "").toLowerCase();
+  const byteSize = Number(asset.byte_size);
+  // Explicit slot only: a screener is the trailer/buyer preview and can
+  // never stand in for the film, whatever its filename or size
+  // (Jananam's screener is its 170 MB trailer).
+  if (kind !== "streaming_copy") return false;
+  const runtime = Number(runtimeMinutes);
+  if (Number.isFinite(runtime) && runtime > 0) {
+    const mbps = (byteSize * 8) / (runtime * 60) / 1_000_000;
+    return mbps >= STREAMING_COPY_MIN_MBPS && mbps <= STREAMING_COPY_MAX_MBPS;
+  }
+  return byteSize >= 300 * 1024 * 1024 && byteSize <= 12 * 1024 * 1024 * 1024;
+}
+
+/** Pick a suitable explicit streaming copy, if one exists. */
+export function pickStreamingAsset<T extends ProvenanceAsset>(
+  rows: readonly T[],
+  runtimeMinutes: number | null | undefined,
+): T | null {
+  return rows.find((row) => isSuitableStreamingAsset(row, runtimeMinutes)) ?? null;
+}
