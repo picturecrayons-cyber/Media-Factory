@@ -13,7 +13,7 @@ export type LicensingReconciliation = {
   reasons: string[];
 };
 
-type Row = Record<string, any>;
+type Row = Record<string, unknown>;
 
 const LANGUAGE_CODES: Record<string, string> = {
   ml: "malayalam", te: "telugu", ta: "tamil", hi: "hindi", kn: "kannada",
@@ -32,8 +32,8 @@ export function languageCovered(titleLanguage: unknown, languages: unknown): boo
 }
 
 function activeWindow(row: Row, now: Date): boolean {
-  const start = row.window_start ? new Date(row.window_start) : null;
-  const end = row.window_end ? new Date(row.window_end) : null;
+  const start = row.window_start ? new Date(row.window_start as string) : null;
+  const end = row.window_end ? new Date(row.window_end as string) : null;
   if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return false;
   return start <= now && end > now;
 }
@@ -84,7 +84,7 @@ export function reconcileLicensingTitle(input: {
     if (status === "REVOKED" || pub.revoked_at) continue;
     if (!["AUTHORIZED", "LIVE", "DELIVERED"].includes(status)) continue;
     if (!languageCovered(title.language, pub.languages))
-      reasons.push(`Loop publication authorization languages (${(pub.languages ?? []).join(", ") || "none"}) do not cover ${title.language}.`);
+      reasons.push(`Loop publication authorization languages (${(Array.isArray(pub.languages) ? pub.languages.join(", ") : "") || "none"}) do not cover ${title.language}.`);
     if (!activeWindow(pub, now))
       reasons.push("Loop publication authorization window is missing or not active.");
   }

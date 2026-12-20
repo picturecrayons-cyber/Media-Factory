@@ -34,7 +34,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     // readiness. Attach evidence state per title and resolve package /
     // publication rows to their canonical title name + language.
     const plain = JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
-    const byId = new Map(plain.titles.map((t: any) => [t.id, t]));
+    const byId = new Map(plain.titles.map((t) => [t.id, t]));
     for (const t of plain.titles) {
       const r = reconcileLicensingTitle({ title: t, rights: plain.rights, legal: plain.legal, qc: plain.qc, packages: plain.packages, publications: plain.publications });
       t.reconciliation = r.state;
@@ -94,11 +94,11 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
       // The digital-licence approval path creates that grant; this desk
       // must never mint readiness on its own.
       const [grants, qcCases] = await Promise.all([
-        sql`select id, title_id, status, languages, territories, window_start, window_end from bridge_rights_grants where title_id = ${title.id}`,
-        sql`select title_id, status, created_at from bridge_qc_cases where title_id = ${title.id} order by created_at desc limit 1`,
+        sql<{ id: string; title_id: string; status: string; languages: string[]; territories: string[]; window_start: string; window_end: string }>`select id, title_id, status, languages, territories, window_start, window_end from bridge_rights_grants where title_id = ${title.id}`,
+        sql<{ title_id: string; status: string; created_at: string }>`select title_id, status, created_at from bridge_qc_cases where title_id = ${title.id} order by created_at desc limit 1`,
       ]);
       const r = reconcileLicensingTitle({
-        title, rights: grants as any[], qc: qcCases as any[],
+        title, rights: grants, qc: qcCases,
         legal: [{ title_id: title.id, status: "APPROVED" }], packages: [], publications: [],
       });
       if (r.state !== "VERIFIED")
