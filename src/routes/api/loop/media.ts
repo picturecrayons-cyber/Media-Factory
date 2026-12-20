@@ -551,7 +551,7 @@ export const Route = createFileRoute("/api/loop/media")({
               // HEAD-verify and PAR-mint in parallel (one OCI round-trip
               // instead of two); the URL is disclosed only if the live
               // object matches the verified asset record.
-              const [live, signed] = await Promise.all([
+              const [liveResult, signedResult] = await Promise.allSettled([
                 verifyObject(objectKey, undefined, bucket),
                 signDownload({
                   key: objectKey,
@@ -559,17 +559,25 @@ export const Route = createFileRoute("/api/loop/media")({
                   expiresIn: expiresInSeconds,
                 }),
               ]);
+              // A live object that does not match the verified record is
+              // a hard failure even if PAR minting also failed: never
+              // fall through to streaming an unverified replacement.
               if (
+                liveResult.status === "fulfilled" &&
                 !parObjectMatchesAsset({
                   role: input.role,
                   recordedByteSize: asset.byte_size,
                   recordedContentType: asset.content_type,
-                  liveByteSize: live.byteSize,
-                  liveContentType: live.contentType,
+                  liveByteSize: liveResult.value.byteSize,
+                  liveContentType: liveResult.value.contentType,
                 })
               ) {
                 return new Response(null, { status: 502 });
               }
+              if (liveResult.status !== "fulfilled" || signedResult.status !== "fulfilled") {
+                throw new Error("Direct delivery unavailable");
+              }
+              const signed = signedResult.value;
               return Response.json(
                 {
                   delivery: "redirect",
