@@ -51,9 +51,8 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
               where lower(lang) in (lower(t.language), 'all', '*')
             )
             and r.window_start is not null
-            and r.window_end is not null
             and r.window_start <= now()
-            and r.window_end > now()
+            and (r.window_end is null or r.window_end > now())
         ) as rights_ok,
         exists (
           select 1 from bridge_rights_grants r
@@ -66,9 +65,8 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
               where lower(lang) in (lower(t.language), 'all', '*')
             )
             and r.window_start is not null
-            and r.window_end is not null
             and r.window_start <= now()
-            and r.window_end > now()
+            and (r.window_end is null or r.window_end > now())
             and exists (
               select 1 from jsonb_array_elements(r.evidence) e
               where coalesce(e->>'type', '') not in ('RIGHTS_BASIS', 'AUTHORIZATION_ATTESTATION')
@@ -89,17 +87,33 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
           order by l.created_at desc limit 1
         ), false) as legal_evidence_ok,
         coalesce((
-          select q.status = 'PASSED' from bridge_qc_cases q
+          select q.status = 'PASSED'
+            and not exists (
+              select 1 from bridge_assets a
+              where a.title_id = t.id
+                and a.created_at > q.created_at
+                and (
+                  (a.kind = 'master' and t.master_key is not null
+                    and (a.s3_key = t.master_key or a.verified_object_key = t.master_key
+                      or a.s3_key || '.verified/' || a.id::text = t.master_key))
+                  or (a.kind in ('poster', 'poster_vertical') and t.poster_key is not null
+                    and (a.s3_key = t.poster_key or a.verified_object_key = t.poster_key
+                      or a.s3_key || '.verified/' || a.id::text = t.poster_key))
+                )
+            )
+          from bridge_qc_cases q
           where q.title_id = t.id
           order by q.created_at desc limit 1
         ), false) as qc_ok,
         exists (
           select 1 from bridge_assets a
           where a.title_id = t.id and a.kind = 'screener' and coalesce(a.byte_size, 0) > 0
+            and (not (to_jsonb(a) ? 'archived_at') or to_jsonb(a)->>'archived_at' is null)
         ) as screener_ok,
         exists (
           select 1 from bridge_assets a
           where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
+            and (not (to_jsonb(a) ? 'archived_at') or to_jsonb(a)->>'archived_at' is null)
             and t.master_key is not null
             and (a.s3_key = t.master_key or a.verified_object_key = t.master_key
               or a.s3_key || '.verified/' || a.id::text = t.master_key)
@@ -107,6 +121,7 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
         exists (
           select 1 from bridge_assets a
           where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
+            and (not (to_jsonb(a) ? 'archived_at') or to_jsonb(a)->>'archived_at' is null)
             and t.poster_key is not null
             and (a.s3_key = t.poster_key or a.verified_object_key = t.poster_key
               or a.s3_key || '.verified/' || a.id::text = t.poster_key)
