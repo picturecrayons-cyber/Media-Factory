@@ -30,6 +30,32 @@ export function chooseNextAction(state: AutomationState): NextAction {
   return { kind: "waiting", label: "All caught up — waiting on owners / legal" };
 }
 
+export type CommandStep = { kind: Exclude<NextAction["kind"], "waiting">; label: string; count: number };
+
+/**
+ * One-click command chain (Abijith, 2026-12-20): every safe automatic
+ * step, in dependency order, behind ONE button. The backend already
+ * knows owners, terms and state — Super Admin clicks once and the app
+ * processes migrations -> proposals -> reminders -> clean-up, then
+ * surfaces only the next human decision. Owner sign/accept, legal
+ * approval and publish are never in this chain.
+ */
+export function commandChain(state: AutomationState): CommandStep[] {
+  const steps: CommandStep[] = [];
+  if (state.pendingMigrations > 0)
+    steps.push({ kind: "apply-migrations", count: state.pendingMigrations, label: `Apply ${state.pendingMigrations} database update${state.pendingMigrations === 1 ? "" : "s"}` });
+  if (state.proposalsToSend > 0)
+    steps.push({ kind: "send-proposals", count: state.proposalsToSend, label: `Send licence proposals to ${state.proposalsToSend} owner${state.proposalsToSend === 1 ? "" : "s"}` });
+  // Owners who receive a proposal in this same run also get the
+  // document reminder in this run — one click means the whole chain.
+  const remindCount = state.ownersToRemind + state.proposalsToSend;
+  if (remindCount > 0)
+    steps.push({ kind: "remind-owners", count: remindCount, label: `Remind ${remindCount} owner${remindCount === 1 ? "" : "s"} for documents` });
+  if (state.testTitlesToArchive > 0)
+    steps.push({ kind: "archive-test-titles", count: state.testTitlesToArchive, label: `Archive ${state.testTitlesToArchive} test title${state.testTitlesToArchive === 1 ? "" : "s"}` });
+  return steps;
+}
+
 /** A proposal needs sending only when none is pending or accepted. */
 export function proposalNeedsSending(licenceStatus: string | null | undefined): boolean {
   return !licenceStatus || ["REJECTED", "EXPIRED", "REVOKED"].includes(licenceStatus);
