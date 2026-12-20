@@ -50,3 +50,15 @@ test("bridge homepage sends trailer viewers to Loop plans, no public video", () 
   assert.match(home, /https:\/\/crayonsloop\.in\/plans/);
   assert.doesNotMatch(home, /featured-trailer\?slug=/);
 });
+
+test("featured-trailer maps screener-stored trailer uploads, never private screeners", () => {
+  const route = readFileSync(
+    new URL("../../routes/api/public/featured-trailer.ts", import.meta.url),
+    "utf8",
+  );
+  // Trailer uploads are stored as screener assets; kind like '%trailer%'
+  // alone 404'd Pranayam 1947's loaded trailer.
+  assert.match(route, /lower\(a\.kind\) in \('trailer', 'screener'\)/);
+  assert.match(route, /isPublicTrailerAsset/);
+  assert.doesNotMatch(route, /lower\(a\.kind\) like/);
+});
