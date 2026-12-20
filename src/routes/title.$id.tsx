@@ -49,6 +49,7 @@ import {
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
 import { NextMovementBanner, StatusBadge, type NextTurn } from "@/components/bridge/ia-clarity";
 import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
+import { TitleEvidenceUpload } from "@/components/bridge/title-evidence-upload";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -349,6 +350,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <AgreementDesk key={title.id} title={title} actor={actor} />
+              <TitleEvidenceUpload titleId={title.id} />
             </section>
           ) : null}
           <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="business" />
