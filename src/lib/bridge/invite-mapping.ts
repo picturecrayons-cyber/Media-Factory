@@ -654,6 +654,8 @@ export const resendLoopViewerInvite = createServerFn({ method: "POST" })
     `;
     if (!row) throw new Error("Invite not found");
     if (row.revoked_at) throw new Error("Invite was revoked");
+    const testBlock = testTitleRoutingBlock(row.title_name);
+    if (testBlock) throw new Error(testBlock);
     const { token, hash } = tokenPair();
     await sql`update bridge_loop_viewer_invites
               set token_hash = ${hash},
