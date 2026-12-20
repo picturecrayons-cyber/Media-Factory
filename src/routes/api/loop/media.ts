@@ -99,7 +99,7 @@ export const Route = createFileRoute("/api/loop/media")({
           // requires the exact recorded, storage-verified poster/trailer key.
           let comingSoonPosterKey: string | null = null;
           let isComingSoon = false;
-          if (input.role === "POSTER" || input.role === "TRAILER") {
+          if (input.role === "POSTER" || input.role === "BACKDROP" || input.role === "TRAILER") {
             const csTitles = await sql<{ slug: string | null; poster_key: string | null }>`
               select slug, poster_key from bridge_titles
               where id = ${input.bridgeTitleId} and merged_into_title_id is null
