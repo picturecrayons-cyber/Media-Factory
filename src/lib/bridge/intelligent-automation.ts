@@ -46,8 +46,11 @@ export function commandChain(state: AutomationState): CommandStep[] {
     steps.push({ kind: "apply-migrations", count: state.pendingMigrations, label: `Apply ${state.pendingMigrations} database update${state.pendingMigrations === 1 ? "" : "s"}` });
   if (state.proposalsToSend > 0)
     steps.push({ kind: "send-proposals", count: state.proposalsToSend, label: `Send licence proposals to ${state.proposalsToSend} owner${state.proposalsToSend === 1 ? "" : "s"}` });
-  if (state.ownersToRemind > 0)
-    steps.push({ kind: "remind-owners", count: state.ownersToRemind, label: `Remind ${state.ownersToRemind} owner${state.ownersToRemind === 1 ? "" : "s"} for documents` });
+  // Owners who receive a proposal in this same run also get the
+  // document reminder in this run — one click means the whole chain.
+  const remindCount = state.ownersToRemind + state.proposalsToSend;
+  if (remindCount > 0)
+    steps.push({ kind: "remind-owners", count: remindCount, label: `Remind ${remindCount} owner${remindCount === 1 ? "" : "s"} for documents` });
   if (state.testTitlesToArchive > 0)
     steps.push({ kind: "archive-test-titles", count: state.testTitlesToArchive, label: `Archive ${state.testTitlesToArchive} test title${state.testTitlesToArchive === 1 ? "" : "s"}` });
   return steps;
