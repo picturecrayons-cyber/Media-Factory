@@ -43,8 +43,28 @@ export type CommercialTermsSummary = {
   feePaise?: number;
   notes?: string;
   exploitationModel?: string;
+  exploitationModels?: string[];
   agreementVersion?: string;
 };
+
+/** Hybrid Loop access: ₹99 TVOD rental stays, plan members also watch (SVOD). */
+export const LOOP_PLAN_ADDENDUM_VERSION = "loop-tvod-svod-plan-addendum-v1";
+export function loopExploitationModels(models: readonly string[] | null | undefined): string[] {
+  const set = new Set((models || []).map((m) => String(m).trim().toUpperCase()).filter(Boolean));
+  return ["TVOD", "SVOD"].filter((m) => set.has(m));
+}
+export function isIncludedWithPlan(models: readonly string[] | null | undefined): boolean {
+  return loopExploitationModels(models).includes("SVOD");
+}
+export function commercialTermsCoverLoop(terms: CommercialTermsSummary | null | undefined, models: readonly string[]): boolean {
+  if (!terms || terms.rightsOwnerSharePct !== 80 || terms.distributorSharePct !== 20) return false;
+  const wanted = loopExploitationModels(models);
+  if (!wanted.includes("TVOD")) return false;
+  const granted = loopExploitationModels(terms.exploitationModels?.length ? terms.exploitationModels : [terms.exploitationModel || ""]);
+  if (!wanted.every((m) => granted.includes(m))) return false;
+  return terms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1" ||
+    terms.agreementVersion === LOOP_PLAN_ADDENDUM_VERSION;
+}
 
 export type PublicationRow = {
   bridge_title_id: string;
@@ -128,10 +148,12 @@ export async function verifyDistributionPreflight(
   }
 
   const reasons: string[] = [];
+  const requestedModels = rightsRequest ? loopExploitationModels(rightsRequest.exploitationModels) : [];
   if (!rightsRequest || !rightsRequest.windowStart || !rightsRequest.windowEnd ||
       rightsRequest.territories.length!==1 || rightsRequest.territories[0]!=="WORLDWIDE" ||
-      rightsRequest.exploitationModels.length!==1 || rightsRequest.exploitationModels[0]!=="TVOD")
-    reasons.push("Loop requires WORLDWIDE TVOD with explicit start and end dates.");
+      !requestedModels.includes("TVOD") ||
+      rightsRequest.exploitationModels.length !== requestedModels.length)
+    reasons.push("Loop requires WORLDWIDE TVOD (optionally + SVOD plan inclusion) with explicit start and end dates.");
 
 
   // 1. QC & Master verification
@@ -212,14 +234,8 @@ export async function verifyDistributionPreflight(
   `
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
-  if (
-    !commercialTerms ||
-    commercialTerms.rightsOwnerSharePct !== 80 ||
-    commercialTerms.distributorSharePct !== 20 ||
-    commercialTerms.exploitationModel !== "TVOD" ||
-    commercialTerms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1"
-  )
-    reasons.push("Approved Jananam TVOD licence must allocate 80% to the rights holder and 20% to Crayons Loop.");
+  if (!commercialTermsCoverLoop(commercialTerms, requestedModels.length ? requestedModels : ["TVOD"]))
+    reasons.push("Approved Loop licence must allocate 80% to the rights holder and 20% to Crayons Loop for every requested model (TVOD, plus SVOD only with a recorded plan addendum).");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -272,7 +288,7 @@ export const runLoopPublicationPreflight = createServerFn({ method: "POST" })
         destination: "CRAYONS_LOOP" as const,
         territories: ["WORLDWIDE"],
         languages: [title.language],
-        exploitationModels: ["TVOD"],
+        exploitationModels: isIncludedWithPlan(Array.isArray(grant.media) ? grant.media : []) ? ["TVOD", "SVOD"] : ["TVOD"],
         windowStart: iso(grant.window_start)!,
         windowEnd: iso(grant.window_end)!,
       };
@@ -380,10 +396,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
-        const commercialTermsValid = commercialTerms?.rightsOwnerSharePct === 80 &&
-          commercialTerms?.distributorSharePct === 20 &&
-          commercialTerms?.exploitationModel === "TVOD" &&
-          commercialTerms?.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1";
+        const commercialTermsValid = commercialTermsCoverLoop(
+          commercialTerms,
+          loopExploitationModels(r.exploitation_models).length ? loopExploitationModels(r.exploitation_models) : ["TVOD"],
+        );
         const gatesReady =
           r.ott_preparation_status === "READY" &&
           r.packaging_status === "COMPLETE" &&
@@ -425,7 +441,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Jananam requires 80% rights holder / 20% Loop and TVOD exploitation");
+        if (!commercialTermsValid) blockers.push("Loop requires 80% rights holder / 20% Loop and recorded TVOD (plus SVOD addendum for plan inclusion)");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -461,7 +477,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                 authorizationStatus: effectiveAuthorizationStatus as DistributionAuthorizationStatus,
                 territories: r.territories || ["IN"],
                 languages: r.languages || [r.language],
-                exploitationModels: r.exploitation_models || ["SVOD"],
+                exploitationModels: r.exploitation_models || ["TVOD"],
+                includedWithPlan: isIncludedWithPlan(r.exploitation_models),
                 windowStart: iso(r.window_start),
                 windowEnd: iso(r.window_end),
                 loopStatus: publicationWindowEnded && r.published ? "expired" : r.loop_status,
@@ -489,9 +506,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
       throw new Error("Distribution window end date must be strictly after window start date.");
     }
-    if (data.accessTier !== "TVOD" || data.exploitationModels.length !== 1 || data.exploitationModels[0] !== "TVOD") {
-      throw new Error("Consumer access tier must be covered by the requested exploitation models.");
+    const exploitationModels = loopExploitationModels(data.exploitationModels);
+    if (data.accessTier !== "TVOD" || !exploitationModels.includes("TVOD") ||
+        exploitationModels.length !== data.exploitationModels.length) {
+      throw new Error("Consumer access tier must be TVOD, optionally with SVOD plan inclusion covered by the rights grant.");
     }
+    const includedWithPlan = exploitationModels.includes("SVOD");
     return (await getSql()).transaction(async (sql) => {
       await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
       const [activeLicense] = await sql<{
@@ -540,7 +560,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         destination: data.destination,
         territories: data.territories,
         languages: data.languages,
-        exploitationModels: data.exploitationModels,
+        exploitationModels,
         windowStart: data.windowStart,
         windowEnd: data.windowEnd,
       });
@@ -721,6 +741,8 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
             authorizationVersion: 1,
             authorizedBy: actor.userId,
             commercialTerms: preflight.commercialTerms || null,
+            exploitation_models: exploitationModels,
+            included_with_plan: includedWithPlan,
           })}::jsonb,
           'approved', true, true, false, ${data.accessTier}, now()
         )
@@ -740,10 +762,11 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           updated_at, rights_grant_id, title_license_id
         ) values (
           ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${data.territories}, ${data.languages},
-          ${data.exploitationModels}, ${data.windowStart}, ${data.windowEnd},
+          ${exploitationModels}, ${data.windowStart}, ${data.windowEnd},
           ${actor.userId}, now(),
           ${JSON.stringify({
             destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
+            included_with_plan: includedWithPlan, exploitation_models: exploitationModels,
             authorizedOperator: actor.userId, rightsGrantId: preflight.rightsGrantId,
             titleLicenseId: activeLicense.id, authorizationVersion: 1,
           })}::jsonb,
@@ -779,7 +802,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
           ${JSON.stringify([masterAsset!.asset_version_id,posterAsset!.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
-          ${JSON.stringify({accessTier:data.accessTier,commercialTerms:preflight.commercialTerms || null})}::jsonb,
+          ${JSON.stringify({accessTier:data.accessTier,exploitationModels,includedWithPlan,commercialTerms:preflight.commercialTerms || null})}::jsonb,
           'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
@@ -790,7 +813,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+        ${`Bridge authorized Crayons Loop. Digital TVOD${includedWithPlan ? " + included with Loop plan (SVOD)" : ""}, non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
@@ -798,9 +821,157 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         entityType: "bridge_title", entityId: title.id,
         metadata: { destination:"CRAYONS_LOOP",loopTitleId,rightsGrantId:preflight.rightsGrantId,
           titleLicenseId:activeLicense.id,territories:data.territories,languages:data.languages,
-          exploitationModels:data.exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
+          exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
       },sql);
       return {ok:true,loopTitleId,titleLicenseId:activeLicense.id,destinationPackageId:destinationPackage.id,status:"AUTHORIZED" as const};
+    });
+  });
+
+
+/**
+ * Add SVOD plan inclusion to an already-published Loop film.
+ * Honest rights scope: this never invents owner consent. The Super Admin
+ * must explicitly confirm the rights owner approved the SVOD addendum
+ * (same territory/language/window, 80:20); that confirmation, the addendum
+ * evidence entry and an audit row are recorded. ₹99 TVOD rental stays for
+ * non-plan viewers — access_tier remains TVOD so checkout/catalogue gates
+ * keep working, and exploitation_models becomes [TVOD, SVOD].
+ */
+export const includePublishedTitleInPlan = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    bridgeTitleId: z.string().min(1),
+    ownerApprovalConfirmed: z.literal(true),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "loop.publish");
+    return (await getSql()).transaction(async (sql) => {
+      await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
+      const [row] = await sql<{
+        title_name: string; language: string; owner_user_id: string;
+        loop_title_id: string; authorization_status: string;
+        territories: string[]; languages: string[]; exploitation_models: string[];
+        window_start: string | Date; window_end: string | Date | null;
+        rights_grant_id: string; title_license_id: string;
+        loop_status: string; listed: boolean; published: boolean; access_tier: string;
+        grant_status: string; grant_media: unknown; grant_evidence: unknown;
+        grant_window_start: string | Date | null; grant_window_end: string | Date | null;
+        license_status: string; owner_accepted_at: string | Date | null;
+        rights_owner_share_percent: number | string | null;
+        distributor_share_percent: number | string | null;
+      }>`select t.name as title_name, t.language, t.owner_user_id,
+            p.loop_title_id, p.authorization_status, p.territories, p.languages,
+            p.exploitation_models, p.window_start, p.window_end,
+            p.rights_grant_id, p.title_license_id,
+            l.status as loop_status, l.listed, l.published, l.access_tier,
+            g.status as grant_status, g.media as grant_media, g.evidence as grant_evidence,
+            g.window_start as grant_window_start, g.window_end as grant_window_end,
+            lic.status as license_status, lic.owner_accepted_at,
+            lic.rights_owner_share_percent, lic.distributor_share_percent
+          from bridge_loop_publications p
+          join bridge_titles t on t.id = p.bridge_title_id
+          join loop_titles l on l.id = p.loop_title_id
+          join bridge_rights_grants g on g.id = p.rights_grant_id
+          join bridge_title_licenses lic on lic.id = p.title_license_id
+          where p.bridge_title_id = ${data.bridgeTitleId}
+          limit 1 for update of p, l, g, lic`;
+      if (!row) throw new Error("Publish this film to Loop first — plan inclusion needs a live publication.");
+      const now = Date.now();
+      if (!["AUTHORIZED", "LIVE"].includes(String(row.authorization_status).toUpperCase()) ||
+          row.loop_status !== "approved" || !row.listed || !row.published ||
+          new Date(row.window_start).getTime() > now ||
+          (row.window_end && new Date(row.window_end).getTime() <= now))
+        throw new Error("Loop publication is not live in its rights window.");
+      if (row.grant_status !== "VALID" || !["APPROVED", "AUTHORIZED"].includes(row.license_status) ||
+          !row.owner_accepted_at ||
+          Number(row.rights_owner_share_percent) !== 80 || Number(row.distributor_share_percent) !== 20)
+        throw new Error("A VALID grant and owner-accepted 80:20 licence are required before plan inclusion.");
+      const media = Array.isArray(row.grant_media) ? row.grant_media.map(String) : [];
+      if (!loopExploitationModels(media).includes("TVOD") && !media.map((m) => m.toUpperCase()).includes("TVOD"))
+        throw new Error("Current rights grant does not cover TVOD, so SVOD cannot be added to it.");
+      const evidence = Array.isArray(row.grant_evidence) ? [...row.grant_evidence] : [];
+      const first = (evidence[0] && typeof evidence[0] === "object") ? { ...(evidence[0] as Record<string, unknown>) } : {};
+      const priorTerms = (first.commercialTerms && typeof first.commercialTerms === "object")
+        ? first.commercialTerms as CommercialTermsSummary : null;
+      if (!commercialTermsCoverLoop(priorTerms, ["TVOD"]))
+        throw new Error("Recorded commercial terms do not cover 80:20 TVOD, so plan inclusion cannot be recorded.");
+      if (isIncludedWithPlan(row.exploitation_models) && media.map((m) => m.toUpperCase()).includes("SVOD")) {
+        return { ok: true, alreadyIncluded: true, includedWithPlan: true, loopTitleId: row.loop_title_id };
+      }
+      const recordedAt = new Date().toISOString();
+      const addendumTerms: CommercialTermsSummary = {
+        rightsOwnerSharePct: 80,
+        distributorSharePct: 20,
+        exploitationModel: "TVOD",
+        exploitationModels: ["TVOD", "SVOD"],
+        agreementVersion: LOOP_PLAN_ADDENDUM_VERSION,
+      };
+      first.commercialTerms = addendumTerms;
+      evidence[0] = first;
+      evidence.push({
+        kind: "SVOD_PLAN_ADDENDUM",
+        recordedAt,
+        recordedBy: actor.userId,
+        ownerApprovalConfirmed: true,
+        scope: {
+          destination: "CRAYONS_LOOP",
+          territories: row.territories,
+          languages: row.languages,
+          exploitationModels: ["TVOD", "SVOD"],
+          windowStart: iso(row.window_start),
+          windowEnd: iso(row.window_end),
+          tvodRentalPriceInr: LOOP_TVOD_RENTAL_PRICE_INR,
+        },
+        commercialTerms: addendumTerms,
+        priorCommercialTerms: priorTerms,
+        note: "Super Admin recorded rights-owner approval to include this film with Crayons Loop plans (SVOD) on the same window, territory, language and 80:20 split. ₹99/48h TVOD rental remains for non-plan viewers.",
+      });
+      const nextMedia = [...new Set([...media, "DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"])];
+      await sql`update bridge_rights_grants
+        set media=${JSON.stringify(nextMedia)}::jsonb, evidence=${JSON.stringify(evidence)}::jsonb
+        where id=${row.rights_grant_id}`;
+      await sql`update bridge_loop_publications
+        set exploitation_models=${["TVOD", "SVOD"]},
+            metadata=coalesce(metadata,'{}'::jsonb) || ${JSON.stringify({
+              included_with_plan: true, exploitation_models: ["TVOD", "SVOD"],
+              svod_addendum_version: LOOP_PLAN_ADDENDUM_VERSION, svod_recorded_at: recordedAt,
+            })}::jsonb,
+            updated_at=now()
+        where bridge_title_id=${data.bridgeTitleId}`;
+      await sql`update loop_titles
+        set access_tier='TVOD', tvod_rental_price=${LOOP_TVOD_RENTAL_PRICE_INR},
+            metadata=coalesce(metadata,'{}'::jsonb) || ${JSON.stringify({
+              included_with_plan: true, exploitation_models: ["TVOD", "SVOD"],
+              commercialTerms: addendumTerms,
+            })}::jsonb,
+            updated_at=now()
+        where id=${row.loop_title_id}`;
+      await sql`update bridge_destination_packages
+        set monetization=coalesce(monetization,'{}'::jsonb) || ${JSON.stringify({
+              accessTier: "TVOD", exploitationModels: ["TVOD", "SVOD"], includedWithPlan: true,
+              commercialTerms: addendumTerms,
+            })}::jsonb
+        where title_id=${data.bridgeTitleId} and destination='CRAYONS_LOOP'
+          and rights_grant_id=${row.rights_grant_id}`;
+      await sql`insert into bridge_notifications(
+        event_key,recipient_user_id,category,title,message,target_path,source_type,source_id
+      ) values (
+        ${`title-license:${row.title_license_id}:loop-plan-included:v1`},${row.owner_user_id},'LICENSING',
+        ${`Included with Crayons Loop plan: ${row.title_name}`},
+        ${`Your film is now included with Crayons Loop subscription plans (SVOD) on the same licence window and 80:20 split. The ₹99/48-hour rental remains for viewers without a plan.`},
+        ${`/title/${data.bridgeTitleId}?tab=licensing`},'bridge_title',${data.bridgeTitleId}
+      ) on conflict(event_key) do nothing`;
+      await writeAudit({
+        actorUserId: actor.userId, action: "distribution.include_in_loop_plan",
+        entityType: "bridge_title", entityId: data.bridgeTitleId,
+        metadata: { destination: "CRAYONS_LOOP", loopTitleId: row.loop_title_id,
+          rightsGrantId: row.rights_grant_id, titleLicenseId: row.title_license_id,
+          exploitationModels: ["TVOD", "SVOD"], ownerApprovalConfirmed: true,
+          agreementVersion: LOOP_PLAN_ADDENDUM_VERSION },
+      }, sql);
+      return { ok: true, alreadyIncluded: false, includedWithPlan: true, loopTitleId: row.loop_title_id };
     });
   });
 
