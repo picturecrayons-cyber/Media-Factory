@@ -288,6 +288,7 @@ export const Route = createFileRoute("/api/loop/media")({
             const accessRows = await sql<{
               bridge_user_id: string | null;
               entitlement_expires_at: string | Date | null;
+              subscription_expires_at: string | Date | null;
             }>`
               select
                 (select bridge_user_id from bridge_loop_identity_links
@@ -299,11 +300,25 @@ export const Route = createFileRoute("/api/loop/media")({
                     and access_type = 'RENTAL'
                     and status = 'ACTIVE'
                     and expires_at > now()
-                  limit 1) as entitlement_expires_at
+                  limit 1) as entitlement_expires_at,
+                (select expires_at from loop_subscriptions
+                  where user_id = ${input.userId}::uuid
+                    and expires_at > now()
+                  order by expires_at desc
+                  limit 1) as subscription_expires_at
             `;
             if (!accessRows[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
-            if (!accessRows[0]?.entitlement_expires_at) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
-            entitlementExpiresAtMs = new Date(String(accessRows[0].entitlement_expires_at)).getTime();
+            // Hybrid access: ₹99 rental, or active plan when this film's
+            // publication/grant scope includes SVOD (included with plan).
+            const includedWithPlan = covers(publication.exploitation_models, "SVOD");
+            const entitlementExpiry = accessRows[0]?.entitlement_expires_at
+              ?? (includedWithPlan ? accessRows[0]?.subscription_expires_at : null);
+            if (!entitlementExpiry) return Response.json({
+              error: includedWithPlan
+                ? "Active rental or Loop plan entitlement required"
+                : "Active rental entitlement required",
+            }, { status: 403 });
+            entitlementExpiresAtMs = new Date(String(entitlementExpiry)).getTime();
           }
 
           type AssetRow = {
