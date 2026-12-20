@@ -107,3 +107,13 @@ test("zero-size candidates surface unresolved, never reclaimable", () => {
   assert.match(groups[0].duplicates[0].blockers.join(" "), /byte size missing/);
   assert.equal(groups[0].reclaimableBytes, 0);
 });
+
+test("keeper prefers SHA-256 master when none is referenced", () => {
+  const groups = planDuplicateMasters([
+    master({ id: "old", createdAt: "2026-11-01T00:00:00.000Z", dbChecksum: null }),
+    master({ id: "keep", key: "k/keep", createdAt: "2026-12-01T00:00:00.000Z" }),
+    master({ id: "dup", key: "k/dup", createdAt: "2026-12-02T00:00:00.000Z" }),
+  ]);
+  assert.equal(groups[0].keep.id, "keep");
+  assert.equal(groups[0].duplicates.find((d) => d.asset.id === "dup")?.exact, true);
+});

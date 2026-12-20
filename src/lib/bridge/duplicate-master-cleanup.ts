@@ -116,6 +116,8 @@ export function planDuplicateMasters(
       // one unverifiable oldest row cannot block the rest.
       if (!a.referencedAsMaster && verified(a) !== verified(b))
         return verified(a) ? -1 : 1;
+      const sha = (x: DuplicateMasterAsset) => Boolean(x.dbChecksum && /^[0-9a-f]{64}$/i.test(x.dbChecksum.trim()));
+      if (!a.referencedAsMaster && sha(a) !== sha(b)) return sha(a) ? -1 : 1;
       return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
     });
     const keep = sorted[0];
