@@ -133,8 +133,11 @@ function Home() {
             <a href="#start" className="hover:text-fg">
               Start
             </a>
-            <a href="#services" className="hover:text-fg">
+            <a href="/services" className="hover:text-fg">
               Services
+            </a>
+            <a href="/pricing" className="hover:text-fg">
+              Pricing
             </a>
             <Link to="/film-licensing" className="hover:text-fg">
               Licensing
@@ -296,6 +299,7 @@ function Home() {
             ))}
             <Link
               to="/contact"
+              search={{ audience: "investor" }}
               className="flex min-h-11 shrink-0 snap-start items-center gap-2 rounded-full border border-line bg-white px-4 py-2.5 text-sm transition hover:border-accent hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               <span className="font-semibold text-fg">Request Investor Access</span>
@@ -389,6 +393,7 @@ function Home() {
                       ) : null}
                       <Link
                         to="/contact"
+                        search={{ film: film.title }}
                         className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
                       >
                         Licensing enquiry →
@@ -504,6 +509,8 @@ function Home() {
             >
               Crayons Loop ↗
             </a>
+            <a href="/services" className="hover:text-fg">Services</a>
+            <a href="/pricing" className="hover:text-fg">Pricing</a>
             <Link to="/privacy" className="hover:text-fg">
               Privacy
             </Link>
