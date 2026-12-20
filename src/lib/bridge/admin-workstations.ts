@@ -27,11 +27,16 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
           and g.window_start is not null and g.window_start <= now()
-          and g.window_end is not null and g.window_end > now()) as valid_grant,
+          and g.window_end is not null and g.window_end > now()
+          and exists(select 1 from jsonb_array_elements_text(
+                case when jsonb_typeof(g.languages) = 'array' then g.languages
+                     when jsonb_typeof(g.languages) = 'string' then jsonb_build_array(g.languages #>> '{}')
+                     else '[]'::jsonb end) lang
+              where lower(trim(lang)) in (lower(trim(t.language)), 'all', '*'))) as valid_grant,
         (exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size,0) > 0
-            and (a.s3_key = t.master_key or (starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)))
+            and starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)
          and exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind in ('poster','poster_vertical') and coalesce(a.byte_size,0) > 0
-            and (a.s3_key = t.poster_key or (starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id)))) as verified_assets,
+            and starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id))) as verified_assets,
         exists(select 1 from bridge_destination_packages p where p.title_id = t.id
           and p.readiness_state in ('READY','AUTHORIZED','DELIVERED')) as package_ready
         from bridge_titles t order by t.updated_at desc limit 200`,
@@ -168,11 +173,16 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
           and g.window_start is not null and g.window_start <= now()
-          and g.window_end is not null and g.window_end > now()) as valid_grant,
+          and g.window_end is not null and g.window_end > now()
+          and exists(select 1 from jsonb_array_elements_text(
+                case when jsonb_typeof(g.languages) = 'array' then g.languages
+                     when jsonb_typeof(g.languages) = 'string' then jsonb_build_array(g.languages #>> '{}')
+                     else '[]'::jsonb end) lang
+              where lower(trim(lang)) in (lower(trim(t.language)), 'all', '*'))) as valid_grant,
         (exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size,0) > 0
-            and (a.s3_key = t.master_key or (starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)))
+            and starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)
          and exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind in ('poster','poster_vertical') and coalesce(a.byte_size,0) > 0
-            and (a.s3_key = t.poster_key or (starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id)))) as verified_assets,
+            and starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id))) as verified_assets,
         exists(select 1 from bridge_destination_packages p where p.title_id = t.id
           and p.readiness_state in ('READY','AUTHORIZED','DELIVERED')) as package_ready,
         (select g.ott_preparation_status from bridge_title_gate_certifications g where g.title_id = t.id) as ott_status,
