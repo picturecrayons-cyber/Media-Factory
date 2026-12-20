@@ -27,7 +27,9 @@ test("rights approve requires QC passed plus valid grant and legal approval", ()
 test("every gate decision is transactional and audit-logged with its gate", () => {
   assert.ok(admin.includes("sql.transaction"));
   assert.ok(admin.includes("for update"));
-  assert.ok(admin.includes("metadata: { gate, decision: data.decision"));
+  assert.ok(admin.includes("gate, decision: data.decision"));
+  assert.ok(admin.includes("auditActorMetadata(actor)"));
+  assert.ok(admin.includes("grantCoversTitleLanguage"));
 });
 
 test("stale action errors do not follow the operator across tabs", () => {
