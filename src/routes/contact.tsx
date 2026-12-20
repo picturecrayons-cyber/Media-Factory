@@ -6,19 +6,14 @@ import { submitBusinessEnquiry } from "@/lib/bridge/business-enquiries";
 import { getOwnFormPrefill } from "@/lib/bridge/form-prefill-api";
 import { applyFormPrefill, hasPrefillValues, type FormPrefill } from "@/lib/bridge/form-prefill";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-
-const SERVICE_PREFILL = {
-  "cloud-storage": { enquiryType: "MEDIA_STORAGE", message: "Cloud storage quote request: please scope a storage plan for our masters/assets (library size, retention, transfer needs to confirm)." },
-  "dit-agent": { enquiryType: "MEDIA_SERVICES", message: "DIT Agent quote request: on-set camera-card ingest with checksum-verified backup and DIT sign-off (shoot dates, cameras/cards per day to confirm)." },
-  "mastering": { enquiryType: "MEDIA_SERVICES", message: "Mastering & streaming copy quote request: please scope preparing our master into a smooth streaming copy for Loop/OTT (runtime, master format/size, delivery destinations to confirm)." },
-  "post-production": { enquiryType: "MEDIA_SERVICES", message: "Post-production workflow quote request: edit, DI/colour, sound, subtitles, QC and delivery pipeline (runtime, stages needed, delivery destinations to confirm)." },
-} as const;
+import { resolveContactContext } from "@/lib/bridge/contact-context";
 
 export const Route = createFileRoute("/contact")({
-  validateSearch: (search: Record<string, unknown>): { service?: keyof typeof SERVICE_PREFILL } => ({
-    service: typeof search.service === "string" && search.service in SERVICE_PREFILL
-      ? (search.service as keyof typeof SERVICE_PREFILL)
-      : undefined,
+  validateSearch: (search: Record<string, unknown>): { service?: string; product?: string; audience?: string; film?: string } => ({
+    service: typeof search.service === "string" ? search.service.slice(0, 40) : undefined,
+    product: typeof search.product === "string" ? search.product.slice(0, 60) : undefined,
+    audience: typeof search.audience === "string" ? search.audience.slice(0, 20) : undefined,
+    film: typeof search.film === "string" ? search.film.slice(0, 120) : undefined,
   }),
   head: () => ({ meta: [
     { title: "Contact Crayons Bridge | Business Enquiries" },
@@ -45,18 +40,18 @@ type ContactForm = {
 };
 
 function Contact() {
-  const { service } = Route.useSearch();
-  const servicePrefill = service ? SERVICE_PREFILL[service] : undefined;
+  const search = Route.useSearch();
+  const context = resolveContactContext(search);
   const [form, setForm] = useState<ContactForm>({
-    category: "PRODUCER",
-    enquiryType: servicePrefill?.enquiryType ?? "FILM_SUBMISSION",
+    category: context?.category ?? "PRODUCER",
+    enquiryType: context?.enquiryType ?? "FILM_SUBMISSION",
     contactName: "",
     email: "", companyName: "", phone: "", country: "India",
-    message: servicePrefill?.message ?? "", website: "",
+    message: context?.message ?? "", website: "",
   });
   const [busy, setBusy] = useState(false);
   const [prefilled, setPrefilled] = useState(false);
-  const categoryTouched = useRef(false);
+  const categoryTouched = useRef(Boolean(context));
   const prefilledFor = useRef<string | null>(null);
   const { user } = useCurrentUserState();
 
@@ -121,6 +116,7 @@ function Contact() {
         <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC Pvt Ltd</p>
         <h1 className="mt-3 font-display text-4xl font-semibold">Talk to Crayons Bridge</h1>
         <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Send an enquiry to the Bridge team. We will respond to you directly.</p>
+        {context ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Enquiry scoped for: <strong>{context.label}</strong> — details below are prefilled, edit anything before sending.</p> : null}
         {prefilled ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Prefilled from your signed-in account — edit anything that should be different for this enquiry.</p> : null}
         <form onSubmit={(event) => void onSubmit(event)} className="mt-8 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
