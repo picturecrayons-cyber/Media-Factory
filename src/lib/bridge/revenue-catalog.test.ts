@@ -17,6 +17,7 @@ test("audiences see only their products", () => {
     assert.ok(codes.includes("storage_plan"), `${audience} sees cloud storage`);
     assert.ok(codes.includes("dit_ingest"), `${audience} sees DIT Agent`);
     assert.ok(codes.includes("post_production"), `${audience} sees post-production`);
+    assert.ok(codes.includes("mastering_streaming_copy"), `${audience} sees mastering`);
   }
   assert.deepEqual(revenueProductByCode("post_production")?.stages?.slice(-2), ["QC", "Delivery"]);
 });

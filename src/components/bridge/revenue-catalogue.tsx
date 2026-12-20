@@ -12,7 +12,8 @@ import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
 export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   const products = revenueProductsFor(audience);
   const [sent, setSent] = useState<Record<string, boolean>>({});
-  const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const visible = showAll ? products : products.slice(0, 6);
   const [error, setError] = useState("");
   const mutation = useMutation({
     mutationFn: (productCode: string) => requestRevenueQuote({ data: { productCode, note: "" } }),
@@ -23,15 +24,17 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   return (
     <section aria-label="Services and add-ons" className="mb-6">
       <MyPaidPlanBadge />
-      <button type="button" aria-expanded={open} onClick={(e) => { setOpen(!open); if (!open) e.currentTarget.scrollIntoView({ block: "start", behavior: "smooth" }); }}
-        className="mb-3 flex min-h-11 scroll-mt-24 w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 text-left">
-        <span className="font-display text-lg font-semibold">Services &amp; add-ons</span>
-        <span className="text-xs text-muted">Quote on enquiry · {open ? "Hide ▲" : "Show ▼"}</span>
-      </button>
-      {open ? (<>
+      <div className="mb-3 flex scroll-mt-24 items-end justify-between gap-3" id="services">
+        <span>
+          <span className="block font-display text-lg font-semibold">Services &amp; add-ons</span>
+          <span className="block text-xs text-muted">One click requests a quote — Bridge replies with scope and price before you pay anything.</span>
+        </span>
+        <span className="shrink-0 rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Quote on enquiry</span>
+      </div>
+      <>
       {error ? <p role="alert" className="mb-3 rounded-xl border border-line bg-surface p-3 text-sm">{error}</p> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {products.map((p) => (
+        {visible.map((p) => (
           <article key={p.code} className="flex min-h-36 flex-col rounded-2xl border border-line bg-surface p-4">
             <span className="flex items-start justify-between gap-3">
               <strong className="font-display text-base">{p.name}</strong>
@@ -57,7 +60,13 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
           </article>
         ))}
       </div>
-      </>) : null}
+      {products.length > 6 ? (
+        <button type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}
+          className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-line px-4 text-sm font-semibold text-muted transition hover:border-accent hover:text-fg">
+          {showAll ? "Show fewer services" : `Show all ${products.length} services`}
+        </button>
+      ) : null}
+      </>
     </section>
   );
 }

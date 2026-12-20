@@ -10,6 +10,7 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 const SERVICE_PREFILL = {
   "cloud-storage": { enquiryType: "MEDIA_STORAGE", message: "Cloud storage quote request: please scope a storage plan for our masters/assets (library size, retention, transfer needs to confirm)." },
   "dit-agent": { enquiryType: "MEDIA_SERVICES", message: "DIT Agent quote request: on-set camera-card ingest with checksum-verified backup and DIT sign-off (shoot dates, cameras/cards per day to confirm)." },
+  "mastering": { enquiryType: "MEDIA_SERVICES", message: "Mastering & streaming copy quote request: please scope preparing our master into a smooth streaming copy for Loop/OTT (runtime, master format/size, delivery destinations to confirm)." },
   "post-production": { enquiryType: "MEDIA_SERVICES", message: "Post-production workflow quote request: edit, DI/colour, sound, subtitles, QC and delivery pipeline (runtime, stages needed, delivery destinations to confirm)." },
 } as const;
 
