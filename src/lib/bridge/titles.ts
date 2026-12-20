@@ -407,9 +407,17 @@ export const listTitles = createServerFn({ method: "GET" })
         for (const p of posters) posterByTitle.set(p.title_id, p.id);
       }
     } catch (error) { console.error("[bridge] poster batch lookup failed", error); }
+    const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    const investorView = actor.accountType === "investor" && !actor.internalRole;
+    const privateView = buyerView || investorView;
     return { titles: rows.flatMap((row) => {
       try {
-        return [{ ...mapTitle(row), posterAssetId: posterByTitle.get(row.id) ?? null }];
+        const mapped = mapTitle(row);
+        // Buyer catalogue DTO: never ship storage keys or owner identity.
+        const safe = buyerView
+          ? { ...mapped, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
+          : mapped;
+        return [{ ...safe, posterAssetId: posterByTitle.get(row.id) ?? null }];
       } catch (error) {
         console.error("[bridge] skipped unreadable title", row?.id, error);
         return [];
@@ -440,7 +448,7 @@ export const getTitle = createServerFn({ method: "GET" })
     }
     // Buyer listings are not an operational workspace. Do not return internal
     // lifecycle notes, actor IDs, or storage object keys to a buyer session.
-    const events = buyerView ? [] : await sql<{
+    const events = privateView ? [] : await sql<{
       from_status: string | null;
       to_status: string;
       actor_user_id: string;
@@ -451,7 +459,7 @@ export const getTitle = createServerFn({ method: "GET" })
       from bridge_title_events where title_id = ${title.id} order by created_at asc
     `;
     return {
-      title: buyerView
+      title: privateView
         ? { ...title, ownerUserId: "", ownerOrganizationId: null, posterKey: null, masterKey: null }
         : title,
       events: events.map((e) => ({
