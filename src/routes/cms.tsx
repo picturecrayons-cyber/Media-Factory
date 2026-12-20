@@ -5,6 +5,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
 import { CreateTitleForm } from "@/components/bridge/title-desk";
 import { listTitles } from "@/lib/bridge/titles";
+import { listCmsLicensingStatus } from "@/lib/bridge/cms-licensing-status";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 import { hasPermission } from "@/lib/bridge/rbac";
 
@@ -40,15 +41,24 @@ function CmsBody({ actor }: { actor: any }) {
     queryKey: ["loop-publication-readiness"],
     queryFn: () => listLoopPublicationReadiness(),
   });
+  const licensingQ = useQuery({
+    queryKey: ["cms-licensing-status"],
+    queryFn: () => listCmsLicensingStatus(),
+  });
 
-  if (titlesQ.isPending || pubQ.isPending) {
+  if (titlesQ.isPending || pubQ.isPending || licensingQ.isPending) {
     return <BridgeShell actor={actor} title="Bridge CMS"><div className="rounded-2xl border border-line bg-surface p-8 text-sm text-muted">Loading control desk…</div></BridgeShell>;
   }
-  if (titlesQ.isError || pubQ.isError) {
-    return <BridgeShell actor={actor} title="Bridge CMS"><div role="alert" className="rounded-2xl border border-line bg-surface p-6"><p className="font-semibold">CMS could not load.</p><p className="mt-1 text-sm text-muted">No empty catalog is inferred. Retry the failed request.</p><div className="mt-4 flex gap-2"><Button variant="outline" onClick={() => void titlesQ.refetch()}>Retry titles</Button><Button variant="outline" onClick={() => void pubQ.refetch()}>Retry Loop status</Button></div></div></BridgeShell>;
+  if (titlesQ.isError || pubQ.isError || licensingQ.isError) {
+    return <BridgeShell actor={actor} title="Bridge CMS"><div role="alert" className="rounded-2xl border border-line bg-surface p-6"><p className="font-semibold">CMS could not load.</p><p className="mt-1 text-sm text-muted">No empty catalog is inferred. Retry the failed request.</p><div className="mt-4 flex gap-2"><Button variant="outline" onClick={() => void titlesQ.refetch()}>Retry titles</Button><Button variant="outline" onClick={() => void pubQ.refetch()}>Retry Loop status</Button><Button variant="outline" onClick={() => void licensingQ.refetch()}>Retry licensing status</Button></div></div></BridgeShell>;
   }
 
-  const titles = (titlesQ.data?.titles ?? []).filter((title) => ACTIVE_FILM_IDS.has(title.id));
+  // LICENSING READY is calculated fail-closed from canonical records, never
+  // read from the stored workflow status alone.
+  const licensingById = new Map((licensingQ.data?.titles ?? []).map((item) => [item.id, item]));
+  const titles = (titlesQ.data?.titles ?? [])
+    .filter((title) => ACTIVE_FILM_IDS.has(title.id))
+    .map((title) => ({ ...title, licensing: licensingById.get(title.id) ?? null }));
   const publications = (pubQ.data?.titles ?? []).filter((title) => ACTIVE_FILM_IDS.has(title.id));
   const readyCount = publications.filter((item) => item.ready).length;
   const liveCount = publications.filter((item) => item.publication?.published).length;
@@ -120,7 +130,7 @@ function IngestDesk({ actor, titles }: { actor: any; titles: Array<any> }) {
           <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{titles.length} films in scope</span>
         </div>
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          {titles.map((title) => <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-line bg-elevated/50 p-4 transition-colors hover:border-accent"><div className="min-w-0"><p className="truncate text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="mt-1 text-xs text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p></div><span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold">{String(title.status).replaceAll("_", " ")}</span></Link>)}
+          {titles.map((title) => <Link key={title.id} to="/title/$id" params={{ id: title.id }} className="group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-line bg-elevated/50 p-4 transition-colors hover:border-accent"><div className="min-w-0"><p className="truncate text-sm font-semibold group-hover:text-accent">{title.name}</p><p className="mt-1 text-xs text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p></div><span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold">{title.licensing?.label ?? "NOT READY"}</span></Link>)}
         </div>
       </section>
       {canCreate ? <details className="rounded-2xl border border-line bg-surface p-5"><summary className="cursor-pointer list-none text-sm font-semibold">＋ Create another title <span className="ml-2 text-xs font-normal text-muted">Outside current three-film scope</span></summary><div className="mt-4"><CreateTitleForm concise /></div></details> : null}
@@ -133,8 +143,9 @@ function LicensingDesk({ titles }: { titles: Array<any> }) {
     <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
       <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">02 · Rights</p>
       <h3 className="mt-1 font-display text-2xl font-semibold">Licensing status</h3>
+      <p className="mt-1 text-sm text-muted">Calculated from verified rights, legal, QC and asset records. Missing evidence is NOT READY.</p>
       <div className="mt-5 space-y-3">
-        {titles.map((title) => <article key={title.id} className="flex flex-col gap-3 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {String(title.status).replaceAll("_", " ")}</p></div><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open rights record →</Link></article>)}
+        {titles.map((title) => <article key={title.id} className="flex flex-col gap-3 rounded-xl border border-line bg-elevated/50 p-4 sm:flex-row sm:items-center sm:justify-between"><div className="min-w-0"><h4 className="font-semibold">{title.name}</h4><p className="mt-1 text-xs text-muted">{title.language} · {title.licensing?.label ?? "NOT READY"}</p>{title.licensing && !title.licensing.ready && title.licensing.blockers.length ? <p className="mt-1 text-xs text-muted">Blocked: {title.licensing.blockers.join(", ")}</p> : null}</div><Link to="/title/$id" params={{ id: title.id }} className="text-sm font-semibold text-accent hover:underline">Open rights record →</Link></article>)}
         {!titles.length ? <p className="text-sm text-muted">No matching film records returned.</p> : null}
       </div>
       <div className="mt-4"><Link to="/internal"><Button variant="outline">Internal review desk</Button></Link></div>
