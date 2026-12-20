@@ -181,8 +181,8 @@ The following SQL files were added after the 2026-12-14 Production migration sna
 
 | Candidate migration | Scope | SQL bytes | SHA-256 |
 |---|---|---:|---|
-| `20261219180000_bridge_licence_schedule_fix.sql` | Licence proposal schedule columns and pending-proposal constraint | 1,212 | `RECALCULATE` |
-| `20261220100000_bridge_streaming_copy_kind.sql` | Adds `streaming_copy` to the Bridge asset-kind constraint | 555 | `RECALCULATE` |
-| `20261220160000_bridge_paid_plan_reference.sql` | Offline paid-plan payment reference/source fields and unique reference index | 650 | `RECALCULATE` |
+| `20261219180000_bridge_licence_schedule_fix.sql` | Licence proposal schedule columns and pending-proposal constraint | 1,547 | `482da64bcd4e3716ebc1b9943d0e3b2ff7699913aeb9e147a9ee4e7afaf3d881` |
+| `20261220100000_bridge_streaming_copy_kind.sql` | Adds `streaming_copy` to the Bridge asset-kind constraint | 783 | `53b5018f3d493e61da5e4c64cfcf56e5e783486daf13187ccb5599fd292d2592` |
+| `20261220160000_bridge_paid_plan_reference.sql` | Offline paid-plan payment reference/source fields and unique reference index | 689 | `9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d` |
 
 Candidate migrations must not be promoted to Production or recorded as applied without separate evidence from the authoritative Supabase Production ledger. The historical 106-entry manifest above remains unchanged.
