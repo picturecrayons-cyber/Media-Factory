@@ -26,6 +26,7 @@ import {
   normalizePan,
   organizationCompleteness,
   organizationWorkflowSteps,
+  requiredOrganizationDocuments,
   validateOrganizationProfile,
   type EntityType,
   type OrganizationAssociation,
@@ -310,6 +311,49 @@ async function notifyUser(
     on conflict (event_key) do nothing`;
 }
 
+/**
+ * Documentary verification completes only when the profile was submitted,
+ * legal/billing/payout details are complete, and the latest copy of every
+ * required document is VERIFIED. This also activates an invited authorised
+ * owner association. Drafts never complete here.
+ */
+async function completeOrganizationVerificationIfReady(
+  tx: Sql,
+  userId: string,
+): Promise<boolean> {
+  const row = await loadRow(tx, userId);
+  if (!row || row.verification_status !== "pending") return false;
+  const record = toRecord(row);
+  const completeness = organizationCompleteness(record);
+  if (!completeness.agreementReady || !completeness.invoiceReady || !completeness.payoutReady)
+    return false;
+  const latest = await tx<{ document_type: string; status: string }>`
+    select distinct on (document_type) document_type, status
+    from bridge_organization_documents
+    where user_id = ${userId} and status <> 'PENDING_UPLOAD'
+    order by document_type, created_at desc`;
+  const byType = new Map(latest.map((d) => [d.document_type, d.status]));
+  const required = requiredOrganizationDocuments(record);
+  if (!required.every((type) => byType.get(type) === "VERIFIED")) return false;
+  await tx`
+    update bridge_organization_profiles
+    set verification_status = 'verified', verified_at = now(), updated_at = now()
+    where user_id = ${userId} and verification_status = 'pending'`;
+  if (row.organization_id) {
+    await tx`
+      update bridge_organization_memberships
+      set status = 'active', updated_at = now()
+      where organization_id = ${row.organization_id}::uuid
+        and user_id = ${userId} and membership_role = 'owner'`;
+    await tx`
+      update bridge_profiles
+      set organization_id = coalesce(organization_id, ${row.organization_id}::uuid),
+          updated_at = now()
+      where user_id = ${userId}`;
+  }
+  return true;
+}
+
 export const getOwnOrganizationProfile = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -517,6 +561,8 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       await tx`
         update bridge_profiles set organization_name = ${clean(data.bannerName)}
         where user_id = ${targetUserId}`;
+
+      if (!draft) await completeOrganizationVerificationIfReady(tx, targetUserId);
 
       await writeAudit(
         {
@@ -779,18 +825,24 @@ export const reviewOrganizationDocument = createServerFn({ method: "POST" })
         select verification_status from bridge_organization_profiles
         where user_id = ${doc.user_id} for update`;
       const currentStatus = profileRows[0]?.verification_status ?? "not_submitted";
-      const profileStatus =
+      let profileStatus =
         currentStatus === "not_submitted" ? "not_submitted"
         : c.rejected > 0 ? "rejected"
-        : c.pending === 0 && c.verified > 0 ? "verified"
         : "pending";
       await tx`
         update bridge_organization_profiles
         set verification_status = ${profileStatus},
-            verified_by = ${profileStatus === "verified" ? actor.userId : null},
-            verified_at = ${profileStatus === "verified" ? new Date().toISOString() : null},
+            verified_by = null,
+            verified_at = null,
             updated_at = now()
         where user_id = ${doc.user_id}`;
+      if (profileStatus === "pending" && await completeOrganizationVerificationIfReady(tx, doc.user_id)) {
+        profileStatus = "verified";
+        await tx`
+          update bridge_organization_profiles
+          set verified_by = ${actor.userId}, updated_at = now()
+          where user_id = ${doc.user_id}`;
+      }
       await notifyUser(tx, {
         userId: doc.user_id,
         eventKey: `org-document-reviewed:${doc.id}:${data.decision}`,
