@@ -1,3 +1,5 @@
+import { isObviousTestTitle } from "./test-title.ts";
+
 /**
  * Pure rules for the unified submission-to-channels flow:
  * Creator/Studio -> Super Admin -> Loop (public) / Buyers (private) /
@@ -44,6 +46,9 @@ export function channelBadge(gates: GateState): { cleared: boolean; label: strin
 }
 
 export type CompletenessInput = {
+  name?: string | null;
+  status?: string | null;
+  archivedAt?: string | null;
   synopsis: string | null;
   language: string | null;
   year: number | null;
@@ -80,18 +85,47 @@ export function isPrivateListingFieldSafe(field: string): boolean {
 }
 
 /**
+ * Channel eligibility (2026-12-20 Channels audit): a title may be listed
+ * to Buyers/Investors only on canonical evidence — never a display label.
+ * Test/internal, archived, draft/preparing/uploading/in-review titles are
+ * excluded outright; the rest still need a complete package and the
+ * rights/legal/QC gates. LICENSING_READY alone is not eligibility.
+ */
+export const CHANNEL_ELIGIBLE_STATUSES = new Set([
+  "LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED",
+  "DELIVERED", "PUBLISHED", "LIVE",
+]);
+
+export function channelEligibility(title: CompletenessInput, gates: GateState): {
+  eligible: boolean;
+  blockers: string[];
+} {
+  const blockers: string[] = [];
+  if (title.name && isObviousTestTitle(title.name))
+    blockers.push("Test/internal title — channel routing is blocked");
+  if (title.archivedAt) blockers.push("Archived title — channel routing is blocked");
+  if (!title.status || !CHANNEL_ELIGIBLE_STATUSES.has(title.status))
+    blockers.push(`Status ${title.status ?? "unknown"} is not channel-eligible yet`);
+  for (const item of missingSubmissionItems(title)) blockers.push(`Missing ${item.toLowerCase()}`);
+  if (!gates.rightsValid) blockers.push("Rights grant not VALID");
+  if (!gates.legalApproved) blockers.push("Legal review not approved");
+  if (!gates.qcPassed) blockers.push("QC not passed");
+  return { eligible: blockers.length === 0, blockers };
+}
+
+/** Test/archived rows never appear in the Channels routing desk. */
+export function isHiddenFromChannelBoard(title: { name: string; archivedAt?: string | null }): boolean {
+  return Boolean(title.archivedAt) || isObviousTestTitle(title.name);
+}
+
+/**
  * Automatic routing evaluation: backend decides readiness, humans decide
- * the channel. Ready = complete submission + rights/legal/QC gates pass.
- * Private listing may still happen earlier at Super Admin's choice with
- * the honest badge; this flag only drives the "ready to route" queue.
+ * the channel. Ready = channel-eligible on evidence (see above).
  */
 export function routingReadiness(title: CompletenessInput, gates: GateState): {
   ready: boolean;
   blockers: string[];
 } {
-  const blockers = missingSubmissionItems(title).map((item) => `Missing ${item.toLowerCase()}`);
-  if (!gates.rightsValid) blockers.push("Rights grant not VALID");
-  if (!gates.legalApproved) blockers.push("Legal review not approved");
-  if (!gates.qcPassed) blockers.push("QC not passed");
-  return { ready: blockers.length === 0, blockers };
+  const { eligible, blockers } = channelEligibility(title, gates);
+  return { ready: eligible, blockers };
 }

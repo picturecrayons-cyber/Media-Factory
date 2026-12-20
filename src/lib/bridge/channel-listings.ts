@@ -9,6 +9,8 @@ import {
   canManageChannels,
   canViewPrivateListing,
   channelBadge,
+  channelEligibility,
+  isHiddenFromChannelBoard,
   completenessPercent,
   missingSubmissionItems,
   routingReadiness,
@@ -82,11 +84,13 @@ export async function notifySuperAdminOfSubmission(
   // Backend auto-evaluates completeness + gates; no manual check needed
   // before the submission reaches the Super Admin inbox.
   const [row] = await sql<{
+    name: string; status: string; archived_at: string | null;
     synopsis: string; language: string; year: number | null;
     runtime_minutes: number | null; poster_key: string | null; master_key: string | null;
     rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
   }>`
-    select b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
+    select b.name, b.status, (to_jsonb(b)->>'archived_at') as archived_at,
+      b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
       exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
       and g.window_start is not null and g.window_end is not null
       and g.window_start <= now() and g.window_end > now()) as rights_valid,
@@ -103,6 +107,7 @@ export async function notifySuperAdminOfSubmission(
     from bridge_titles b where b.id = ${titleId} limit 1
   `;
   const completeness = {
+    name: row?.name ?? titleName, status: row?.status ?? null, archivedAt: row?.archived_at ?? null,
     synopsis: row?.synopsis ?? null, language: row?.language ?? null, year: row?.year ?? null,
     runtimeMinutes: row?.runtime_minutes ?? null, posterKey: row?.poster_key ?? null,
     masterKey: row?.master_key ?? null,
@@ -156,6 +161,7 @@ type BoardRow = {
   investor_ask_paise: number | string | null;
   enquiry_count: number | string;
   buyer_channels: unknown;
+  archived_at: string | null;
 };
 
 const boardSelect = (sql: Sql) => sql<BoardRow>`
@@ -185,7 +191,8 @@ const boardSelect = (sql: Sql) => sql<BoardRow>`
     il.headline as investor_headline, il.terms_note as investor_terms,
     il.ask_amount_paise as investor_ask_paise,
     (select count(*) from bridge_channel_enquiries e where e.title_id = b.id) as enquiry_count,
-    intake.buyer_channels as buyer_channels
+    intake.buyer_channels as buyer_channels,
+    (to_jsonb(b)->>'archived_at') as archived_at
   from bridge_titles b
   left join bridge_profiles p on p.user_id = b.owner_user_id
   left join bridge_channel_listings bl on bl.title_id = b.id and bl.channel = 'buyer'
@@ -196,6 +203,7 @@ const boardSelect = (sql: Sql) => sql<BoardRow>`
 
 function mapBoardRow(row: BoardRow) {
   const completeness = {
+    name: row.name, status: row.status, archivedAt: row.archived_at,
     synopsis: row.synopsis, language: row.language, year: row.year,
     runtimeMinutes: row.runtime_minutes, posterKey: row.poster_key, masterKey: row.master_key,
   };
@@ -215,6 +223,8 @@ function mapBoardRow(row: BoardRow) {
     gates,
     badge: channelBadge(gates),
     routing: routingReadiness(completeness, gates),
+    eligibility: channelEligibility(completeness, gates),
+    archivedAt: row.archived_at,
     loopPublished: row.loop_published,
     buyer: { listed: row.buyer_status === "listed", headline: row.buyer_headline, termsNote: row.buyer_terms },
     investor: {
@@ -276,9 +286,12 @@ export const listChannelBoard = createServerFn({ method: "GET" })
         `,
       ]);
       const iso = (v: string | Date) => (v instanceof Date ? v.toISOString() : String(v));
+      const mapped = rows.map(mapBoardRow);
+      const visible = mapped.filter((t) => !isHiddenFromChannelBoard(t));
       return {
         available: true as const,
-        titles: rows.map(mapBoardRow),
+        titles: visible,
+        hiddenCount: mapped.length - visible.length,
         accessRequests: access.map((a) => ({
           userId: a.user_id, channel: a.channel, status: a.status, note: a.note,
           requestedAt: iso(a.requested_at), email: a.email, displayName: a.display_name, accountType: a.account_type,
@@ -291,7 +304,7 @@ export const listChannelBoard = createServerFn({ method: "GET" })
       };
     } catch (error) {
       if (isMissingChannelSchema(error)) {
-        return { available: false as const, titles: [], accessRequests: [], enquiries: [] };
+        return { available: false as const, titles: [], hiddenCount: 0, accessRequests: [], enquiries: [] };
       }
       throw error;
     }
@@ -313,13 +326,50 @@ export const setChannelListing = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertSuperAdmin(actor);
     const sql = await getSql();
-    const [title] = await sql<{ id: string; name: string; owner_user_id: string; owner_email: string | null }>`
-      select b.id, b.name, b.owner_user_id, p.email as owner_email
+    const [title] = await sql<{
+      id: string; name: string; status: string; archived_at: string | null;
+      synopsis: string; language: string; year: number | null;
+      runtime_minutes: number | null; poster_key: string | null; master_key: string | null;
+      owner_user_id: string; owner_email: string | null;
+      rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
+    }>`
+      select b.id, b.name, b.status, (to_jsonb(b)->>'archived_at') as archived_at,
+        b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
+        b.owner_user_id, p.email as owner_email,
+        exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+          and g.window_start is not null and g.window_end is not null
+          and g.window_start <= now() and g.window_end > now()) as rights_valid,
+        exists(select 1 from bridge_legal_cases lc
+          join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
+          where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
+            and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+            and g.window_start <= now() and g.window_end > now()) as legal_approved,
+        exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
+          and q.reviewer_findings->0->>'masterKey' = b.master_key
+          and q.reviewer_findings->0->>'posterKey' = b.poster_key
+          and not exists(select 1 from bridge_qc_cases q2 where q2.title_id = b.id
+            and q2.created_at > q.created_at)) as qc_passed
       from bridge_titles b
       left join bridge_profiles p on p.user_id = b.owner_user_id
       where b.id = ${data.titleId} limit 1
     `;
     if (!title) throw new Error("Title not found");
+    if (data.listed) {
+      // Fail closed on canonical evidence, not the LICENSING_READY label:
+      // test/archived/draft/in-review, incomplete packages and titles
+      // without VALID rights + legal approval + QC pass cannot be listed
+      // to Buyers/Investors. Unlisting is always allowed.
+      const eligibility = channelEligibility(
+        {
+          name: title.name, status: title.status, archivedAt: title.archived_at,
+          synopsis: title.synopsis, language: title.language, year: title.year,
+          runtimeMinutes: title.runtime_minutes, posterKey: title.poster_key, masterKey: title.master_key,
+        },
+        { rightsValid: title.rights_valid, legalApproved: title.legal_approved, qcPassed: title.qc_passed },
+      );
+      if (!eligibility.eligible)
+        throw new Error(`Not channel-eligible: ${eligibility.blockers.join("; ")}`);
+    }
     try {
       await sql`
         insert into bridge_channel_listings
@@ -402,9 +452,11 @@ export const listPrivateListings = createServerFn({ method: "GET" })
         year: number | null; runtime_minutes: number | null; status: string;
         headline: string | null; terms_note: string | null;
         ask_amount_paise: number | string | null;
+        poster_key: string | null; master_key: string | null; archived_at: string | null;
         rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
       }>`
         select b.id, b.name, b.synopsis, b.language, b.year, b.runtime_minutes, b.status,
+          b.poster_key, b.master_key, (to_jsonb(b)->>'archived_at') as archived_at,
           l.headline, l.terms_note, l.ask_amount_paise,
           exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
       and g.window_start is not null and g.window_end is not null
@@ -440,7 +492,16 @@ export const listPrivateListings = createServerFn({ method: "GET" })
       return {
         available: true as const,
         accessStatus,
-        listings: rows.map((row) => ({
+        // Already-listed rows that no longer meet eligibility (test,
+        // archived, status regressed, gates lost) disappear fail-closed.
+        listings: rows.filter((row) => channelEligibility(
+          {
+            name: row.name, status: row.status, archivedAt: row.archived_at,
+            synopsis: row.synopsis, language: row.language, year: row.year,
+            runtimeMinutes: row.runtime_minutes, posterKey: row.poster_key, masterKey: row.master_key,
+          },
+          { rightsValid: row.rights_valid, legalApproved: row.legal_approved, qcPassed: row.qc_passed },
+        ).eligible).map((row) => ({
           titleId: row.id,
           name: row.name,
           synopsis: row.synopsis,
@@ -577,8 +638,29 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
       if (!canViewPrivateListing(actor.accountType, actor.internalRole, data.channel, accessStatus)) {
         throw new Error("Approved channel access required");
       }
-      const [listed] = await sql<{ name: string; owner_user_id: string; owner_email: string | null }>`
-        select b.name, b.owner_user_id, p.email as owner_email
+      const [listed] = await sql<{
+        name: string; status: string; archived_at: string | null; listing_id: string | null;
+        synopsis: string; language: string; year: number | null;
+        runtime_minutes: number | null; poster_key: string | null; master_key: string | null;
+        owner_user_id: string; owner_email: string | null;
+        rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
+      }>`
+        select b.name, b.status, (to_jsonb(b)->>'archived_at') as archived_at, l.id as listing_id,
+          b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
+          b.owner_user_id, p.email as owner_email,
+          exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+            and g.window_start is not null and g.window_end is not null
+            and g.window_start <= now() and g.window_end > now()) as rights_valid,
+          exists(select 1 from bridge_legal_cases lc
+            join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
+            where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
+              and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+              and g.window_start <= now() and g.window_end > now()) as legal_approved,
+          exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
+            and q.reviewer_findings->0->>'masterKey' = b.master_key
+            and q.reviewer_findings->0->>'posterKey' = b.poster_key
+            and not exists(select 1 from bridge_qc_cases q2 where q2.title_id = b.id
+              and q2.created_at > q.created_at)) as qc_passed
         from bridge_titles b
         left join bridge_channel_listings l
           on l.title_id = b.id and l.channel = ${data.channel} and l.status = 'listed'
@@ -595,6 +677,21 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
         limit 1
       `;
       if (!listed) throw new Error("This title is not listed on that channel");
+      if (isHiddenFromChannelBoard({ name: listed.name, archivedAt: listed.archived_at }))
+        throw new Error("This title is not listed on that channel");
+      if (listed.listing_id) {
+        // Channel-listing enquiries need current eligibility; privately
+        // mapped story/concept enquiries keep their own workflow.
+        const eligibility = channelEligibility(
+          {
+            name: listed.name, status: listed.status, archivedAt: listed.archived_at,
+            synopsis: listed.synopsis, language: listed.language, year: listed.year,
+            runtimeMinutes: listed.runtime_minutes, posterKey: listed.poster_key, masterKey: listed.master_key,
+          },
+          { rightsValid: listed.rights_valid, legalApproved: listed.legal_approved, qcPassed: listed.qc_passed },
+        );
+        if (!eligibility.eligible) throw new Error("This title is not listed on that channel");
+      }
       title = listed;
       const [row] = await sql<{ id: string }>`
         insert into bridge_channel_enquiries (title_id, channel, enquirer_user_id, message)
@@ -670,7 +767,8 @@ export const listOwnChannelStatus = createServerFn({ method: "GET" })
           il.headline as investor_headline, il.terms_note as investor_terms,
           il.ask_amount_paise as investor_ask_paise,
           (select count(*) from bridge_channel_enquiries e where e.title_id = b.id) as enquiry_count,
-          intake.buyer_channels as buyer_channels
+          intake.buyer_channels as buyer_channels,
+          (to_jsonb(b)->>'archived_at') as archived_at
         from bridge_titles b
         left join bridge_channel_listings bl on bl.title_id = b.id and bl.channel = 'buyer'
         left join bridge_channel_listings il on il.title_id = b.id and il.channel = 'investor'
