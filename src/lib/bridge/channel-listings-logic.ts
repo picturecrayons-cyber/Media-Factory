@@ -1,3 +1,5 @@
+import { testTitleRoutingBlock } from "./test-title.ts";
+
 /**
  * Pure rules for the unified submission-to-channels flow:
  * Creator/Studio -> Super Admin -> Loop (public) / Buyers (private) /
@@ -36,14 +38,15 @@ export function canManageChannels(internalRole: string | null, emailVerified: bo
  * grant, legal approval and QC pass all hold; otherwise the listing
  * says enquiries are open and terms are confirmed during enquiry.
  */
-export function channelBadge(gates: GateState): { cleared: boolean; label: string } {
-  const cleared = gates.rightsValid && gates.legalApproved && gates.qcPassed;
+export function channelBadge(gates: GateState, titleName?: string | null): { cleared: boolean; label: string } {
+  const cleared = !testTitleRoutingBlock(titleName) && gates.rightsValid && gates.legalApproved && gates.qcPassed;
   return cleared
     ? { cleared, label: "Availability confirmed — enquire for terms" }
     : { cleared, label: "Enquiries open — availability and terms confirmed during enquiry" };
 }
 
 export type CompletenessInput = {
+  name?: string | null;
   synopsis: string | null;
   language: string | null;
   year: number | null;
@@ -90,6 +93,8 @@ export function routingReadiness(title: CompletenessInput, gates: GateState): {
   blockers: string[];
 } {
   const blockers = missingSubmissionItems(title).map((item) => `Missing ${item.toLowerCase()}`);
+  const testBlock = testTitleRoutingBlock(title.name);
+  if (testBlock) blockers.unshift(testBlock);
   if (!gates.rightsValid) blockers.push("Rights grant not VALID");
   if (!gates.legalApproved) blockers.push("Legal review not approved");
   if (!gates.qcPassed) blockers.push("QC not passed");

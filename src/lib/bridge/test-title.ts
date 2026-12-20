@@ -13,3 +13,15 @@ export function isObviousTestTitle(name: string): boolean {
   if (/\boci (upload|storage)\b/.test(n)) return true;
   return false;
 }
+
+/**
+ * Hard routing exclusion (2026-12-20): a test/internal title must never
+ * reach Loop (public), Buyers (private) or Investors (private) — not via
+ * listing, audience mapping, invitation mapping or Loop publication, and
+ * never as a "ready to route" queue item, however clean its gates look.
+ * Returns the blocker message, or null for a routable catalogue title.
+ */
+export function testTitleRoutingBlock(name: string | null | undefined): string | null {
+  if (!name || !isObviousTestTitle(name)) return null;
+  return "Test/internal title — routing to Loop, Buyers and Investors is blocked. Archive it from Library cleanup instead.";
+}

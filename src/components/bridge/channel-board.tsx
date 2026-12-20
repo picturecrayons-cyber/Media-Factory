@@ -127,7 +127,7 @@ export function ChannelBoard() {
               </p>
               <p className="mt-1 text-xs text-muted">
 {title.requestedChannels.length ? `Requested: ${title.requestedChannels.join(", ")} · ` : "Requested channels: not recorded · "}
-                {title.routing.ready ? "Auto-check: READY TO ROUTE · " : ""}Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
+                {title.testTitle ? "⛔ Test/internal title — routing blocked · " : title.routing.ready ? "Auto-check: READY TO ROUTE · " : ""}Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
                 Legal {title.gates.legalApproved ? "approved" : "pending"} ·
                 QC {title.gates.qcPassed ? "passed" : "pending"} · {title.badge.label}
               </p>
@@ -172,10 +172,10 @@ export function ChannelBoard() {
                   ) : null}
                   <Button
                     type="button" size="sm" variant={state.listed ? "outline" : "primary"}
-                    className="mt-2" disabled={toggle.isPending}
+                    className="mt-2" disabled={toggle.isPending || (title.testTitle && !state.listed)}
                     onClick={() => toggle.mutate({ title, channel, listed: !state.listed })}
                   >
-                    {state.listed ? `Unlist from ${channel}s` : `List to ${channel}s`}
+                    {state.listed ? `Unlist from ${channel}s` : title.testTitle ? "Routing blocked — test title" : `List to ${channel}s`}
                   </Button>
                   <p className="mt-1 text-[11px] text-muted">Approved {channel} accounts only. Never public.</p>
                 </div>
