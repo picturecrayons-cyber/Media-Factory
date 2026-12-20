@@ -11,7 +11,7 @@ test("completed steps collapse, only next stays prominent", () => {
   const ia = read("../../components/bridge/ia-clarity.tsx");
   assert.ok(ia.includes("DoneCollapse"), "shared done-collapse exists");
   assert.ok(ia.includes('steps.filter((step) => step.state !== "done")'), "stepper front shows remaining only");
-  assert.ok(ia.includes("✓ Done — nothing pending here."), "all-done is one muted line");
+  assert.ok(ia.includes("✓ Completed — nothing pending here."), "all-done is one muted line");
 
   const panel = read("../../components/bridge/intelligent-automation-panel.tsx");
   assert.ok(panel.includes("progress.steps.filter((s) => !s.done)"), "film card lists pending steps only");

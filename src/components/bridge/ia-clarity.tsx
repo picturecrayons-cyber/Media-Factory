@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ACTOR_LABEL, FLOW_LABEL, type ActorKind, type FilmStep, type FlowStage } from "@/lib/bridge/ia-clarity";
+import { ACTOR_LABEL, FLOW_LABEL, OUTCOME_LABEL, plainStatusLabel, statusOutcome, type ActorKind, type FilmStep, type FlowStage, type StatusOutcome } from "@/lib/bridge/ia-clarity";
 
 /**
  * Bridge first-click hierarchy (Abijith, 2026-12-19): every screen has
@@ -41,6 +41,43 @@ export function ActorBadge({ actor }: { actor: ActorKind }) {
     ? "border-accent/50 text-accent"
     : actor === "owner" ? "border-amber-500/50 text-amber-500" : "border-line text-muted";
   return <span className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cls}`}>{ACTOR_LABEL[actor]}</span>;
+}
+
+/**
+ * The one status badge for every dashboard (Abijith, 2026-12-20):
+ * ✓ Completed / ✓ Accepted / ✕ Rejected / ○ Pending / ⏳ Waiting,
+ * with the plain status beside it. Done work is muted, rejected is
+ * red, pending keeps the accent — weight matches what needs action.
+ */
+const OUTCOME_CLS: Record<StatusOutcome, string> = {
+  completed: "border-brand-cyan/60 bg-brand-sky text-brand-blue",
+  accepted: "border-brand-cyan/60 bg-brand-sky text-brand-blue",
+  rejected: "border-red-500/60 bg-red-500/10 text-red-600",
+  pending: "border-accent/50 text-accent",
+  waiting: "border-amber-500/60 bg-amber-500/10 text-amber-600",
+};
+
+export function StatusBadge({ status, label }: { status?: string | null; label?: string }) {
+  const outcome = statusOutcome(status);
+  const plain = label ?? plainStatusLabel(status);
+  return (
+    <span className={`inline-flex shrink-0 flex-wrap items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${OUTCOME_CLS[outcome]}`}>
+      {OUTCOME_LABEL[outcome]}
+      {plain && plain !== OUTCOME_LABEL[outcome].replace(/^[✓✕○⏳]\s*/, "") ? <span className="font-medium opacity-80">· {plain}</span> : null}
+    </span>
+  );
+}
+
+/** Status + who acts next, one line, same on every dashboard. */
+export function StatusLine({ status, nextOwner, nextAction }: {
+  status?: string | null; nextOwner: string; nextAction: string;
+}) {
+  return (
+    <p className="flex flex-wrap items-center gap-2 text-sm">
+      <StatusBadge status={status} />
+      <span className="text-muted">Next: <strong className="text-fg">{nextOwner}</strong> — {nextAction}</span>
+    </p>
+  );
 }
 
 export function FlowBadge({ stage }: { stage: FlowStage }) {
@@ -122,7 +159,7 @@ export function DoneCollapse({ count, label, children }: {
   return (
     <details className="group">
       <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
-        ✓ {count} done{label ? ` · ${label}` : ""} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
+        ✓ {count} completed{label ? ` · ${label}` : ""} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
       </summary>
       <div className="mt-1.5 opacity-70">{children}</div>
     </details>
@@ -133,7 +170,7 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
   const done = steps.filter((step) => step.state === "done");
   const remaining = steps.filter((step) => step.state !== "done");
   if (!remaining.length) {
-    return <p className="text-xs font-medium text-muted">✓ Done — nothing pending here.</p>;
+    return <p className="text-xs font-medium text-muted">✓ Completed — nothing pending here.</p>;
   }
   return (
     <div className="space-y-1.5">
@@ -143,8 +180,9 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
           {i > 0 ? <span aria-hidden="true" className="text-muted">→</span> : null}
           <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
             step.state === "done" ? "border-brand-cyan/60 bg-brand-sky text-brand-blue"
+            : step.state === "rejected" ? "border-red-500/60 bg-red-500/10 text-red-600"
             : step.state === "current" ? "border-accent text-accent" : "border-line text-muted"}`}>
-            {step.state === "done" ? "✓ " : ""}{step.label}
+            {step.state === "done" ? "✓ " : step.state === "rejected" ? "✕ " : ""}{step.label}
             {step.at ? <span className="ml-1 font-normal opacity-80">{new Date(step.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span> : null}
           </span>
         </li>
@@ -152,7 +190,7 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
     </ol>
     <DoneCollapse count={done.length}>
       <p className="text-xs text-muted">
-        {done.map((step) => "✓ " + step.label).join(" · ")}
+        {done.map((step) => "✓ Completed: " + step.label).join(" · ")}
       </p>
     </DoneCollapse>
     </div>

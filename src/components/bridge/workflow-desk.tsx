@@ -22,7 +22,8 @@ import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { AgreementDesk } from "./agreement-desk";
 import { OwnerReminderModule } from "./owner-reminder";
-import { hierarchy } from "./ia-clarity";
+import { StatusBadge, hierarchy } from "./ia-clarity";
+import { plainStatusLabel } from "@/lib/bridge/ia-clarity";
 
 type LinkedTitleDocument = {
   document_id: string;
@@ -243,9 +244,10 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
     // Externally signed agreement: an existing grant backed by a recorded
     // agreement reference still needs legal review even without a digital
     // title licence, so do not hide that section.
-    grants.some(
-      (grant) => summarizeGrantEvidence(grant.evidence, linkedDocuments).agreementReference,
-    ),
+    (!gates?.licenceProposed &&
+      grants.some(
+        (grant) => summarizeGrantEvidence(grant.evidence, linkedDocuments).agreementReference,
+      )),
   );
   // One primary Approve (Abijith 2026-12-19): owner signed -> Super Admin
   // ticks once -> Approve. Backend attaches the signed agreement +
@@ -254,6 +256,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   const ownerAcceptedLicense = workflow.data?.licenses?.find(
     (item) => item.status === "OWNER_ACCEPTED",
   );
+  const legalDone = Boolean(valid); // current valid grant only — a historical approval must not hide a replacement review
   const showPrimaryApprove = Boolean(
     ownerAcceptedLicense && !valid && hasPermission(actor, "title.rights_review"),
   );
@@ -397,7 +400,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                     ? "Submitted successfully. Your title is now in the Bridge QC queue. No further Studio action is needed unless QC requests changes."
                     : title.status === "PREPARING" || title.status === "UPLOADING" || title.status === "DRAFT"
                       ? "Step 1: upload the main film. Step 2: keep the posters. Step 3: submit for QC. QC is not reviewed yet."
-                      : `Lifecycle: ${title.status}. QC: ${workflow.data?.qc?.status ?? "Not reviewed"}.`}
+                      : `Status: ${plainStatusLabel(title.status)}. QC: ${workflow.data?.qc?.status ? plainStatusLabel(workflow.data.qc.status) : "Not reviewed yet"}.`}
               </p>
               {canOperateOnTitle(actor, title, "title.advance_upload", "title.ingest_internal") &&
               ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
@@ -440,11 +443,18 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   )}
                 </>
               ) : null}
-              {workflow.data?.qc?.reviewer_findings.map((f, i) => (
-                <p key={i} className="text-sm">
-                  {f.note}
-                </p>
-              ))}
+              {workflow.data?.qc?.reviewer_findings.length ? (
+                <details className="group" open={workflow.data.qc.status !== "PASSED"}>
+                  <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
+                    {workflow.data.qc.status === "PASSED" ? "✓" : "✕"} {workflow.data.qc.reviewer_findings.length} {workflow.data.qc.status === "PASSED" ? "completed" : "open"} QC note{workflow.data.qc.reviewer_findings.length === 1 ? "" : "s"} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
+                  </summary>
+                  <div className="mt-1.5 space-y-1 opacity-80">
+                    {workflow.data.qc.reviewer_findings.map((f, i) => (
+                      <p key={i} className="text-sm">{f.note}</p>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
             </div>
           ) : null}
           {stage === "Business" ? (
@@ -472,8 +482,10 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               </section>
               {agreementSigned ? (
                 <>
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
-                    After signature · legal review
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">After signature · legal review</span>
+                    <StatusBadge status={legalDone ? "APPROVED" : "PENDING"} label={legalDone ? "Legal approved" : "Legal approval pending"} />
+                    <span className="text-xs text-muted">Next: {legalDone ? "Super Admin — Publish to Loop in Distribution" : "Super Admin — legal approve below"}</span>
                   </p>
               {chainMissingForApprove ? (
                 <section className="space-y-3 rounded-xl border-2 border-accent p-4">
@@ -539,7 +551,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               {!valid && !showPrimaryApprove && hasPermission(actor, "title.license") ? (
                 <OwnerReminderModule titleId={title.id} />
               ) : null}
-              {hasPermission(actor, "title.rights_review") && !showPrimaryApprove ? (
+              {hasPermission(actor, "title.rights_review") && !showPrimaryApprove && !legalDone ? (
                 <>
                   {input("Legal review note", note, setNote)}
                   <p className="text-xs text-muted" aria-live="polite">
@@ -903,7 +915,8 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
             <div className="space-y-4">
               {!actor.internalRole ? (
                 <div className="space-y-2">
-                  <p className="font-medium">
+                  <p className="flex flex-wrap items-center gap-2 font-medium">
+                    <StatusBadge status={gates?.published ? "PUBLISHED" : gates?.licenceAccepted ? "ACCEPTED" : gates?.licenceProposed ? "PENDING_OWNER_ACCEPTANCE" : "PENDING"} />
                     {gates?.published
                       ? "Published on Loop."
                       : "Not published on Loop yet."}
