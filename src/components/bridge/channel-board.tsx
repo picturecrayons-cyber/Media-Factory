@@ -111,6 +111,11 @@ export function ChannelBoard() {
         </div>
       ) : null}
 
+      {board.hiddenCount ? (
+        <p className="text-xs text-muted">
+          {board.hiddenCount} test/archived title{board.hiddenCount === 1 ? "" : "s"} hidden — never routable to Loop, Buyers or Investors.
+        </p>
+      ) : null}
       {!board.titles.length ? <p className="text-sm text-muted">No submissions yet.</p> : null}
       {board.titles.map((title: ChannelBoardTitle) => (
         <article key={title.titleId} className="space-y-3 border-t border-line pt-3">
@@ -127,7 +132,7 @@ export function ChannelBoard() {
               </p>
               <p className="mt-1 text-xs text-muted">
 {title.requestedChannels.length ? `Requested: ${title.requestedChannels.join(", ")} · ` : "Requested channels: not recorded · "}
-                {title.routing.ready ? "Auto-check: READY TO ROUTE · " : ""}Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
+                {title.routing.ready ? "Auto-check: READY TO ROUTE · " : `Not channel-eligible: ${title.eligibility.blockers.join("; ")} · `}Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
                 Legal {title.gates.legalApproved ? "approved" : "pending"} ·
                 QC {title.gates.qcPassed ? "passed" : "pending"} · {title.badge.label}
               </p>
@@ -172,10 +177,10 @@ export function ChannelBoard() {
                   ) : null}
                   <Button
                     type="button" size="sm" variant={state.listed ? "outline" : "primary"}
-                    className="mt-2" disabled={toggle.isPending}
+                    className="mt-2" disabled={toggle.isPending || (!state.listed && !title.eligibility.eligible)}
                     onClick={() => toggle.mutate({ title, channel, listed: !state.listed })}
                   >
-                    {state.listed ? `Unlist from ${channel}s` : `List to ${channel}s`}
+                    {state.listed ? `Unlist from ${channel}s` : title.eligibility.eligible ? `List to ${channel}s` : "Not eligible yet"}
                   </Button>
                   <p className="mt-1 text-[11px] text-muted">Approved {channel} accounts only. Never public.</p>
                 </div>
