@@ -1,7 +1,10 @@
 import type { Sql } from "@/lib/db";
 import type { BridgeTitle, TitleStatus } from "./types";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles.ts";
-import { isStoryConceptSubmission, STORY_CONCEPT_QC_MESSAGE } from "./story-concept-credits.ts";
+import {
+  isStoryConceptSubmission,
+  STORY_CONCEPT_QC_MESSAGE,
+} from "./story-concept-credits.ts";
 
 /**
  * Executes the real Submit-for-QC database path. Authentication and permission

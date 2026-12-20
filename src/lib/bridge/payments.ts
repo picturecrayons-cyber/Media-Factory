@@ -229,7 +229,12 @@ export async function grantFromCapturedPayment(opts: {
         on conflict (event_key) do nothing
       `;
     }
-    return { paymentId: payment.id, entitled: true, storyConceptCredit: true, creditId: credit[0]?.id ?? null };
+    return {
+      paymentId: payment.id,
+      entitled: true,
+      storyConceptCredit: true,
+      creditId: credit[0]?.id ?? null,
+    };
   }
 
   if (!payment.title_id) {

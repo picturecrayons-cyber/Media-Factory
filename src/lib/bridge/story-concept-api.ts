@@ -23,8 +23,8 @@ import {
   storyConceptAccess,
   storyConceptCreatorFeePaise,
   storyConceptFeePendingConfirmation,
-  STORY_CONCEPT_PAYMENT_PURPOSE,
   storyConceptPaymentState,
+  STORY_CONCEPT_PAYMENT_PURPOSE,
 } from "./story-concept-credits";
 import {
   grantFromCapturedPayment,

@@ -12,8 +12,11 @@ import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
+import {
+  isStoryConceptSubmission,
+  STORY_CONCEPT_QC_MESSAGE,
+} from "./story-concept-credits";
 import { submitTitleForQc } from "./title-submission";
-import { isStoryConceptSubmission, STORY_CONCEPT_QC_MESSAGE } from "./story-concept-credits";
 import { isObviousTestTitle } from "./test-title";
 
 type TitleRow = {
