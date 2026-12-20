@@ -24,6 +24,7 @@ import { plainStatusLabel } from "@/lib/bridge/ia-clarity";
  * the backend sends email + notification, applies access and audits.
  */
 
+const chipCls = "rounded-full border border-line px-2.5 py-1 text-xs font-semibold";
 const inputCls = "h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm";
 
 function StatusChip({ status }: { status: string }) {
