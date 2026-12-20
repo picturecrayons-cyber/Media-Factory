@@ -179,3 +179,58 @@ export function isPublicTrailerAsset(
   if (kind !== "screener") return false;
   return /trailer/i.test(asset.s3_key || "") || /trailer/i.test(asset.verified_object_key || "");
 }
+
+/**
+ * Streaming rendition selection (0-cost smooth playback, 2026-12-20).
+ * Jananam published with only a 39.7 GB / 106 min master (~50 Mbps), so
+ * Loop playback stuck on ordinary connections even with direct OCI
+ * delivery. A smaller full-film copy fixes that without any paid
+ * transcoding service: the owner exports one 1080p H.264/H.265 MP4 and
+ * uploads it as `streaming_copy`; playback prefers it, master untouched.
+ *
+ * Suitability is bitrate-based against the title runtime so a trailer
+ * can never pose as the film and a second heavy master gains nothing:
+ * 1–20 Mbps (1080p H.265 ~8 Mbps, H.264 ~12 Mbps). Without a runtime,
+ * fall back to an absolute 300 MB–12 GB window.
+ */
+export const STREAMING_COPY_MIN_MBPS = 1;
+export const STREAMING_COPY_MAX_MBPS = 20;
+
+export function isSuitableStreamingAsset(
+  asset: ProvenanceAsset | undefined | null,
+  runtimeMinutes: number | null | undefined,
+): boolean {
+  if (!asset || !isPublishableAsset(asset) || asset.archived_at) return false;
+  const kind = String(asset.kind ?? "").toLowerCase();
+  const byteSize = Number(asset.byte_size);
+  if (kind === "screener") {
+    // Only a full-film screener may stand in: trailer-named or
+    // trailer-sized screeners are the public trailer, never the film
+    // (Jananam's screener is its 170 MB trailer).
+    if (isPublicTrailerAsset(asset)) return false;
+    if (/trailer/i.test(asset.s3_key || "") || /trailer/i.test(asset.verified_object_key || "")) {
+      return false;
+    }
+  } else if (kind !== "streaming_copy") {
+    return false;
+  }
+  const runtime = Number(runtimeMinutes);
+  if (Number.isFinite(runtime) && runtime > 0) {
+    const mbps = (byteSize * 8) / (runtime * 60) / 1_000_000;
+    return mbps >= STREAMING_COPY_MIN_MBPS && mbps <= STREAMING_COPY_MAX_MBPS;
+  }
+  return byteSize >= 300 * 1024 * 1024 && byteSize <= 12 * 1024 * 1024 * 1024;
+}
+
+/** Prefer an explicit streaming copy, then a suitable full-film screener. */
+export function pickStreamingAsset<T extends ProvenanceAsset>(
+  rows: readonly T[],
+  runtimeMinutes: number | null | undefined,
+): T | null {
+  const suitable = rows.filter((row) => isSuitableStreamingAsset(row, runtimeMinutes));
+  return (
+    suitable.find((row) => String(row.kind).toLowerCase() === "streaming_copy") ??
+    suitable[0] ??
+    null
+  );
+}

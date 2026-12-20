@@ -429,7 +429,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       {ownerView && stage === "Prepare" ? (
         <>
         <OwnerLifecycleAction title={title} actor={actor} />
-        <FilesPanel canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} userId={actor.userId} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
+        <FilesPanel canUploadStreamingCopy={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal")} canUpload={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)} titleId={id} userId={actor.userId} assets={assets} onAssetsChanged={() => assetsQ.refetch()} />
         </>
       ) : buyerView || stage === "Prepare" ? (
       <>
@@ -486,6 +486,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
         </section>
       ) : activeTab === "Files" && !buyerView ? (
         <FilesPanel
+          canUploadStreamingCopy={canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal")}
           canUpload={
             canOperateOnTitle(actor, title, "asset.sign_upload", "title.ingest_internal") &&
             ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
@@ -660,7 +661,7 @@ function ProductionAssetsPanel({
   );
 }
 
-type SimpleAssetKind = "master" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate";
+type SimpleAssetKind = "master" | "streaming_copy" | "poster_vertical" | "poster_horizontal" | "thumbnail" | "subtitle" | "screener" | "censor_certificate";
 type UploadProgress = {
   kind: SimpleAssetKind;
   phase: "preparing" | "transferring" | "verifying" | "refreshing";
@@ -697,8 +698,10 @@ function FilesPanel({
   assets,
   onAssetsChanged,
   canUpload,
+  canUploadStreamingCopy,
 }: {
   canUpload: boolean;
+  canUploadStreamingCopy?: boolean;
   titleId: string;
   userId: string;
   assets: Array<{
@@ -742,7 +745,7 @@ function FilesPanel({
   const announcedPause = useRef<string | null>(null);
 
   useEffect(() => {
-    for (const kind of ["master", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
+    for (const kind of ["master", "streaming_copy", "screener", "poster", "poster_vertical", "poster_horizontal", "thumbnail", "subtitle", "censor_certificate"] as SimpleAssetKind[]) {
       if (uploadingKinds.includes(kind)) continue;
       const session = readUploadSession(titleId, kind);
       if (!session) continue;
@@ -1163,9 +1166,10 @@ function FilesPanel({
   const groups: { title: string; hint: string; items: [SimpleAssetKind, string][] }[] = [
     {
       title: "1 · Picture",
-      hint: "Main film is required. Trailer is optional.",
+      hint: "Main film is required. Streaming copy = smaller full film (1080p H.264/H.265 MP4, about 2–8 GB) — Loop plays it first for smooth playback; master stays safe. Trailer is optional.",
       items: [
         ["master", "Required"],
+        ["streaming_copy", "For smooth Loop playback"],
         ["screener", "Optional"],
       ],
     },
@@ -1195,12 +1199,12 @@ function FilesPanel({
   ] as const;
   const readyCount = groups
     .flatMap((group) => group.items)
-    .filter(([kind]) => verifiedFor(assets, kind)).length;
+    .filter(([kind]) => kind !== "streaming_copy" && verifiedFor(assets, kind)).length;
 
   const verifyingKinds = Object.values(progressByKind).filter((p) => p && (p.phase === "verifying" || p.phase === "refreshing")).map((p) => p!.kind);
   const processingAssets = assets.filter((asset) => !asset.verified);
   const backgroundVerifying = verifyingKinds.length > 0 || processingAssets.length > 0;
-  const nextMissing = groups.flatMap((group) => group.items).find(([kind]) => !verifiedFor(assets, kind) && !uploadingKinds.includes(kind) && !queuedKinds.includes(kind));
+  const nextMissing = groups.flatMap((group) => group.items).find(([kind]) => kind !== "streaming_copy" && !verifiedFor(assets, kind) && !uploadingKinds.includes(kind) && !queuedKinds.includes(kind));
   // Auto-refresh while Bridge verifies in the background so Ready appears
   // without the user reloading or feeling stuck.
   useEffect(() => {
@@ -1345,7 +1349,7 @@ function FilesPanel({
                     status={verified ? "Ready" : empty}
                     busy={uploadingKinds.includes(kind) || queuedKinds.includes(kind)}
                     locked={false}
-                    canUpload={canUpload}
+                    canUpload={kind === "streaming_copy" ? Boolean(canUploadStreamingCopy) : canUpload}
                     onFile={(file) => uploadFile(kind, file)}
                     onDownload={verified ? () => void download(verified.id) : undefined}
                   />
@@ -1411,7 +1415,7 @@ function clearUploadSession(titleId: string, kind: string) {
 
 function displayKind(kind: string) {
   if (kind === "poster") return "Vertical poster";
-  if (kind === "master" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate") {
+  if (kind === "master" || kind === "streaming_copy" || kind === "screener" || kind === "poster_vertical" || kind === "poster_horizontal" || kind === "thumbnail" || kind === "subtitle" || kind === "censor_certificate") {
     return kindLabel(kind);
   }
   return kind.replaceAll("_", " ");
@@ -1419,6 +1423,7 @@ function displayKind(kind: string) {
 
 function kindLabel(kind: SimpleAssetKind) {
   if (kind === "master") return "Main film";
+  if (kind === "streaming_copy") return "Streaming copy";
   if (kind === "screener") return "Trailer";
   if (kind === "poster_vertical") return "Vertical poster";
   if (kind === "poster_horizontal") return "Horizontal artwork";

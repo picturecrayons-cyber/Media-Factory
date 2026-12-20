@@ -17,6 +17,7 @@ import {
   assetObjectKey,
   isPublicTrailerAsset,
   isPublishableAsset,
+  pickStreamingAsset,
   isReferencedArchivedAsset,
   publishObjectKey,
 } from "@/lib/bridge/asset-provenance";
@@ -124,13 +125,14 @@ export const Route = createFileRoute("/api/loop/media")({
             language: string;
             master_key: string | null;
             poster_key: string | null;
+            runtime_minutes: number | null;
             rights_grant_id: string | null;
             title_license_id: string | null;
           }>`
             select p.authorization_status, p.window_start, p.window_end, p.territories,
                    p.languages, p.exploitation_models, p.revoked_at, p.approved_at,
                    p.rights_grant_id, p.title_license_id,
-                   t.status as title_status, t.language, t.master_key, t.poster_key
+                   t.status as title_status, t.language, t.master_key, t.poster_key, t.runtime_minutes
             from bridge_loop_publications p
             join bridge_titles t on t.id = p.bridge_title_id
             where p.bridge_title_id = ${input.bridgeTitleId}
@@ -321,8 +323,30 @@ export const Route = createFileRoute("/api/loop/media")({
             archived_at: string | Date | null;
           };
           let assetRows: AssetRow[];
-          if (input.role === "MASTER" && publication.master_key) {
-            assetRows = await sql<AssetRow>`
+          let streamingPreferred = false;
+          if (input.role === "MASTER") {
+            // Smooth playback first (0-cost, 2026-12-20): a suitable
+            // streaming copy (or genuine full-film screener) at
+            // 1-20 Mbps plays instead of the ~50 Mbps master, which
+            // stuck on ordinary connections. Same gates above; the
+            // master remains the fallback and is never replaced.
+            const candidates = await sql<AssetRow>`
+              select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+              from bridge_assets
+              where title_id = ${input.bridgeTitleId}
+                and kind in ('streaming_copy', 'screener')
+                and byte_size > 0
+                and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
+              order by (kind = 'streaming_copy') desc, created_at desc limit 20
+            `;
+            const picked = pickStreamingAsset(candidates, publication.runtime_minutes);
+            if (picked) {
+              assetRows = [picked];
+              streamingPreferred = true;
+            } else if (publication.master_key) {
+              assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
                      checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold,
                      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
@@ -332,6 +356,9 @@ export const Route = createFileRoute("/api/loop/media")({
                   or s3_key || '.verified/' || id::text = ${publication.master_key})
               order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
             `;
+            } else {
+              return Response.json({ error: "Requested asset is not available" }, { status: 404 });
+            }
           } else if (input.role === "POSTER" && publication.poster_key) {
             assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
@@ -383,7 +410,7 @@ export const Route = createFileRoute("/api/loop/media")({
           }
 
           const pointer =
-            input.role === "MASTER"
+            input.role === "MASTER" && !streamingPreferred
               ? publication.master_key
               : input.role === "POSTER"
                 ? publication.poster_key

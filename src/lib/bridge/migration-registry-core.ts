@@ -392,6 +392,28 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       policies: [],
     },
   },
+  {
+    id: "20261220100000_bridge_streaming_copy_kind",
+    label: "Streaming copy asset kind",
+    feature: "Upload a smaller streaming copy per film; Loop playback prefers it over the heavy master (0-cost smooth streaming)",
+    statements: [
+      "alter table public.bridge_assets drop constraint if exists bridge_assets_kind_chk",
+      "alter table public.bridge_assets add constraint bridge_assets_kind_chk check (kind = any (array['poster'::text,'poster_vertical'::text,'poster_horizontal'::text,'thumbnail'::text,'screener'::text,'master'::text,'streaming_copy'::text,'subtitle'::text,'technical'::text,'censor_certificate'::text]))",
+    ],
+    verify: {
+      tables: ["bridge_assets"],
+      columns: [],
+      indexes: [],
+      policies: [],
+      constraints: [
+        {
+          table: "bridge_assets",
+          name: "bridge_assets_kind_chk",
+          definitionIncludes: "streaming_copy",
+        },
+      ],
+    },
+  },
 ];
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
