@@ -26,8 +26,8 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
         (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
-          and g.window_start is not null and g.window_start <= now()
-          and g.window_end is not null and g.window_end > now()
+          and (g.window_start is null or g.window_start <= now())
+          and (g.window_end is null or g.window_end > now())
           and exists(select 1 from jsonb_array_elements_text(
                 case when jsonb_typeof(g.languages) = 'array' then g.languages
                      when jsonb_typeof(g.languages) = 'string' then jsonb_build_array(g.languages #>> '{}')
@@ -172,8 +172,8 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
         (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
-          and g.window_start is not null and g.window_start <= now()
-          and g.window_end is not null and g.window_end > now()
+          and (g.window_start is null or g.window_start <= now())
+          and (g.window_end is null or g.window_end > now())
           and exists(select 1 from jsonb_array_elements_text(
                 case when jsonb_typeof(g.languages) = 'array' then g.languages
                      when jsonb_typeof(g.languages) = 'string' then jsonb_build_array(g.languages #>> '{}')
