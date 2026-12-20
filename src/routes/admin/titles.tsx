@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
@@ -36,7 +36,7 @@ function dateText(value: string | null | undefined) {
 function human(value: string | null | undefined) {
   return value ? value.replaceAll("_", " ").toLowerCase().replace(/(^|\\s)\\S/g, (s) => s.toUpperCase()) : "Not recorded";
 }
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
   return <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5"><h3 className="mb-3 text-sm font-semibold">{title}</h3>{children}</section>;
 }
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
@@ -51,7 +51,6 @@ function TitlesBody() {
   const [selectedId, setSelectedId] = useState("");
   const [tab, setTab] = useState<CommandTab>("Overview");
   const activeId = selectedId || titles[0]?.id || "";
-  const selectedTitle = titles.find((title) => title.id === activeId);
   const publication = publications.find((item) => item.id === activeId);
 
   // This command centre is intentionally read-only. It calls existing GET
@@ -65,7 +64,7 @@ function TitlesBody() {
   const assetsQ = useQuery({
     queryKey: ["bridge-command-assets", activeId],
     queryFn: () => listTitleAssets({ data: { titleId: activeId } }),
-    enabled: Boolean(activeId) && tab === "Media Vault",
+    enabled: Boolean(activeId) && (tab === "Media Vault" || tab === "Captions"),
     retry: false,
   });
   const productionAssetsQ = useQuery({
