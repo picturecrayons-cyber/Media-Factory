@@ -61,3 +61,36 @@ test("comp preview requires explicit bounded hours", () => {
   assert.ok(validateLoopInvite("comp_preview", 9999));
   assert.ok(validateLoopInvite("free", null));
 });
+
+import { loopInviteEligibility, mappingEligibility, titleOptionLabel } from "./invite-mapping-logic.ts";
+
+const ready = {
+  name: "Jananam 1947", status: "LICENSING_READY", archived: false,
+  rightsValid: true, legalApproved: true, qcPassed: true,
+};
+
+test("mapping eligibility is fail-closed on draft/test/archived/gates", () => {
+  assert.equal(mappingEligibility(ready).eligible, true);
+  for (const status of ["DRAFT", "UPLOADING", "PREPARING", "QC_REVIEW", "RIGHTS_REVIEW"]) {
+    assert.equal(mappingEligibility({ ...ready, status }).eligible, false, status);
+  }
+  assert.equal(mappingEligibility({ ...ready, name: "TEST Bridge ekdknkd" }).eligible, false);
+  assert.equal(mappingEligibility({ ...ready, archived: true }).eligible, false);
+  assert.match(mappingEligibility({ ...ready, rightsValid: false }).blockers.join(), /Rights/);
+  assert.match(mappingEligibility({ ...ready, legalApproved: false }).blockers.join(), /Legal/);
+  assert.match(mappingEligibility({ ...ready, qcPassed: false }).blockers.join(), /QC/);
+});
+
+test("loop invite needs active authorised publication", () => {
+  assert.equal(loopInviteEligibility({ name: "Jananam 1947", loopAuthorized: true }).eligible, true);
+  assert.equal(loopInviteEligibility({ name: "Pranayam 1947", loopAuthorized: false }).eligible, false);
+  assert.equal(loopInviteEligibility({ name: "test story", loopAuthorized: true }).eligible, false);
+  assert.equal(loopInviteEligibility({ name: "Jananam 1947", archived: true, loopAuthorized: true }).eligible, false);
+});
+
+test("duplicate names disambiguated by canonical id", () => {
+  const a = titleOptionLabel({ id: "aaaaaaaa1111", name: "Aandaal", language: "Malayalam", year: 2024, status: "DRAFT" });
+  const b = titleOptionLabel({ id: "bbbbbbbb2222", name: "Aandaal", language: "Malayalam", year: 2024, status: "DRAFT" });
+  assert.notEqual(a, b);
+  assert.match(a, /#aaaaaaaa/);
+});

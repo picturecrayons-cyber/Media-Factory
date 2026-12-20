@@ -15,7 +15,9 @@ import {
   channelForInviteRole,
   inviteRoleLabel,
   inviteStatus,
+  loopInviteEligibility,
   mappedTitleBadge,
+  mappingEligibility,
   validateLoopInvite,
   type InviteRole,
 } from "./invite-mapping-logic";
@@ -142,6 +144,67 @@ async function applyTitleMaps(sql: Sql, opts: {
   }
 }
 
+type TitleGateRow = {
+  id: string; name: string; status: string; archived: boolean;
+  rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
+  loop_authorized: boolean;
+};
+
+/** Canonical gate evidence per title — never trust the status label alone. */
+async function titleGateRows(sql: Sql, titleIds: string[]): Promise<TitleGateRow[]> {
+  if (!titleIds.length) return [];
+  return sql<TitleGateRow>`
+    select b.id, b.name, b.status, ((to_jsonb(b)->>'archived_at') is not null) as archived,
+      exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+        and g.window_start is not null and g.window_start <= now()
+        and g.window_end is not null and g.window_end > now()) as rights_valid,
+      coalesce((select lc.status = 'APPROVED' from bridge_legal_cases lc
+        where lc.title_id = b.id
+        order by lc.reviewed_at desc nulls last, lc.created_at desc limit 1), false) as legal_approved,
+      coalesce((select q.status = 'PASSED'
+          and q.reviewer_findings->0->>'masterKey' = b.master_key
+          and q.reviewer_findings->0->>'posterKey' = b.poster_key
+        from bridge_qc_cases q where q.title_id = b.id
+        order by q.reviewed_at desc nulls last, q.created_at desc limit 1), false) as qc_passed,
+      exists(select 1 from bridge_loop_publications pub
+        join loop_titles lt on lt.id = pub.loop_title_id
+        where pub.bridge_title_id = b.id and pub.authorization_status = 'authorized'
+          and lt.published = true
+          and (pub.window_start is null or pub.window_start <= now())
+          and (pub.window_end is null or pub.window_end > now())) as loop_authorized
+    from bridge_titles b where b.id = any(${titleIds})
+  `.catch(() => [] as TitleGateRow[]);
+}
+
+/**
+ * Fail-closed external-mapping guard. Buyer/investor mapping needs
+ * licensing-ready status + VALID rights + legal + QC; owner mapping
+ * (own title) still excludes test/archived. Returns gate evidence.
+ */
+async function assertTitlesMappable(sql: Sql, titleIds: string[], channel: string) {
+  const rows = await titleGateRows(sql, titleIds);
+  if (rows.length !== new Set(titleIds).size) throw new Error("Title not found");
+  for (const r of rows) {
+    const e = channel === "owner"
+      ? loopInviteEligibility({ name: r.name, archived: r.archived, loopAuthorized: true })
+      : mappingEligibility({
+          name: r.name, status: r.status, archived: r.archived,
+          rightsValid: Boolean(r.rights_valid), legalApproved: Boolean(r.legal_approved),
+          qcPassed: Boolean(r.qc_passed),
+        });
+    if (!e.eligible) throw new Error(`"${r.name}" cannot be mapped: ${e.blockers.join("; ")}`);
+  }
+  return rows;
+}
+
+async function assertLoopTitleInvitable(sql: Sql, titleId: string) {
+  const [r] = await titleGateRows(sql, [titleId]);
+  if (!r) throw new Error("Title not found");
+  const e = loopInviteEligibility({ name: r.name, archived: r.archived, loopAuthorized: Boolean(r.loop_authorized) });
+  if (!e.eligible) throw new Error(`"${r.name}" cannot be invited on Loop: ${e.blockers.join("; ")}`);
+  return r;
+}
+
 const iso = (v: string | Date | null) => (v ? (v instanceof Date ? v.toISOString() : String(v)) : null);
 
 /* ---------------- Desk data ---------------- */
@@ -159,8 +222,27 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
         sql<any>`select v.*, b.name as title_name from bridge_loop_viewer_invites v
                  left join bridge_titles b on b.id = v.title_id
                  order by v.created_at desc limit 200`,
-        sql<any>`select id, name, status, language, year from bridge_titles
-                 order by case when status = 'RIGHTS_REVIEW' then 0 else 1 end, updated_at desc limit 100`,
+        sql<any>`select b.id, b.name, b.status, b.language, b.year,
+                   ((to_jsonb(b)->>'archived_at') is not null) as archived,
+                   exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+                     and g.window_start is not null and g.window_start <= now()
+                     and g.window_end is not null and g.window_end > now()) as rights_valid,
+                   coalesce((select lc.status = 'APPROVED' from bridge_legal_cases lc
+                     where lc.title_id = b.id
+                     order by lc.reviewed_at desc nulls last, lc.created_at desc limit 1), false) as legal_approved,
+                   coalesce((select q.status = 'PASSED'
+                       and q.reviewer_findings->0->>'masterKey' = b.master_key
+                       and q.reviewer_findings->0->>'posterKey' = b.poster_key
+                     from bridge_qc_cases q where q.title_id = b.id
+                     order by q.reviewed_at desc nulls last, q.created_at desc limit 1), false) as qc_passed,
+                   exists(select 1 from bridge_loop_publications pub
+                     join loop_titles lt on lt.id = pub.loop_title_id
+                     where pub.bridge_title_id = b.id and pub.authorization_status = 'authorized'
+                       and lt.published = true
+                       and (pub.window_start is null or pub.window_start <= now())
+                       and (pub.window_end is null or pub.window_end > now())) as loop_authorized
+                 from bridge_titles b
+                 order by case when b.status = 'LICENSING_READY' then 0 else 1 end, b.updated_at desc limit 100`,
         sql<any>`select user_id, email, display_name, account_type, organization_name
                  from bridge_profiles
                  where account_type in ('buyer','investor') and internal_role is null
@@ -170,6 +252,9 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
                  join bridge_titles b on b.id = m.title_id
                  left join bridge_profiles p on p.user_id = m.user_id
                  where m.status = 'active' order by m.created_at desc limit 500`,
+      ]);
+      const [approvedBuyers, approvedInvestors] = await Promise.all([
+        approvedChannelUserIds(sql, "buyer"), approvedChannelUserIds(sql, "investor"),
       ]);
       return {
         available: true as const,
@@ -186,10 +271,25 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
           expiresAt: iso(r.expires_at), emailSentAt: iso(r.email_sent_at), emailError: r.email_error,
           createdAt: iso(r.created_at),
         })),
-        titles: titles.map((t: any) => ({ id: t.id, name: t.name, status: t.status, language: t.language, year: t.year })),
+        titles: titles.map((t: any) => {
+          const e = mappingEligibility({
+            name: t.name, status: t.status, archived: Boolean(t.archived),
+            rightsValid: Boolean(t.rights_valid), legalApproved: Boolean(t.legal_approved),
+            qcPassed: Boolean(t.qc_passed),
+          });
+          const loop = loopInviteEligibility({
+            name: t.name, archived: Boolean(t.archived), loopAuthorized: Boolean(t.loop_authorized),
+          });
+          return {
+            id: t.id, name: t.name, status: t.status, language: t.language, year: t.year,
+            archived: Boolean(t.archived), eligible: e.eligible, blockers: e.blockers,
+            loopEligible: loop.eligible,
+          };
+        }),
         accounts: accounts.map((a: any) => ({
           userId: a.user_id, email: a.email, displayName: a.display_name,
           accountType: a.account_type, organizationName: a.organization_name,
+          approved: (a.account_type === "buyer" ? approvedBuyers : approvedInvestors).has(a.user_id),
         })),
         maps: maps.map((m: any) => ({
           id: m.id, titleId: m.title_id, titleName: m.title_name, channel: m.channel,
@@ -226,6 +326,11 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
+    const inviteChannel = channelForInviteRole(role);
+    if (titleIds.length && !inviteChannel) {
+      throw new Error("Titles can only be mapped on Buyer, Investor or Cinema Owner invites");
+    }
+    if (titleIds.length && inviteChannel) await assertTitlesMappable(sql, titleIds, inviteChannel);
     await sql`
       insert into bridge_role_invites (id, email, display_name, invite_role, title_ids, token_hash, invited_by, expires_at)
       values (${id}, ${email}, ${data.displayName?.trim() || null}, ${role}, ${titleIds}, ${hash},
@@ -383,8 +488,16 @@ export async function applyConsumedRoleInvite(
   const role = inv.invite_role as InviteRole;
   const channel = channelForInviteRole(role);
   const titleIds: string[] = Array.isArray(inv.title_ids) ? inv.title_ids.map(String) : [];
+  let mappingSkipped: string | null = null;
   if (channel && titleIds.length) {
-    await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
+    try {
+      await assertTitlesMappable(sql, titleIds, channel);
+      await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
+    } catch (error) {
+      // Title became ineligible since the invite: accept the account,
+      // never map externally. Super Admin can re-map once gates pass.
+      mappingSkipped = error instanceof Error ? error.message : "Title no longer eligible";
+    }
   }
   if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by);
   await sql`update bridge_role_invites
@@ -393,7 +506,7 @@ export async function applyConsumedRoleInvite(
   await writeAudit({
     actorUserId: opts.userId, action: "invite.role_accepted",
     entityType: "bridge_role_invite", entityId: inv.id,
-    metadata: { role, titleIds },
+    metadata: { role, titleIds, mappingSkipped },
   }).catch(() => undefined);
 }
 
@@ -416,6 +529,7 @@ export const mapTitleToAudience = createServerFn({ method: "POST" })
       select id, name from bridge_titles where id = ${data.titleId} limit 1
     `;
     if (!title) throw new Error("Title not found");
+    const [gateRow] = await assertTitlesMappable(sql, [data.titleId], data.channel);
 
     let recipients: Array<{ user_id: string; email: string }> = [];
     if (data.scope === "account") {
@@ -477,7 +591,14 @@ export const mapTitleToAudience = createServerFn({ method: "POST" })
     await writeAudit({
       actorUserId: actor.userId, action: "title.audience_mapped",
       entityType: "bridge_title", entityId: data.titleId,
-      metadata: { channel: data.channel, scope: data.scope, userIds: recipients.map((r) => r.user_id) },
+      metadata: {
+        channel: data.channel, scope: data.scope, userIds: recipients.map((r) => r.user_id),
+        evidence: gateRow ? {
+          status: gateRow.status, rightsValid: Boolean(gateRow.rights_valid),
+          legalApproved: Boolean(gateRow.legal_approved), qcPassed: Boolean(gateRow.qc_passed),
+        } : null,
+        grantsPlaybackOrDownload: false,
+      },
     });
     return { mapped: true, notified: recipients.length };
   });
@@ -542,6 +663,21 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
         from bridge_title_audience_maps m
         join bridge_titles b on b.id = m.title_id
         where m.channel = ${channel} and m.status = 'active'
+          and (to_jsonb(b)->>'archived_at') is null
+          and (${channel} = 'owner' or (
+            b.status in ('LICENSING_READY','LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+            and exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+              and g.window_start is not null and g.window_start <= now()
+              and g.window_end is not null and g.window_end > now())
+            and coalesce((select lc.status = 'APPROVED' from bridge_legal_cases lc
+              where lc.title_id = b.id
+              order by lc.reviewed_at desc nulls last, lc.created_at desc limit 1), false)
+            and coalesce((select q.status = 'PASSED'
+                and q.reviewer_findings->0->>'masterKey' = b.master_key
+                and q.reviewer_findings->0->>'posterKey' = b.poster_key
+              from bridge_qc_cases q where q.title_id = b.id
+              order by q.reviewed_at desc nulls last, q.created_at desc limit 1), false)
+          ))
           and ${channelApproved} and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
         order by b.name limit 100
       `;
@@ -588,6 +724,7 @@ export const createLoopViewerInvite = createServerFn({ method: "POST" })
         select name, slug from bridge_titles where id = ${data.titleId} limit 1
       `;
       if (!t) throw new Error("Title not found");
+      await assertLoopTitleInvitable(sql, data.titleId);
       titleName = t.name; titleSlug = t.slug;
     }
     const { token, hash } = tokenPair();
@@ -636,6 +773,7 @@ export const resendLoopViewerInvite = createServerFn({ method: "POST" })
     `;
     if (!row) throw new Error("Invite not found");
     if (row.revoked_at) throw new Error("Invite was revoked");
+    if (row.title_id) await assertLoopTitleInvitable(sql, row.title_id);
     const { token, hash } = tokenPair();
     await sql`update bridge_loop_viewer_invites
               set token_hash = ${hash},
