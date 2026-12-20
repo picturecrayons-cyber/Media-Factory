@@ -136,7 +136,9 @@ async function applyTitleMaps(sql: Sql, opts: {
       on conflict (title_id, channel, user_id) where audience_scope = 'account'
       do update set status = 'active', mapped_by = excluded.mapped_by, updated_at = now()
     `;
-    await syncChannelListing(sql, titleId, opts.channel, true, opts.mappedBy);
+    // Account-scope mapping is private to that account: it must NOT list
+    // the title to every approved buyer/investor. Listing happens only on
+    // an explicit all_approved map / channel-board action.
   }
 }
 
@@ -426,6 +428,10 @@ export const mapTitleToAudience = createServerFn({ method: "POST" })
       if (recipients.length !== new Set(data.userIds).size) {
         throw new Error(`Every selected account must be a ${data.channel} account`);
       }
+      const approvedIds = await approvedChannelUserIds(sql, data.channel);
+      if (recipients.some((r) => !approvedIds.has(r.user_id))) {
+        throw new Error(`Every selected account must be approved for the ${data.channel} channel first`);
+      }
       await applyTitleMaps(sql, {
         titleIds: [data.titleId], channel: data.channel,
         userId: recipients[0]!.user_id, mappedBy: actor.userId,
@@ -493,6 +499,7 @@ export const unmapTitleAudience = createServerFn({ method: "POST" })
     const [remaining] = await sql<{ n: number }>`
       select count(*)::int as n from bridge_title_audience_maps
       where title_id = ${row.title_id} and channel = ${row.channel} and status = 'active'
+        and audience_scope = 'all_approved'
     `;
     if (!remaining?.n) await syncChannelListing(sql, row.title_id, row.channel, false, actor.userId);
     await writeAudit({
@@ -535,7 +542,7 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
         from bridge_title_audience_maps m
         join bridge_titles b on b.id = m.title_id
         where m.channel = ${channel} and m.status = 'active'
-          and ((m.audience_scope = 'all_approved' and ${channelApproved}) or m.user_id = ${actor.userId})
+          and ${channelApproved} and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
         order by b.name limit 100
       `;
       return {

@@ -34,7 +34,7 @@ const channelSchema = z.enum(["buyer", "investor"]);
 
 function isMissingChannelSchema(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /bridge_channel_(listings|access|enquiries)/.test(message)
+  return /(bridge_channel_(listings|access|enquiries)|bridge_title_audience_maps)/.test(message)
     && /(does not exist|relation|undefined_table|42P01)/i.test(message);
 }
 
@@ -422,6 +422,19 @@ export const listPrivateListings = createServerFn({ method: "GET" })
         from bridge_channel_listings l
         join bridge_titles b on b.id = l.title_id
         where l.channel = ${data.channel} and l.status = 'listed'
+          and (
+            ${Boolean(actor.internalRole)}
+            or not exists (
+              select 1 from bridge_title_audience_maps m
+              where m.title_id = b.id and m.channel = ${data.channel} and m.status = 'active'
+                and m.audience_scope = 'account'
+            )
+            or exists (
+              select 1 from bridge_title_audience_maps m
+              where m.title_id = b.id and m.channel = ${data.channel} and m.status = 'active'
+                and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
+            )
+          )
         order by l.listed_at desc nulls last, b.updated_at desc limit 200
       `;
       return {
@@ -566,10 +579,19 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
       }
       const [listed] = await sql<{ name: string; owner_user_id: string; owner_email: string | null }>`
         select b.name, b.owner_user_id, p.email as owner_email
-        from bridge_channel_listings l
-        join bridge_titles b on b.id = l.title_id
+        from bridge_titles b
+        left join bridge_channel_listings l
+          on l.title_id = b.id and l.channel = ${data.channel} and l.status = 'listed'
         left join bridge_profiles p on p.user_id = b.owner_user_id
-        where l.title_id = ${data.titleId} and l.channel = ${data.channel} and l.status = 'listed'
+        where b.id = ${data.titleId}
+          and (
+            l.id is not null
+            or exists (
+              select 1 from bridge_title_audience_maps m
+              where m.title_id = b.id and m.channel = ${data.channel} and m.status = 'active'
+                and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
+            )
+          )
         limit 1
       `;
       if (!listed) throw new Error("This title is not listed on that channel");
@@ -593,16 +615,19 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
     const body = `${actor.displayName} (${actor.email}) enquired about "${title.name}" on the private ${data.channel} channel.\n\n${data.message}`;
     for (const admin of await superAdmins(sql)) await mailBestEffort(admin.email, subject, body);
     if (title.owner_user_id !== actor.userId) {
+      // Bridge-mediated: owner sees that an enquiry arrived, never the
+      // enquirer's identity or message. Super Admin introduces explicitly.
+      const ownerMessage = `A ${data.channel} enquired about "${title.name}" through Crayons Bridge. Bridge will follow up with you directly.`;
       await notifyUser(sql, {
         recipientUserId: title.owner_user_id,
         eventKey: `channel-enquiry:${enquiryId}`,
         category: "CHANNEL ENQUIRY",
         title: subject,
-        message: data.message,
+        message: ownerMessage,
         targetPath: "/creator",
         sourceId: data.titleId,
       });
-      await mailBestEffort(title.owner_email, subject, body);
+      await mailBestEffort(title.owner_email, subject, ownerMessage);
     }
     return { enquiryId };
   });
