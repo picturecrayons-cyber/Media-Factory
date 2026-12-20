@@ -4,6 +4,7 @@
  * notification, access and audit automatically. Human decisions stay
  * human: who is invited, which titles map to whom, any comp preview.
  */
+import { isObviousTestTitle } from "./test-title.ts";
 
 export const INVITE_ROLES = ["creator", "studio", "buyer", "investor", "cinema_owner"] as const;
 export type InviteRole = (typeof INVITE_ROLES)[number];
@@ -92,4 +93,57 @@ export function validateLoopInvite(accessKind: string, compHours: number | null 
     return "Comp preview needs explicit hours between 1 and 168";
   }
   return null;
+}
+
+/** Lifecycle states that may be shared externally once gates pass. */
+export const MAPPABLE_TITLE_STATUSES = [
+  "LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED",
+] as const;
+
+export type TitleEligibilityInput = {
+  name: string;
+  status: string;
+  archived?: boolean;
+  rightsValid: boolean;
+  legalApproved: boolean;
+  qcPassed: boolean;
+};
+
+/**
+ * Buyer/investor mapping eligibility (audit 2026-12-20): draft,
+ * preparing, test and archived titles never map externally, and the
+ * "Ready & licensed" label must be backed by a VALID active rights
+ * grant, recorded legal approval and passed QC — never the label alone.
+ * Mapping grants enquiry visibility only, never playback/download.
+ */
+export function mappingEligibility(t: TitleEligibilityInput): { eligible: boolean; blockers: string[] } {
+  const blockers: string[] = [];
+  if (t.archived) blockers.push("Title is archived");
+  if (isObviousTestTitle(t.name)) blockers.push("Test/internal title");
+  if (!(MAPPABLE_TITLE_STATUSES as readonly string[]).includes(t.status)) {
+    blockers.push(`Title is ${t.status}, not licensing-ready`);
+  }
+  if (!t.rightsValid) blockers.push("Rights grant not VALID/active");
+  if (!t.legalApproved) blockers.push("Legal approval not recorded");
+  if (!t.qcPassed) blockers.push("QC not passed");
+  return { eligible: blockers.length === 0, blockers };
+}
+
+/** Film-specific Loop invites need an active authorised publication. */
+export function loopInviteEligibility(t: {
+  name: string; archived?: boolean; loopAuthorized: boolean;
+}): { eligible: boolean; blockers: string[] } {
+  const blockers: string[] = [];
+  if (t.archived) blockers.push("Title is archived");
+  if (isObviousTestTitle(t.name)) blockers.push("Test/internal title");
+  if (!t.loopAuthorized) blockers.push("No active authorised Loop publication");
+  return { eligible: blockers.length === 0, blockers };
+}
+
+/** Disambiguates duplicate names (e.g. repeated Aandaal) by canonical id. */
+export function titleOptionLabel(t: {
+  id: string; name: string; language?: string | null; year?: number | null; status: string;
+}): string {
+  const bits = [t.name, t.language, t.year, t.status, `#${t.id.slice(0, 8)}`].filter(Boolean);
+  return bits.join(" · ");
 }
