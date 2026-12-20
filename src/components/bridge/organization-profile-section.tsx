@@ -21,8 +21,9 @@ import {
 } from "@/lib/bridge/organization-profile";
 
 const inputClass =
-  "h-11 w-full rounded-xl border border-line bg-surface px-3 text-sm text-fg outline-none focus:border-accent";
-const labelClass = "block text-xs font-medium uppercase tracking-[0.12em] text-muted";
+  "h-12 w-full rounded-xl border border-line bg-surface px-4 text-base text-fg outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20";
+const labelClass = "block text-sm font-semibold text-fg";
+const STEPS = ["Organisation", "GST & PAN", "Bank payout", "KYC documents"] as const;
 
 function Field({
   label,
@@ -57,6 +58,7 @@ export function OrganizationProfileSection({
   const [form, setForm] = useState<OrganizationProfileInput>(EMPTY_ORGANIZATION_PROFILE);
   const [docType, setDocType] = useState<OrganizationDocumentType>("GST_CERTIFICATE");
   const [editing, setEditing] = useState<boolean | null>(null);
+  const [step, setStep] = useState(0);
 
   const profile = query.data?.profile ?? null;
   useEffect(() => {
@@ -108,7 +110,8 @@ export function OrganizationProfileSection({
     mutationFn: () => saveOrganizationProfile({ data: form }),
     onSuccess: () => {
       setEditing(false);
-      toast("Organisation profile saved");
+      setStep(3);
+      toast("Saved ✓ Now add KYC documents, or tap Done");
       queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not save organisation profile"),
@@ -142,6 +145,51 @@ export function OrganizationProfileSection({
   const set = <K extends keyof OrganizationProfileInput>(key: K, value: OrganizationProfileInput[K]) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
+  const missingForStep = (index: number): string[] => {
+    if (index === 0)
+      return [
+        !form.bannerName.trim() && "banner / company name",
+        !form.legalName.trim() && "legal name",
+        !form.signatoryName.trim() && "who signs agreements",
+        !form.signatoryRole.trim() && "signatory role",
+        !form.registeredAddress.trim() && "address",
+        !form.state.trim() && "state",
+        !/^\d{6}$/.test(form.pinCode.trim()) && "6-digit PIN code",
+        !form.phone.trim() && "phone number",
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.billingEmail.trim()) && "billing email",
+      ].filter(Boolean) as string[];
+    if (index === 1)
+      return [
+        form.gstRegistered && !form.gstin.trim() && !profile?.gstinMasked && "GSTIN",
+        !form.pan.trim() && !profile?.panMasked && "PAN",
+      ].filter(Boolean) as string[];
+    if (index === 2)
+      return [
+        form.payoutAccountNumber !== form.payoutAccountNumberConfirm &&
+          "bank account numbers must match",
+      ].filter(Boolean) as string[];
+    return [];
+  };
+  const goNext = () => {
+    const missing = missingForStep(step);
+    if (missing.length) {
+      toast(`Please add: ${missing.join(", ")}`);
+      return;
+    }
+    setStep((value) => Math.min(3, value + 1));
+  };
+  const saveAll = () => {
+    for (let index = 0; index < 3; index += 1) {
+      const missing = missingForStep(index);
+      if (missing.length) {
+        setStep(index);
+        toast(`Please add: ${missing.join(", ")}`);
+        return;
+      }
+    }
+    save.mutate();
+  };
+
   if (query.isPending)
     return (
       <section className="border-t border-line pt-8">
@@ -165,7 +213,6 @@ export function OrganizationProfileSection({
     );
 
   const isEditing = editing ?? !profile;
-  const completeness = query.data.completeness;
   const payoutOnFile = Boolean(profile?.payoutAccountNumberMasked);
   const payoutChangeNeedsConfirm = Boolean(payoutOnFile || profile?.payoutUpiMasked);
 
@@ -176,47 +223,67 @@ export function OrganizationProfileSection({
           Organisation / banner
         </p>
         <p className="mt-2 text-sm text-muted">
-          The production house, proprietorship or company behind this account. These details are
-          used for licence agreements, invoices, revenue statements and payout. They are private:
-          buyers, investors and other creators never see them.
+          Four short steps. We use these details for agreements, invoices and paying you.
+          Private — buyers, investors and other creators never see them.
         </p>
         <p className="mt-2 text-sm font-medium">
           Verification: {profile?.verificationStatus?.replaceAll("_", " ") ?? "not submitted"}
         </p>
       </div>
 
-      <div className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-3">
-        {(
-          [
-            ["For licence agreement", completeness.agreement],
-            ["For invoice / statement", completeness.invoice],
-            ["For revenue payout", completeness.payout],
-          ] as const
-        ).map(([title, items]) => (
-          <div key={title}>
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</p>
-            <ul className="mt-2 space-y-1 text-sm">
-              {items.map((item) => (
-                <li key={item.key} className={item.done ? "text-fg" : "text-muted"}>
-                  {item.done ? "✓" : "○"} {item.label}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      <nav aria-label="Account setup steps" className="rounded-2xl border border-line bg-surface p-4">
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {STEPS.map((label, index) => {
+            const done =
+              index < 3 ? missingForStep(index).length === 0 : query.data.documents.length > 0;
+            return (
+              <li key={label}>
+                <button
+                  type="button"
+                  onClick={() => setStep(index)}
+                  aria-current={step === index ? "step" : undefined}
+                  className={`flex w-full items-center gap-2 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${
+                    step === index
+                      ? "bg-accent/10 text-fg ring-1 ring-accent"
+                      : "text-muted hover:bg-surface-muted"
+                  }`}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line-strong text-xs">
+                    {done ? "✓" : index + 1}
+                  </span>
+                  {label}
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-line" aria-hidden="true">
+          <div
+            className="h-full rounded-full bg-accent transition-all"
+            style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
+          />
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          Step {step + 1} of {STEPS.length} · {STEPS[step]}
+        </p>
+      </nav>
 
+      {step < 3 ? (
       <form
         className="space-y-6"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate();
+          if (step < 2) goNext();
+          else saveAll();
         }}
       >
         <fieldset disabled={!isEditing} className="space-y-6 disabled:opacity-70">
+        {step === 0 ? (<>
+        <div><h3 className="text-lg font-semibold">Your banner or company</h3><p className="mt-1 text-sm text-muted">Names exactly as they should appear on agreements and invoices.</p></div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Banner / production house name">
-            <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} required />
+          <Field label="Banner / company name" hint="Example: Crayons Pictures">
+            <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} />
           </Field>
           <Field label="Entity type">
             <select className={inputClass} value={form.entityType} onChange={(e) => set("entityType", e.target.value as OrganizationProfileInput["entityType"])}>
@@ -225,39 +292,44 @@ export function OrganizationProfileSection({
               ))}
             </select>
           </Field>
-          <Field label="Legal name" hint="Exact name for agreements and invoices">
-            <input className={inputClass} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} required />
+          <Field label="Legal name" hint="Exact name on your registration / PAN">
+            <input className={inputClass} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} />
           </Field>
-          <Field label="CIN / LLP registration no." hint="For LLP and companies">
-            <input className={inputClass} value={form.registrationNumber} onChange={(e) => set("registrationNumber", e.target.value)} />
+          {form.entityType !== "proprietorship" && form.entityType !== "individual" ? (
+            <Field label="CIN / LLP registration no." hint="Only for companies and LLPs">
+              <input className={inputClass} value={form.registrationNumber} onChange={(e) => set("registrationNumber", e.target.value)} />
+            </Field>
+          ) : null}
+          <Field label="Who signs agreements?" hint="Usually the owner, proprietor or director">
+            <input className={inputClass} value={form.signatoryName} onChange={(e) => set("signatoryName", e.target.value)} />
           </Field>
-          <Field label="Authorised signatory name">
-            <input className={inputClass} value={form.signatoryName} onChange={(e) => set("signatoryName", e.target.value)} required />
-          </Field>
-          <Field label="Signatory role" hint="Proprietor, Director, Partner…">
-            <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} required />
+          <Field label="Their role" hint="Proprietor, Director or Partner">
+            <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} />
           </Field>
         </div>
 
-        <Field label="Registered address">
-          <textarea className={`${inputClass} h-auto py-3`} rows={3} value={form.registeredAddress} onChange={(e) => set("registeredAddress", e.target.value)} required />
+        <Field label="Address" hint="As on your registration">
+          <textarea className={`${inputClass} h-auto py-3`} rows={3} autoComplete="street-address" value={form.registeredAddress} onChange={(e) => set("registeredAddress", e.target.value)} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="State">
-            <input className={inputClass} value={form.state} onChange={(e) => set("state", e.target.value)} required />
+            <input className={inputClass} value={form.state} onChange={(e) => set("state", e.target.value)} />
           </Field>
           <Field label="PIN code">
-            <input className={inputClass} inputMode="numeric" value={form.pinCode} onChange={(e) => set("pinCode", e.target.value)} required />
+            <input className={inputClass} inputMode="numeric" autoComplete="postal-code" maxLength={6} placeholder="682001" value={form.pinCode} onChange={(e) => set("pinCode", e.target.value)} />
           </Field>
-          <Field label="Phone">
-            <input className={inputClass} value={form.phone} onChange={(e) => set("phone", e.target.value)} required />
+          <Field label="Phone / WhatsApp">
+            <input className={inputClass} type="tel" autoComplete="tel" inputMode="tel" placeholder="+91…" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
           </Field>
           <Field label="Billing email" hint="Invoices and revenue statements go here">
-            <input className={inputClass} type="email" value={form.billingEmail} onChange={(e) => set("billingEmail", e.target.value)} required />
+            <input className={inputClass} type="email" autoComplete="email" inputMode="email" value={form.billingEmail} onChange={(e) => set("billingEmail", e.target.value)} />
           </Field>
         </div>
 
+        </>) : null}
+        {step === 1 ? (
         <div className="space-y-4 rounded-2xl border border-line p-4">
+          <div><h3 className="text-lg font-semibold">GST &amp; PAN</h3><p className="mt-1 text-sm text-muted">For invoices and TDS. No GST? Choose No — that is fine.</p></div>
           <label className="flex items-center gap-3 text-sm font-medium">
             <input
               type="checkbox"
@@ -268,13 +340,13 @@ export function OrganizationProfileSection({
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
-              label="GSTIN"
+              label="GST number (GSTIN)"
               hint={profile?.gstinMasked ? `On file: ${profile.gstinMasked}. Leave blank to keep.` : "15 characters"}
             >
               <input className={inputClass} value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} disabled={!form.gstRegistered} placeholder={form.gstRegistered ? "32ABCDE1234F1Z5" : "Not GST registered"} />
             </Field>
             <Field
-              label="PAN"
+              label="PAN number"
               hint={profile?.panMasked ? `On file: ${profile.panMasked}. Leave blank to keep.` : "For TDS and payout records"}
             >
               <input className={inputClass} value={form.pan} onChange={(e) => set("pan", e.target.value.toUpperCase())} placeholder="ABCDE1234F" />
@@ -282,8 +354,10 @@ export function OrganizationProfileSection({
           </div>
         </div>
 
+        ) : null}
+        {step === 2 ? (
         <div className="space-y-4 rounded-2xl border border-line p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Revenue payout bank</p>
+          <div><h3 className="text-lg font-semibold">Where should we pay you?</h3><p className="mt-1 text-sm text-muted">Revenue goes to this bank account. You can add it later.</p></div>
           {payoutOnFile ? (
             <p className="text-sm text-muted">
               Account on file: {profile?.payoutAccountNumberMasked}
@@ -292,10 +366,10 @@ export function OrganizationProfileSection({
             </p>
           ) : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Account holder name">
+            <Field label="Name on bank account">
               <input className={inputClass} value={form.payoutAccountHolder} onChange={(e) => set("payoutAccountHolder", e.target.value)} />
             </Field>
-            <Field label="IFSC">
+            <Field label="IFSC code" hint="11 characters, on your cheque / passbook">
               <input className={inputClass} value={form.payoutIfsc} onChange={(e) => set("payoutIfsc", e.target.value.toUpperCase())} placeholder="SBIN0123456" />
             </Field>
             <Field label="Account number">
@@ -327,18 +401,29 @@ export function OrganizationProfileSection({
           ) : null}
         </div>
 
+        ) : null}
         </fieldset>
 
+        <div className="flex flex-wrap items-center gap-3">
+          {step > 0 ? <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>Back</Button> : null}
+          {isEditing && step < 2 ? <Button type="submit">Continue</Button> : null}
+        </div>
+        {step === 2 ? (
         <SaveEditActions
           editing={isEditing}
           saving={save.isPending}
           saveLabel="Save organisation profile"
           onEdit={() => setEditing(true)}
         />
+        ) : !isEditing ? (
+          <SaveEditActions editing={false} saving={false} saveLabel="Save organisation profile" onEdit={() => setEditing(true)} />
+        ) : null}
       </form>
+      ) : null}
 
+      {step === 3 ? (<>
       <div className="space-y-4 rounded-2xl border border-line p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">ID / KYC documents</p>
+        <div><h3 className="text-lg font-semibold">KYC documents</h3><p className="mt-1 text-sm text-muted">Upload what you have. You can come back and add more later.</p></div>
         <p className="text-sm text-muted">
           PDF or image, up to 10 MB. Private storage; only you and Bridge Super Admin can open them.
         </p>
@@ -399,6 +484,12 @@ export function OrganizationProfileSection({
           <p className="text-sm text-muted">No documents uploaded yet.</p>
         )}
       </div>
+
+      <div className="flex flex-wrap gap-3">
+        <Button type="button" variant="outline" onClick={() => setStep(2)}>Back</Button>
+        <Button type="button" onClick={() => toast("Account setup saved. Bridge will notify you if anything else is needed.")}>Done</Button>
+      </div>
+      </>) : null}
 
       {query.data.agreementParty ? (
         <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
