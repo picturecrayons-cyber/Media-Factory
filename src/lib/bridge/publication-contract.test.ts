@@ -69,6 +69,20 @@ function harness(
   ];
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
+    if (query.includes("from bridge_loop_publications p"))
+      return [{
+        title_name: "Film", language: "Malayalam", owner_user_id: "owner-1",
+        loop_title_id: "loop-1", authorization_status: "authorized",
+        territories: ["WORLDWIDE"], languages: ["Malayalam"], exploitation_models: ["TVOD"],
+        window_start: data.windowStart, window_end: data.windowEnd,
+        rights_grant_id: "grant-1", title_license_id: "license-1",
+        loop_status: "approved", listed: true, published: true, access_tier: "TVOD",
+        grant_status: "VALID", grant_media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
+        grant_evidence: [{ commercialTerms }],
+        grant_window_start: data.windowStart, grant_window_end: data.windowEnd,
+        license_status: "APPROVED", owner_accepted_at: "2026-01-01T00:00:00.000Z",
+        rights_owner_share_percent: 80, distributor_share_percent: 20,
+      }];
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
     if (query.includes("select id from bridge_qc_cases")) return [{ id: "qc-1" }];
@@ -137,7 +151,7 @@ function harness(
       return modules[name];
     },
   });
-  return { authorize: exports.authorizeLoopPublication, writes };
+  return { authorize: exports.authorizeLoopPublication, includeInPlan: exports.includePublishedTitleInPlan, writes };
 }
 
 const grant = {
@@ -367,4 +381,40 @@ test("publish fills Loop catalogue trailer, backdrop and ₹99 rent", async () =
   assert.ok(loopTitle.values.includes("uploads/1793-TRAILER_FILM.mp4"));
   assert.ok(!loopTitle.values.includes("uploads/private-screener.mp4"));
   assert.ok(loopTitle.values.includes(99));
+});
+
+test("hybrid TVOD+SVOD publication keeps ₹99 rental and marks included with plan", async () => {
+  const hybridGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
+  const hybridTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
+  const h = harness([hybridGrant], true, false, undefined, true, hybridTerms);
+  const result = await h.authorize({ context, data: { ...data, exploitationModels: ["TVOD", "SVOD"] } });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+  const loopTitle = h.writes.find((w) => w.query.includes("insert into loop_titles"));
+  assert.ok(loopTitle);
+  assert.ok(loopTitle.values.includes(99));
+  assert.ok(loopTitle.values.some((v) => typeof v === "string" && v.includes('"included_with_plan":true')));
+  const publication = h.writes.find((w) => w.query.includes("insert into bridge_loop_publications"));
+  assert.ok(publication?.values.some((v) => Array.isArray(v) && v.join(",") === "TVOD,SVOD"));
+});
+
+test("SVOD plan inclusion fails closed without SVOD rights scope", async () => {
+  const h = harness([grant]);
+  await assert.rejects(
+    h.authorize({ context, data: { ...data, exploitationModels: ["TVOD", "SVOD"] } }),
+    /Distribution Authorization Blocked/,
+  );
+  assert.equal(h.writes.length, 0);
+});
+
+test("include in plan records SVOD addendum and keeps TVOD tier + ₹99", async () => {
+  const h = harness([grant]);
+  const result = await h.includeInPlan({ context, data: { bridgeTitleId: "title-1", ownerApprovalConfirmed: true } });
+  assert.equal((result as { includedWithPlan: boolean }).includedWithPlan, true);
+  const grantUpdate = h.writes.find((w) => w.query.includes("update bridge_rights_grants"));
+  assert.ok(grantUpdate?.values.some((v) => typeof v === "string" && v.includes("SVOD_PLAN_ADDENDUM") && v.includes("ownerApprovalConfirmed")));
+  const loopUpdate = h.writes.find((w) => w.query.includes("update loop_titles"));
+  assert.ok(loopUpdate);
+  assert.match(loopUpdate.query, /access_tier='TVOD'/);
+  assert.ok(loopUpdate.values.includes(99));
+  assert.ok(loopUpdate.values.some((v) => typeof v === "string" && v.includes('"included_with_plan":true')));
 });
