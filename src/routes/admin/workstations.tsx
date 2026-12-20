@@ -9,6 +9,7 @@ import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
+import { classifyAsset, assetKindIssues, formatBytes, summarizeTitleAssets, VERIFICATION_LABELS } from "@/lib/bridge/asset-reconciliation";
 import { auditActorLabel, auditCompleteness, auditReason, auditTitleLabel } from "@/lib/bridge/audit-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({
@@ -91,8 +92,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
         <ReviewQueue title="Rights Review" description="Legal gate only, separate from QC/assets: ownership, territory, language and window. Approve needs QC passed plus legal approval with a valid grant recorded in the title Business desk." titles={rightsQueue}
           canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
       ) : activeTab === "Assets" ? (
-        <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
-          rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
+        <AssetsDesk titles={data.titles} assets={data.assets} assetVersions={data.assetVersions} />
       ) : activeTab === "Buyers" ? (
         <BuyerRelease titles={data.titles} canApprove={hasPermission(actor, "title.approve")}
           onGate={(titleId, gateName) => { const notes = window.prompt(`Reason for certifying ${gateName} (recorded in audit trail):`) ?? ""; if (notes.trim().length >= 8) gate.mutate({ data: { titleId, gate: gateName as "OTT" | "PACKAGING" | "CURATION" | "DELIVERY", decision: "PASS", notes } }); }} />
@@ -150,6 +150,64 @@ function DuplicateReviewSection() {
       {!r.persisted ? <Button size="sm" disabled={openMutation.isPending} onClick={() => openMutation.mutate({ data: { candidateTitleId: r.candidateTitleId, canonicalTitleId: r.canonicalTitleId } })}>Open review</Button> : <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" disabled={decideMutation.isPending} onClick={() => decideMutation.mutate({ data: { reviewId: r.id, decision: "HOLD", identityConfidence: r.identityConfidence, rightsConflictStatus: r.rightsConflictStatus ?? "UNKNOWN", territoryConflictStatus: r.territoryConflictStatus ?? "UNKNOWN", windowConflictStatus: r.windowConflictStatus ?? "UNKNOWN", assetReferenceStatus: r.assetReferenceStatus ?? "UNKNOWN", deliveryReferenceStatus: r.deliveryReferenceStatus ?? "UNKNOWN", buyerMappingStatus: r.buyerMappingStatus ?? "UNKNOWN" } })}>Hold</Button><Button size="sm" variant="outline" disabled={decideMutation.isPending} onClick={() => decideMutation.mutate({ data: { reviewId: r.id, decision: "NO_MERGE", identityConfidence: r.identityConfidence, rightsConflictStatus: r.rightsConflictStatus ?? "UNKNOWN", territoryConflictStatus: r.territoryConflictStatus ?? "UNKNOWN", windowConflictStatus: r.windowConflictStatus ?? "UNKNOWN", assetReferenceStatus: r.assetReferenceStatus ?? "UNKNOWN", deliveryReferenceStatus: r.deliveryReferenceStatus ?? "UNKNOWN", buyerMappingStatus: r.buyerMappingStatus ?? "UNKNOWN" } })}>No merge</Button><Button size="sm" disabled={decideMutation.isPending || r.identityConfidence !== "CONFIRMED"} onClick={() => decideMutation.mutate({ data: { reviewId: r.id, decision: "APPROVE", identityConfidence: "CONFIRMED", rightsConflictStatus: r.rightsConflictStatus ?? "CLEAR", territoryConflictStatus: r.territoryConflictStatus ?? "CLEAR", windowConflictStatus: r.windowConflictStatus ?? "CLEAR", assetReferenceStatus: r.assetReferenceStatus ?? "CLEAR", deliveryReferenceStatus: r.deliveryReferenceStatus ?? "CLEAR", buyerMappingStatus: r.buyerMappingStatus ?? "CLEAR" } })}>Approve reconciliation</Button></div>}
     </div>)}</div>}
   </section>;
+}
+
+function AssetsDesk({ titles, assets, assetVersions }: { titles: any[]; assets: any[]; assetVersions: any[] }) {
+  const titleById = new Map(titles.map((t) => [t.id, t]));
+  const summaries = summarizeTitleAssets(titles, assets);
+  const blocked = summaries.filter((s) => !s.qcReady);
+  return (
+    <section className="space-y-4">
+      <SectionHeader title="Assets — reconciliation"
+        description={assets.length + " base assets · " + assetVersions.length + " versioned assets · objects live in OCI (the legacy column name is s3_key). Nothing here marks an asset verified — each row shows the verification path it already has."} />
+      {blocked.length ? (
+        <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
+          <p className="font-medium">⚠ {blocked.length} title{blocked.length === 1 ? "" : "s"} will block at QC on assets</p>
+          <p className="mt-1 text-muted">QC needs a verified master + verified poster. See the next step per title below.</p>
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-line bg-surface p-4 text-sm">✓ Every title with assets has a reconciled master + poster.</div>
+      )}
+      <div className="space-y-3">
+        {summaries.map((s) => (
+          <div key={s.titleId} className="rounded-2xl border border-line bg-surface p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-medium">{s.titleName}</p>
+              <span className="text-xs text-muted">{s.assetCount} assets{s.issueCount ? " · " + s.issueCount + " issue" + (s.issueCount === 1 ? "" : "s") : ""}</span>
+            </div>
+            <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
+              <span>Master: {s.master === "MISSING" ? "✕ Missing" : VERIFICATION_LABELS[s.master]}</span>
+              <span>Poster: {s.poster === "MISSING" ? "✕ Missing" : VERIFICATION_LABELS[s.poster]}</span>
+            </div>
+            <p className="mt-2 text-xs text-muted">Next: {s.nextStep}</p>
+          </div>
+        ))}
+      </div>
+      <div className="overflow-x-auto rounded-2xl border border-line">
+        <table className="w-full min-w-[860px] text-left text-sm">
+          <thead className="border-b border-line text-xs uppercase tracking-wider text-muted">
+            <tr><th className="px-3 py-3">Title</th><th className="px-3 py-3">Kind</th><th className="px-3 py-3">Verification</th><th className="px-3 py-3">Size</th><th className="px-3 py-3">OCI object key</th><th className="px-3 py-3">Issues</th></tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {assets.slice(0, 100).map((a: any) => {
+              const issues = assetKindIssues(a);
+              return (
+                <tr key={a.id}>
+                  <td className="max-w-[200px] truncate px-3 py-3">{titleById.get(a.title_id)?.name ?? a.title_id}</td>
+                  <td className="px-3 py-3">{a.kind}</td>
+                  <td className="px-3 py-3">{VERIFICATION_LABELS[classifyAsset(a, titleById.get(a.title_id))]}</td>
+                  <td className="px-3 py-3">{formatBytes(a.byte_size)}</td>
+                  <td className="max-w-[320px] truncate px-3 py-3 text-xs text-muted">{a.verified_object_key || a.s3_key}</td>
+                  <td className="px-3 py-3 text-xs">{issues.length ? issues.join("; ") : "—"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {assets.length > 100 ? <p className="text-xs text-muted">Showing first 100 of {assets.length} assets — per-title summary above covers all loaded rows.</p> : null}
+    </section>
+  );
 }
 
 function Empty({ text }: { text: string }) { return <div className="rounded-2xl border border-dashed border-line p-6 text-sm text-muted">{text}</div>; }
