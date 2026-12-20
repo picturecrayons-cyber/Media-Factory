@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
-import { archiveDraftTitle, archiveTestTitles, createTitle, deleteArchivedTitle, listArchivedTitles, listTitles, unarchiveTitle } from "@/lib/bridge/titles";
+import { archiveDraftTitle, archiveTestTitles, createTitle, deleteArchivedTitle, deleteArchivedTitlesPermanently, listArchivedTitles, listTitles, previewArchivedTitleDeletion, unarchiveTitle } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { dedupeTitles } from "@/lib/bridge/clutter-cleanup";
 import { archiveDuplicateMasters, previewDuplicateMasters, restoreArchivedMaster } from "@/lib/bridge/duplicate-master-cleanup-api";
@@ -127,6 +127,19 @@ export function TestTitleCleanup() {
     onSuccess: (res) => { toast(`Permanently deleted “${res.name}”`); void qc.invalidateQueries({ queryKey: ["bridge-titles"] }); void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] }); },
     onError: (err) => toast(err instanceof Error ? err.message : "Permanent delete failed"),
   });
+  const [showManifest, setShowManifest] = useState(false);
+  const manifestQ = useQuery({ queryKey: ["bridge-archived-deletion-manifest"], queryFn: () => previewArchivedTitleDeletion(), enabled: showManifest, staleTime: 0 });
+  const bulkDeleteMut = useMutation({
+    mutationFn: (titleIds: string[]) => deleteArchivedTitlesPermanently({ data: { titleIds, confirm: true, confirmPhrase: "DELETE" } }),
+    onSuccess: (res) => {
+      toast(`Permanently deleted ${res.deleted.length} title(s) · ${res.storageDeleted} storage file(s) deleted · ${res.sharedPreserved} shared preserved${res.skipped.length ? ` · ${res.skipped.length} skipped` : ""}${res.storageFailedCount ? ` · ${res.storageFailedCount} storage failure(s) in audit` : ""}`);
+      void qc.invalidateQueries({ queryKey: ["bridge-titles"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-archived-titles"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-archived-deletion-manifest"] });
+      void qc.invalidateQueries({ queryKey: ["bridge-audit"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Permanent delete failed"),
+  });
   if (!candidates.length && !duplicateTitles.length && !showArchived) {
     return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicates in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div><DuplicateMasterCleanup /></div>;
   }
@@ -146,9 +159,38 @@ export function TestTitleCleanup() {
         <Button type="button" variant="outline" onClick={() => setShowArchived((v) => !v)}>{showArchived ? "Hide archived" : "Show archived"}</Button>
       </div> : null}
       {showArchived ? <div className="space-y-2">
-        <p className="text-sm font-semibold">Archived titles</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-semibold">Archived titles</p>
+          <Button type="button" variant="outline" onClick={() => setShowManifest((v) => !v)}>{showManifest ? "Hide deletion manifest" : "Review permanent deletion"}</Button>
+        </div>
+        {showManifest ? (
+          <div className="space-y-2 rounded-lg border border-line px-3 py-2 text-sm">
+            <p className="font-semibold">Permanent deletion manifest</p>
+            {manifestQ.isPending ? <p className="text-muted">Checking titles, licences, publications and storage…</p> : manifestQ.isError ? <p className="text-muted">Manifest check failed — nothing was deleted.</p> : !manifestQ.data?.manifest.length ? <p className="text-muted">No archived titles.</p> : (<>
+              <ul className="space-y-1">
+                {manifestQ.data.manifest.map((m) => (
+                  <li key={m.id} className="flex flex-wrap items-center justify-between gap-2">
+                    <span>{m.eligible ? "✓" : "✕"} {m.name} <span className="text-xs text-muted">({m.status.replaceAll("_", " ")})</span></span>
+                    <span className="text-xs text-muted">{m.eligible ? `${m.assetCount} asset(s) · ${m.exclusiveObjectCount} exclusive file(s) delete · ${m.sharedObjectCount} shared preserved` : `Blocked: ${m.blockers.join("; ")}`}</span>
+                  </li>
+                ))}
+              </ul>
+              {(() => {
+                const eligible = manifestQ.data.manifest.filter((m) => m.eligible);
+                if (!eligible.length) return <p className="text-muted">No archived title is eligible for permanent deletion.</p>;
+                return (
+                  <Button type="button" disabled={bulkDeleteMut.isPending} onClick={() => {
+                    const names = eligible.map((m) => m.name).join(", ");
+                    const typed = window.prompt(`Permanently delete ${eligible.length} archived test title(s)?\n\n${names}\n\nExclusive storage files are deleted; shared files, active titles and audit history are preserved. This cannot be undone.\n\nType DELETE to confirm:`);
+                    if (typed === "DELETE") bulkDeleteMut.mutate(eligible.map((m) => m.id));
+                  }}>{bulkDeleteMut.isPending ? "Deleting…" : `Permanently delete ${eligible.length} archived test title(s)`}</Button>
+                );
+              })()}
+            </>)}
+          </div>
+        ) : null}
         {archivedQ.isPending ? <p className="text-sm text-muted">Loading archived…</p> : archivedQ.data && !archivedQ.data.migrationApplied ? <p className="text-sm text-muted">Archive migration not applied yet.</p> : !(archivedQ.data?.titles.length) ? <p className="text-sm text-muted">None archived yet.</p> : archivedQ.data.titles.map((t) => (
-          <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm"><span>{t.name} <span className="text-xs text-muted">({t.status.replaceAll("_", " ")})</span></span><span className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={unarchiveMut.isPending} onClick={() => unarchiveMut.mutate(t.id)}>Restore</Button>{isDeletableDraftTitle(t) ? <Button type="button" variant="outline" disabled={deletePermanentMut.isPending} onClick={() => { const typed = window.prompt(`Permanently delete “${t.name}”? This cannot be undone. Storage files are kept.\n\nType the exact title name to confirm:`); if (typed) deletePermanentMut.mutate({ title: t, confirmName: typed }); }}>Delete permanently</Button> : null}</span></div>
+          <div key={t.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 text-sm"><span>{t.name} <span className="text-xs text-muted">({t.status.replaceAll("_", " ")})</span></span><span className="flex flex-wrap gap-2"><Button type="button" variant="outline" disabled={unarchiveMut.isPending} onClick={() => unarchiveMut.mutate(t.id)}>Restore</Button>{isDeletableDraftTitle(t) ? <Button type="button" variant="outline" disabled={deletePermanentMut.isPending} onClick={() => { const typed = window.prompt(`Permanently delete “${t.name}”? This cannot be undone. Its exclusive storage files are deleted too; shared files and audit history are preserved.\n\nType the exact title name to confirm:`); if (typed) deletePermanentMut.mutate({ title: t, confirmName: typed }); }}>Delete permanently</Button> : null}</span></div>
         ))}
       </div> : null}
       <DuplicateMasterCleanup />

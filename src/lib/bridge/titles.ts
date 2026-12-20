@@ -14,6 +14,7 @@ import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
 import { isObviousTestTitle } from "./test-title";
+import { classifyDeletionObjects, type DeletionObjectRef } from "./archived-title-deletion";
 
 type TitleRow = {
   id: string;
@@ -823,11 +824,187 @@ export const archiveDraftTitle = createServerFn({ method: "POST" })
     return { ok: true, name: title.name, alreadyArchived: false };
   });
 
-/** Permanently delete an already-archived draft/test title record.
- * Type-the-name confirm on the client, re-checked here. Blocked when a
- * licence or Loop publication record exists; linked-record FK failures
- * keep the title archived with a plain message. Storage objects are not
- * deleted by this step. Audit is written in the same transaction. */
+type ArchivedDeletionEntry = {
+  title: BridgeTitle;
+  blockers: string[];
+  assetCount: number;
+  assetBytes: number;
+  exclusiveObjects: DeletionObjectRef[];
+  sharedObjects: DeletionObjectRef[];
+};
+
+/** Deletion manifest for archived titles (Abijith confirmed permanent
+ * deletion of the 13 archived test titles, 2026-12-20). Fail-closed:
+ * only archived draft/test titles with no licence, no Loop publication
+ * and no legal/commercial hold are eligible. Storage objects referenced
+ * by any title outside the eligible set are shared and preserved; audit
+ * logs are never deleted. */
+async function buildArchivedDeletionManifest(sql: Sql, requestedIds: string[] | null): Promise<ArchivedDeletionEntry[]> {
+  const rows = requestedIds?.length
+    ? await sql<TitleRow>`select * from bridge_titles where archived_at is not null and id = any(${requestedIds}) order by archived_at desc limit 200`
+    : await sql<TitleRow>`select * from bridge_titles where archived_at is not null order by archived_at desc limit 200`;
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const assets = await sql<{ id: string; title_id: string; s3_key: string | null; verified_object_key: string | null; storage_bucket: string | null; byte_size: number | string | null; legal_hold: string | null; commercial_hold: string | null }>`
+    select id, title_id, s3_key,
+      to_jsonb(bridge_assets)->>'verified_object_key' as verified_object_key,
+      to_jsonb(bridge_assets)->>'storage_bucket' as storage_bucket,
+      byte_size,
+      to_jsonb(bridge_assets)->>'legal_hold' as legal_hold,
+      to_jsonb(bridge_assets)->>'commercial_hold' as commercial_hold
+    from bridge_assets where title_id = any(${ids})`;
+  const licenceRows = await sql<{ title_id: string; n: number }>`select title_id, count(*)::int as n from bridge_title_licenses where title_id = any(${ids}) group by title_id`;
+  const publicationRows = await sql<{ bridge_title_id: string; n: number }>`select bridge_title_id, count(*)::int as n from bridge_loop_publications where bridge_title_id = any(${ids}) group by bridge_title_id`;
+  const licences = new Map(licenceRows.map((r) => [r.title_id, Number(r.n)]));
+  const publications = new Map(publicationRows.map((r) => [r.bridge_title_id, Number(r.n)]));
+  // Assets referenced by the production register keep their objects.
+  const productionAssetIds = new Set<string>();
+  try {
+    const production = await sql<{ source_asset_id: string }>`
+      select distinct tags->>'source_asset_id' as source_asset_id
+      from bridge_production_assets
+      where tags->>'source_asset_id' = any(${assets.map((a) => a.id)})`;
+    for (const r of production) if (r.source_asset_id) productionAssetIds.add(r.source_asset_id);
+  } catch { /* production register absent on some replays */ }
+
+  const entries: ArchivedDeletionEntry[] = rows.map((row) => {
+    const title = mapTitle(row);
+    const titleAssets = assets.filter((a) => a.title_id === title.id);
+    const blockers: string[] = [];
+    if (!isDeletableDraft(title)) blockers.push("not an archived draft/test title (review, licensing or published titles are protected)");
+    if ((licences.get(title.id) ?? 0) > 0) blockers.push("licence records exist");
+    if ((publications.get(title.id) ?? 0) > 0) blockers.push("Loop publication record exists");
+    if (titleAssets.some((a) => a.legal_hold === "true" || a.commercial_hold === "true")) blockers.push("legal/commercial hold on an asset");
+    return {
+      title,
+      blockers,
+      assetCount: titleAssets.length,
+      assetBytes: titleAssets.reduce((sum, a) => sum + Number(a.byte_size ?? 0), 0),
+      exclusiveObjects: [],
+      sharedObjects: [],
+    };
+  });
+
+  const eligibleIds = entries.filter((e) => !e.blockers.length).map((e) => e.title.id);
+  if (eligibleIds.length) {
+    const outsideAssetKeys = await sql<{ s3_key: string | null; verified_object_key: string | null }>`
+      select s3_key, to_jsonb(bridge_assets)->>'verified_object_key' as verified_object_key
+      from bridge_assets where title_id <> all(${eligibleIds})`;
+    const outsideTitleKeys = await sql<{ poster_key: string | null; master_key: string | null }>`
+      select poster_key, master_key from bridge_titles where id <> all(${eligibleIds})`;
+    const outsideKeys = new Set<string>();
+    for (const r of outsideAssetKeys) { if (r.s3_key) outsideKeys.add(r.s3_key); if (r.verified_object_key) outsideKeys.add(r.verified_object_key); }
+    for (const r of outsideTitleKeys) { if (r.poster_key) outsideKeys.add(r.poster_key); if (r.master_key) outsideKeys.add(r.master_key); }
+    for (const entry of entries) {
+      if (entry.blockers.length) continue;
+      const candidates: DeletionObjectRef[] = [];
+      const preservedKeys = new Set<string>(outsideKeys);
+      for (const a of assets.filter((x) => x.title_id === entry.title.id)) {
+        if (a.s3_key) candidates.push({ key: a.s3_key, bucket: a.storage_bucket });
+        if (a.verified_object_key) candidates.push({ key: a.verified_object_key, bucket: a.storage_bucket });
+        if (productionAssetIds.has(a.id)) {
+          if (a.s3_key) preservedKeys.add(a.s3_key);
+          if (a.verified_object_key) preservedKeys.add(a.verified_object_key);
+        }
+      }
+      if (entry.title.posterKey) candidates.push({ key: entry.title.posterKey, bucket: null });
+      if (entry.title.masterKey) candidates.push({ key: entry.title.masterKey, bucket: null });
+      const classified = classifyDeletionObjects(candidates, preservedKeys);
+      entry.exclusiveObjects = classified.exclusive;
+      entry.sharedObjects = classified.shared;
+    }
+  }
+  return entries;
+}
+
+export const previewArchivedTitleDeletion = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) return { manifest: [], migrationApplied: false };
+    const entries = await buildArchivedDeletionManifest(sql, null);
+    return {
+      migrationApplied: true,
+      manifest: entries.map((e) => ({
+        id: e.title.id,
+        name: e.title.name,
+        status: e.title.status,
+        eligible: !e.blockers.length,
+        blockers: e.blockers,
+        assetCount: e.assetCount,
+        assetBytes: e.assetBytes,
+        exclusiveObjectCount: e.exclusiveObjects.length,
+        sharedObjectCount: e.sharedObjects.length,
+      })),
+    };
+  });
+
+async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: ArchivedDeletionEntry) {
+  const { title } = entry;
+  await sql.transaction(async (tx) => {
+    const locked = await tx<{ id: string }>`select id from bridge_titles where id = ${title.id} and archived_at is not null and status = ${title.status} and name = ${title.name} for update`;
+    if (!locked.length) throw new Error("This title changed just now. Refresh and check it again before deleting.");
+    const licences = await tx<{ n: number }>`select count(*)::int as n from bridge_title_licenses where title_id = ${title.id}`;
+    if ((licences[0]?.n ?? 0) > 0) throw new Error("This title has licence records, so it cannot be permanently deleted. It stays archived.");
+    const publications = await tx<{ n: number }>`select count(*)::int as n from bridge_loop_publications where bridge_title_id = ${title.id}`;
+    if ((publications[0]?.n ?? 0) > 0) throw new Error("This title has a Loop publication record, so it cannot be permanently deleted. It stays archived.");
+    const deleted = await tx<{ id: string }>`delete from bridge_titles where id = ${title.id} and archived_at is not null returning id`;
+    if (!deleted.length) throw new Error("This title changed just now. Refresh and check it again before deleting.");
+    // Audit history is preserved and carries the storage manifest, so an
+    // OCI failure after commit can still be retried from the audit record.
+    await writeAudit(
+      {
+        actorUserId,
+        action: "title.deleted_permanent",
+        entityType: "bridge_title",
+        entityId: title.id,
+        metadata: {
+          name: title.name,
+          status: title.status,
+          testTitle: isObviousTestTitle(title.name),
+          assetCount: entry.assetCount,
+          exclusiveObjects: entry.exclusiveObjects,
+          sharedObjectsPreserved: entry.sharedObjects,
+        },
+      },
+      tx,
+    );
+  });
+  // DB committed first: an OCI failure can only orphan test objects
+  // (manifest in audit), never break a surviving title. Shared objects
+  // are never touched.
+  let storageDeleted = 0;
+  let storageAlreadyGone = 0;
+  const storageFailed: string[] = [];
+  if (entry.exclusiveObjects.length) {
+    const { deleteObject } = await import("./oci-object-storage.server");
+    for (const ref of entry.exclusiveObjects) {
+      try {
+        const res = await deleteObject(ref.key, ref.bucket ?? undefined);
+        if (res.deleted) storageDeleted += 1;
+        else storageAlreadyGone += 1;
+      } catch {
+        storageFailed.push(ref.key);
+      }
+    }
+  }
+  try {
+    await writeAudit({
+      actorUserId,
+      action: "title.deleted_permanent_storage",
+      entityType: "bridge_title",
+      entityId: title.id,
+      metadata: { name: title.name, storageDeleted, storageAlreadyGone, storageFailed, sharedPreserved: entry.sharedObjects.length },
+    });
+  } catch { /* manifest audit already recorded in the delete transaction */ }
+  return { storageDeleted, storageAlreadyGone, storageFailed, sharedPreserved: entry.sharedObjects.length };
+}
+
+/** Permanently delete an already-archived draft/test title record and its
+ * exclusively-linked OCI objects. Type-the-name confirm, re-checked here.
+ * Shared objects and audit history are preserved. */
 export const deleteArchivedTitle = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8), confirm: z.literal(true), confirmName: z.string().min(1).max(200) }))
@@ -839,31 +1016,68 @@ export const deleteArchivedTitle = createServerFn({ method: "POST" })
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
     if (!title.archivedAt) throw new Error("Delete the draft first, then permanently delete it from Archived titles.");
-    if (!isDeletableDraft(title)) throw new Error("Only archived draft or test titles can be permanently deleted.");
     if (data.confirmName.trim() !== title.name.trim()) throw new Error("Typed name does not match the title name. Nothing was deleted.");
+    const [entry] = await buildArchivedDeletionManifest(sql, [data.titleId]);
+    if (!entry) throw new Error("Not found");
+    if (entry.blockers.length) throw new Error(`Cannot permanently delete: ${entry.blockers.join("; ")}. It stays archived.`);
     try {
-      await sql.transaction(async (tx) => {
-        const licences = await tx<{ n: number }>`select count(*)::int as n from bridge_title_licenses where title_id = ${data.titleId}`;
-        if ((licences[0]?.n ?? 0) > 0) throw new Error("This title has licence records, so it cannot be permanently deleted. It stays archived.");
-        const publications = await tx<{ n: number }>`select count(*)::int as n from bridge_loop_publications where bridge_title_id = ${data.titleId}`;
-        if ((publications[0]?.n ?? 0) > 0) throw new Error("This title has a Loop publication record, so it cannot be permanently deleted. It stays archived.");
-        const deleted = await tx<{ id: string }>`delete from bridge_titles where id = ${data.titleId} and archived_at is not null and status = ${title.status} and name = ${title.name} returning id`;
-        if (!deleted.length) throw new Error("This title changed just now. Refresh and check it again before deleting.");
-        await writeAudit(
-          {
-            actorUserId: actor.userId,
-            action: "title.deleted_permanent",
-            entityType: "bridge_title",
-            entityId: data.titleId,
-            metadata: { name: title.name, status: title.status, testTitle: isObviousTestTitle(title.name), storageObjectsKept: true },
-          },
-          tx,
-        );
-      });
+      const storage = await executeArchivedDeletion(sql, actor.userId, entry);
+      return { ok: true, name: title.name, ...storage };
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
       if (/licence records|Loop publication record|changed just now/.test(message)) throw err;
       throw new Error("This title has linked records, so it cannot be permanently deleted. It stays archived and can be restored.");
     }
-    return { ok: true, name: title.name };
+  });
+
+/** Bulk permanent deletion of archived test titles from the reviewed
+ * manifest. Server rebuilds the manifest and re-checks every title;
+ * blocked titles are skipped with reasons, never force-deleted. */
+export const deleteArchivedTitlesPermanently = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleIds: z.array(z.string().min(8)).min(1).max(100), confirm: z.literal(true), confirmPhrase: z.literal("DELETE") }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireSuperAdmin(context.userId);
+    const sql = await getSql();
+    if (!(await hasTitleArchiveColumn(sql))) throw new Error("Archive migration not applied yet");
+    const entries = await buildArchivedDeletionManifest(sql, [...new Set(data.titleIds)]);
+    const found = new Set(entries.map((e) => e.title.id));
+    const deleted: string[] = [];
+    const deletedIds: string[] = [];
+    const skipped: Array<{ name: string; reason: string }> = [];
+    for (const id of new Set(data.titleIds)) if (!found.has(id)) skipped.push({ name: id, reason: "not an archived title" });
+    let storageDeleted = 0;
+    let storageAlreadyGone = 0;
+    let sharedPreserved = 0;
+    const storageFailed: string[] = [];
+    for (const entry of entries) {
+      if (entry.blockers.length) {
+        skipped.push({ name: entry.title.name, reason: entry.blockers.join("; ") });
+        continue;
+      }
+      try {
+        const storage = await executeArchivedDeletion(sql, actor.userId, entry);
+        deleted.push(entry.title.name);
+        deletedIds.push(entry.title.id);
+        storageDeleted += storage.storageDeleted;
+        storageAlreadyGone += storage.storageAlreadyGone;
+        sharedPreserved += storage.sharedPreserved;
+        storageFailed.push(...storage.storageFailed);
+      } catch (err) {
+        skipped.push({ name: entry.title.name, reason: err instanceof Error ? err.message : "linked records block deletion" });
+      }
+    }
+    const remaining = deletedIds.length
+      ? await sql<{ id: string }>`select id from bridge_titles where id = any(${deletedIds})`
+      : [];
+    return {
+      deleted,
+      skipped,
+      storageDeleted,
+      storageAlreadyGone,
+      storageFailedCount: storageFailed.length,
+      sharedPreserved,
+      verifiedRemaining: remaining.length,
+    };
   });
