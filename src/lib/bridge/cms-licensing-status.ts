@@ -59,6 +59,16 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
           select 1 from bridge_rights_grants r
           where r.title_id = t.id
             and r.status = 'VALID'
+            and jsonb_array_length(r.territories) > 0
+            and jsonb_array_length(r.media) > 0
+            and exists (
+              select 1 from jsonb_array_elements_text(r.languages) lang
+              where lower(lang) in (lower(t.language), 'all', '*')
+            )
+            and r.window_start is not null
+            and r.window_end is not null
+            and r.window_start <= now()
+            and r.window_end > now()
             and exists (
               select 1 from jsonb_array_elements(r.evidence) e
               where coalesce(e->>'type', '') not in ('RIGHTS_BASIS', 'AUTHORIZATION_ATTESTATION')
@@ -69,15 +79,15 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
           where l.title_id = t.id
           order by l.created_at desc limit 1
         ), false) as legal_ok,
-        exists (
-          select 1 from bridge_legal_cases l
-          where l.title_id = t.id
-            and l.status = 'APPROVED'
-            and exists (
+        coalesce((
+          select l.status = 'APPROVED' and exists (
               select 1 from jsonb_array_elements(l.evidence) e
               where coalesce(e->>'type', '') not in ('AUTHORIZATION_ATTESTATION', 'RIGHTS_BASIS')
             )
-        ) as legal_evidence_ok,
+          from bridge_legal_cases l
+          where l.title_id = t.id
+          order by l.created_at desc limit 1
+        ), false) as legal_evidence_ok,
         coalesce((
           select q.status = 'PASSED' from bridge_qc_cases q
           where q.title_id = t.id
