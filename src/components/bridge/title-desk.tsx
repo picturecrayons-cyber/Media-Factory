@@ -7,6 +7,7 @@ import { AssetPosterSlot } from "@/components/bridge/asset-preview-gallery";
 import { archiveDraftTitle, archiveTestTitles, createTitle, deleteArchivedTitle, listArchivedTitles, listTitles, unarchiveTitle } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { dedupeTitles } from "@/lib/bridge/clutter-cleanup";
+import { summarizeTitleLibrary, titleLibrarySummaryLine } from "@/lib/bridge/title-library-reconciliation";
 import { archiveDuplicateMasters, previewDuplicateMasters, restoreArchivedMaster } from "@/lib/bridge/duplicate-master-cleanup-api";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
@@ -64,7 +65,10 @@ export function TitlePosterGallery({ titles: rawTitles, canDeleteDrafts = false 
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-xs text-muted">{titles.length} title{titles.length === 1 ? "" : "s"}{hiddenDuplicates ? ` · ${hiddenDuplicates} duplicate/archived hidden` : ""}</p>
+        <div className="min-w-0">
+          <p className="text-xs text-muted">{titleLibrarySummaryLine(summarizeTitleLibrary(rawTitles))}{hiddenDuplicates ? ` · ${hiddenDuplicates} exact duplicate/archived hidden` : ""}</p>
+          <p className="text-[11px] text-muted">Status is workflow progress only — publication and playback are verified separately in Publishing.</p>
+        </div>
         <div className="flex rounded-full border border-line p-0.5" role="group" aria-label="View">
           {(["gallery", "list"] as const).map((v) => (
             <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={`min-h-9 rounded-full px-3.5 text-xs font-semibold capitalize ${view === v ? "bg-fg text-bg" : "text-muted"}`}>{v === "gallery" ? "▦ Gallery" : "☰ List"}</button>
@@ -128,7 +132,7 @@ export function TestTitleCleanup() {
     onError: (err) => toast(err instanceof Error ? err.message : "Permanent delete failed"),
   });
   if (!candidates.length && !duplicateTitles.length && !showArchived) {
-    return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicates in the library.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div><DuplicateMasterCleanup /></div>;
+    return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted"><p>No test titles or duplicate catalogue rows in the visible library. Archived titles stay hidden until you show them.</p><Button type="button" variant="outline" onClick={() => setShowArchived(true)}>Show archived</Button></div><DuplicateMasterCleanup /></div>;
   }
   return (
     <div className="space-y-3">
