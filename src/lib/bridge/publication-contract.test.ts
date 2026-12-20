@@ -123,13 +123,12 @@ function harness(
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
-    "./test-title": { isObviousTestTitle: (n: string) => /^(test|testing)\b/i.test(n.trim()) },
+    "./test-title": testTitle,
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
     "./publish-gates": publishGates,
     "./asset-provenance": assetProvenance,
-    "./test-title": testTitle,
     "./oci-object-storage.server": {
       verifyObject: async (key: string) => ({
         byteSize: key.includes("master") ? 100 : 20,
