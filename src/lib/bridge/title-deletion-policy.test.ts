@@ -42,6 +42,8 @@ describe("archived test title permanent deletion", () => {
     assert.ok(server.includes("preservedAfterRecheck"));
     assert.ok(server.includes("title.deleted_permanent_storage"));
     assert.ok(server.includes("verifiedRemaining"));
+    assert.ok(server.includes("productionFilePaths"));
+    assert.ok(server.includes("protectedAssets"));
     const desk = readFileSync(new URL("../../components/bridge/title-desk.tsx", import.meta.url), "utf8");
     assert.ok(desk.includes("Permanent deletion manifest"));
     assert.ok(desk.includes("shared files, active titles and audit history are preserved"));

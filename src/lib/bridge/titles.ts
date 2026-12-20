@@ -889,6 +889,14 @@ async function buildArchivedDeletionManifest(sql: Sql, requestedIds: string[] | 
       where tags->>'source_asset_id' = any(${assets.map((a) => a.id)})`;
     for (const r of production) if (r.source_asset_id) productionAssetIds.add(r.source_asset_id);
   } catch { /* production register absent on some replays */ }
+  const productionFilePaths = new Set<string>();
+  try {
+    const productionPaths = await sql<{ file_path: string | null }>`
+      select distinct to_jsonb(bridge_production_assets)->>'file_path' as file_path
+      from bridge_production_assets
+      where to_jsonb(bridge_production_assets)->>'file_path' is not null`;
+    for (const r of productionPaths) if (r.file_path) productionFilePaths.add(r.file_path);
+  } catch { /* production register absent on some replays */ }
 
   const entries: ArchivedDeletionEntry[] = rows.map((row) => {
     const title = mapTitle(row);
@@ -922,7 +930,7 @@ async function buildArchivedDeletionManifest(sql: Sql, requestedIds: string[] | 
     for (const entry of entries) {
       if (entry.blockers.length) continue;
       const candidates: DeletionObjectRef[] = [];
-      const preservedKeys = new Set<string>(outsideKeys);
+      const preservedKeys = new Set<string>([...outsideKeys, ...productionFilePaths]);
       for (const a of assets.filter((x) => x.title_id === entry.title.id)) {
         if (a.s3_key) candidates.push({ key: a.s3_key, bucket: a.storage_bucket });
         if (a.verified_object_key) candidates.push({ key: a.verified_object_key, bucket: a.storage_bucket });
@@ -974,6 +982,15 @@ async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: Arc
     if ((licences[0]?.n ?? 0) > 0) throw new Error("This title has licence records, so it cannot be permanently deleted. It stays archived.");
     const publications = await tx<{ n: number }>`select count(*)::int as n from bridge_loop_publications where bridge_title_id = ${title.id}`;
     if ((publications[0]?.n ?? 0) > 0) throw new Error("This title has a Loop publication record, so it cannot be permanently deleted. It stays archived.");
+    const protectedAssets = await tx<{ n: number }>`
+      select count(*)::int as n from bridge_assets
+      where title_id = ${title.id} and (
+        to_jsonb(bridge_assets)->>'legal_hold' = 'true'
+        or to_jsonb(bridge_assets)->>'commercial_hold' = 'true'
+        or to_jsonb(bridge_assets)->>'storage_policy' in ('NO_ARCHIVE', 'NO_DELETE', 'PRESERVATION')
+        or to_jsonb(bridge_assets)->>'storage_business_state' = 'PRESERVATION'
+      )`;
+    if ((protectedAssets[0]?.n ?? 0) > 0) throw new Error("This title has a legal/commercial hold or protected storage policy, so it cannot be permanently deleted. It stays archived.");
     const deleted = await tx<{ id: string }>`delete from bridge_titles where id = ${title.id} and archived_at is not null returning id`;
     if (!deleted.length) throw new Error("This title changed just now. Refresh and check it again before deleting.");
     // Audit history is preserved and carries the storage manifest, so an
@@ -1008,18 +1025,32 @@ async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: Arc
   let deletableObjects = entry.exclusiveObjects;
   let preservedAfterRecheck = 0;
   if (deletableObjects.length) {
-    const keys = deletableObjects.map((r) => r.key);
-    const survivingAssets = await sql<{ s3_key: string | null; verified_object_key: string | null }>`
-      select s3_key, to_jsonb(bridge_assets)->>'verified_object_key' as verified_object_key
-      from bridge_assets where s3_key = any(${keys}) or to_jsonb(bridge_assets)->>'verified_object_key' = any(${keys})`;
-    const survivingTitles = await sql<{ poster_key: string | null; master_key: string | null }>`
-      select poster_key, master_key from bridge_titles where poster_key = any(${keys}) or master_key = any(${keys})`;
-    const survivingKeys = new Set<string>();
-    for (const r of survivingAssets) { if (r.s3_key) survivingKeys.add(r.s3_key); if (r.verified_object_key) survivingKeys.add(r.verified_object_key); }
-    for (const r of survivingTitles) { if (r.poster_key) survivingKeys.add(r.poster_key); if (r.master_key) survivingKeys.add(r.master_key); }
-    const reclassified = classifyDeletionObjects(deletableObjects, survivingKeys);
-    deletableObjects = reclassified.exclusive;
-    preservedAfterRecheck = reclassified.shared.length;
+    try {
+      const keys = deletableObjects.map((r) => r.key);
+      const survivingAssets = await sql<{ s3_key: string | null; verified_object_key: string | null }>`
+        select s3_key, to_jsonb(bridge_assets)->>'verified_object_key' as verified_object_key
+        from bridge_assets where s3_key = any(${keys}) or to_jsonb(bridge_assets)->>'verified_object_key' = any(${keys})`;
+      const survivingTitles = await sql<{ poster_key: string | null; master_key: string | null }>`
+        select poster_key, master_key from bridge_titles where poster_key = any(${keys}) or master_key = any(${keys})`;
+      const survivingKeys = new Set<string>();
+      for (const r of survivingAssets) { if (r.s3_key) survivingKeys.add(r.s3_key); if (r.verified_object_key) survivingKeys.add(r.verified_object_key); }
+      for (const r of survivingTitles) { if (r.poster_key) survivingKeys.add(r.poster_key); if (r.master_key) survivingKeys.add(r.master_key); }
+      try {
+        const survivingProduction = await sql<{ file_path: string | null }>`
+          select distinct to_jsonb(bridge_production_assets)->>'file_path' as file_path
+          from bridge_production_assets
+          where to_jsonb(bridge_production_assets)->>'file_path' = any(${keys})`;
+        for (const r of survivingProduction) if (r.file_path) survivingKeys.add(r.file_path);
+      } catch { /* production register absent on some replays */ }
+      const reclassified = classifyDeletionObjects(deletableObjects, survivingKeys);
+      deletableObjects = reclassified.exclusive;
+      preservedAfterRecheck = reclassified.shared.length;
+    } catch {
+      // Title already deleted and committed: never report it skipped.
+      // Preserve every object; manifest in audit allows a safe retry.
+      storageFailed.push(...deletableObjects.map((r) => r.key));
+      deletableObjects = [];
+    }
   }
   if (deletableObjects.length) {
     const { deleteObject } = await import("./oci-object-storage.server");
