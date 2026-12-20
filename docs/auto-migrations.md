@@ -33,3 +33,19 @@ after a deploy. The app handles database updates itself.
 - Migrations that replace a constraint on an existing table must declare
   it in `verify.constraints`; table/columns existing is not proof the
   migration ran (licence-schedule sign error, 2026-12-19).
+
+## What "Applied ✓" proves (post-deploy verification, 2026-12-20)
+
+Applied means every object in the migration's verify spec was read back
+from the production database: tables, key columns of each created table,
+every added column, indexes, deny policies bound to their table, RLS
+enabled on guarded tables, and replaced constraints by definition.
+`migration-registry.test.ts` fails if a statement creates an object the
+verify spec does not check, so a future migration cannot silently read
+as applied while part of it is missing.
+
+Applied does **not** prove the feature workflow end to end (payment
+capture, owner signing, playback, email delivery). Those stay verified
+per feature in production; the Database Updates panel shows the schema
+check counts (tables/columns/indexes/policies/RLS) per migration so a
+partial state is visible instead of a bare label.
