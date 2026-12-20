@@ -174,3 +174,15 @@ Production contains six pre-ledger tables that are not created by any of the 69 
 - `public.bridge_buyer_interest`: exact Production columns, UUID primary key, submission FK, interest-state check/index, RLS enabled with no client policies. Production has zero rows; none are copied into CI.
 
 The replay runner recreates all six empty pre-ledger table schemas and their verified baseline access settings only in the fresh local database; it inserts no live data and uses no remote Supabase credentials. The local stack uses dedicated Postgres/API ports 55432/55431 to avoid collisions with parallel CI jobs. It validates RLS and the exact expected policies on all six tables: `deny_client_access` on the three server-only tables, both verified policies on `bridge_story_concept_submissions`, no client policies on `bridge_buyer_interest`, and the internal-only `bridge_delivery_jobs` policy. These fixtures do not create a new Production migration and do not change the Production schema.
+
+## Post-snapshot candidate migrations (not part of the 106-entry Production ledger)
+
+The following SQL files were added after the 2026-12-14 Production migration snapshot. They are deliberately excluded from the historical Production manifest and are not evidence that these changes have been applied to Production. The migration replay workflow inventories and validates their source integrity separately from the historical 106-entry ledger; their schema replay is an isolated candidate check only.
+
+| Candidate migration | Scope | SQL bytes | SHA-256 |
+|---|---|---:|---|
+| `20261219180000_bridge_licence_schedule_fix.sql` | Licence proposal schedule columns and pending-proposal constraint | 1,212 | `RECALCULATE` |
+| `20261220100000_bridge_streaming_copy_kind.sql` | Adds `streaming_copy` to the Bridge asset-kind constraint | 555 | `RECALCULATE` |
+| `20261220160000_bridge_paid_plan_reference.sql` | Offline paid-plan payment reference/source fields and unique reference index | 650 | `RECALCULATE` |
+
+Candidate migrations must not be promoted to Production or recorded as applied without separate evidence from the authoritative Supabase Production ledger. The historical 106-entry manifest above remains unchanged.
