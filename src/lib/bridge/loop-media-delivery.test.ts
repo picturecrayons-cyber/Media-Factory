@@ -12,6 +12,22 @@ test("PAR TTL covers a viewing session for master, shorter for trailer, none for
   assert.equal(parTtlSeconds("POSTER"), 0);
 });
 
+test("PAR TTL never extends past rental or publication expiry", () => {
+  const now = 1_700_000_000_000;
+  // Rental ends in 30 minutes: PAR dies with it, not after 6 hours.
+  assert.equal(parTtlSeconds("MASTER", [now + 30 * 60_000], now), 1800);
+  // Earliest cap wins.
+  assert.equal(
+    parTtlSeconds("MASTER", [now + 5 * 3_600_000, now + 2 * 3_600_000], now),
+    7200,
+  );
+  // Expiry imminent/past: no PAR, caller streams with per-range checks.
+  assert.equal(parTtlSeconds("MASTER", [now + 30_000], now), 0);
+  assert.equal(parTtlSeconds("MASTER", [now - 1], now), 0);
+  // No caps recorded: base TTL.
+  assert.equal(parTtlSeconds("MASTER", [null, undefined], now), 6 * 60 * 60);
+});
+
 test("direct delivery only for video roles when Loop explicitly asks", () => {
   assert.equal(wantsParRedirect("MASTER", "par-redirect"), true);
   assert.equal(wantsParRedirect("TRAILER", "par-redirect"), true);

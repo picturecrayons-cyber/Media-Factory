@@ -16,11 +16,28 @@
 
 export type LoopMediaRole = "MASTER" | "POSTER" | "TRAILER";
 
-/** PAR lifetime per role. Master covers a full viewing session + seeks. */
-export function parTtlSeconds(role: LoopMediaRole): number {
-  if (role === "MASTER") return 6 * 60 * 60;
-  if (role === "TRAILER") return 60 * 60;
-  return 0;
+/**
+ * PAR lifetime per role, capped by the earliest authorization expiry
+ * (rental entitlement, publication window) so a direct URL never keeps
+ * authorizing reads after the rental/publication ends. Master covers a
+ * full viewing session + seeks within that cap. Returns 0 when no
+ * usable lifetime remains; the caller then streams byte-by-byte, where
+ * every range request is re-authorized.
+ */
+export function parTtlSeconds(
+  role: LoopMediaRole,
+  capEpochMs: readonly (number | null | undefined)[] = [],
+  nowMs: number = Date.now(),
+): number {
+  const base =
+    role === "MASTER" ? 6 * 60 * 60 : role === "TRAILER" ? 60 * 60 : 0;
+  if (base === 0) return 0;
+  let ttl = base;
+  for (const cap of capEpochMs) {
+    if (cap === null || cap === undefined || !Number.isFinite(cap)) continue;
+    ttl = Math.min(ttl, Math.floor((cap - nowMs) / 1000));
+  }
+  return ttl >= 60 ? ttl : 0;
 }
 
 /**

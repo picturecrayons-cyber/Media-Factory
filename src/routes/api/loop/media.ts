@@ -274,6 +274,7 @@ export const Route = createFileRoute("/api/loop/media")({
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
           }
 
+          let entitlementExpiresAtMs: number | null = null;
           if (input.role === "MASTER") {
             const identities = await sql<{ bridge_user_id: string }>`
               select bridge_user_id from bridge_loop_identity_links
@@ -282,8 +283,8 @@ export const Route = createFileRoute("/api/loop/media")({
             `;
             if (!identities[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
 
-            const entitlements = await sql<{ id: string }>`
-              select id from loop_user_tvod_entitlements
+            const entitlements = await sql<{ id: string; expires_at: string | Date }>`
+              select id, expires_at from loop_user_tvod_entitlements
               where user_id = ${input.userId}::uuid
                 and title_id = ${input.loopTitleId}
                 and access_type = 'RENTAL'
@@ -292,6 +293,7 @@ export const Route = createFileRoute("/api/loop/media")({
               limit 1
             `;
             if (!entitlements[0]) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
+            entitlementExpiresAtMs = new Date(String(entitlements[0].expires_at)).getTime();
           }
 
           type AssetRow = {
@@ -432,10 +434,27 @@ export const Route = createFileRoute("/api/loop/media")({
               if (
                 !fullType ||
                 (recordedType && fullType !== recordedType) ||
-                !isDerivablePosterType(fullType)
+                !fullType.startsWith("image/")
               ) {
                 await full.body.cancel();
                 return new Response(null, { status: 502 });
+              }
+              if (!isDerivablePosterType(fullType)) {
+                // Valid image outside the derivative allowlist (legacy
+                // poster, e.g. GIF/BMP): serve the verified original
+                // bytes instead of failing the poster.
+                const headers = new Headers({
+                  "Content-Type": fullType,
+                  "Cache-Control": "private, no-store",
+                  "Vary": "Authorization",
+                  "Accept-Ranges": "bytes",
+                  "Cross-Origin-Resource-Policy": "same-site",
+                  "X-Content-Type-Options": "nosniff",
+                  "X-Poster-Derivative": "fallback-original",
+                });
+                const length = full.headers.get("content-length");
+                if (length) headers.set("Content-Length", length);
+                return new Response(full.body, { status: 200, headers });
               }
               const declaredLength = Number(
                 full.headers.get("content-length") || "",
@@ -524,7 +543,17 @@ export const Route = createFileRoute("/api/loop/media")({
               ) {
                 return new Response(null, { status: 502 });
               }
-              const expiresInSeconds = parTtlSeconds(input.role);
+              // Cap the PAR by rental + publication expiry: a direct URL
+              // must not keep authorizing reads after either ends.
+              const expiresInSeconds = parTtlSeconds(input.role, [
+                entitlementExpiresAtMs,
+                publication.window_end
+                  ? new Date(String(publication.window_end)).getTime()
+                  : null,
+              ]);
+              if (expiresInSeconds === 0) {
+                throw new Error("Authorization expiry too near for direct delivery");
+              }
               const signed = await signDownload({
                 key: objectKey,
                 bucket,
