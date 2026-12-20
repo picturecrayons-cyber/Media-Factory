@@ -101,9 +101,9 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
         const [qcCase] = await tx<{ status: string }>`select status from bridge_qc_cases where title_id = ${title.id} order by created_at desc limit 1`;
         if (qcCase?.status !== "PASSED")
           throw new Error("QC gate: QC has not passed for this title yet, so it cannot move to licensing. Rights/legal review is separate and has not been decided here.");
-        const grants = await tx<{ id: string; languages: string[] }>`select id, languages from bridge_rights_grants where title_id = ${title.id} and status = 'VALID' and window_start <= now() and window_end > now() order by created_at desc`;
+        const grants = await tx<{ id: string; languages: string[] }>`select id, languages from bridge_rights_grants where title_id = ${title.id} and status = 'VALID' and (window_start is null or window_start <= now()) and (window_end is null or window_end > now()) order by created_at desc`;
         const language = (title.language ?? "").trim().toLowerCase();
-        const grant = grants.find((g) => !language || (Array.isArray(g.languages) && g.languages.some((l) => String(l).trim().toLowerCase() === language)));
+        const grant = grants.find((g) => !language || (Array.isArray(g.languages) && g.languages.some((l) => ["all", "*"].includes(String(l).trim().toLowerCase()) || String(l).trim().toLowerCase() === language)));
         const [legalCase] = await tx<{ status: string }>`select status from bridge_legal_cases where title_id = ${title.id} order by created_at desc limit 1`;
         if (!grant || legalCase?.status !== "APPROVED") throw new Error(RIGHTS_GATE_MESSAGE);
         next = "LICENSING_READY"; action = "rights.approve";
