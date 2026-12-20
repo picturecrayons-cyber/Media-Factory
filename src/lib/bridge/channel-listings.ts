@@ -15,6 +15,7 @@ import {
   type Channel,
   type ChannelAccessStatus,
 } from "./channel-listings-logic";
+import { mappingEligibility } from "./invite-mapping-logic";
 
 /**
  * Unified submission-to-channels flow (Abijith, 2026-12-19):
@@ -402,9 +403,10 @@ export const listPrivateListings = createServerFn({ method: "GET" })
         year: number | null; runtime_minutes: number | null; status: string;
         headline: string | null; terms_note: string | null;
         ask_amount_paise: number | string | null;
-        rights_valid: boolean; legal_approved: boolean; qc_passed: boolean;
+        rights_valid: boolean; legal_approved: boolean; qc_passed: boolean; archived: boolean;
       }>`
         select b.id, b.name, b.synopsis, b.language, b.year, b.runtime_minutes, b.status,
+          (b.archived_at is not null) as archived,
           l.headline, l.terms_note, l.ask_amount_paise,
           exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
       and g.window_start is not null and g.window_end is not null
@@ -440,7 +442,13 @@ export const listPrivateListings = createServerFn({ method: "GET" })
       return {
         available: true as const,
         accessStatus,
-        listings: rows.map((row) => ({
+        // Same fail-closed eligibility as mapping: archived, draft/test
+        // or gate-failing titles never stay visible via a stale listing.
+        listings: rows.filter((row) => mappingEligibility({
+          name: row.name, status: row.status, archived: Boolean(row.archived),
+          rightsValid: Boolean(row.rights_valid), legalApproved: Boolean(row.legal_approved),
+          qcPassed: Boolean(row.qc_passed),
+        }).eligible).map((row) => ({
           titleId: row.id,
           name: row.name,
           synopsis: row.synopsis,
