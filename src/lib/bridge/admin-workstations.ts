@@ -8,6 +8,7 @@ import { writeAudit } from "./audit";
 import { auditActorMetadata, auditTitleMetadata, grantCoversTitleLanguage, requireDecisionReason } from "./audit-reconciliation";
 import { assertNotDevUser } from "./guards";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import { reconcileLicensingTitle, languageCovered } from "./licensing-reconciliation";
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
@@ -37,7 +38,25 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
            left join bridge_titles t on a.entity_type = 'bridge_title' and t.id = a.entity_id
            order by a.created_at desc limit 200`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const plain = JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const byId = new Map<string, { id: string; name: string; language: string }>(plain.titles.map((t: { id: string; name: string; language: string }) => [t.id, t] as const));
+    for (const t of plain.titles) {
+      const r = reconcileLicensingTitle({ title: t, rights: plain.rights, legal: plain.legal, qc: plain.qc, packages: plain.packages, publications: plain.publications });
+      t.reconciliation = r.state;
+      t.reconciliation_reasons = r.reasons.join(" ");
+    }
+    for (const p of plain.packages) {
+      const t = byId.get(p.title_id);
+      p.title_name = t?.name ?? p.title_id;
+      p.title_language = t?.language ?? null;
+    }
+    for (const p of plain.publications) {
+      const t = byId.get(p.bridge_title_id);
+      p.title_name = t?.name ?? p.bridge_title_id;
+      p.title_language = t?.language ?? null;
+      p.language_match = t ? (languageCovered(t.language, p.languages) ? "✓ covers title language" : "✕ does not cover title language") : "unknown title";
+    }
+    return plain;
   });
 
 const reviewInput = z.object({

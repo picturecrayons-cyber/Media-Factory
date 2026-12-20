@@ -56,7 +56,8 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const titleName = new Map(data.titles.map((t: any) => [t.id, t.name]));
   const qcQueue = data.titles.filter((t: any) => t.status === "QC_REVIEW");
   const rightsQueue = data.titles.filter((t: any) => t.status === "RIGHTS_REVIEW");
-  const ready = data.titles.filter((t: any) => ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(t.status));
+  const ready = data.titles.filter((t: any) => ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"].includes(t.status) && t.reconciliation !== "TEST_EXCLUDED");
+  const verifiedReady = ready.filter((t: any) => t.reconciliation === "VERIFIED");
 
   return (
     <div className="space-y-6">
@@ -98,12 +99,12 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
           onGate={(titleId, gateName) => { const notes = window.prompt(`Reason for certifying ${gateName} (recorded in audit trail):`) ?? ""; if (notes.trim().length >= 8) gate.mutate({ data: { titleId, gate: gateName as "OTT" | "PACKAGING" | "CURATION" | "DELIVERY", decision: "PASS", notes } }); }} />
       ) : activeTab === "Deliveries" ? (
         <div className="space-y-6">
-          <SimpleTable title="Licensing & Delivery" description={ready.length + " titles in the commercial pipeline"}
-            rows={ready} fields={["name", "status", "language", "licensing_fee_paise", "updated_at"]} />
+          <SimpleTable title="Licensing & Delivery" description={verifiedReady.length + " verified · " + (ready.length - verifiedReady.length) + " blocked (label alone is not readiness; test titles excluded)"}
+            rows={ready} fields={["name", "status", "language", "reconciliation", "reconciliation_reasons", "updated_at"]} />
           <SimpleTable title="Destination Packages" description={data.packages.length + " persisted packages"}
-            rows={data.packages} fields={["destination", "package_version", "readiness_state", "commercial_model", "authorized_at"]} />
+            rows={data.packages} fields={["title_name", "title_language", "destination", "package_version", "readiness_state", "commercial_model", "authorized_at"]} />
           <SimpleTable title="Bridge Publications" description={data.publications.length + " persisted authorization records"}
-            rows={data.publications} titleName={titleName} fields={["bridge_title_id", "authorization_status", "territories", "languages", "window_end"]} />
+            rows={data.publications} titleName={titleName} fields={["title_name", "title_language", "authorization_status", "territories", "languages", "language_match", "window_end"]} />
         </div>
       ) : (
         <AuditHistory rows={data.audit} />
