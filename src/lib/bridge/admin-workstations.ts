@@ -22,7 +22,15 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     const sql = await getSql();
     const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
       sql`select id, name, owner_user_id, owner_account_type, status, language, updated_at from bridge_titles order by updated_at desc limit 200`,
-      sql`select id, title_id, kind, s3_key, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 300`,
+      sql`select * from (
+        (select a.id, a.title_id, a.kind, a.s3_key, a.verified_object_key, a.storage_provider, a.storage_bucket, a.storage_verified_at, a.checksum_sha256, a.storage_business_state, a.restore_state, a.legal_hold, a.commercial_hold, (to_jsonb(a)->>'archived_at')::timestamptz as archived_at, a.content_type, a.byte_size, a.created_at from bridge_assets a order by a.created_at desc limit 500)
+        union
+        (select a.id, a.title_id, a.kind, a.s3_key, a.verified_object_key, a.storage_provider, a.storage_bucket, a.storage_verified_at, a.checksum_sha256, a.storage_business_state, a.restore_state, a.legal_hold, a.commercial_hold, (to_jsonb(a)->>'archived_at')::timestamptz as archived_at, a.content_type, a.byte_size, a.created_at from bridge_assets a
+         join bridge_titles t on t.id = a.title_id
+         where a.s3_key = t.master_key or a.s3_key = t.poster_key
+            or a.s3_key || '.verified/' || a.id::text = t.master_key
+            or a.s3_key || '.verified/' || a.id::text = t.poster_key)
+      ) assets order by created_at desc`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
       sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 200`,
       sql`select id, title_id, status, classification, evidence, restrictions, reviewed_by, reviewed_at, created_at from bridge_legal_cases order by created_at desc limit 200`,
