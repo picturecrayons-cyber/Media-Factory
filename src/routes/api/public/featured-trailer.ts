@@ -4,11 +4,20 @@ import {
   verifyLoopMediaSignature,
 } from "@/lib/bridge/loop-media-auth";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
+import {
+  assetObjectKey,
+  isPublicTrailerAsset,
+} from "@/lib/bridge/asset-provenance";
 import { getSql } from "@/lib/db";
 
 // Coming Soon trailer for the featured slate only — plan-gated.
-// Allowlisted slugs, trailer-kind assets only — master, screener, documents
-// and every other title are never served here. Loop has no loop_titles
+// Allowlisted slugs, public-trailer assets only — master, private buyer
+// screener, documents and every other title are never served here.
+// Trailer uploads are stored as `screener` assets in Bridge (the upload
+// slot is "Trailer"), so a screener qualifies only when its object key
+// names it a trailer and it is trailer-sized (isPublicTrailerAsset) —
+// the same rule Loop media uses. Querying kind like '%trailer%' alone
+// missed Pranayam 1947's loaded trailer and returned 404. Loop has no loop_titles
 // records for these unpublished titles, so its stream-url route cannot
 // resolve them; Bridge holds the verified trailer assets. Serving a
 // trailer does not imply rights/legal clearance or Loop publication.
@@ -84,15 +93,18 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           const sql = await getSql();
           const rows = await sql<{
             id: string;
+            kind: string;
             s3_key: string;
+            verified_object_key: string | null;
             content_type: string | null;
             byte_size: number | string;
           }>`
-            select a.id, coalesce(a.verified_object_key, a.s3_key) as s3_key, a.content_type, coalesce(a.byte_size, 0) as byte_size
+            select a.id, a.kind, a.s3_key, a.verified_object_key, a.content_type, coalesce(a.byte_size, 0) as byte_size
             from bridge_titles t
             join bridge_assets a
               on a.title_id = t.id
-             and lower(a.kind) like '%trailer%'
+             and lower(a.kind) in ('trailer', 'screener')
+             and coalesce(a.byte_size, 0) > 0
              and coalesce(a.byte_size, 0) <= ${MAX_TRAILER_BYTES}
              and (
                not (to_jsonb(a) ? 'archived_at')
@@ -101,13 +113,17 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             where (t.id = ${titleId} or lower(t.slug) = ${slug} or lower(t.name) = ${titleName})
               and to_jsonb(t)->>'merged_into_title_id' is null
             order by
+              (lower(a.kind) = 'trailer') desc,
               (a.verified_object_key is not null) desc,
               (a.storage_verified_at is not null) desc,
               a.created_at desc
-            limit 1
+            limit 20
           `;
 
-          const asset = rows[0];
+          const picked = rows.find((row) => isPublicTrailerAsset(row));
+          const asset = picked
+            ? { ...picked, s3_key: assetObjectKey(picked) ?? "" }
+            : undefined;
           const rawType =
             asset?.content_type?.split(";")[0]?.trim().toLowerCase() || "";
           const assetType = ALLOWED_VIDEO_TYPES.has(rawType)

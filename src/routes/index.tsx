@@ -20,7 +20,7 @@ const FEATURED = [
     meta: "Malayalam · 2024 · Drama",
     poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
     focal: "50% 30%",
-    trailerAvailable: false,
+    trailerAvailable: true,
   },
   {
     title: "Pranayam 1947",
@@ -28,7 +28,7 @@ const FEATURED = [
     meta: "Telugu · Drama",
     poster: "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
     focal: "50% 38%",
-    trailerAvailable: false,
+    trailerAvailable: true,
   },
   {
     title: "Malayalakkara Residency",
