@@ -40,13 +40,13 @@ test("no gate certifies without its canonical evidence", () => {
   }
 });
 
-test("delivery cannot skip the other gates or the destination package", () => {
+test("delivery cannot skip the other gates, but needs no pre-existing package", () => {
   const missing = missingBuyerGateEvidence(readyFilm, "DELIVERY", {
     ...fullEvidence,
     destinationPackageReady: false,
     certified: { OTT: null, PACKAGING: "COMPLETE", CURATION: null, DELIVERY: null },
   });
-  assert.ok(missing.some((m) => m.includes("destination package")));
+  assert.ok(!missing.some((m) => m.includes("destination package")));
   assert.ok(missing.some((m) => m.includes("OTT gate")));
   assert.ok(missing.some((m) => m.includes("CURATION gate")));
 });

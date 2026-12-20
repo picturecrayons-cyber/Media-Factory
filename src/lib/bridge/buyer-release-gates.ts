@@ -86,7 +86,10 @@ const GATE_REQUIREMENTS: Record<
     { key: "legalApproved", label: "latest legal APPROVED" },
     { key: "validGrant", label: "VALID rights grant in window" },
     { key: "verifiedMasterAndArtwork", label: "verified master + artwork" },
-    { key: "destinationPackageReady", label: "destination package READY" },
+    // No destination-package requirement here: the package is created by
+    // Loop publication, which itself requires delivery READY — requiring a
+    // package first would deadlock first publication. Buyer visibility
+    // (bridge_title_buyer_visibility) still requires a READY package.
   ],
 };
 
