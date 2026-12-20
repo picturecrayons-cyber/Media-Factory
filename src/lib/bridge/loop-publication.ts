@@ -8,6 +8,7 @@ import { assertPermission, sharesStudioOrganization } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
+import { isObviousTestTitle } from "./test-title";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { buildPublishChecklist } from "./publish-gates";
 import {
@@ -417,7 +418,9 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
+        const testTitle = isObviousTestTitle(r.name);
         const isReady =
+          !testTitle &&
           Boolean(coveringGrant) &&
           publicationWindowOpen &&
           legalApproved &&
@@ -435,6 +438,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           Boolean(r.poster_key);
 
         const blockers: string[] = [];
+        if (testTitle) blockers.push("Test/internal title — excluded from Loop, Buyers and Investors routing");
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
         if (!publicationWindowOpen)
@@ -469,6 +473,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           hasMaster: Boolean(r.master_key),
           hasPoster: Boolean(r.poster_key),
           ready: isReady,
+          testTitle,
           blockers,
           publication: r.loop_title_id
             ? {
@@ -513,7 +518,9 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
     }
     const includedWithPlan = exploitationModels.includes("SVOD");
     return (await getSql()).transaction(async (sql) => {
-      await sql`select id from bridge_titles where id=${data.bridgeTitleId} for update`;
+      const [lockedTitle] = await sql<{ name: string }>`select name from bridge_titles where id=${data.bridgeTitleId} for update`;
+      if (!lockedTitle) throw new Error("Title not found");
+      if (isObviousTestTitle(lockedTitle.name)) throw new Error("Test/internal titles cannot be routed to Loop, Buyers or Investors");
       const [activeLicense] = await sql<{
         id: string; rights_grant_id: string; status: string; effective_at: string | Date;
         expires_at: string | Date; owner_user_id: string; exclusivity: string;
