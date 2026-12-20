@@ -683,7 +683,14 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
       `;
       return {
         available: true as const,
-        titles: rows.map((r: any) => ({
+        // Read-time guard incl. test-name exclusion SQL cannot express.
+        titles: rows.filter((r: any) => channel === "owner"
+          ? loopInviteEligibility({ name: r.name, loopAuthorized: true }).eligible
+          : mappingEligibility({
+              name: r.name, status: r.status,
+              rightsValid: Boolean(r.rights_valid), legalApproved: Boolean(r.legal_approved),
+              qcPassed: Boolean(r.qc_passed),
+            }).eligible).map((r: any) => ({
           id: r.id, name: r.name, synopsis: r.synopsis, language: r.language,
           year: r.year, runtimeMinutes: r.runtime_minutes, status: r.status,
           badge: mappedTitleBadge({
