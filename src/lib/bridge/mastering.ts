@@ -162,7 +162,7 @@ export function masteringScript(args: {
 }): string {
   const output = streamingCopyFileName(args.titleName, args.preset);
   // Title goes into script comments: one line only, no injection.
-  const safeTitle = args.titleName.replace(/[\r\n\u0000-\u001f\u007f]+/g, " ").trim();
+  const safeTitle = args.titleName.replace(/\s+/g, " ").trim();
   const ffArgs = masteringFfmpegArgs(args.preset, "INPUT", output)
     .map((a) => (a === "INPUT" ? '"$INPUT"' : shellQuote(a)))
     .join(" ");
