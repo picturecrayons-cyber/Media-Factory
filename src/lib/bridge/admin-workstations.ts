@@ -22,7 +22,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, gateCertifications] = await Promise.all([
-      sql`select t.id, t.name, t.owner_user_id, t.owner_account_type, t.status, t.language, to_jsonb(t)->>'submission_type' as submission_type, t.updated_at,
+      sql`select t.id, t.name, t.owner_user_id, t.owner_account_type, t.status, t.language, to_jsonb(t)->>'submission_type' as submission_type, t.master_key, t.poster_key, t.updated_at,
         (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
@@ -34,9 +34,9 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
                      else '[]'::jsonb end) lang
               where lower(trim(lang)) in (lower(trim(t.language)), 'all', '*'))) as valid_grant,
         (exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size,0) > 0
-            and starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)
+            and position('.verified/' in t.master_key) > 0 and right(t.master_key, length(a.id) + 1) = '/' || a.id and (t.master_key = a.s3_key or starts_with(t.master_key, a.s3_key || '.verified/')))
          and exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind in ('poster','poster_vertical') and coalesce(a.byte_size,0) > 0
-            and starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id))) as verified_assets,
+            and position('.verified/' in t.poster_key) > 0 and right(t.poster_key, length(a.id) + 1) = '/' || a.id and (t.poster_key = a.s3_key or starts_with(t.poster_key, a.s3_key || '.verified/')))) as verified_assets,
         exists(select 1 from bridge_destination_packages p where p.title_id = t.id
           and p.readiness_state in ('READY','AUTHORIZED','DELIVERED')) as package_ready
         from bridge_titles t order by t.updated_at desc limit 200`,
@@ -188,9 +188,9 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
                      else '[]'::jsonb end) lang
               where lower(trim(lang)) in (lower(trim(t.language)), 'all', '*'))) as valid_grant,
         (exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size,0) > 0
-            and starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)
+            and position('.verified/' in t.master_key) > 0 and right(t.master_key, length(a.id) + 1) = '/' || a.id and (t.master_key = a.s3_key or starts_with(t.master_key, a.s3_key || '.verified/')))
          and exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind in ('poster','poster_vertical') and coalesce(a.byte_size,0) > 0
-            and starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id))) as verified_assets,
+            and position('.verified/' in t.poster_key) > 0 and right(t.poster_key, length(a.id) + 1) = '/' || a.id and (t.poster_key = a.s3_key or starts_with(t.poster_key, a.s3_key || '.verified/')))) as verified_assets,
         exists(select 1 from bridge_destination_packages p where p.title_id = t.id
           and p.readiness_state in ('READY','AUTHORIZED','DELIVERED')) as package_ready,
         (select g.ott_preparation_status from bridge_title_gate_certifications g where g.title_id = t.id) as ott_status,
