@@ -53,18 +53,18 @@ test("licence schedule migration is pending until the constraint is replaced", (
   // constraint is still in place — this must NOT read as applied
   // (that false "applied" is what blocked owner signing on 2026-12-19).
   const before = assessMigration(migration, {
-    tables: 1,
-    columns: 3,
-    indexes: 1,
+    tables: migration.verify.tables.length,
+    columns: migration.verify.columns.length,
+    indexes: migration.verify.indexes.length,
     policies: 0,
     rls: 0,
     constraints: 0,
   });
   assert.equal(before.applied, false);
   const after = assessMigration(migration, {
-    tables: 1,
-    columns: 3,
-    indexes: 1,
+    tables: migration.verify.tables.length,
+    columns: migration.verify.columns.length,
+    indexes: migration.verify.indexes.length,
     policies: 0,
     rls: 0,
     constraints: 1,

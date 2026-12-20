@@ -56,7 +56,7 @@ async function readSchemaSnapshot(sql: Sql): Promise<SchemaSnapshot> {
      union all
      select 'index', indexname from pg_indexes where schemaname = 'public'
      union all
-     select 'policy', policyname from pg_policies where schemaname = 'public'
+     select 'policy', tablename || '.' || policyname from pg_policies where schemaname = 'public'
      union all
      select 'constraint',
             c.relname || '.' || con.conname || '=' || pg_get_constraintdef(con.oid)
@@ -93,7 +93,7 @@ function assessFromSnapshot(
     tables: v.tables.filter((t) => snapshot.tables.has(t)).length,
     columns: v.columns.filter(([t, c]) => snapshot.columns.has(`${t}.${c}`)).length,
     indexes: v.indexes.filter((i) => snapshot.indexes.has(i)).length,
-    policies: v.policies.filter((p) => snapshot.policies.has(p)).length,
+    policies: v.policies.filter(([t, p]) => snapshot.policies.has(`${t}.${p}`)).length,
     rls: v.tables.filter((t) => snapshot.rlsTables.has(t)).length,
     constraints: (v.constraints ?? []).filter((spec) =>
       [...snapshot.constraints].some(
