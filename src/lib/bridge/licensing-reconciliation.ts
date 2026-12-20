@@ -59,11 +59,12 @@ export function reconcileLicensingTitle(input: {
 
   const reasons: string[] = [];
   const rights = input.rights.filter((r) => r.title_id === title.id);
-  const validGrant = rights.find((r) =>
+  const validGrants = rights.filter((r) =>
     String(r.status).toUpperCase() === "VALID" &&
     languageCovered(title.language, r.languages) &&
     Array.isArray(r.territories) && r.territories.length > 0 &&
     activeWindow(r, now));
+  const validGrant = validGrants[0];
   if (!validGrant)
     reasons.push(`No VALID rights grant covering ${title.language || "the title language"} in an active window.`);
 
@@ -92,7 +93,7 @@ export function reconcileLicensingTitle(input: {
   for (const pkg of input.packages.filter((p) => p.title_id === title.id)) {
     const readiness = String(pkg.readiness_state ?? "").toUpperCase();
     if (!["AUTHORIZED", "READY", "DELIVERED"].includes(readiness)) continue;
-    if (!validGrant || pkg.rights_grant_id !== validGrant.id)
+    if (!validGrants.some((g) => g.id === pkg.rights_grant_id))
       reasons.push("Authorized destination package is not tied to the VALID rights grant.");
     if (!pkg.qc_case_id || !pkg.legal_case_id)
       reasons.push("Authorized destination package lacks QC/legal case references.");
