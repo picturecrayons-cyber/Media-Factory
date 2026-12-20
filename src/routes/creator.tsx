@@ -33,32 +33,43 @@ function Creator() {
 
 function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
+  const [showMore, setShowMore] = useState(false);
   const storyAccessQ = useQuery({
     queryKey: ["story-concept-access"],
     queryFn: () => getStoryConceptAccess(),
     retry: 1,
+    enabled: showMore,
   });
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       {section ? null : (<>
+      {/* One next action only. Everything else stays hidden until asked. */}
       <PrimaryNextStep title="Open your film" waitingOn="user"
-        detail="Upload files and see what Bridge needs next — in one place."
+        detail="Your film workspace shows exactly what Bridge needs next — or clearly says nothing is needed from you."
         actionLabel="My Titles" onAction={() => setSection("titles")} />
       <NotificationsPanel actor={actor} />
-      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <FilmStatusCards />
-      <MappedTitlesForMe heading="Mapped for you" />
-      <RevenueCatalogue audience="creator" />
-      <ManageList
-        label="Manage your work"
-        items={[
-          { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
-          { title: "My Submissions", description: "Review titles and story concepts submitted by your account.", action: () => setSection("submissions") },
-          { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
-          { title: "Account & Organisation", description: "Profile, organisation, GST, invoice and payout details.", to: "/account" },
-        ]}
-      />
+      <div className="mt-6">
+        <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
+          className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
+          {showMore ? "Hide services & account ↑" : "Services, submissions & account ↓"}
+        </button>
+      </div>
+      {showMore ? (<>
+        <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
+        <MappedTitlesForMe heading="Mapped for you" />
+        <RevenueCatalogue audience="creator" />
+        <ManageList
+          label="Manage your work"
+          items={[
+            { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
+            { title: "My Submissions", description: "Review titles and story concepts submitted by your account.", action: () => setSection("submissions") },
+            { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
+            { title: "Account & Organisation", description: "Profile, organisation, GST, invoice and payout details.", to: "/account" },
+          ]}
+        />
+      </>) : null}
       </>)}
       {section ? (
         <section className="space-y-4" aria-live="polite">
