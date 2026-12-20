@@ -6,6 +6,7 @@ import { assertPermission, canAccessAdminWorkstations } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { missingBuyerGateEvidence, type BuyerGateEvidence } from "./buyer-release-gates.ts";
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
@@ -18,8 +19,20 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     const actor = await actorFor(context.userId);
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
-    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit] = await Promise.all([
-      sql`select id, name, owner_user_id, owner_account_type, status, language, updated_at from bridge_titles order by updated_at desc limit 200`,
+    const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, gateCertifications] = await Promise.all([
+      sql`select t.id, t.name, t.owner_user_id, t.owner_account_type, t.status, t.language, t.submission_type, t.updated_at,
+        (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
+        (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
+        exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
+          and g.window_start is not null and g.window_start <= now()
+          and g.window_end is not null and g.window_end > now()) as valid_grant,
+        (exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size,0) > 0
+            and (a.s3_key = t.master_key or (starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)))
+         and exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind in ('poster','poster_vertical') and coalesce(a.byte_size,0) > 0
+            and (a.s3_key = t.poster_key or (starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id)))) as verified_assets,
+        exists(select 1 from bridge_destination_packages p where p.title_id = t.id
+          and p.readiness_state in ('READY','AUTHORIZED','DELIVERED')) as package_ready
+        from bridge_titles t order by t.updated_at desc limit 200`,
       sql`select id, title_id, kind, s3_key, content_type, byte_size, created_at from bridge_assets order by created_at desc limit 300`,
       sql`select id, title_id, asset_group, asset_type, version, language, codec, s3_key, processing_state, created_at from bridge_asset_versions order by created_at desc limit 300`,
       sql`select id, title_id, asset_version_id, status, automated_findings, reviewer_findings, reviewed_by, reviewed_at, created_at from bridge_qc_cases order by created_at desc limit 200`,
@@ -28,8 +41,9 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
       sql`select id, title_id, destination, package_version, rights_grant_id, qc_case_id, legal_case_id, readiness_state, authorized_by, authorized_at, created_at, commercial_model, distributor_exclusivity, revenue_share_percent from bridge_destination_packages order by created_at desc limit 200`,
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
       sql`select id, actor_user_id, action, entity_type, entity_id, metadata, created_at from bridge_audit_logs order by created_at desc limit 200`,
+      sql`select title_id, ott_preparation_status, packaging_status, curation_status, delivery_status, updated_by, updated_at from bridge_title_gate_certifications`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, gateCertifications }, (_, value) => typeof value === "bigint" ? value.toString() : value));
   });
 
 const reviewInput = z.object({
@@ -98,8 +112,51 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
     if (!actor.internalRole) throw new Error("Forbidden");
     assertPermission(actor, "title.approve");
     const sql = await getSql();
-    const rows = await sql<{ id: string }>`select id from bridge_titles where id = ${data.titleId} limit 1`;
-    if (!rows[0]) throw new Error("Title not found");
+    const rows = await sql<any>`select t.id, t.name, t.status, t.submission_type,
+        (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
+        (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
+        exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
+          and g.window_start is not null and g.window_start <= now()
+          and g.window_end is not null and g.window_end > now()) as valid_grant,
+        (exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size,0) > 0
+            and (a.s3_key = t.master_key or (starts_with(t.master_key, a.s3_key || '.verified/') and right(t.master_key, length(a.id) + 1) = '/' || a.id)))
+         and exists(select 1 from bridge_assets a where a.title_id = t.id and a.kind in ('poster','poster_vertical') and coalesce(a.byte_size,0) > 0
+            and (a.s3_key = t.poster_key or (starts_with(t.poster_key, a.s3_key || '.verified/') and right(t.poster_key, length(a.id) + 1) = '/' || a.id)))) as verified_assets,
+        exists(select 1 from bridge_destination_packages p where p.title_id = t.id
+          and p.readiness_state in ('READY','AUTHORIZED','DELIVERED')) as package_ready,
+        (select g.ott_preparation_status from bridge_title_gate_certifications g where g.title_id = t.id) as ott_status,
+        (select g.packaging_status from bridge_title_gate_certifications g where g.title_id = t.id) as packaging_status,
+        (select g.curation_status from bridge_title_gate_certifications g where g.title_id = t.id) as curation_status,
+        (select g.delivery_status from bridge_title_gate_certifications g where g.title_id = t.id) as delivery_status
+      from bridge_titles t where t.id = ${data.titleId} limit 1`;
+    const title = rows[0];
+    if (!title) throw new Error("Title not found");
+
+    // Fail-closed: PASS needs canonical evidence for this exact title.
+    // HOLD / FAIL / REVOKE always allowed (backwards is safe).
+    if (data.decision === "PASS") {
+      const evidence: BuyerGateEvidence = {
+        qcPassed: title.qc_passed === true,
+        legalApproved: title.legal_approved === true,
+        validGrant: title.valid_grant === true,
+        verifiedMasterAndArtwork: title.verified_assets === true,
+        destinationPackageReady: title.package_ready === true,
+        certified: {
+          OTT: title.ott_status ?? null,
+          PACKAGING: title.packaging_status ?? null,
+          CURATION: title.curation_status ?? null,
+          DELIVERY: title.delivery_status ?? null,
+        },
+      };
+      const missing = missingBuyerGateEvidence(
+        { name: title.name, status: title.status, submissionType: title.submission_type },
+        data.gate,
+        evidence,
+      );
+      if (missing.length) {
+        throw new Error(`BUYER_GATE_BLOCKED: ${data.gate} cannot be certified — missing ${missing.join(", ")}`);
+      }
+    }
 
     const value = data.decision === "PASS"
       ? ({OTT:"READY",PACKAGING:"COMPLETE",CURATION:"APPROVED",DELIVERY:"READY"} as const)[data.gate]
