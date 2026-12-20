@@ -183,56 +183,63 @@ export const Route = createFileRoute("/api/loop/media")({
           });
           if (!grant) return Response.json({ error: "Current Bridge rights grant does not cover playback" }, { status: 403 });
 
-          const license = await sql<{ ok: boolean }>`
-            select exists (
-              select 1 from bridge_title_licenses l
-              join bridge_title_license_destinations d on d.license_id = l.id
-              where l.id = ${publication.title_license_id}
-                and l.title_id = ${input.bridgeTitleId}
-                and l.rights_grant_id = ${grant.id}
-                and l.status in ('APPROVED','AUTHORIZED')
-                and l.owner_accepted_at is not null
-                and l.approved_at is not null and l.approved_by is not null
-                and l.agreement_document_id is not null
-                and l.approved_rights_model is not null
-                and l.approved_term_type is not null
-                and l.approved_third_party_distribution_policy is not null
-                and d.title_id = l.title_id and d.destination = 'CRAYONS_LOOP'
-                and d.status = 'AUTHORIZED' and d.authorized_at is not null and d.revoked_at is null
-            ) as ok
-          `;
-          const packageRows = await sql<{ ok: boolean }>`
-            select exists (
-              select 1 from bridge_destination_packages p
-              where p.title_id = ${input.bridgeTitleId}
-                and p.destination = 'CRAYONS_LOOP'
-                and p.rights_grant_id = ${grant.id}
-                and p.readiness_state in ('AUTHORIZED','DELIVERED')
-                and p.authorized_by is not null and p.authorized_at is not null
-            ) as ok
-          `;
-          const qc = await sql<{ ok: boolean }>`
-            select exists (
-              select 1 from bridge_qc_cases q
-              join bridge_destination_packages p on p.qc_case_id = q.id
-              where p.title_id = ${input.bridgeTitleId}
-                and p.destination = 'CRAYONS_LOOP'
-                and p.rights_grant_id = ${grant.id}
-                and q.title_id = ${input.bridgeTitleId} and q.status = 'PASSED'
-            ) as ok
-          `;
-          const legal = await sql<{ ok: boolean }>`
-            select exists (
-              select 1 from bridge_legal_cases l
-              join bridge_destination_packages p on p.legal_case_id = l.id
-              where p.title_id = ${input.bridgeTitleId}
-                and p.destination = 'CRAYONS_LOOP'
-                and p.rights_grant_id = ${grant.id}
-                and l.title_id = ${input.bridgeTitleId} and l.status = 'APPROVED'
-            ) as ok
-          `;
-          const evidence = await sql<{ agreement_ok: boolean; ownership_ok: boolean }>`
+          // One round-trip for every remaining gate: these were six
+          // sequential queries and, with the Loop/Bridge function hops,
+          // put ~5s before the first byte of playback (2026-12-20).
+          // Same checks, same fail-closed result, one query.
+          const gateRows = await sql<{
+            license_ok: boolean;
+            package_ok: boolean;
+            qc_ok: boolean;
+            legal_ok: boolean;
+            agreement_ok: boolean;
+            ownership_ok: boolean;
+            ott_preparation_status: string | null;
+            packaging_status: string | null;
+            curation_status: string | null;
+            delivery_status: string | null;
+          }>`
             select
+              exists (
+                select 1 from bridge_title_licenses l
+                join bridge_title_license_destinations d on d.license_id = l.id
+                where l.id = ${publication.title_license_id}
+                  and l.title_id = ${input.bridgeTitleId}
+                  and l.rights_grant_id = ${grant.id}
+                  and l.status in ('APPROVED','AUTHORIZED')
+                  and l.owner_accepted_at is not null
+                  and l.approved_at is not null and l.approved_by is not null
+                  and l.agreement_document_id is not null
+                  and l.approved_rights_model is not null
+                  and l.approved_term_type is not null
+                  and l.approved_third_party_distribution_policy is not null
+                  and d.title_id = l.title_id and d.destination = 'CRAYONS_LOOP'
+                  and d.status = 'AUTHORIZED' and d.authorized_at is not null and d.revoked_at is null
+              ) as license_ok,
+              exists (
+                select 1 from bridge_destination_packages p
+                where p.title_id = ${input.bridgeTitleId}
+                  and p.destination = 'CRAYONS_LOOP'
+                  and p.rights_grant_id = ${grant.id}
+                  and p.readiness_state in ('AUTHORIZED','DELIVERED')
+                  and p.authorized_by is not null and p.authorized_at is not null
+              ) as package_ok,
+              exists (
+                select 1 from bridge_qc_cases q
+                join bridge_destination_packages p on p.qc_case_id = q.id
+                where p.title_id = ${input.bridgeTitleId}
+                  and p.destination = 'CRAYONS_LOOP'
+                  and p.rights_grant_id = ${grant.id}
+                  and q.title_id = ${input.bridgeTitleId} and q.status = 'PASSED'
+              ) as qc_ok,
+              exists (
+                select 1 from bridge_legal_cases l
+                join bridge_destination_packages p on p.legal_case_id = l.id
+                where p.title_id = ${input.bridgeTitleId}
+                  and p.destination = 'CRAYONS_LOOP'
+                  and p.rights_grant_id = ${grant.id}
+                  and l.title_id = ${input.bridgeTitleId} and l.status = 'APPROVED'
+              ) as legal_ok,
               exists (
                 select 1 from bridge_legal_evidence_reviews r
                 where r.title_id = ${input.bridgeTitleId}
@@ -251,49 +258,48 @@ export const Route = createFileRoute("/api/loop/media")({
                   and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
                   and r.source_kind = 'creator_document'
                   and r.decision = 'ACCEPTED_AS_EVIDENCE'
-              ) as ownership_ok
+              ) as ownership_ok,
+              (select ott_preparation_status from bridge_title_gate_certifications
+                where title_id = ${input.bridgeTitleId} limit 1) as ott_preparation_status,
+              (select packaging_status from bridge_title_gate_certifications
+                where title_id = ${input.bridgeTitleId} limit 1) as packaging_status,
+              (select curation_status from bridge_title_gate_certifications
+                where title_id = ${input.bridgeTitleId} limit 1) as curation_status,
+              (select delivery_status from bridge_title_gate_certifications
+                where title_id = ${input.bridgeTitleId} limit 1) as delivery_status
           `;
-          const gates = await sql<{
-            ott_preparation_status: string;
-            packaging_status: string;
-            curation_status: string;
-            delivery_status: string;
-          }>`
-            select ott_preparation_status, packaging_status, curation_status, delivery_status
-            from bridge_title_gate_certifications
-            where title_id = ${input.bridgeTitleId}
-            limit 1
-          `;
+          const gate = gateRows[0];
           if (
-            !license[0]?.ok || !packageRows[0]?.ok || !qc[0]?.ok || !legal[0]?.ok ||
-            !evidence[0]?.agreement_ok || !evidence[0]?.ownership_ok ||
-            gates[0]?.ott_preparation_status !== "READY" ||
-            gates[0]?.packaging_status !== "COMPLETE" ||
-            gates[0]?.curation_status !== "APPROVED" ||
-            gates[0]?.delivery_status !== "READY"
+            !gate?.license_ok || !gate?.package_ok || !gate?.qc_ok || !gate?.legal_ok ||
+            !gate?.agreement_ok || !gate?.ownership_ok ||
+            gate?.ott_preparation_status !== "READY" ||
+            gate?.packaging_status !== "COMPLETE" ||
+            gate?.curation_status !== "APPROVED" ||
+            gate?.delivery_status !== "READY"
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
           }
 
           let entitlementExpiresAtMs: number | null = null;
           if (input.role === "MASTER") {
-            const identities = await sql<{ bridge_user_id: string }>`
-              select bridge_user_id from bridge_loop_identity_links
-              where auth_user_id = ${input.userId}::uuid and verified_at is not null
-              limit 1
+            const accessRows = await sql<{
+              bridge_user_id: string | null;
+              entitlement_expires_at: string | Date | null;
+            }>`
+              select
+                (select bridge_user_id from bridge_loop_identity_links
+                  where auth_user_id = ${input.userId}::uuid and verified_at is not null
+                  limit 1) as bridge_user_id,
+                (select expires_at from loop_user_tvod_entitlements
+                  where user_id = ${input.userId}::uuid
+                    and title_id = ${input.loopTitleId}
+                    and access_type = 'RENTAL'
+                    and status = 'ACTIVE'
+                    and expires_at > now()
+                  limit 1) as entitlement_expires_at
             `;
-            if (!identities[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
-
-            const entitlements = await sql<{ id: string; expires_at: string | Date }>`
-              select id, expires_at from loop_user_tvod_entitlements
-              where user_id = ${input.userId}::uuid
-                and title_id = ${input.loopTitleId}
-                and access_type = 'RENTAL'
-                and status = 'ACTIVE'
-                and expires_at > now()
-              limit 1
-            `;
-            if (!entitlements[0]) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
-            entitlementExpiresAtMs = new Date(String(entitlements[0].expires_at)).getTime();
+            if (!accessRows[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
+            if (!accessRows[0]?.entitlement_expires_at) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
+            entitlementExpiresAtMs = new Date(String(accessRows[0].entitlement_expires_at)).getTime();
           }
 
           type AssetRow = {
@@ -531,6 +537,19 @@ export const Route = createFileRoute("/api/loop/media")({
             )
           ) {
             try {
+              // Cap the PAR by rental + publication expiry: a direct URL
+              // must not keep authorizing reads after either ends.
+              const expiresInSeconds = parTtlSeconds(input.role, [
+                entitlementExpiresAtMs,
+                publication.window_end
+                  ? new Date(String(publication.window_end)).getTime()
+                  : null,
+              ]);
+              if (expiresInSeconds === 0) {
+                throw new Error("Authorization expiry too near for direct delivery");
+              }
+              // HEAD-verify first, then mint: a PAR is never created for
+              // an object that does not match the verified record.
               const live = await verifyObject(objectKey, undefined, bucket);
               if (
                 !parObjectMatchesAsset({
@@ -542,17 +561,6 @@ export const Route = createFileRoute("/api/loop/media")({
                 })
               ) {
                 return new Response(null, { status: 502 });
-              }
-              // Cap the PAR by rental + publication expiry: a direct URL
-              // must not keep authorizing reads after either ends.
-              const expiresInSeconds = parTtlSeconds(input.role, [
-                entitlementExpiresAtMs,
-                publication.window_end
-                  ? new Date(String(publication.window_end)).getTime()
-                  : null,
-              ]);
-              if (expiresInSeconds === 0) {
-                throw new Error("Authorization expiry too near for direct delivery");
               }
               const signed = await signDownload({
                 key: objectKey,
