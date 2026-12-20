@@ -373,10 +373,6 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
           paymentId: r.payment_id,
           paymentAmountPaise: r.payment_amount_paise,
           paymentStatus: r.payment_status,
-          paymentState: storyConceptPaymentState({
-            paymentStatus: r.payment_status,
-            creditStatus: r.credit_status,
-          }),
           providerPaymentId: r.provider_payment_id,
           creditStatus: r.credit_status,
         })),
@@ -712,6 +708,10 @@ export const listStoryConceptPayments = createServerFn({ method: "GET" })
           amountLabel: formatInrPaise(r.amount_paise),
           currency: r.currency,
           paymentStatus: r.payment_status,
+          paymentState: storyConceptPaymentState({
+            paymentStatus: r.payment_status,
+            creditStatus: r.credit_status,
+          }),
           providerOrderId: r.provider_order_id,
           providerPaymentId: r.provider_payment_id,
           creditId: r.credit_id,
