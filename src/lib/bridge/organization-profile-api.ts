@@ -13,6 +13,8 @@ import {
   billingHeader,
   canEditOrganizationProfile,
   canViewOrganizationProfile,
+  STREAMVISTA_LEGAL_NAME,
+  isStreamVistaAuthorisedOwnerCandidate,
   isValidGstin,
   isValidPan,
   maskGstin,
@@ -23,8 +25,10 @@ import {
   normalizeIfsc,
   normalizePan,
   organizationCompleteness,
+  organizationWorkflowSteps,
   validateOrganizationProfile,
   type EntityType,
+  type OrganizationAssociation,
   type OrganizationProfileRecord,
 } from "./organization-profile";
 
@@ -81,6 +85,7 @@ type ProfileRow = {
 function toRecord(row: ProfileRow | undefined): OrganizationProfileRecord | null {
   if (!row) return null;
   return {
+    organizationId: row.organization_id,
     bannerName: row.banner_name,
     entityType: (row.entity_type as EntityType | null) ?? null,
     legalName: row.legal_name,
@@ -139,6 +144,144 @@ function toDocument(row: DocumentRow) {
   };
 }
 
+/**
+ * Founder-confirmed StreamVista association. Idempotent and fail-closed:
+ * exact verified Super Admin account + exactly one EXISTING active
+ * organisation with the exact legal name. Never creates an organisation,
+ * never grants active organisation scope, and never submits/approves
+ * legal or financial details — membership stays `invited` and the
+ * organisation profile stays `not_submitted` until documentary
+ * verification is separately submitted and reviewed.
+ */
+async function ensureStreamVistaAuthorisedOwnerAssociation(
+  sql: Sql,
+  actor: { userId: string; email: string; internalRole: string | null; emailVerified: boolean },
+): Promise<OrganizationAssociation | null> {
+  if (!isStreamVistaAuthorisedOwnerCandidate(actor)) return null;
+  try {
+    return await sql.transaction(async (tx) => {
+      const organizations = await tx<{ id: string; legal_name: string }>`
+        select id::text as id, legal_name
+        from bridge_organizations
+        where upper(trim(legal_name)) = ${STREAMVISTA_LEGAL_NAME}
+          and status = 'active'
+        order by created_at asc
+        limit 2
+        for update`;
+      if (organizations.length !== 1) return null;
+      const organization = organizations[0]!;
+
+      const memberships = await tx<{
+        organization_id: string;
+        membership_role: string;
+        status: string;
+      }>`
+        select organization_id::text as organization_id, membership_role, status
+        from bridge_organization_memberships
+        where user_id = ${actor.userId} and status in ('invited', 'active')
+        for update`;
+      if (memberships.some((m) => m.organization_id !== organization.id)) return null;
+      const existingMembership = memberships[0] ?? null;
+      const associationStatus = existingMembership?.status === "active" ? "active" : "invited";
+
+      await tx`
+        insert into bridge_organization_memberships
+          (organization_id, user_id, membership_role, status, created_by)
+        values (${organization.id}::uuid, ${actor.userId}, 'owner', ${associationStatus}, ${actor.userId})
+        on conflict (organization_id, user_id) do update
+          set membership_role = 'owner',
+              status = case
+                when bridge_organization_memberships.status = 'active' then 'active'
+                else 'invited'
+              end,
+              updated_at = now()`;
+
+      const existingProfile = await loadRow(tx, actor.userId);
+      await tx`
+        insert into bridge_organization_profiles (
+          user_id, organization_id, banner_name, entity_type, legal_name,
+          billing_email, verification_status, updated_at
+        ) values (
+          ${actor.userId}, ${organization.id}::uuid, ${STREAMVISTA_LEGAL_NAME},
+          'private_limited', ${STREAMVISTA_LEGAL_NAME},
+          ${actor.email.trim().toLowerCase()}, 'not_submitted', now()
+        )
+        on conflict (user_id) do update set
+          organization_id = coalesce(
+            bridge_organization_profiles.organization_id, excluded.organization_id),
+          banner_name = coalesce(bridge_organization_profiles.banner_name, excluded.banner_name),
+          entity_type = coalesce(bridge_organization_profiles.entity_type, excluded.entity_type),
+          legal_name = coalesce(bridge_organization_profiles.legal_name, excluded.legal_name),
+          billing_email = coalesce(
+            bridge_organization_profiles.billing_email, excluded.billing_email),
+          updated_at = now()`;
+
+      if (!existingMembership || existingMembership.membership_role !== "owner" || !existingProfile) {
+        await writeAudit(
+          {
+            actorUserId: actor.userId,
+            action: "organization.authorised_owner_associated",
+            entityType: "bridge_organization",
+            entityId: organization.id,
+            metadata: {
+              legalName: STREAMVISTA_LEGAL_NAME,
+              role: "owner",
+              status: associationStatus,
+              documentaryVerification: "pending",
+              submitted: false,
+              approved: false,
+            },
+          },
+          tx,
+        );
+      }
+      return {
+        organizationId: organization.id,
+        legalName: organization.legal_name,
+        role: "owner" as const,
+        status: associationStatus as "invited" | "active",
+      };
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/bridge_organization(s|_memberships|_profiles)/.test(message) &&
+        /(does not exist|relation|undefined_table|42P01)/i.test(message)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function loadOrganizationAssociation(
+  sql: Sql,
+  userId: string,
+): Promise<OrganizationAssociation | null> {
+  try {
+    const rows = await sql<{ organization_id: string; legal_name: string; status: string }>`
+      select m.organization_id::text as organization_id, o.legal_name, m.status
+      from bridge_organization_memberships m
+      join bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+      where m.user_id = ${userId}
+        and m.membership_role = 'owner'
+        and m.status in ('invited', 'active')
+      order by m.created_at asc
+      limit 1`;
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      organizationId: row.organization_id,
+      legalName: row.legal_name,
+      role: "owner",
+      status: row.status as "invited" | "active",
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/bridge_organization(s|_memberships)/.test(message) &&
+        /(does not exist|relation|undefined_table|42P01)/i.test(message)) return null;
+    throw error;
+  }
+}
+
 async function notifySuperAdmins(
   sql: Sql,
   opts: { eventKey: string; title: string; message: string; targetPath: string; sourceId: string },
@@ -176,6 +319,9 @@ export const getOwnOrganizationProfile = createServerFn({ method: "GET" })
       throw new Error("Organisation profile is available to creator, studio and cinema-owner accounts");
     const sql = await getSql();
     try {
+      const association =
+        (await ensureStreamVistaAuthorisedOwnerAssociation(sql, actor)) ??
+        (await loadOrganizationAssociation(sql, actor.userId));
       const row = await loadRow(sql, actor.userId);
       const record = toRecord(row);
       const documents = await sql<DocumentRow>`
@@ -184,20 +330,29 @@ export const getOwnOrganizationProfile = createServerFn({ method: "GET" })
         from bridge_organization_documents
         where user_id = ${actor.userId} and status <> 'PENDING_UPLOAD'
         order by created_at desc limit 50`;
+      const mappedDocuments = documents.map(toDocument);
       return {
         enabled: true as const,
+        association,
+        workflow: organizationWorkflowSteps({
+          profile: record,
+          association,
+          documents: mappedDocuments,
+        }),
         profile: record,
         completeness: organizationCompleteness(record),
         agreementParty: agreementPartyBlock(record),
         // Owner-only billing header (includes GSTIN for tax documents).
         billingHeader: billingHeader(record ? { ...record, gstin: row?.gstin ?? null } : null),
-        documents: documents.map(toDocument),
+        documents: mappedDocuments,
       };
     } catch (error) {
       if (isMissingTable(error)) {
         return {
           enabled: false as const,
           message: MIGRATION_HINT,
+          association: null,
+          workflow: organizationWorkflowSteps({ profile: null, association: null, documents: [] }),
           profile: null,
           completeness: organizationCompleteness(null),
           agreementParty: null,
@@ -232,6 +387,8 @@ const saveInput = z.object({
   payoutBranch: z.string().max(200),
   payoutUpi: z.string().max(100),
   payoutChangeConfirmed: z.boolean(),
+  /** draft = prepare only, not a submission; submit = documentary review. */
+  submissionIntent: z.enum(["draft", "submit"]).optional(),
   /** Super Admin may save on behalf of an account; defaults to own. */
   targetUserId: z.string().min(1).max(200).optional(),
 });
@@ -254,9 +411,11 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       throw error;
     }
     const payoutAlreadyOnFile = Boolean(existing?.payout_account_number);
+    const draft = data.submissionIntent === "draft";
     const errors = validateOrganizationProfile(data, {
       payoutAlreadyOnFile,
       gstinAlreadyOnFile: Boolean(existing?.gstin),
+      draft,
     });
     if (errors.length) throw new Error(errors.join(". "));
 
@@ -293,6 +452,11 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       throw new Error("Confirm the payout bank change to continue");
 
     const clean = (v: string) => v.trim() || null;
+    if (targetUserId === actor.userId) {
+      await ensureStreamVistaAuthorisedOwnerAssociation(sql, actor);
+      existing = (await loadRow(sql, targetUserId)) ?? existing;
+    }
+    const submittedStatus = draft ? "not_submitted" : "pending";
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_organization_profiles (
@@ -315,7 +479,7 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
           ${clean(data.payoutUpi) ?? existing?.payout_upi ?? null},
           ${payoutChanged ? new Date().toISOString() : null},
           ${payoutChanged ? actor.userId : null},
-          'pending', now()
+          ${submittedStatus}, now()
         )
         on conflict (user_id) do update set
           organization_id = coalesce(excluded.organization_id, bridge_organization_profiles.organization_id),
@@ -346,7 +510,7 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
               and bridge_organization_profiles.legal_name is not distinct from excluded.legal_name
               and bridge_organization_profiles.gstin is not distinct from excluded.gstin
               and bridge_organization_profiles.pan is not distinct from excluded.pan
-            then 'verified' else 'pending' end,
+            then 'verified' else ${submittedStatus} end,
           updated_at = now()`;
 
       // Keep the display organisation name in sync for existing surfaces.
@@ -368,6 +532,7 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
             payoutAccountMasked: maskTail(accountNumber || existing?.payout_account_number),
             payoutChanged,
             savedBySuperAdmin: targetUserId !== actor.userId,
+            submissionIntent: draft ? "draft" : "submit",
           },
         },
         tx,
@@ -475,9 +640,11 @@ export const confirmOrganizationDocumentUpload = createServerFn({ method: "POST"
       where id = ${doc.id} and status = 'PENDING_UPLOAD'
       returning *`;
     if (updated[0]) await deleteObject(doc.storage_key).catch(() => undefined);
+    // Uploading a document prepares evidence; it does not submit a draft.
     await sql`
       update bridge_organization_profiles set verification_status = 'pending', updated_at = now()
-      where user_id = ${actor.userId}`;
+      where user_id = ${actor.userId}
+        and verification_status in ('pending', 'rejected')`;
     await notifySuperAdmins(sql, {
       eventKey: `org-document-review:${doc.id}`,
       title: "Organisation document to verify",
@@ -608,8 +775,13 @@ export const reviewOrganizationDocument = createServerFn({ method: "POST" })
       // Derive solely from the latest document per type: rejecting an older
       // pending upload whose replacement is already verified must not mark
       // the profile rejected.
+      const profileRows = await tx<{ verification_status: string }>`
+        select verification_status from bridge_organization_profiles
+        where user_id = ${doc.user_id} for update`;
+      const currentStatus = profileRows[0]?.verification_status ?? "not_submitted";
       const profileStatus =
-        c.rejected > 0 ? "rejected"
+        currentStatus === "not_submitted" ? "not_submitted"
+        : c.rejected > 0 ? "rejected"
         : c.pending === 0 && c.verified > 0 ? "verified"
         : "pending";
       await tx`

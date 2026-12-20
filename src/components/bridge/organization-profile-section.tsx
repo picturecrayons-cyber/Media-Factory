@@ -16,6 +16,7 @@ import {
   ENTITY_TYPE_LABELS,
   ORGANIZATION_DOCUMENT_LABELS,
   ORGANIZATION_DOCUMENT_TYPES,
+  requiredOrganizationDocuments,
   type OrganizationDocumentType,
   type OrganizationProfileInput,
 } from "@/lib/bridge/organization-profile";
@@ -105,10 +106,15 @@ export function OrganizationProfileSection({
   }, [profile?.updatedAt, query.data ? "loaded" : "loading"]);
 
   const save = useMutation({
-    mutationFn: () => saveOrganizationProfile({ data: form }),
-    onSuccess: () => {
+    mutationFn: (submissionIntent: "draft" | "submit") =>
+      saveOrganizationProfile({ data: { ...form, submissionIntent } }),
+    onSuccess: (_result, submissionIntent) => {
       setEditing(false);
-      toast("Organisation profile saved");
+      toast(
+        submissionIntent === "draft"
+          ? "Draft saved — not submitted"
+          : "Submitted for documentary verification",
+      );
       queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not save organisation profile"),
@@ -164,7 +170,12 @@ export function OrganizationProfileSection({
       </section>
     );
 
-  const isEditing = editing ?? !profile;
+  const isEditing = editing ?? (!profile || profile.verificationStatus === "not_submitted");
+  const association = query.data.association;
+  const requiredDocuments = requiredOrganizationDocuments({
+    entityType: form.entityType,
+    gstRegistered: form.gstRegistered,
+  });
   const completeness = query.data.completeness;
   const payoutOnFile = Boolean(profile?.payoutAccountNumberMasked);
   const payoutChangeNeedsConfirm = Boolean(payoutOnFile || profile?.payoutUpiMasked);
@@ -181,8 +192,35 @@ export function OrganizationProfileSection({
           buyers, investors and other creators never see them.
         </p>
         <p className="mt-2 text-sm font-medium">
-          Verification: {profile?.verificationStatus?.replaceAll("_", " ") ?? "not submitted"}
+          Organisation verification:{" "}
+          {profile?.verificationStatus === "not_submitted" || !profile
+            ? "Not submitted (draft preparation only)"
+            : profile.verificationStatus.replaceAll("_", " ")}
         </p>
+        <p className="mt-1 text-sm text-muted">
+          Account verification and organisation verification are separate. Saving a draft does
+          not submit or approve legal or financial details.
+        </p>
+        {association ? (
+          <div className="mt-4 rounded-2xl border border-line bg-surface p-4 text-sm">
+            <p className="font-semibold">
+              ✓ Associated as authorised owner — {association.legalName}
+            </p>
+            <p className="mt-1 text-muted">
+              {association.status === "active"
+                ? "Organisation association is active."
+                : "Association is recorded subject to documentary verification. No duplicate organisation was created."}
+            </p>
+          </div>
+        ) : null}
+        <ol className="mt-4 space-y-2 text-sm">
+          {query.data.workflow.map((step) => (
+            <li key={step.key} className={step.state === "waiting" ? "text-muted" : "font-medium"}>
+              {step.state === "done" ? "✓" : step.state === "next" ? "→" : "○"} {step.label}
+              {step.state === "next" ? <span className="text-muted"> — do this next</span> : null}
+            </li>
+          ))}
+        </ol>
       </div>
 
       <div className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-3">
@@ -210,13 +248,13 @@ export function OrganizationProfileSection({
         className="space-y-6"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate();
+          save.mutate("draft");
         }}
       >
         <fieldset disabled={!isEditing} className="space-y-6 disabled:opacity-70">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Banner / production house name">
-            <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} required />
+            <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} />
           </Field>
           <Field label="Entity type">
             <select className={inputClass} value={form.entityType} onChange={(e) => set("entityType", e.target.value as OrganizationProfileInput["entityType"])}>
@@ -226,34 +264,34 @@ export function OrganizationProfileSection({
             </select>
           </Field>
           <Field label="Legal name" hint="Exact name for agreements and invoices">
-            <input className={inputClass} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} required />
+            <input className={inputClass} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} />
           </Field>
           <Field label="CIN / LLP registration no." hint="For LLP and companies">
             <input className={inputClass} value={form.registrationNumber} onChange={(e) => set("registrationNumber", e.target.value)} />
           </Field>
           <Field label="Authorised signatory name">
-            <input className={inputClass} value={form.signatoryName} onChange={(e) => set("signatoryName", e.target.value)} required />
+            <input className={inputClass} value={form.signatoryName} onChange={(e) => set("signatoryName", e.target.value)} />
           </Field>
           <Field label="Signatory role" hint="Proprietor, Director, Partner…">
-            <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} required />
+            <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} />
           </Field>
         </div>
 
         <Field label="Registered address">
-          <textarea className={`${inputClass} h-auto py-3`} rows={3} value={form.registeredAddress} onChange={(e) => set("registeredAddress", e.target.value)} required />
+          <textarea className={`${inputClass} h-auto py-3`} rows={3} value={form.registeredAddress} onChange={(e) => set("registeredAddress", e.target.value)} />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="State">
-            <input className={inputClass} value={form.state} onChange={(e) => set("state", e.target.value)} required />
+            <input className={inputClass} value={form.state} onChange={(e) => set("state", e.target.value)} />
           </Field>
           <Field label="PIN code">
-            <input className={inputClass} inputMode="numeric" value={form.pinCode} onChange={(e) => set("pinCode", e.target.value)} required />
+            <input className={inputClass} inputMode="numeric" value={form.pinCode} onChange={(e) => set("pinCode", e.target.value)} />
           </Field>
           <Field label="Phone">
-            <input className={inputClass} value={form.phone} onChange={(e) => set("phone", e.target.value)} required />
+            <input className={inputClass} value={form.phone} onChange={(e) => set("phone", e.target.value)} />
           </Field>
           <Field label="Billing email" hint="Invoices and revenue statements go here">
-            <input className={inputClass} type="email" value={form.billingEmail} onChange={(e) => set("billingEmail", e.target.value)} required />
+            <input className={inputClass} type="email" value={form.billingEmail} onChange={(e) => set("billingEmail", e.target.value)} />
           </Field>
         </div>
 
@@ -329,19 +367,46 @@ export function OrganizationProfileSection({
 
         </fieldset>
 
-        <SaveEditActions
-          editing={isEditing}
-          saving={save.isPending}
-          saveLabel="Save organisation profile"
-          onEdit={() => setEditing(true)}
-        />
+        {isEditing ? (
+          <div className="flex flex-wrap gap-3">
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending ? "Saving…" : "Save draft"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={save.isPending}
+              onClick={() => save.mutate("submit")}
+            >
+              Submit for verification
+            </Button>
+          </div>
+        ) : (
+          <SaveEditActions
+            editing={false}
+            saving={false}
+            onEdit={() => setEditing(true)}
+          />
+        )}
       </form>
 
       <div className="space-y-4 rounded-2xl border border-line p-4">
         <p className="text-xs font-semibold uppercase tracking-wider text-muted">ID / KYC documents</p>
         <p className="text-sm text-muted">
           PDF or image, up to 10 MB. Private storage; only you and Bridge Super Admin can open them.
+          Uploading prepares evidence; it does not submit a draft.
         </p>
+        <ul className="space-y-1 text-sm">
+          {requiredDocuments.map((type) => {
+            const doc = query.data.documents.find((d) => d.documentType === type);
+            return (
+              <li key={type} className={doc ? "text-fg" : "text-muted"}>
+                {doc ? "✓" : "○"} {ORGANIZATION_DOCUMENT_LABELS[type]}
+                {doc ? ` — ${doc.status.replaceAll("_", " ").toLowerCase()}` : " — needed"}
+              </li>
+            );
+          })}
+        </ul>
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Document type">
             <select className={inputClass} value={docType} onChange={(e) => setDocType(e.target.value as OrganizationDocumentType)}>

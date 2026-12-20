@@ -150,7 +150,14 @@ export function maskGstin(value: string | null | undefined): string | null {
   return `${clean.slice(0, 2)}••••••••••${clean.slice(-3)}`;
 }
 
+export type OrganizationVerificationStatus =
+  | "not_submitted"
+  | "pending"
+  | "verified"
+  | "rejected";
+
 export type OrganizationProfileRecord = {
+  organizationId: string | null;
   bannerName: string | null;
   entityType: EntityType | null;
   legalName: string | null;
@@ -171,7 +178,7 @@ export type OrganizationProfileRecord = {
   payoutBankName: string | null;
   payoutBranch: string | null;
   payoutUpiMasked: string | null;
-  verificationStatus: "not_submitted" | "pending" | "verified" | "rejected";
+  verificationStatus: OrganizationVerificationStatus;
   updatedAt: string | null;
 };
 
@@ -234,7 +241,7 @@ export function organizationCompleteness(
 /** Validate a save. Returns human-readable errors; empty means valid. */
 export function validateOrganizationProfile(
   input: OrganizationProfileInput,
-  opts: { payoutAlreadyOnFile: boolean; gstinAlreadyOnFile?: boolean },
+  opts: { payoutAlreadyOnFile: boolean; gstinAlreadyOnFile?: boolean; draft?: boolean },
 ): string[] {
   const errors: string[] = [];
   const required: Array<[keyof OrganizationProfileInput, string]> = [
@@ -248,8 +255,10 @@ export function validateOrganizationProfile(
     ["phone", "Phone"],
     ["billingEmail", "Billing email"],
   ];
-  for (const [key, label] of required) {
-    if (!String(input[key] ?? "").trim()) errors.push(`${label} is required`);
+  if (!opts.draft) {
+    for (const [key, label] of required) {
+      if (!String(input[key] ?? "").trim()) errors.push(`${label} is required`);
+    }
   }
   if (!ENTITY_TYPES.includes(input.entityType)) errors.push("Select a valid entity type");
   if (input.pinCode.trim() && !PIN_RE.test(input.pinCode.trim()))
@@ -278,7 +287,7 @@ export function validateOrganizationProfile(
     errors.push("PAN format is invalid (e.g. ABCDE1234F)");
 
   const needsRegistration = ["llp", "private_limited", "public_limited"].includes(input.entityType);
-  if (needsRegistration && !input.registrationNumber.trim())
+  if (!opts.draft && needsRegistration && !input.registrationNumber.trim())
     errors.push("CIN / LLP registration number is required for this entity type");
 
   const account = normalizeAccountNumber(input.payoutAccountNumber);
@@ -300,6 +309,112 @@ export function validateOrganizationProfile(
   if (input.payoutUpi.trim() && !UPI_RE.test(input.payoutUpi.trim()))
     errors.push("UPI ID format is invalid");
   return errors;
+}
+
+
+/**
+ * Founder-confirmed association (2026-12-20): the verified Super Admin
+ * account below is the authorised organisation owner of the EXISTING
+ * StreamVista OPC Pvt Ltd organisation, subject to documentary
+ * verification. This only identifies the candidate; the server still
+ * requires exactly one existing active organisation with that legal name
+ * and never creates a duplicate organisation or approves legal/financial
+ * details.
+ */
+export const STREAMVISTA_LEGAL_NAME = "STREAMVISTA OPC PVT LTD";
+export const STREAMVISTA_AUTHORISED_OWNER_EMAIL = "streamvistaltd@gmail.com";
+
+export function isStreamVistaAuthorisedOwnerCandidate(actor: {
+  email: string;
+  internalRole: string | null;
+  emailVerified: boolean;
+}): boolean {
+  return (
+    actor.emailVerified &&
+    actor.internalRole === "super_admin" &&
+    actor.email.trim().toLowerCase() === STREAMVISTA_AUTHORISED_OWNER_EMAIL
+  );
+}
+
+export type OrganizationAssociation = {
+  organizationId: string;
+  legalName: string;
+  role: "owner";
+  /** invited = associated, documentary verification still required. */
+  status: "invited" | "active";
+};
+
+/** Documents needed before documentary verification can be completed. */
+export function requiredOrganizationDocuments(
+  profile: Pick<OrganizationProfileRecord, "entityType" | "gstRegistered"> | null,
+): OrganizationDocumentType[] {
+  const docs: OrganizationDocumentType[] = ["PAN_CARD", "SIGNATORY_ID", "CANCELLED_CHEQUE"];
+  if (
+    profile?.entityType &&
+    ["llp", "private_limited", "public_limited", "partnership", "trust", "society"].includes(
+      profile.entityType,
+    )
+  ) {
+    docs.unshift("INCORPORATION_OR_REGISTRATION");
+  }
+  if (profile?.gstRegistered) docs.push("GST_CERTIFICATE");
+  return docs;
+}
+
+export type OrganizationWorkflowStep = {
+  key: string;
+  label: string;
+  state: "done" | "next" | "waiting";
+};
+
+/**
+ * One clear next step at a time. Account verification and organisation
+ * verification are separate; a saved draft is not a submission, and an
+ * association is not documentary approval.
+ */
+export function organizationWorkflowSteps(opts: {
+  profile: OrganizationProfileRecord | null;
+  association: OrganizationAssociation | null;
+  documents: readonly { documentType: string; status: string }[];
+}): OrganizationWorkflowStep[] {
+  const { profile, association, documents } = opts;
+  const completeness = organizationCompleteness(profile);
+  const profileComplete =
+    completeness.agreementReady && completeness.invoiceReady && completeness.payoutReady;
+  const required = requiredOrganizationDocuments(profile);
+  const latestByType = new Map<string, string>();
+  for (const doc of documents) {
+    if (!latestByType.has(doc.documentType)) latestByType.set(doc.documentType, doc.status);
+  }
+  const documentsUploaded = required.every((type) => {
+    const status = latestByType.get(type);
+    return status === "PENDING_REVIEW" || status === "VERIFIED";
+  });
+  const submitted = profile?.verificationStatus === "pending" || profile?.verificationStatus === "verified";
+  const verified = profile?.verificationStatus === "verified" && association?.status === "active";
+
+  const raw: Array<[string, string, boolean]> = [
+    [
+      "association",
+      association
+        ? `Associated as authorised owner of ${association.legalName} (documentary verification pending)`
+        : "Associate the account with the existing organisation",
+      Boolean(association),
+    ],
+    ["profile", "Complete legal, billing and payout details (draft can be saved)", profileComplete],
+    ["documents", "Upload incorporation, PAN, signatory ID and bank proof", documentsUploaded],
+    ["submit", "Submit for documentary verification", submitted],
+    ["verified", "Organisation verified", verified],
+  ];
+  let nextAssigned = false;
+  return raw.map(([key, label, done]) => {
+    if (done) return { key, label, state: "done" as const };
+    if (!nextAssigned) {
+      nextAssigned = true;
+      return { key, label, state: "next" as const };
+    }
+    return { key, label, state: "waiting" as const };
+  });
 }
 
 /**
