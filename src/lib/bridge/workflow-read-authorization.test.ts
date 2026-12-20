@@ -8,6 +8,7 @@ import * as rbac from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import * as policy from "./workflow-policy.ts";
 import * as assetRoles from "./asset-roles.ts";
+import * as storyCredits from "./story-concept-credits.ts";
 import type { Sql } from "../db";
 
 const studioOrg = "11111111-1111-4111-8111-111111111111";
@@ -95,6 +96,7 @@ function buildWorkflowHandler() {
     "./workflow-policy": policy,
     "./env": { bridgeEnv: {} },
     "./asset-roles": assetRoles,
+    "./story-concept-credits": storyCredits,
   };
   const exports: Record<string, unknown> = {};
   const source = readFileSync(new URL("./workflow.ts", import.meta.url), "utf8");
