@@ -301,11 +301,18 @@ export const Route = createFileRoute("/api/loop/media")({
                     and status = 'ACTIVE'
                     and expires_at > now()
                   limit 1) as entitlement_expires_at,
-                (select expires_at from loop_subscriptions
-                  where user_id = ${input.userId}::uuid
-                    and expires_at > now()
-                  order by expires_at desc
-                  limit 1) as subscription_expires_at
+                (select max(expiry) from (
+                   select coalesce(
+                            (to_jsonb(s)->>'expires_at')::timestamptz,
+                            (to_jsonb(s)->>'current_period_end')::timestamptz
+                          ) as expiry,
+                          lower(coalesce(to_jsonb(s)->>'status', 'active')) as sub_status
+                   from loop_subscriptions s
+                   where s.user_id = ${input.userId}::uuid
+                 ) sub
+                 where sub.expiry > now()
+                   and sub.sub_status in ('active', 'authenticated', 'paid')
+                ) as subscription_expires_at
             `;
             if (!accessRows[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
             // Hybrid access: ₹99 rental, or active plan when this film's
