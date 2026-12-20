@@ -132,6 +132,7 @@ export const confirmTitleEvidenceUpload = createServerFn({ method: "POST" })
       if (sealed.byteSize !== uploaded.byteSize || !sealed.etag) {
         throw new Error("Sealed evidence verification did not match the uploaded object");
       }
+      // OCI ETag is not assumed to be a SHA-256 checksum. Keep the optional checksum_sha256 field unchanged until a real content digest is available.
       await tx`update bridge_creator_documents
         set storage_key=${sealedKey},byte_size=${sealed.byteSize},status='VERIFIED',
             verified_at=now(),updated_at=now()
