@@ -74,6 +74,7 @@ export function IntelligentAutomationPanel({
 
   const sendAllProposalsRaw = async () => {
       const results: string[] = [];
+      let failures = 0;
       for (const title of proposalsToSend) {
         try {
           const r = await submitLoopLicense({
@@ -89,10 +90,13 @@ export function IntelligentAutomationPanel({
           });
           results.push(`${title.name}: proposal sent to ${ownerOf(title.id)?.ownerEmail ?? "owner"}${r.ownerEmailSent ? " (email + notification)" : " (notification; email not sent)"}`);
         } catch (e) {
-          results.push(`${title.name}: ${e instanceof Error ? e.message : "failed"}`);
+          failures += 1;
+          results.push(`${title.name}: FAILED — ${e instanceof Error ? e.message : "failed"}`);
         }
       }
-      return results.join(" · ") || "Proposals already sent to all owners.";
+      const summary = results.join(" · ") || "Proposals already sent to all owners.";
+      if (failures > 0) throw new Error(summary);
+      return summary;
   };
 
   const remindAllRaw = async () => {
