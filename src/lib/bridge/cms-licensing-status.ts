@@ -64,10 +64,11 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
               where coalesce(e->>'type', '') not in ('RIGHTS_BASIS', 'AUTHORIZATION_ATTESTATION')
             )
         ) as rights_evidence_ok,
-        exists (
-          select 1 from bridge_legal_cases l
-          where l.title_id = t.id and l.status = 'APPROVED'
-        ) as legal_ok,
+        coalesce((
+          select l.status = 'APPROVED' from bridge_legal_cases l
+          where l.title_id = t.id
+          order by l.created_at desc limit 1
+        ), false) as legal_ok,
         exists (
           select 1 from bridge_legal_cases l
           where l.title_id = t.id
@@ -77,10 +78,11 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
               where coalesce(e->>'type', '') not in ('AUTHORIZATION_ATTESTATION', 'RIGHTS_BASIS')
             )
         ) as legal_evidence_ok,
-        exists (
-          select 1 from bridge_qc_cases q
-          where q.title_id = t.id and q.status = 'PASSED'
-        ) as qc_ok,
+        coalesce((
+          select q.status = 'PASSED' from bridge_qc_cases q
+          where q.title_id = t.id
+          order by q.created_at desc limit 1
+        ), false) as qc_ok,
         exists (
           select 1 from bridge_assets a
           where a.title_id = t.id and a.kind = 'screener' and coalesce(a.byte_size, 0) > 0
@@ -97,7 +99,7 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
         ) as poster_ok,
         exists (
           select 1 from bridge_destination_packages p
-          where p.title_id = t.id and p.readiness_state in ('HOLD', 'READY')
+          where p.title_id = t.id and p.readiness_state in ('HOLD', 'READY', 'AUTHORIZED', 'DELIVERED')
         ) as package_ok
       from bridge_titles t
       order by t.updated_at desc
