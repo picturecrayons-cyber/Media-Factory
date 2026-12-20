@@ -548,36 +548,25 @@ export const Route = createFileRoute("/api/loop/media")({
               if (expiresInSeconds === 0) {
                 throw new Error("Authorization expiry too near for direct delivery");
               }
-              // HEAD-verify and PAR-mint in parallel (one OCI round-trip
-              // instead of two); the URL is disclosed only if the live
-              // object matches the verified asset record.
-              const [liveResult, signedResult] = await Promise.allSettled([
-                verifyObject(objectKey, undefined, bucket),
-                signDownload({
-                  key: objectKey,
-                  bucket,
-                  expiresIn: expiresInSeconds,
-                }),
-              ]);
-              // A live object that does not match the verified record is
-              // a hard failure even if PAR minting also failed: never
-              // fall through to streaming an unverified replacement.
+              // HEAD-verify first, then mint: a PAR is never created for
+              // an object that does not match the verified record.
+              const live = await verifyObject(objectKey, undefined, bucket);
               if (
-                liveResult.status === "fulfilled" &&
                 !parObjectMatchesAsset({
                   role: input.role,
                   recordedByteSize: asset.byte_size,
                   recordedContentType: asset.content_type,
-                  liveByteSize: liveResult.value.byteSize,
-                  liveContentType: liveResult.value.contentType,
+                  liveByteSize: live.byteSize,
+                  liveContentType: live.contentType,
                 })
               ) {
                 return new Response(null, { status: 502 });
               }
-              if (liveResult.status !== "fulfilled" || signedResult.status !== "fulfilled") {
-                throw new Error("Direct delivery unavailable");
-              }
-              const signed = signedResult.value;
+              const signed = await signDownload({
+                key: objectKey,
+                bucket,
+                expiresIn: expiresInSeconds,
+              });
               return Response.json(
                 {
                   delivery: "redirect",
