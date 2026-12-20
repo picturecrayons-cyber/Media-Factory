@@ -51,6 +51,7 @@ function AdminBody({ actor }: { actor: any }) {
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
             <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
+            <Command href="/admin/mastering" title="Mastering" detail="Free internal tool · streaming copy for smooth Loop playback" />
             <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
             <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
             <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
