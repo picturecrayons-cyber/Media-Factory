@@ -209,11 +209,35 @@ export async function signAgreementDraft(
     values (${`link-${draft.id}`},${draft.title_id},${documentId},'DISTRIBUTION_AGREEMENT',${actor.userId})
     on conflict (title_id,document_id,evidence_type) do nothing`;
 
-  // Auto-create the DRAFT rights grant + OWNER_ACCEPTED licence from the
-  // signed terms. Grant stays DRAFT until legal approval makes it VALID.
+  // One grant per licence (Abijith 2026-12-20 duplicate-grant clutter):
+  // a proposal already created a DRAFT grant + pending licence, so signing
+  // REUSES that grant with the signed terms instead of inserting a second
+  // orphan DRAFT. Grant stays DRAFT until legal approval makes it VALID.
   const windowStart = `${terms.windowStart}T00:00:00.000Z`;
   const windowEnd = `${terms.windowEnd}T23:59:59.000Z`;
-  const [grant] = await tx<{ id: string }>`insert into bridge_rights_grants
+  const [pendingLicense] = await tx<{ id: string; rights_grant_id: string }>`select id,rights_grant_id from bridge_title_licenses
+    where title_id=${draft.title_id} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED') for update`;
+  const signedEvidence = JSON.stringify([
+        {
+          type: "EXECUTED_DISTRIBUTION_AGREEMENT", documentId,
+          agreementReference: documentId, source: "bridge_agreement_drafts",
+          signedName: data.typedName, agreementTextSha256: draft.agreement_text_sha256,
+          ownershipReference: documentId,
+          note: "Owner chain-of-title warranty inside the signed agreement; documentary chain-of-title evidence remains subject to legal review.",
+          commercialTerms: {
+            rightsOwnerSharePct: 80, distributorSharePct: 20,
+            exploitationModel: "TVOD", agreementVersion: AGREEMENT_VERSION,
+            rentPricePaise: terms.rentPricePaise, rentWindowHours: terms.rentWindowHours,
+          },
+        },
+      ]);
+  const [grant] = pendingLicense
+    ? await tx<{ id: string }>`update bridge_rights_grants set
+        territories='["WORLDWIDE"]'::jsonb,languages=${JSON.stringify([terms.filmLanguage])}::jsonb,
+        media='["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,window_start=${windowStart},window_end=${windowEnd},
+        exclusivity='NON_EXCLUSIVE',evidence=${signedEvidence}::jsonb,status='DRAFT'
+        where id=${pendingLicense.rights_grant_id} and title_id=${draft.title_id} returning id`
+    : await tx<{ id: string }>`insert into bridge_rights_grants
     (title_id,grant_type,territories,languages,media,window_start,window_end,exclusivity,evidence,status,created_by)
     values (${draft.title_id},'DISTRIBUTION','["WORLDWIDE"]'::jsonb,${JSON.stringify([terms.filmLanguage])}::jsonb,
       '["DIGITAL","CRAYONS_LOOP","TVOD"]'::jsonb,${windowStart},${windowEnd},'NON_EXCLUSIVE',
@@ -234,8 +258,6 @@ export async function signAgreementDraft(
   const termYears =
     (new Date(windowEnd).getTime() - new Date(windowStart).getTime()) /
     (365.2425 * 24 * 60 * 60 * 1000);
-  const [pendingLicense] = await tx<{ id: string }>`select id from bridge_title_licenses
-    where title_id=${draft.title_id} and status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED') for update`;
   const [license] = pendingLicense
     ? await tx<{ id: string }>`update bridge_title_licenses set rights_grant_id=${grant.id},
         owner_user_id=${actor.userId},status='OWNER_ACCEPTED',term_years=${termYears},
