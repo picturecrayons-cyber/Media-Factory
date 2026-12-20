@@ -23,6 +23,7 @@ import {
   storyConceptAccess,
   storyConceptCreatorFeePaise,
   storyConceptFeePendingConfirmation,
+  storyConceptPaymentState,
   STORY_CONCEPT_PAYMENT_PURPOSE,
 } from "./story-concept-credits";
 import {
@@ -707,6 +708,10 @@ export const listStoryConceptPayments = createServerFn({ method: "GET" })
           amountLabel: formatInrPaise(r.amount_paise),
           currency: r.currency,
           paymentStatus: r.payment_status,
+          paymentState: storyConceptPaymentState({
+            paymentStatus: r.payment_status,
+            creditStatus: r.credit_status,
+          }),
           providerOrderId: r.provider_order_id,
           providerPaymentId: r.provider_payment_id,
           creditId: r.credit_id,

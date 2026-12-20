@@ -8,6 +8,10 @@ import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
+import {
+  isStoryConceptSubmission,
+  STORY_CONCEPT_QC_MESSAGE,
+} from "./story-concept-credits";
 
 async function audit(tx: Sql, user: string, title: string, action: string, metadata: object) {
   await tx`insert into bridge_audit_logs(actor_user_id,action,entity_type,entity_id,metadata)
@@ -87,8 +91,12 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     status: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+    submission_type: string | null;
+  }>`select status,master_key,poster_key,submission_type from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
+  if (data.stage === "QC" && isStoryConceptSubmission(title.submission_type)) {
+    throw new Error(STORY_CONCEPT_QC_MESSAGE);
+  }
   let sameOperator = false;
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
   if (title.status !== expected) throw new Error(`Title must be in ${expected}`);

@@ -1,6 +1,10 @@
 import type { Sql } from "@/lib/db";
 import type { BridgeTitle, TitleStatus } from "./types";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles.ts";
+import {
+  isStoryConceptSubmission,
+  STORY_CONCEPT_QC_MESSAGE,
+} from "./story-concept-credits.ts";
 
 /**
  * Executes the real Submit-for-QC database path. Authentication and permission
@@ -14,6 +18,14 @@ export async function submitTitleForQc(
   note?: string,
 ): Promise<{ title: Pick<BridgeTitle, "id" | "status"> & { status: TitleStatus } }> {
   if (title.status !== "PREPARING") throw new Error("Title is not ready for QC submission");
+  // Concepts never enter finished-film QC (no master/poster exists by
+  // design); they are reviewed in the Concepts curation desk instead.
+  const [kind] = await sql<{ submission_type: string | null }>`
+    select submission_type from bridge_titles where id = ${title.id} limit 1
+  `;
+  if (isStoryConceptSubmission(kind?.submission_type)) {
+    throw new Error(STORY_CONCEPT_QC_MESSAGE);
+  }
   const assets = await sql<{ id: string; kind: string; s3_key: string }>`
     select id, kind, s3_key
     from bridge_assets

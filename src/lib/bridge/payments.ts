@@ -173,18 +173,29 @@ export async function grantFromCapturedPayment(opts: {
     if (payment.provider !== "razorpay") {
       throw new Error("Payment is not a Razorpay story submission order");
     }
-    await sql`
-      update bridge_payments
-      set status = 'captured', provider_payment_id = ${opts.paymentId}, verified_at = now()
-      where id = ${payment.id} and status <> 'captured'
-    `;
-    const credit = await sql<{ id: string }>`
-      insert into bridge_story_concept_credits (user_id, payment_id, amount_paise, currency)
-      values (${payment.user_id}, ${payment.id}, ${payment.amount_paise}, ${payment.currency})
-      on conflict (payment_id) do nothing
-      returning id
-    `;
-    if (credit[0]) {
+    // A `created` checkout grants nothing; only this captured-payment path
+    // does. A locally failed/refunded record must never be resurrected
+    // into a fresh credit by a webhook replay.
+    if (!["created", "attempted", "authorized", "captured"].includes(payment.status)) {
+      throw new Error(`Story submission payment is ${payment.status}; no credit granted`);
+    }
+    // Payment capture + the single credit are one transaction. The unique
+    // payment_id makes checkout-verify retries and webhook replays return
+    // the same credit instead of granting a second one.
+    const credit = await sql.transaction(async (tx) => {
+      await tx`
+        update bridge_payments
+        set status = 'captured', provider_payment_id = ${opts.paymentId}, verified_at = now()
+        where id = ${payment.id} and status <> 'captured'
+      `;
+      return tx<{ id: string; inserted: boolean }>`
+        insert into bridge_story_concept_credits (user_id, payment_id, amount_paise, currency)
+        values (${payment.user_id}, ${payment.id}, ${payment.amount_paise}, ${payment.currency})
+        on conflict (payment_id) do update set payment_id = excluded.payment_id
+        returning id, (xmax = 0) as inserted
+      `;
+    });
+    if (credit[0]?.inserted) {
       await writeAudit({
         actorUserId: opts.actorUserId ?? payment.user_id,
         action: "story_concept.credit_granted",
@@ -203,8 +214,27 @@ export async function grantFromCapturedPayment(opts: {
         )
         on conflict (event_key) do nothing
       `;
+    } else if (credit[0]) {
+      // Replay of an already-granted credit: no second credit, no second
+      // audit row; only re-assert the idempotent notification.
+      await sql`
+        insert into bridge_notifications (
+          event_key, recipient_user_id, category, title, message, target_path, source_type, source_id
+        ) values (
+          ${`story-concept-credit:${payment.id}`}, ${payment.user_id}, ${"story_concept"},
+          ${"Story / Concept submission credit added"},
+          ${"Your payment was confirmed. One Story / Concept submission credit is available on your account."},
+          ${"/submit-concept"}, ${"bridge_story_concept_credit"}, ${credit[0].id}
+        )
+        on conflict (event_key) do nothing
+      `;
     }
-    return { paymentId: payment.id, entitled: true, storyConceptCredit: true };
+    return {
+      paymentId: payment.id,
+      entitled: true,
+      storyConceptCredit: true,
+      creditId: credit[0]?.id ?? null,
+    };
   }
 
   if (!payment.title_id) {

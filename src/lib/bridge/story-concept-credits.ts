@@ -107,6 +107,84 @@ export function canConsumeCredit(status: StoryConceptCreditStatus): boolean {
   return status === "available";
 }
 
+export interface StoryConceptPaymentState {
+  code:
+    | "checkout_started"
+    | "paid_credit_granted"
+    | "paid_credit_missing"
+    | "payment_failed"
+    | "refunded"
+    | "unknown";
+  label: string;
+  detail: string;
+}
+
+/**
+ * Concepts-desk truth table. A Razorpay order in `created` is only a
+ * checkout that was started — it is NOT a captured payment and must not
+ * grant a credit. Credit exists only after captured-payment verification
+ * (checkout verify or webhook), exactly once per payment.
+ */
+export function storyConceptPaymentState(opts: {
+  paymentStatus: string | null | undefined;
+  creditStatus: string | null | undefined;
+}): StoryConceptPaymentState {
+  const payment = (opts.paymentStatus ?? "").toLowerCase();
+  const credit = (opts.creditStatus ?? "").toLowerCase();
+  if (payment === "created" || payment === "attempted" || payment === "authorized") {
+    return {
+      code: "checkout_started",
+      label: "Checkout started — not paid yet",
+      detail:
+        "No captured payment, so no submission credit is granted. Nothing to reconcile unless Razorpay shows this payment captured.",
+    };
+  }
+  if (payment === "captured" && credit) {
+    return {
+      code: "paid_credit_granted",
+      label: `Paid — credit ${credit}`,
+      detail: "Captured payment verified; exactly one submission credit is linked to this payment.",
+    };
+  }
+  if (payment === "captured") {
+    return {
+      code: "paid_credit_missing",
+      label: "Paid — credit missing",
+      detail:
+        "Captured payment has no linked credit. Reconcile from the Razorpay payment record; do not grant a second credit manually.",
+    };
+  }
+  if (payment === "failed") {
+    return {
+      code: "payment_failed",
+      label: "Payment failed",
+      detail: "No credit is granted for a failed payment.",
+    };
+  }
+  if (payment === "refunded" || credit === "refunded") {
+    return {
+      code: "refunded",
+      label: "Refunded",
+      detail: "Refund recorded; the linked credit must not be spent.",
+    };
+  }
+  return {
+    code: "unknown",
+    label: payment ? `Payment ${payment}` : "Payment status unknown",
+    detail: "Verify the provider payment status before granting any credit.",
+  };
+}
+
+/** Story/Concept titles use curation review, never finished-film QC. */
+export function isStoryConceptSubmission(
+  submissionType: string | null | undefined,
+): boolean {
+  return submissionType === "story_concept";
+}
+
+export const STORY_CONCEPT_QC_MESSAGE =
+  "Story / Concept submissions use curation review in the Concepts desk, not finished-film QC. Verified master/poster assets are not required for a concept.";
+
 export function creditStatusAfterSubmission(
   status: StoryConceptCreditStatus,
 ): StoryConceptCreditStatus {

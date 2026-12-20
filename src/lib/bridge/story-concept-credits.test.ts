@@ -4,9 +4,11 @@ import {
   canConsumeCredit,
   creditStatusAfterSubmission,
   formatInrPaise,
+  isStoryConceptSubmission,
   storyConceptAccess,
   storyConceptCreatorFeePaise,
   storyConceptFeePendingConfirmation,
+  storyConceptPaymentState,
   STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE,
 } from "./story-concept-credits.ts";
 import {
@@ -100,6 +102,33 @@ describe("credit lifecycle", () => {
     assert.equal(canConsumeCredit("refunded"), false);
     assert.equal(creditStatusAfterSubmission("consumed"), "consumed");
     assert.equal(creditStatusAfterSubmission("refunded"), "refunded");
+  });
+});
+
+describe("concept payment / QC separation", () => {
+  it("created checkout is not paid and grants no credit", () => {
+    const s = storyConceptPaymentState({ paymentStatus: "created", creditStatus: null });
+    assert.equal(s.code, "checkout_started");
+    assert.match(s.label, /not paid yet/);
+  });
+  it("captured payment with credit is the only paid-credit state", () => {
+    assert.equal(
+      storyConceptPaymentState({ paymentStatus: "captured", creditStatus: "available" }).code,
+      "paid_credit_granted",
+    );
+    assert.equal(
+      storyConceptPaymentState({ paymentStatus: "captured", creditStatus: null }).code,
+      "paid_credit_missing",
+    );
+    assert.equal(
+      storyConceptPaymentState({ paymentStatus: "failed", creditStatus: null }).code,
+      "payment_failed",
+    );
+  });
+  it("story concepts are identified for the finished-film QC guard", () => {
+    assert.equal(isStoryConceptSubmission("story_concept"), true);
+    assert.equal(isStoryConceptSubmission("finished_film"), false);
+    assert.equal(isStoryConceptSubmission(null), false);
   });
 });
 
