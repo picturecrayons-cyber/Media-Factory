@@ -59,7 +59,7 @@ async function loadMasters(): Promise<MasterRow[]> {
   // on clean migration replays where optional columns may not exist.
   return sql<MasterRow>`
     select a.id, a.title_id, t.name as title_name, a.s3_key, a.content_type,
-      a.byte_size, a.created_at,
+      coalesce(a.byte_size,0) as byte_size, a.created_at,
       (t.master_key is not null and t.master_key = a.s3_key) as referenced,
       coalesce((to_jsonb(a)->>'legal_hold')::boolean, false) as legal_hold,
       coalesce((to_jsonb(a)->>'commercial_hold')::boolean, false) as commercial_hold,
@@ -68,7 +68,7 @@ async function loadMasters(): Promise<MasterRow[]> {
       to_jsonb(a)->>'checksum_sha256' as checksum
     from bridge_assets a
     join bridge_titles t on t.id = a.title_id
-    where a.kind = 'master' and a.byte_size > 0
+    where a.kind = 'master'
     order by a.title_id, a.byte_size, a.created_at
     limit 500
   `;
@@ -156,15 +156,21 @@ async function buildPlan(): Promise<DuplicateMasterGroup[]> {
   return planDuplicateMasters(assets);
 }
 
+function evidence(a: DuplicateMasterAsset) {
+  return { id: a.id, referencedAsMaster: a.referencedAsMaster, byteSize: a.byteSize,
+    headByteSize: a.headByteSize, sha256: a.dbChecksum, etag: a.headEtag,
+    otherReferences: a.otherReferences, storageObject: a.key };
+}
 function publicGroup(group: DuplicateMasterGroup) {
   return {
     titleId: group.titleId,
     titleName: group.titleName,
     byteSize: group.byteSize,
     reclaimableBytes: group.reclaimableBytes,
-    keep: { id: group.keep.id, referencedAsMaster: group.keep.referencedAsMaster },
+    verifiedAt: new Date().toISOString(),
+    keep: evidence(group.keep),
     duplicates: group.duplicates.map((d) => ({
-      id: d.asset.id,
+      ...evidence(d.asset),
       exact: d.exact,
       blockers: d.blockers,
     })),
@@ -231,7 +237,7 @@ export const archiveDuplicateMasters = createServerFn({ method: "POST" })
         update bridge_assets set
           archived_at = now(),
           archived_by = ${actor.userId},
-          archive_reason = 'exact duplicate master (same size + checksum as kept master)',
+          archive_reason = 'exact duplicate master (same size + SHA-256 as kept master)',
           duplicate_of_asset_id = ${group.keep.id},
           storage_business_state = 'ABANDONED',
           storage_tier = 'ARCHIVE',
@@ -251,7 +257,7 @@ export const archiveDuplicateMasters = createServerFn({ method: "POST" })
           titleName: group.titleName,
           keptAssetId: group.keep.id,
           byteSize: dup.asset.byteSize,
-          checksumEtag: dup.asset.headEtag,
+          sha256: dup.asset.dbChecksum, etag: dup.asset.headEtag, otherReferences: dup.asset.otherReferences,
           reversible: true,
           storageObjectRetained: true,
         },

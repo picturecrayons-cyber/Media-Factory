@@ -4,7 +4,8 @@
 //     (bridge_titles.master_key), else the earliest verified record.
 //  2. A duplicate is eligible ONLY on exact identity: same title, same
 //     kind, same byte size in the database AND in storage (HEAD), and
-//     the same storage ETag/checksum as the kept master. Size alone is
+//     the same recorded SHA-256 as the kept master. An OCI ETag alone
+//     (multipart uploads) is never proof. Size alone is
 //     never enough — two different cuts can share a size.
 //  3. Referenced, held (legal/commercial), or NO_ARCHIVE/NO_DELETE/
 //     PRESERVATION-policy assets are never eligible.
@@ -66,22 +67,22 @@ function blockersFor(
   if (asset.commercialHold) blockers.push("commercial hold");
   if (PROTECTED_POLICIES.has(asset.storagePolicy))
     blockers.push(`storage policy ${asset.storagePolicy}`);
+  if (asset.byteSize <= 0) blockers.push("byte size missing/zero — size metadata must be reconciled first");
   if (asset.headByteSize == null)
     blockers.push("storage object could not be verified (HEAD)");
   else {
     if (asset.headByteSize !== asset.byteSize)
       blockers.push("storage size differs from database size");
-    // Separately uploaded identical OCI objects can carry different
-    // ETags, so identity is ETag match OR recorded upload checksum
-    // match. Neither matching means not proven exact — never archive.
-    const etagMatch = Boolean(asset.headEtag && keep.headEtag && asset.headEtag === keep.headEtag);
-    const checksumMatch = Boolean(
-      asset.dbChecksum && keep.dbChecksum && asset.dbChecksum === keep.dbChecksum,
-    );
+    // OCI multipart ETags are not content hashes: exact identity
+    // requires a valid recorded SHA-256 match on both records.
+    const sha = (v: string | null) => (v && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : null);
+    const assetSha = sha(asset.dbChecksum); const keepSha = sha(keep.dbChecksum);
     if (keep.headByteSize !== keep.byteSize)
       blockers.push("kept master could not be verified in storage (HEAD)");
-    else if (!etagMatch && !checksumMatch)
-      blockers.push("checksum/ETag differs from kept master — not an exact duplicate");
+    else if (!assetSha || !keepSha)
+      blockers.push("SHA-256 not recorded on both masters — exact duplicate not proven (ETag alone is not proof)");
+    else if (assetSha !== keepSha)
+      blockers.push("SHA-256 differs from kept master — not an exact duplicate");
   }
   return blockers;
 }
@@ -94,7 +95,7 @@ export function planDuplicateMasters(
   assets: DuplicateMasterAsset[],
 ): DuplicateMasterGroup[] {
   const live = assets.filter(
-    (a) => a.kind === "master" && a.byteSize > 0 && !a.archivedAt,
+    (a) => a.kind === "master" && !a.archivedAt,
   );
   const byIdentity = new Map<string, DuplicateMasterAsset[]>();
   for (const asset of live) {
