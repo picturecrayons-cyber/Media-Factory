@@ -68,7 +68,7 @@ export const markPaidPlan = createServerFn({ method: "POST" })
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const profiles = await tx<{ user_id: string; display_name: string }>`
-        select user_id, display_name from bridge_profiles where lower(email) = ${data.email.toLowerCase()} limit 1`;
+        select user_id, display_name from bridge_profiles where lower(email) = ${data.email.toLowerCase()} limit 1 for update`;
       if (!profiles[0]) throw new Error("No Bridge account with that email yet — ask the user to sign up first.");
       const target = profiles[0];
       const existingRows = await tx<any>`
@@ -86,12 +86,12 @@ export const markPaidPlan = createServerFn({ method: "POST" })
         throw new Error("This payment reference is already recorded for a different user. Check the reference before marking.");
       // A replaced record frees its old reference in the table; the audit
       // history still proves that payment was recorded once — never reuse it.
+      const refPattern = "%" + JSON.stringify(data.paymentReference).replace(/[_%\\]/g, "\\$&") + "%";
       const priorRef = await tx<{ id: string }>`
         select id from bridge_audit_logs
         where action in ('paid_plan.marked', 'paid_plan.replaced')
-          and (metadata->>'paymentReference' = ${data.paymentReference}
-               or metadata->'before'->>'paymentReference' = ${data.paymentReference})
-        limit 1`.catch(() => []);
+          and metadata::text like ${refPattern}
+        limit 1`;
       if (priorRef[0] && existing?.paymentReference !== data.paymentReference)
         throw new Error("This payment reference was already recorded before (see audit history). Duplicate not recorded again.");
       await tx`
