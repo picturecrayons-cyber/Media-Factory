@@ -662,10 +662,12 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       // Presentation assets for the Loop catalogue row. Trailer uploads are
       // stored as screener assets, so only a trailer-named, trailer-sized
       // screener (or a real trailer-kind asset) may fill trailer_path; a
-      // private buyer screener never does. Backdrop is the clean 16:9
-      // backdrop_horizontal only — a vertical poster is never stretched
-      // into the backdrop slot. Missing presentation assets stay null and
-      // never block publish.
+      // private buyer screener never does. Hero/backdrop artwork is
+      // horizontal only: clean backdrop first, then poster_horizontal /
+      // thumbnail (Abijith, 2026-12-20 — horizontal poster in the hero,
+      // vertical poster stays on cards). A vertical poster is never
+      // stretched into the backdrop slot. Missing presentation assets
+      // stay null and never block publish.
       const presentationRows = await sql<{
         asset_version_id: string; kind: string; s3_key: string | null;
         verified_object_key: string | null; byte_size: number | string | null;
@@ -677,16 +679,23 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
         from bridge_assets
         where title_id=${title.id}
-          and kind in ('trailer','screener','backdrop_horizontal')
+          and kind in ('trailer','screener','backdrop_horizontal','poster_horizontal','thumbnail')
           and (not (to_jsonb(bridge_assets) ? 'archived_at')
             or to_jsonb(bridge_assets)->>'archived_at' is null)
         order by (kind='trailer') desc, created_at desc`;
       const trailerAsset = presentationRows.find(
         (asset) => isPublicTrailerAsset(asset) && isPublishableAsset(asset),
       );
-      const backdropAsset = presentationRows.find(
-        (asset) => asset.kind === "backdrop_horizontal" && isPublishableAsset(asset),
-      );
+      const backdropAsset =
+        presentationRows.find(
+          (asset) => asset.kind === "backdrop_horizontal" && isPublishableAsset(asset),
+        ) ??
+        presentationRows.find(
+          (asset) => asset.kind === "poster_horizontal" && isPublishableAsset(asset),
+        ) ??
+        presentationRows.find(
+          (asset) => asset.kind === "thumbnail" && isPublishableAsset(asset),
+        );
       const trailerPath = trailerAsset ? assetObjectKey(trailerAsset) : null;
       const backdropPath = backdropAsset ? assetObjectKey(backdropAsset) : null;
       const rentalPriceInr =

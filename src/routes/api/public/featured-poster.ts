@@ -5,6 +5,16 @@ import {
   parseFeaturedPosterVariant,
   rankFeaturedPosterAssets,
 } from "@/lib/bridge/featured-poster-variant";
+import {
+  BACKDROP_DERIVATIVE_WIDTH,
+  POSTER_DERIVATIVE_MAX_INPUT_BYTES,
+  POSTER_DERIVATIVE_WIDTH,
+  derivePosterJpeg,
+  isDerivablePosterType,
+  posterDerivativeCache,
+  posterDerivativeCacheKey,
+  shouldDerivePoster,
+} from "@/lib/bridge/poster-derivative";
 
 // Public marketing poster for the featured / Coming Soon slate only.
 // Allowlisted slugs, poster-kind assets only — master, trailer, documents
@@ -137,6 +147,71 @@ export const Route = createFileRoute("/api/public/featured-poster")({
                 "Cross-Origin-Resource-Policy": "cross-origin",
               },
             });
+          }
+          // Hero artwork must not ship multi-MB originals to phones
+          // (Pranayam horizontal is ~7 MB). Derive a right-sized JPEG
+          // from this exact verified asset; aspect preserved, horizontal
+          // stays horizontal. Any failure falls back to original bytes.
+          const derivativeWidth =
+            variant === "horizontal"
+              ? BACKDROP_DERIVATIVE_WIDTH
+              : POSTER_DERIVATIVE_WIDTH;
+          if (
+            shouldDerivePoster({
+              role: variant === "horizontal" ? "BACKDROP" : "POSTER",
+              byteSize: asset.byte_size,
+              contentType: assetType,
+            }) &&
+            isDerivablePosterType(assetType)
+          ) {
+            const cacheKey = posterDerivativeCacheKey(
+              { id: asset.id, byte_size: asset.byte_size },
+              derivativeWidth,
+            );
+            const derivativeHeaders = (byteLength: number) =>
+              new Headers({
+                "Content-Type": "image/jpeg",
+                "Content-Length": String(byteLength),
+                "Cache-Control": POSTER_CACHE_CONTROL,
+                "Cross-Origin-Resource-Policy": "cross-origin",
+                "X-Content-Type-Options": "nosniff",
+                ETag: etag,
+                "X-Poster-Derivative": `derived;w=${derivativeWidth}`,
+              });
+            const cached = posterDerivativeCache.get(cacheKey);
+            if (cached) {
+              return new Response(cached as BodyInit, {
+                status: 200,
+                headers: derivativeHeaders(cached.byteLength),
+              });
+            }
+            try {
+              const full = await fetchObjectResponse(asset.s3_key);
+              if (full.ok && full.body) {
+                const original = new Uint8Array(await full.arrayBuffer());
+                if (
+                  original.byteLength > 0 &&
+                  original.byteLength <= POSTER_DERIVATIVE_MAX_INPUT_BYTES &&
+                  original.byteLength === Number(asset.byte_size)
+                ) {
+                  const derived = await derivePosterJpeg(
+                    original,
+                    derivativeWidth,
+                  );
+                  if (derived.byteLength < original.byteLength) {
+                    posterDerivativeCache.set(cacheKey, derived);
+                    return new Response(derived as BodyInit, {
+                      status: 200,
+                      headers: derivativeHeaders(derived.byteLength),
+                    });
+                  }
+                }
+              } else {
+                await full.body?.cancel();
+              }
+            } catch {
+              // Fall through to the original streaming path below.
+            }
           }
           const upstream = await fetchObjectResponse(asset.s3_key);
           if (!upstream.ok || !upstream.body) {

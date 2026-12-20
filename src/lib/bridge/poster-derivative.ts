@@ -20,6 +20,8 @@
 // broken one.
 
 export const POSTER_DERIVATIVE_WIDTH = 720;
+/** Hero/backdrop artwork is wide; derive at hero width, never card width. */
+export const BACKDROP_DERIVATIVE_WIDTH = 1280;
 export const POSTER_DERIVATIVE_QUALITY = 80;
 /** At or below this the recorded poster is already web-sized; serve as-is. */
 export const POSTER_DERIVATIVE_MIN_BYTES = 512 * 1024;
@@ -39,7 +41,7 @@ export function shouldDerivePoster(input: {
   byteSize: number | string | null | undefined;
   contentType: string | null | undefined;
 }): boolean {
-  if (input.role !== "POSTER") return false;
+  if (input.role !== "POSTER" && input.role !== "BACKDROP") return false;
   const byteSize = Number(input.byteSize);
   if (
     !Number.isFinite(byteSize) ||
@@ -63,16 +65,19 @@ export function isDerivablePosterType(contentType: string): boolean {
   );
 }
 
-export function posterDerivativeCacheKey(asset: {
-  id: string;
-  byte_size: number | string | null | undefined;
-  checksum_sha256?: string | null;
-}): string {
+export function posterDerivativeCacheKey(
+  asset: {
+    id: string;
+    byte_size: number | string | null | undefined;
+    checksum_sha256?: string | null;
+  },
+  width: number = POSTER_DERIVATIVE_WIDTH,
+): string {
   return [
     asset.id,
     String(asset.byte_size ?? ""),
     asset.checksum_sha256 ?? "",
-    `w${POSTER_DERIVATIVE_WIDTH}q${POSTER_DERIVATIVE_QUALITY}`,
+    `w${width}q${POSTER_DERIVATIVE_QUALITY}`,
   ].join(":");
 }
 
@@ -131,6 +136,7 @@ export const posterDerivativeCache = new PosterDerivativeCache();
  */
 export async function derivePosterJpeg(
   input: Uint8Array,
+  width: number = POSTER_DERIVATIVE_WIDTH,
 ): Promise<Uint8Array> {
   const { default: sharp } = await import("sharp");
   const output = await sharp(input, {
@@ -140,7 +146,7 @@ export async function derivePosterJpeg(
     failOn: "error",
   })
     .rotate()
-    .resize({ width: POSTER_DERIVATIVE_WIDTH, withoutEnlargement: true })
+    .resize({ width, withoutEnlargement: true })
     .jpeg({ quality: POSTER_DERIVATIVE_QUALITY, mozjpeg: true })
     .toBuffer();
   return new Uint8Array(output);
