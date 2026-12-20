@@ -45,10 +45,11 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <PrimaryNextStep title="Open your film" waitingOn="user"
         detail="Upload files and see what Bridge needs next — in one place."
         actionLabel="My Titles" onAction={() => setSection("titles")} />
-      <FilmStatusCards />
       <NotificationsPanel actor={actor} />
-      <SellingHero story={storyAccessQ.data} />
+      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
+      <FilmStatusCards />
       <MappedTitlesForMe heading="Mapped for you" />
+      <RevenueCatalogue audience="creator" />
       <ManageList
         label="Manage your work"
         items={[
@@ -58,7 +59,6 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           { title: "Account & Organisation", description: "Profile, organisation, GST, invoice and payout details.", to: "/account" },
         ]}
       />
-      <RevenueCatalogue audience="creator" />
       </>)}
       {section ? (
         <section className="space-y-4" aria-live="polite">

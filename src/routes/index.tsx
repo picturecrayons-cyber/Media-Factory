@@ -70,6 +70,12 @@ const FLAGSHIP_SERVICES = [
     points: ["Camera-card manifest", "Checksum-verified backup", "DIT sign-off record"],
   },
   {
+    name: "Mastering & Streaming Copy",
+    service: "mastering",
+    line: "Heavy masters prepared into smooth streaming copies for Loop and OTT — quality-checked before release.",
+    points: ["Streaming-ready copy", "QC before release", "Loop + OTT delivery"],
+  },
+  {
     name: "Post-production Workflow",
     service: "post-production",
     line: "Edit, DI/colour, sound, subtitles, QC and delivery as one tracked pipeline — status visible in your dashboard.",
@@ -403,7 +409,7 @@ function Home() {
             From set to screen — storage, DIT and post, scoped and priced per project. Quote on
             enquiry, no surprises.
           </p>
-          <div className="mt-8 grid gap-4 md:grid-cols-3">
+          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {FLAGSHIP_SERVICES.map((service) => (
               <article
                 key={service.name}

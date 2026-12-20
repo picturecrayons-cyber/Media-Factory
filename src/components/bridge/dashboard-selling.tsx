@@ -34,7 +34,7 @@ const cardClass =
 const ctaClass = `mt-4 ${hierarchy.secondary}`;
 const ctaOutlineClass = ctaClass;
 
-export function SellingHero({ story, studio = false }: { story?: StorySellingState; studio?: boolean }) {
+export function SellingHero({ story, studio = false, storyLoading = false, storyError = false, onStoryRetry }: { story?: StorySellingState; studio?: boolean; storyLoading?: boolean; storyError?: boolean; onStoryRetry?: () => void }) {
   // Server-authoritative fee only; no hardcoded amount (env override safe).
   const feeLabel = story?.feeLabel;
   const storyCta = !story
@@ -58,8 +58,8 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
             <PriceBadge tone="muted">Review-based</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            One clean submission. After review and agreement, Bridge takes your film to the
-            right audience for you.
+            One clean submission, no submission fee. After review and agreement: Crayons Loop
+            public, buyers and investors private — one title, three earning channels.
           </p>
           <span className={ctaClass}>Submit a film →</span>
         </Link>
@@ -67,10 +67,12 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
         <Link to="/submit-concept" className={cardClass}>
           <span className="flex items-start justify-between gap-3">
             <strong className="font-display text-lg">Story / Concept</strong>
-            <PriceBadge>{studio ? "Studio included" : feeLabel ? `${feeLabel} / submission` : "Per submission"}</PriceBadge>
+            <PriceBadge>{studio && story ? "Studio included" : feeLabel ? `${feeLabel} / submission` : storyLoading ? "Loading price…" : "Per submission"}</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            {studio
+            {storyError
+              ? "Price could not be loaded just now — retry, or open Story / Concept to see it before paying."
+              : studio && story
               ? "Submit a story or concept as part of your studio workspace."
               : !story
                 ? "Submit a story or concept for Bridge review."
@@ -80,10 +82,26 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
                     ? `${story.creditsAvailable} submission credit${story.creditsAvailable === 1 ? "" : "s"} available — ready when you are.`
                     : `One payment of ${feeLabel} gives one submission credit, used only when you submit.`}
           </p>
-          <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio ? "Submit a concept →" : storyCta}</span>
+          <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio && story ? "Submit a concept →" : storyCta}</span>
         </Link>
 
+        <a href="#services" className={cardClass}>
+          <span className="flex items-start justify-between gap-3">
+            <strong className="font-display text-lg">Media Services &amp; Add-ons</strong>
+            <PriceBadge tone="muted">Quote on enquiry</PriceBadge>
+          </span>
+          <p className="mt-2 flex-1 text-sm leading-6 text-muted">
+            Mastering &amp; streaming copy, cloud storage, DIT Agent, post-production, QC,
+            subtitles, poster help and delivery packages — request a quote in one click below.
+          </p>
+          <span className={ctaClass}>See services &amp; prices →</span>
+        </a>
       </div>
+      {storyError && onStoryRetry ? (
+        <button type="button" onClick={onStoryRetry} className="mt-3 text-sm font-semibold text-accent underline-offset-4 hover:underline">
+          Retry loading the story price
+        </button>
+      ) : null}
     </section>
   );
 }
@@ -91,7 +109,7 @@ export function SellingHero({ story, studio = false }: { story?: StorySellingSta
 export type ManageItem = {
   title: string;
   description: string;
-  to?: "/deliveries" | "/account";
+  to?: "/deliveries" | "/account" | "/contact";
   action?: () => void;
 };
 

@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
@@ -19,7 +21,6 @@ type StudioSection = "titles" | "productions" | "dit" | null;
 
 const comingSoonModules = [
   ["Schedule", "Shared production and delivery calendar."],
-  ["Statements", "Studio licensing statements and settlement reporting."],
   ["Insights", "Verified portfolio and performance analytics."],
 ] as const;
 
@@ -37,6 +38,7 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
+  const storyAccessQ = useQuery({ queryKey: ["story-concept-access"], queryFn: () => getStoryConceptAccess(), retry: 1 });
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
@@ -47,8 +49,9 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       {/* Agreement/action notifications before the film list, so a
           signature waiting on the owner is the first thing seen. */}
       <NotificationsPanel actor={actor} />
+      <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <FilmStatusCards />
-      <SellingHero studio />
+      <RevenueCatalogue audience="studio" />
       <ManageList
         label="Manage your studio"
         items={[
@@ -59,7 +62,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
         ]}
       />
-      <RevenueCatalogue audience="studio" />
       </>)}
 
       {section ? (
