@@ -101,6 +101,21 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
                       or a.s3_key || '.verified/' || a.id::text = t.poster_key))
                 )
             )
+            and not exists (
+              select 1 from bridge_audit_logs au
+              join bridge_assets a on a.id::text = au.entity_id
+              where au.action = 'asset.upload_verified'
+                and au.created_at > q.created_at
+                and a.title_id = t.id
+                and (
+                  (a.kind = 'master' and t.master_key is not null
+                    and (a.s3_key = t.master_key or a.verified_object_key = t.master_key
+                      or a.s3_key || '.verified/' || a.id::text = t.master_key))
+                  or (a.kind in ('poster', 'poster_vertical') and t.poster_key is not null
+                    and (a.s3_key = t.poster_key or a.verified_object_key = t.poster_key
+                      or a.s3_key || '.verified/' || a.id::text = t.poster_key))
+                )
+            )
           from bridge_qc_cases q
           where q.title_id = t.id
           order by q.created_at desc limit 1
