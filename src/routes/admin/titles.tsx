@@ -1,30 +1,236 @@
+import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { DeskHeader } from "@/components/bridge/ia-clarity";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
+import { listTitleAssets, listProductionAssets } from "@/lib/bridge/assets";
+import { getTitle } from "@/lib/bridge/titles";
+import { getTitleWorkflow, getTitleRevenue } from "@/lib/bridge/workflow";
+import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
+
 export const Route = createFileRoute("/admin/titles")({ component: Page });
+
+type CommandTab = "Overview" | "Media Vault" | "Captions" | "Rights & Legal" | "Distribution" | "Statements" | "Activity";
+const COMMAND_TABS: CommandTab[] = ["Overview", "Media Vault", "Captions", "Rights & Legal", "Distribution", "Statements", "Activity"];
+
 function Page() {
   return <RequireBridge allow="super_admin">{(actor) => (
     <BridgeShell actor={actor} title="Production Titles">
-      <DeskHeader desk="Titles" purpose="The production film catalogue. Open a film to work on it." whoNext="super_admin" />
-      <div className="space-y-6"><FilmFlowList /><TitlesBody />
-</div>
+      <DeskHeader desk="Titles" purpose="Canonical film records, readiness and distribution status." whoNext="super_admin" />
+      <div className="space-y-6"><FilmFlowList /><TitlesBody /></div>
     </BridgeShell>)}</RequireBridge>;
+}
+
+function money(paise: number | null | undefined, currency = "INR") {
+  if (paise == null || !Number.isFinite(paise)) return "Not available";
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency, maximumFractionDigits: 2 }).format(paise / 100);
+}
+function dateText(value: string | null | undefined) {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+function human(value: string | null | undefined) {
+  return value ? value.replaceAll("_", " ").toLowerCase().replace(/(^|\\s)\\S/g, (s) => s.toUpperCase()) : "Not recorded";
+}
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5"><h3 className="mb-3 text-sm font-semibold">{title}</h3>{children}</section>;
+}
+function Field({ label, value }: { label: string; value: React.ReactNode }) {
+  return <div className="min-w-0 rounded-xl border border-line bg-elevated/40 p-3"><p className="text-[11px] text-muted">{label}</p><p className="mt-1 break-words text-sm font-medium">{value}</p></div>;
+}
+function Empty({ children }: { children: React.ReactNode }) {
+  return <p className="text-sm text-muted">{children}</p>;
 }
 
 function TitlesBody() {
   const { titles, publications, titlesQ, publicationsQ } = useProductionFilms();
-  const live = publications.filter((i) => i.publication?.published).length;
+  const [selectedId, setSelectedId] = useState("");
+  const [tab, setTab] = useState<CommandTab>("Overview");
+  const activeId = selectedId || titles[0]?.id || "";
+  const selectedTitle = titles.find((title) => title.id === activeId);
+  const publication = publications.find((item) => item.id === activeId);
+
+  // This command centre is intentionally read-only. It calls existing GET
+  // services and does not change title, asset, QC, legal, rights or publication records.
+  const titleQ = useQuery({
+    queryKey: ["bridge-command-title", activeId],
+    queryFn: () => getTitle({ data: { id: activeId } }),
+    enabled: Boolean(activeId),
+    retry: false,
+  });
+  const assetsQ = useQuery({
+    queryKey: ["bridge-command-assets", activeId],
+    queryFn: () => listTitleAssets({ data: { titleId: activeId } }),
+    enabled: Boolean(activeId) && tab === "Media Vault",
+    retry: false,
+  });
+  const productionAssetsQ = useQuery({
+    queryKey: ["bridge-command-production-assets", activeId],
+    queryFn: () => listProductionAssets({ data: { titleId: activeId } }),
+    enabled: Boolean(activeId) && tab === "Media Vault",
+    retry: false,
+  });
+  const workflowQ = useQuery({
+    queryKey: ["bridge-command-workflow", activeId],
+    queryFn: () => getTitleWorkflow({ data: { titleId: activeId } }),
+    enabled: Boolean(activeId) && tab === "Rights & Legal",
+    retry: false,
+  });
+  const agreementsQ = useQuery({
+    queryKey: ["bridge-command-agreements", activeId],
+    queryFn: () => listBridgeAgreementDrafts({ data: { titleId: activeId } }),
+    enabled: Boolean(activeId) && (tab === "Rights & Legal" || tab === "Distribution"),
+    retry: false,
+  });
+  const revenueQ = useQuery({
+    queryKey: ["bridge-command-revenue", activeId],
+    queryFn: () => getTitleRevenue({ data: { titleId: activeId } }),
+    enabled: Boolean(activeId) && tab === "Statements",
+    retry: false,
+  });
+
+  if (titlesQ.isPending) return <p className="text-sm text-muted">Loading canonical production titles…</p>;
+  if (titlesQ.isError) return <p role="alert" className="text-sm text-accent">Production titles unavailable. No title status is inferred.</p>;
+  if (!titles.length) return <Empty>No production titles are available in the current production-title register.</Empty>;
+
+  const title = titleQ.data?.title;
+  const events = titleQ.data?.events ?? [];
+  const assets = assetsQ.data?.assets ?? [];
+  const productionAssets = productionAssetsQ.data?.assets ?? [];
+  const workflow = workflowQ.data;
+  const grants = workflow?.grants ?? [];
+  const documents = workflow?.documents ?? [];
+  const agreements = agreementsQ.data?.drafts ?? [];
+  const receipts = revenueQ.data?.receipts ?? [];
+  const settlementEvidence = revenueQ.data?.settlementEvidence ?? [];
+
   return (
-    <section className="space-y-3">
-      <p className="text-xs text-muted">{publicationsQ.isPending ? "Loop status loading…" : publicationsQ.isError ? "Loop status unavailable" : live + " published on Loop"}</p>
-      {titlesQ.isPending ? <p className="text-sm text-muted">Loading production titles…</p> : null}
-      {titlesQ.isError ? <p role="alert" className="text-sm text-accent">Production title data unavailable. No empty catalog is assumed.</p> : null}
-      {publicationsQ.isError ? <p role="alert" className="text-sm text-accent">Loop publication status unavailable. No publication state is assumed.</p> : null}
-      {!titlesQ.isPending && !titlesQ.isError && !titles.length ? <p className="text-sm text-muted">No production title records returned. Database contents are not inferred.</p> : null}
-      <TitlePosterGallery titles={titles} canDeleteDrafts />
+    <section className="space-y-4">
+      <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Read-only · Production records</p><h2 className="mt-1 font-display text-xl font-semibold">Title Command Centre</h2><p className="mt-1 text-sm text-muted">One canonical Bridge title context. Existing records and approval gates remain authoritative.</p></div>
+          <label className="w-full text-xs text-muted sm:max-w-md">Select film
+            <select value={activeId} onChange={(event) => { setSelectedId(event.target.value); setTab("Overview"); }} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
+              {titles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <nav aria-label="Title Command Centre sections" className="flex gap-2 overflow-x-auto pb-1">
+        {COMMAND_TABS.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => setTab(item)} className={`min-h-10 shrink-0 rounded-full border px-4 text-xs font-semibold transition ${tab === item ? "border-accent bg-accent-soft text-fg" : "border-line text-muted hover:text-fg"}`}>{item}</button>)}
+      </nav>
+
+      {titleQ.isPending ? <Panel title="Title record"><Empty>Loading selected canonical title…</Empty></Panel> : null}
+      {titleQ.isError ? <Panel title="Title record"><p role="alert" className="text-sm text-accent">Title record could not be loaded. No fallback data is displayed.</p></Panel> : null}
+      {!titleQ.isPending && !titleQ.isError && !title ? <Panel title="Title record"><Empty>Selected title record was not returned.</Empty></Panel> : null}
+
+      {title ? <>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4">
+          <div><h3 className="font-display text-lg font-semibold">{title.name}</h3><p className="mt-1 text-xs text-muted">{[title.language, title.year, title.runtimeMinutes ? `${title.runtimeMinutes} min` : null].filter(Boolean).join(" · ")}</p></div>
+          <span className="rounded-full border border-line px-3 py-1.5 text-xs font-semibold">{human(title.status)}</span>
+        </div>
+
+        {tab === "Overview" ? <>
+          <Panel title="Title profile">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <Field label="Canonical title ID" value={<span className="font-mono text-xs">{title.id}</span>} />
+              <Field label="Original title" value={title.nameMl || "Not recorded"} />
+              <Field label="Content type" value={human(title.contentType)} />
+              <Field label="Language" value={title.language || "Not recorded"} />
+              <Field label="Year" value={title.year ?? "Not recorded"} />
+              <Field label="Country" value={title.countryOfOrigin || "Not recorded"} />
+              <Field label="Runtime" value={title.runtimeMinutes ? `${title.runtimeMinutes} min` : "Not recorded"} />
+              <Field label="Release date" value={dateText(title.releaseDate)} />
+              <Field label="Director" value={title.credits?.filter((item) => item.role === "Director").map((item) => item.name).join(", ") || "Not recorded"} />
+              <Field label="Owner type" value={human(title.ownerAccountType)} />
+              <Field label="Created" value={dateText(title.createdAt)} />
+              <Field label="Last updated" value={dateText(title.updatedAt)} />
+            </div>
+            {title.synopsis ? <p className="mt-4 max-w-4xl whitespace-pre-wrap text-sm leading-6 text-muted">{title.synopsis}</p> : <p className="mt-4 text-sm text-muted">Synopsis not recorded.</p>}
+          </Panel>
+          <Panel title="Current readiness summary">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <Field label="QC / distribution gate" value={publication ? (publication.ready ? "Readiness checks passed" : "Blocked / not ready") : "No publication readiness record"} />
+              <Field label="QC status" value={workflowQ.data?.qc?.status ? human(workflowQ.data.qc.status) : "Open Rights & Legal to load reviewer status"} />
+              <Field label="Loop publication" value={publication?.publication ? human(publication.publication.authorizationStatus) : "No Bridge publication record"} />
+              <Field label="Statements" value="Load Statements tab for captured payments and settlement evidence" />
+            </div>
+            {publication?.blockers?.length ? <div className="mt-4"><p className="text-xs font-semibold text-muted">Recorded readiness blockers</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">{publication.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul></div> : null}
+            {publicationsQ.isError ? <p className="mt-3 text-sm text-accent">Publication readiness could not be loaded.</p> : null}
+          </Panel>
+        </> : null}
+
+        {tab === "Media Vault" ? <>
+          <Panel title="Media Vault · existing Bridge assets">
+            {assetsQ.isPending ? <Empty>Loading media assets…</Empty> : assetsQ.isError ? <p role="alert" className="text-sm text-accent">Media asset register unavailable.</p> : assets.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3">Asset</th><th className="py-2 pr-3">Type</th><th className="py-2 pr-3">Size</th><th className="py-2 pr-3">Recorded</th><th className="py-2">Integrity metadata</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.id} className="border-b border-line/70"><td className="py-3 pr-3 font-mono">{asset.id.slice(0, 10)}</td><td className="py-3 pr-3">{human(asset.kind)}</td><td className="py-3 pr-3">{asset.byteSize ? `${(asset.byteSize / (1024 ** 3)).toFixed(2)} GB` : "Not recorded"}</td><td className="py-3 pr-3">{dateText(asset.createdAt)}</td><td className="py-3">Asset row present; non-zero byte size is not an OCI checksum verification.</td></tr>)}</tbody></table></div> : <Empty>No active assets were returned.</Empty>}
+          </Panel>
+          <Panel title="Production asset register">
+            {productionAssetsQ.isPending ? <Empty>Loading production asset links…</Empty> : productionAssetsQ.isError ? <p role="alert" className="text-sm text-accent">Production asset register unavailable.</p> : productionAssets.length ? <div className="space-y-2">{productionAssets.map((asset) => <div key={asset.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm"><div><p className="font-medium">{asset.fileName}</p><p className="text-xs text-muted">{human(asset.category)} · {asset.contentType || "MIME not recorded"} · {asset.fileSize ? `${(asset.fileSize / (1024 ** 3)).toFixed(2)} GB` : "Size not recorded"}</p></div><span className="text-xs text-muted">{asset.verifiedSource ? "Verified source link" : "Source verification not established"}</span></div>)}</div> : <Empty>No production asset links were returned.</Empty>}
+          </Panel>
+          <Panel title="Captions and technical metadata">
+            <div className="grid grid-cols-2 gap-2"><Field label="Subtitle assets" value={assets.filter((asset) => asset.kind === "subtitle").length} /><Field label="Artwork assets" value={assets.filter((asset) => asset.kind.startsWith("poster") || asset.kind.includes("backdrop") || asset.kind === "thumbnail").length} /><Field label="Codec / resolution / audio" value="Not exposed by the current asset listing endpoint" /><Field label="Separate OCI Primary / Recovery copies" value="Not individually exposed by the current production asset response" /></div>
+          </Panel>
+        </> : null}
+
+        {tab === "Captions" ? <Panel title="Captions and languages">
+          {assetsQ.isPending ? <Empty>Loading caption records…</Empty> : assetsQ.isError ? <p role="alert" className="text-sm text-accent">Caption records unavailable.</p> : assets.filter((asset) => asset.kind === "subtitle").length ? <div className="space-y-2">{assets.filter((asset) => asset.kind === "subtitle").map((asset) => <div key={asset.id} className="rounded-xl border border-line p-3 text-sm"><p className="font-medium">Subtitle asset · {asset.id.slice(0, 10)}</p><p className="mt-1 text-xs text-muted">{asset.contentType || "Language / format metadata not recorded"} · {asset.byteSize ? `${(asset.byteSize / 1024).toFixed(0)} KB` : "Size not recorded"}</p></div>)}</div> : <Empty>No subtitle assets are recorded for this title.</Empty>}
+        </Panel> : null}
+
+        {tab === "Rights & Legal" ? <>
+          <Panel title="Rights grants">
+            {workflowQ.isPending ? <Empty>Loading rights and legal records…</Empty> : workflowQ.isError ? <p role="alert" className="text-sm text-accent">Rights and legal records are unavailable for this session.</p> : grants.length ? <div className="space-y-2">{grants.map((grant) => <div key={grant.id} className="rounded-xl border border-line p-3"><div className="flex flex-wrap justify-between gap-2"><p className="font-medium">{human(grant.status)} · {human(grant.exclusivity)}</p><span className="font-mono text-[10px] text-muted">{grant.id}</span></div><p className="mt-2 text-xs text-muted">Territories: {(grant.territories || []).join(", ") || "Not recorded"} · Languages: {(grant.languages || []).join(", ") || "Not recorded"}</p><p className="mt-1 text-xs text-muted">Window: {dateText(grant.window_start)} – {dateText(grant.window_end)}</p></div>)}</div> : <Empty>No rights grant records returned.</Empty>}
+          </Panel>
+          <Panel title="Legal evidence documents">
+            {workflowQ.isPending ? <Empty>Loading evidence records…</Empty> : documents.length ? <div className="space-y-2">{documents.map((doc) => <div key={doc.document_id} className="rounded-xl border border-line p-3"><p className="text-sm font-medium">{doc.file_name}</p><p className="mt-1 text-xs text-muted">{human(doc.evidence_type)} · Document integrity: {human(doc.status)} · Legal decision: {human(doc.legal_review_decision || "PENDING")}</p><p className="mt-1 text-xs text-muted">File verified: {dateText(doc.verified_at)} · Legal review: {dateText(doc.legal_reviewed_at)} · Revoked: {doc.revoked_at ? dateText(doc.revoked_at) : "No"}</p></div>)}</div> : <Empty>No linked legal evidence documents returned.</Empty>}
+          </Panel>
+          <div className="grid gap-3 md:grid-cols-2">
+            <Panel title="QC review"><Field label="Recorded QC case" value={workflow?.qc?.status ? human(workflow.qc.status) : "No QC case returned"} />{workflow?.qc?.reviewed_at ? <p className="mt-2 text-xs text-muted">Reviewed {dateText(workflow.qc.reviewed_at)}</p> : null}</Panel>
+            <Panel title="Legal approval"><Field label="Recorded legal case" value={workflow?.legal?.status ? human(workflow.legal.status) : "No legal approval returned"} />{workflow?.legal?.reviewed_at ? <p className="mt-2 text-xs text-muted">Reviewed {dateText(workflow.legal.reviewed_at)}</p> : null}</Panel>
+          </div>
+          <Panel title="Agreement drafts"><p className="mb-2 text-xs text-muted">Agreement status is separate from legal approval and rights-grant validity.</p>{agreementsQ.isPending ? <Empty>Loading agreement history…</Empty> : agreements.length ? <div className="space-y-2">{agreements.map((draft) => <div key={draft.id} className="flex justify-between gap-3 rounded-xl border border-line p-3 text-sm"><span className="font-mono text-xs">{draft.id}</span><span>{human(draft.status)}</span></div>)}</div> : <Empty>No agreement drafts returned.</Empty>}</Panel>
+        </> : null}
+
+        {tab === "Distribution" ? <>
+          <Panel title="Crayons Bridge → Crayons LOOP">
+            <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <Field label="Authorization" value={publication?.publication ? human(publication.publication.authorizationStatus) : "No publication row"} />
+              <Field label="Published" value={publication?.publication?.published ? "Yes" : "No / not recorded"} />
+              <Field label="Listed" value={publication?.publication?.listed ? "Yes" : "No / not recorded"} />
+              <Field label="Included with plan" value={publication?.publication?.includedWithPlan ? "Yes" : "Not recorded"} />
+              <Field label="Territories" value={publication?.publication?.territories?.join(", ") || "Not recorded"} />
+              <Field label="Languages" value={publication?.publication?.languages?.join(", ") || "Not recorded"} />
+              <Field label="Models" value={publication?.publication?.exploitationModels?.join(", ") || "Not recorded"} />
+              <Field label="Window" value={publication?.publication ? `${dateText(publication.publication.windowStart)} – ${dateText(publication.publication.windowEnd)}` : "Not recorded"} />
+            </div>
+            {publication?.blockers?.length ? <div className="mt-3"><p className="text-xs font-semibold text-muted">Readiness blockers</p><ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-muted">{publication.blockers.map((item) => <li key={item}>{item}</li>)}</ul></div> : null}
+            <p className="mt-3 text-xs text-muted">This view reads Bridge publication authority. It does not publish, suspend or revoke anything.</p>
+          </Panel>
+          <Panel title="Buyer licensing and delivery">
+            <Empty>Existing Buyer Desk and Deliveries remain separate operational workflows. Their title-scoped commercial data is not yet consolidated into this read-only summary.</Empty>
+          </Panel>
+        </> : null}
+
+        {tab === "Statements" ? <>
+          <Panel title="Captured payment records">
+            {revenueQ.isPending ? <Empty>Loading captured-payment ledger…</Empty> : revenueQ.isError ? <p role="alert" className="text-sm text-accent">Financial records unavailable. No revenue figure is inferred.</p> : receipts.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3">Payment</th><th className="py-2 pr-3">Captured date</th><th className="py-2 pr-3">Gross</th><th className="py-2 pr-3">Rights holder share</th><th className="py-2">Loop commission</th></tr></thead><tbody>{receipts.map((receipt) => <tr key={receipt.paymentId} className="border-b border-line/70"><td className="py-3 pr-3 font-mono">{receipt.paymentId}</td><td className="py-3 pr-3">{dateText(receipt.purchasedAt)}</td><td className="py-3 pr-3">{receipt.amountPaise == null ? "Amount unverified" : money(receipt.amountPaise)}</td><td className="py-3 pr-3">{receipt.grossProducerSharePaise == null ? "Not reconciled" : money(receipt.grossProducerSharePaise)}</td><td className="py-3">{receipt.grossLoopCommissionPaise == null ? "Not reconciled" : money(receipt.grossLoopCommissionPaise)}</td></tr>)}</tbody></table></div> : <Empty>No captured payment events were returned.</Empty>}
+          </Panel>
+          <Panel title="External settlement evidence">
+            <p className="mb-2 text-xs text-muted">Externally uploaded references are evidence only; the Bridge service labels them unverified until independent reconciliation.</p>
+            {revenueQ.isPending ? <Empty>Loading settlement records…</Empty> : settlementEvidence.length ? <div className="space-y-2">{settlementEvidence.map((item) => <div key={item.id} className="rounded-xl border border-line p-3 text-sm"><p className="font-medium">{item.details.reference}</p><p className="mt-1 text-xs text-muted">{money(item.details.amountPaise)} · {human(item.details.status)} · {dateText(item.recordedAt)}</p><p className="mt-1 text-xs text-muted">Statement: {item.details.statementReference} · Invoice: {item.details.invoiceReference}</p></div>)}</div> : <Empty>No settlement evidence is recorded.</Empty>}
+            {revenueQ.data?.statementStatus ? <p className="mt-3 text-xs font-semibold text-muted">Statement status: {human(revenueQ.data.statementStatus)}</p> : null}
+          </Panel>
+        </> : null}
+
+        {tab === "Activity" ? <Panel title="Title lifecycle history">
+          {events.length ? <ol className="space-y-3">{events.map((event, index) => <li key={`${event.createdAt}-${index}`} className="border-l-2 border-line pl-3"><p className="text-sm font-medium">{human(event.from || "Created")} → {human(event.to)}</p><p className="mt-1 text-xs text-muted">{dateText(event.createdAt)} · Actor {event.actorUserId}</p>{event.note ? <p className="mt-1 text-sm text-muted">{event.note}</p> : null}</li>)}</ol> : <Empty>No title lifecycle events were returned.</Empty>}
+          <p className="mt-3 text-xs text-muted">This is the existing title lifecycle event history. It is not a replacement for the append-only Bridge audit log.</p>
+        </Panel> : null}
+      </> : null}
     </section>
   );
 }
