@@ -24,7 +24,12 @@ export interface MigrationVerifySpec {
   /** [table, column] pairs that must exist. */
   columns: readonly (readonly [string, string])[];
   indexes: readonly string[];
-  policies: readonly string[];
+  /**
+   * Deny policies as [table, policy] pairs. Policy names are only unique
+   * per table in Postgres, so counting names alone could mask a missing
+   * policy on the table that matters (post-deploy audit, 2026-12-20).
+   */
+  policies: readonly (readonly [string, string])[];
   /**
    * Constraints that must exist with a definition containing the given
    * text. Needed when a migration REPLACES a constraint on an existing
@@ -57,6 +62,11 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
     verify: {
       tables: ["bridge_story_concept_credits"],
       columns: [
+        ["bridge_story_concept_credits", "id"],
+        ["bridge_story_concept_credits", "user_id"],
+        ["bridge_story_concept_credits", "payment_id"],
+        ["bridge_story_concept_credits", "status"],
+        ["bridge_story_concept_credits", "amount_paise"],
         ["bridge_story_concept_submissions", "credit_id"],
         ["bridge_story_concept_submissions", "payment_id"],
         ["bridge_story_concept_submissions", "submission_source"],
@@ -65,7 +75,9 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
         "bridge_story_concept_credits_user_status_idx",
         "bridge_story_concept_credits_consumed_concept_idx",
       ],
-      policies: ["deny_anon_authenticated_bridge_story_concept_credits"],
+      policies: [
+        ["bridge_story_concept_credits", "deny_anon_authenticated_bridge_story_concept_credits"],
+      ],
     },
   },
   {
@@ -97,7 +109,18 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   "bridge_organization_profiles",
   "bridge_organization_documents"
 ],
-      columns: [],
+      columns: [
+        ["bridge_organization_profiles", "user_id"],
+        ["bridge_organization_profiles", "legal_name"],
+        ["bridge_organization_profiles", "gstin"],
+        ["bridge_organization_profiles", "pan"],
+        ["bridge_organization_profiles", "verification_status"],
+        ["bridge_organization_documents", "id"],
+        ["bridge_organization_documents", "user_id"],
+        ["bridge_organization_documents", "document_type"],
+        ["bridge_organization_documents", "storage_key"],
+        ["bridge_organization_documents", "status"],
+      ],
       indexes: [
   "bridge_organization_profiles_verification_idx",
   "bridge_organization_profiles_organization_idx",
@@ -105,9 +128,9 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   "bridge_organization_documents_queue_idx"
 ],
       policies: [
-  "deny_anon_authenticated_bridge_organization_profiles",
-  "deny_anon_authenticated_bridge_organization_documents"
-],
+        ["bridge_organization_profiles", "deny_anon_authenticated_bridge_organization_profiles"],
+        ["bridge_organization_documents", "deny_anon_authenticated_bridge_organization_documents"],
+      ],
     },
   },
   {
@@ -155,14 +178,21 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       tables: [
   "bridge_agreement_drafts"
 ],
-      columns: [],
+      columns: [
+        ["bridge_agreement_drafts", "id"],
+        ["bridge_agreement_drafts", "title_id"],
+        ["bridge_agreement_drafts", "owner_user_id"],
+        ["bridge_agreement_drafts", "status"],
+        ["bridge_agreement_drafts", "agreement_text_sha256"],
+        ["bridge_agreement_drafts", "signed_at"],
+      ],
       indexes: [
   "bridge_agreement_drafts_title_idx",
   "bridge_agreement_drafts_owner_idx"
 ],
       policies: [
-  "bridge_agreement_drafts_deny_browser"
-],
+        ["bridge_agreement_drafts", "bridge_agreement_drafts_deny_browser"],
+      ],
     },
   },
   {
@@ -202,7 +232,19 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   "bridge_channel_access",
   "bridge_channel_enquiries"
 ],
-      columns: [],
+      columns: [
+        ["bridge_channel_listings", "id"],
+        ["bridge_channel_listings", "title_id"],
+        ["bridge_channel_listings", "channel"],
+        ["bridge_channel_listings", "status"],
+        ["bridge_channel_access", "user_id"],
+        ["bridge_channel_access", "channel"],
+        ["bridge_channel_access", "status"],
+        ["bridge_channel_enquiries", "id"],
+        ["bridge_channel_enquiries", "title_id"],
+        ["bridge_channel_enquiries", "enquirer_user_id"],
+        ["bridge_channel_enquiries", "status"],
+      ],
       indexes: [
   "bridge_channel_listings_channel_status_idx",
   "bridge_channel_access_status_idx",
@@ -210,10 +252,10 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   "bridge_channel_enquiries_status_idx"
 ],
       policies: [
-  "deny_anon_authenticated_bridge_channel_listings",
-  "deny_anon_authenticated_bridge_channel_access",
-  "deny_anon_authenticated_bridge_channel_enquiries"
-],
+        ["bridge_channel_listings", "deny_anon_authenticated_bridge_channel_listings"],
+        ["bridge_channel_access", "deny_anon_authenticated_bridge_channel_access"],
+        ["bridge_channel_enquiries", "deny_anon_authenticated_bridge_channel_enquiries"],
+      ],
     },
   },
   {
@@ -256,7 +298,23 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   "bridge_title_audience_maps",
   "bridge_loop_viewer_invites"
 ],
-      columns: [],
+      columns: [
+        ["bridge_role_invites", "id"],
+        ["bridge_role_invites", "email"],
+        ["bridge_role_invites", "invite_role"],
+        ["bridge_role_invites", "token_hash"],
+        ["bridge_role_invites", "expires_at"],
+        ["bridge_title_audience_maps", "id"],
+        ["bridge_title_audience_maps", "title_id"],
+        ["bridge_title_audience_maps", "channel"],
+        ["bridge_title_audience_maps", "audience_scope"],
+        ["bridge_title_audience_maps", "user_id"],
+        ["bridge_title_audience_maps", "status"],
+        ["bridge_loop_viewer_invites", "id"],
+        ["bridge_loop_viewer_invites", "email"],
+        ["bridge_loop_viewer_invites", "token_hash"],
+        ["bridge_loop_viewer_invites", "access_kind"],
+      ],
       indexes: [
   "bridge_title_audience_maps_account_uq",
   "bridge_title_audience_maps_all_uq",
@@ -267,10 +325,10 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   "bridge_loop_viewer_invites_email_idx"
 ],
       policies: [
-  "deny_anon_authenticated_bridge_role_invites",
-  "deny_anon_authenticated_bridge_title_audience_maps",
-  "deny_anon_authenticated_bridge_loop_viewer_invites"
-],
+        ["bridge_role_invites", "deny_anon_authenticated_bridge_role_invites"],
+        ["bridge_title_audience_maps", "deny_anon_authenticated_bridge_title_audience_maps"],
+        ["bridge_loop_viewer_invites", "deny_anon_authenticated_bridge_loop_viewer_invites"],
+      ],
     },
   },
   {
@@ -305,19 +363,26 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
     ],
     "verify": {
       "tables": [
+        "bridge_story_concept_submissions",
         "bridge_story_concept_buyer_mappings",
         "bridge_story_concept_buyer_views",
         "bridge_buyer_interest"
       ],
       "columns": [
-        [
-          "bridge_story_concept_submissions",
-          "review_note"
-        ],
-        [
-          "bridge_story_concept_submissions",
-          "creator_name_consent"
-        ]
+        ["bridge_story_concept_submissions", "review_note"],
+        ["bridge_story_concept_submissions", "info_requested_at"],
+        ["bridge_story_concept_submissions", "creator_name_consent"],
+        ["bridge_story_concept_buyer_mappings", "id"],
+        ["bridge_story_concept_buyer_mappings", "concept_id"],
+        ["bridge_story_concept_buyer_mappings", "buyer_user_id"],
+        ["bridge_story_concept_buyer_mappings", "status"],
+        ["bridge_story_concept_buyer_views", "id"],
+        ["bridge_story_concept_buyer_views", "concept_id"],
+        ["bridge_story_concept_buyer_views", "buyer_user_id"],
+        ["bridge_buyer_interest", "id"],
+        ["bridge_buyer_interest", "concept_submission_id"],
+        ["bridge_buyer_interest", "buyer_user_id"],
+        ["bridge_buyer_interest", "interest_level"]
       ],
       "indexes": [
         "bridge_story_mapping_buyer_idx",
@@ -325,8 +390,8 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
         "bridge_buyer_interest_unique_idx"
       ],
       "policies": [
-        "deny_anon_authenticated_story_mappings",
-        "deny_anon_authenticated_story_views"
+        ["bridge_story_concept_buyer_mappings", "deny_anon_authenticated_story_mappings"],
+        ["bridge_story_concept_buyer_views", "deny_anon_authenticated_story_views"]
       ]
     }
   },
@@ -346,9 +411,18 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
 ],
     verify: {
       tables: ["bridge_paid_plans"],
-      columns: [["bridge_paid_plans", "amount_paise"], ["bridge_paid_plans", "gst_paise"], ["bridge_paid_plans", "paid_on"]],
+      columns: [
+        ["bridge_paid_plans", "user_id"],
+        ["bridge_paid_plans", "plan_name"],
+        ["bridge_paid_plans", "amount_paise"],
+        ["bridge_paid_plans", "gst_paise"],
+        ["bridge_paid_plans", "paid_on"],
+        ["bridge_paid_plans", "marked_by"],
+      ],
       indexes: ["bridge_paid_plans_paid_on_idx"],
-      policies: ["deny_anon_authenticated_bridge_paid_plans"],
+      policies: [
+        ["bridge_paid_plans", "deny_anon_authenticated_bridge_paid_plans"],
+      ],
     },
   },
   {
@@ -363,7 +437,17 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
 ],
     verify: {
       tables: ["bridge_title_licenses"],
-      columns: [["bridge_title_licenses", "requested_rights_model"], ["bridge_title_licenses", "approved_rights_model"], ["bridge_title_licenses", "rights_owner_share_percent"]],
+      columns: [
+        ["bridge_title_licenses", "requested_rights_model"],
+        ["bridge_title_licenses", "approved_rights_model"],
+        ["bridge_title_licenses", "requested_term_type"],
+        ["bridge_title_licenses", "approved_term_type"],
+        ["bridge_title_licenses", "agreement_document_id"],
+        ["bridge_title_licenses", "rights_owner_share_percent"],
+        ["bridge_title_licenses", "distributor_share_percent"],
+        ["bridge_title_licenses", "requested_third_party_distribution_policy"],
+        ["bridge_title_licenses", "approved_third_party_distribution_policy"],
+      ],
       indexes: ["bridge_title_licenses_schedule_idx"],
       policies: [],
       constraints: [
@@ -387,7 +471,12 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
     ],
     verify: {
       tables: ["bridge_assets"],
-      columns: [["bridge_assets", "archived_at"], ["bridge_assets", "duplicate_of_asset_id"]],
+      columns: [
+        ["bridge_assets", "archived_at"],
+        ["bridge_assets", "archived_by"],
+        ["bridge_assets", "archive_reason"],
+        ["bridge_assets", "duplicate_of_asset_id"],
+      ],
       indexes: ["bridge_assets_archived_idx"],
       policies: [],
     },

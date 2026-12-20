@@ -56,8 +56,10 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
            and (table_name, column_name) in (select * from unnest($2::text[], $3::text[]))) as columns,
        (select count(*) from pg_indexes
          where schemaname = 'public' and indexname = any($4::text[])) as indexes,
-       (select count(*) from pg_policies
-         where schemaname = 'public' and policyname = any($5::text[])) as policies,
+       (select count(*) from pg_policies pol
+         join unnest($5::text[], $9::text[]) as spec(tbl, name)
+           on pol.tablename = spec.tbl and pol.policyname = spec.name
+         where pol.schemaname = 'public') as policies,
        (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
          where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
            and c.relname = any($1::text[])) as rls,
@@ -74,10 +76,11 @@ async function readCounts(sql: Sql, migration: RegisteredMigration) {
       v.columns.map((c) => c[0]),
       v.columns.map((c) => c[1]),
       [...v.indexes],
-      [...v.policies],
+      v.policies.map((pol) => pol[0]),
       (v.constraints ?? []).map((c) => c.table),
       (v.constraints ?? []).map((c) => c.name),
       (v.constraints ?? []).map((c) => c.definitionIncludes),
+      v.policies.map((pol) => pol[1]),
     ],
   );
   const row = rows[0];

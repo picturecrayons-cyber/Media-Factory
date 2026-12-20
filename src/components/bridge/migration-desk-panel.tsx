@@ -58,7 +58,7 @@ export function MigrationDeskPanel() {
             : statusQ.isError
               ? "Database update status unavailable."
               : pending === 0
-                ? "All database updates applied and verified. New updates apply automatically after deploy — nothing for you to click."
+                ? "All database updates applied — schema objects verified in the database (tables, columns, indexes, deny policies, RLS). That proves the schema, not each feature workflow. New updates apply automatically after deploy — nothing for you to click."
                 : `${pending} database update${pending === 1 ? "" : "s"} pending. They apply automatically; use Apply only to retry now.`}
         </p>
       </div>
@@ -76,6 +76,16 @@ export function MigrationDeskPanel() {
             </p>
             <p className="text-sm text-muted">{migration.feature}</p>
             <p className="text-xs text-muted">{migration.id}</p>
+            <p className="text-xs text-muted">
+              Schema checks: tables {migration.checks.tables}/{migration.expected.tables} ·
+              columns {migration.checks.columns}/{migration.expected.columns} · indexes{" "}
+              {migration.checks.indexes}/{migration.expected.indexes} · deny policies{" "}
+              {migration.checks.policies}/{migration.expected.policies} · RLS{" "}
+              {migration.checks.rls}/{migration.expected.rls}
+              {migration.expected.constraints > 0
+                ? ` · constraints ${migration.checks.constraints}/${migration.expected.constraints}`
+                : ""}
+            </p>
           </div>
           {!migration.applied ? (
             confirmingId === migration.id ? (
