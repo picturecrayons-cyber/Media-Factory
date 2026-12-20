@@ -73,7 +73,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
         {TABS.map((tab) => (
-          <button key={tab} type="button" onClick={() => setActiveTab(tab)}
+          <button key={tab} type="button" onClick={() => { setActiveTab(tab); review.reset(); gate.reset(); }}
             className={"whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition " + (activeTab === tab ? "bg-fg text-bg" : "border border-line bg-surface text-muted hover:text-fg")}>
             {tab}
           </button>
@@ -85,10 +85,10 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
-        <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
+        <ReviewQueue title="QC Review" description="Technical gate only: verified master and artwork. Separate from rights/legal review." titles={qcQueue}
           canAct={hasPermission(actor, "title.qc_review")} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
       ) : activeTab === "Rights" ? (
-        <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
+        <ReviewQueue title="Rights Review" description="Legal gate only, separate from QC/assets: ownership, territory, language and window. Approve needs QC passed plus legal approval with a valid grant recorded in the title Business desk." titles={rightsQueue}
           canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
