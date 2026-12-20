@@ -10,6 +10,7 @@ import { z } from "zod";
 import * as policy from "./workflow-policy.ts";
 import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
+import * as storyCredits from "./story-concept-credits.ts";
 import { submitTitleForQc } from "./title-submission.ts";
 import type { Sql } from "../db";
 
@@ -164,6 +165,7 @@ async function fixture() {
       "./session": {},
       "./rbac": rbac,
       "./asset-roles": assetRoles,
+      "./story-concept-credits": storyCredits,
       "./titles": {},
     "./env": { bridgeEnv: { appUrl: () => undefined } },
     "./origin": { resolveBridgeCanonicalOrigin: () => "https://bridge.crayonspictures.in" },
