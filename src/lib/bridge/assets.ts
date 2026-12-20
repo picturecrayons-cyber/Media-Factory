@@ -427,12 +427,13 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
       throw new Error(decision.reason);
     }
     const { signDownload } = await import("./oci-object-storage.server");
-    const signed = await signDownload({ key: asset.s3_key });
+    const signed = await signDownload({ key: asset.s3_key, expiresIn: 900 });
     await writeAudit({
       actorUserId: actor.userId,
       action: "asset.download_signed",
       entityType: "bridge_asset",
       entityId: asset.id,
+      metadata: { titleId: title.id, kind: asset.kind, expiresInSeconds: 900, scope: "single-asset" },
     });
     return signed;
   });

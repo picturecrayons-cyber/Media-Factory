@@ -122,6 +122,7 @@ function harness(
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
     "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
+    "./test-title": { isObviousTestTitle: (n: string) => /^(test|testing)\b/i.test(n.trim()) },
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
