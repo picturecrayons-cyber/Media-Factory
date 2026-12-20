@@ -204,17 +204,10 @@ export function isSuitableStreamingAsset(
   if (!asset || !isPublishableAsset(asset) || asset.archived_at) return false;
   const kind = String(asset.kind ?? "").toLowerCase();
   const byteSize = Number(asset.byte_size);
-  if (kind === "screener") {
-    // Only a full-film screener may stand in: trailer-named or
-    // trailer-sized screeners are the public trailer, never the film
-    // (Jananam's screener is its 170 MB trailer).
-    if (isPublicTrailerAsset(asset)) return false;
-    if (/trailer|teaser|promo/i.test(asset.s3_key || "") || /trailer|teaser|promo/i.test(asset.verified_object_key || "")) {
-      return false;
-    }
-  } else if (kind !== "streaming_copy") {
-    return false;
-  }
+  // Explicit slot only: a screener is the trailer/buyer preview and can
+  // never stand in for the film, whatever its filename or size
+  // (Jananam's screener is its 170 MB trailer).
+  if (kind !== "streaming_copy") return false;
   const runtime = Number(runtimeMinutes);
   if (Number.isFinite(runtime) && runtime > 0) {
     const mbps = (byteSize * 8) / (runtime * 60) / 1_000_000;
@@ -223,15 +216,10 @@ export function isSuitableStreamingAsset(
   return byteSize >= 300 * 1024 * 1024 && byteSize <= 12 * 1024 * 1024 * 1024;
 }
 
-/** Prefer an explicit streaming copy, then a suitable full-film screener. */
+/** Pick a suitable explicit streaming copy, if one exists. */
 export function pickStreamingAsset<T extends ProvenanceAsset>(
   rows: readonly T[],
   runtimeMinutes: number | null | undefined,
 ): T | null {
-  const suitable = rows.filter((row) => isSuitableStreamingAsset(row, runtimeMinutes));
-  return (
-    suitable.find((row) => String(row.kind).toLowerCase() === "streaming_copy") ??
-    suitable[0] ??
-    null
-  );
+  return rows.find((row) => isSuitableStreamingAsset(row, runtimeMinutes)) ?? null;
 }

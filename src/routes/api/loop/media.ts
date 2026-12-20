@@ -126,13 +126,14 @@ export const Route = createFileRoute("/api/loop/media")({
             master_key: string | null;
             poster_key: string | null;
             runtime_minutes: number | null;
+            owner_user_id: string | null;
             rights_grant_id: string | null;
             title_license_id: string | null;
           }>`
             select p.authorization_status, p.window_start, p.window_end, p.territories,
                    p.languages, p.exploitation_models, p.revoked_at, p.approved_at,
                    p.rights_grant_id, p.title_license_id,
-                   t.status as title_status, t.language, t.master_key, t.poster_key, t.runtime_minutes
+                   t.status as title_status, t.language, t.master_key, t.poster_key, t.runtime_minutes, t.owner_user_id
             from bridge_loop_publications p
             join bridge_titles t on t.id = p.bridge_title_id
             where p.bridge_title_id = ${input.bridgeTitleId}
@@ -321,6 +322,8 @@ export const Route = createFileRoute("/api/loop/media")({
             legal_hold: boolean;
             commercial_hold: boolean;
             archived_at: string | Date | null;
+            created_by?: string;
+            uploader_internal?: boolean;
           };
           let assetRows: AssetRow[];
           let streamingPreferred = false;
@@ -332,16 +335,22 @@ export const Route = createFileRoute("/api/loop/media")({
             // master remains the fallback and is never replaced.
             const candidates = await sql<AssetRow>`
               select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
-                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold, created_by,
+                     exists (select 1 from bridge_profiles p where p.user_id = bridge_assets.created_by and p.internal_role is not null) as uploader_internal,
                      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
               from bridge_assets
               where title_id = ${input.bridgeTitleId}
-                and kind in ('streaming_copy', 'screener')
+                and kind = 'streaming_copy'
                 and byte_size > 0
                 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
-              order by (kind = 'streaming_copy') desc, created_at desc limit 20
+              order by created_at desc limit 20
             `;
-            const picked = pickStreamingAsset(candidates, publication.runtime_minutes);
+            const trusted = candidates.filter(
+              (row) =>
+                row.created_by === publication.owner_user_id ||
+                row.uploader_internal,
+            );
+            const picked = pickStreamingAsset(trusted, publication.runtime_minutes);
             if (picked) {
               assetRows = [picked];
               streamingPreferred = true;
@@ -417,19 +426,49 @@ export const Route = createFileRoute("/api/loop/media")({
                 : null;
           // Same selection as publish: first publishable row backing the
           // pointer, so an unusable newer duplicate cannot shadow playback.
-          const asset =
+          let asset =
             assetRows.find((row) => !row.archived_at && isPublishableAsset(row)) ??
             assetRows.find((row) => isReferencedArchivedAsset(row, pointer)) ??
             assetRows[0];
           const bucket = bridgeEnv.ociBucket();
+          // A streaming copy that cannot be served (wrong recorded
+          // bucket, bad checksum) must not dead-end playback: fall
+          // back to the verified master.
+          if (
+            streamingPreferred &&
+            publication.master_key &&
+            (!asset ||
+              (asset.storage_bucket && bucket && asset.storage_bucket !== bucket) ||
+              (asset.checksum_sha256 && !/^[a-f0-9]{64}$/i.test(asset.checksum_sha256)))
+          ) {
+            const masterRows = await sql<AssetRow>`
+              select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+              from bridge_assets
+              where title_id = ${input.bridgeTitleId} and kind = 'master'
+                and (s3_key = ${publication.master_key} or verified_object_key = ${publication.master_key}
+                  or s3_key || '.verified/' || id::text = ${publication.master_key})
+              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
+            `;
+            const master =
+              masterRows.find((row) => !row.archived_at && isPublishableAsset(row)) ??
+              masterRows.find((row) => isReferencedArchivedAsset(row, publication.master_key)) ??
+              masterRows[0];
+            if (master) {
+              asset = master;
+              streamingPreferred = false;
+            }
+          }
           // DIT-mirrored, sealed-upload and legacy verified assets are all
           // served from the exact recorded object; the upstream OCI fetch
           // below proves the object currently exists. A recorded DIT bucket
           // that differs from the configured bucket still fails closed.
-          const objectKey = pointer ? publishObjectKey(asset, pointer) : assetObjectKey(asset);
+          const effectivePointer = streamingPreferred ? null : pointer ?? (input.role === "MASTER" ? publication.master_key : null);
+          const objectKey = effectivePointer ? publishObjectKey(asset, effectivePointer) : assetObjectKey(asset);
           if (
             !asset || !bucket || !objectKey ||
-            (!isPublishableAsset(asset) && !isReferencedArchivedAsset(asset, pointer)) ||
+            (!isPublishableAsset(asset) && !isReferencedArchivedAsset(asset, effectivePointer)) ||
             (asset.storage_bucket && asset.storage_bucket !== bucket) ||
             (asset.checksum_sha256 && !/^[a-f0-9]{64}$/i.test(asset.checksum_sha256))
           ) return Response.json({ error: "Verified OCI asset is unavailable" }, { status: 404 });

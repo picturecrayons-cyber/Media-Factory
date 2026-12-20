@@ -104,11 +104,12 @@ test("streaming copy: suitable bitrate preferred, trailer/heavy copy never poses
   // Jananam's screener is its trailer: never the film.
   const trailerScreener = { ...base, id: "s1", kind: "screener", s3_key: "uploads/TRAILER_JANANAM.mp4", byte_size: 170 * 1024 * 1024 };
   assert.equal(isSuitableStreamingAsset(trailerScreener, runtime), false);
-  // A genuine full-film screener at streaming bitrate may stand in.
-  const filmScreener = { ...base, id: "s2", kind: "screener", s3_key: "uploads/screener.mp4", byte_size: 4 * gb };
-  assert.equal(isSuitableStreamingAsset(filmScreener, runtime), true);
-  // Explicit streaming copy wins over a screener; archived/holds fail.
+  // A screener never stands in for the film, even at streaming bitrate
+  // with an arbitrary filename.
+  const filmScreener = { ...base, id: "s2", kind: "screener", s3_key: "uploads/film.mp4", byte_size: 4 * gb };
+  assert.equal(isSuitableStreamingAsset(filmScreener, runtime), false);
   assert.equal(pickStreamingAsset([filmScreener, copy], runtime)?.id, "sc1");
+  assert.equal(pickStreamingAsset([filmScreener], runtime), null);
   assert.equal(pickStreamingAsset([{ ...copy, archived_at: "2026-12-20T00:00:00.000Z" }], runtime), null);
   assert.equal(pickStreamingAsset([{ ...copy, legal_hold: true }], runtime), null);
   assert.equal(pickStreamingAsset([], runtime), null);
