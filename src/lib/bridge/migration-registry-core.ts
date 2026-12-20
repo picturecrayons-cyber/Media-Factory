@@ -398,7 +398,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
     feature: "Upload a smaller streaming copy per film; Loop playback prefers it over the heavy master (0-cost smooth streaming)",
     statements: [
       "alter table public.bridge_assets drop constraint if exists bridge_assets_kind_chk",
-      "alter table public.bridge_assets add constraint bridge_assets_kind_chk check (kind = any (array['poster'::text,'poster_vertical'::text,'poster_horizontal'::text,'thumbnail'::text,'screener'::text,'master'::text,'streaming_copy'::text,'subtitle'::text,'technical'::text,'censor_certificate'::text]))",
+      "alter table public.bridge_assets add constraint bridge_assets_kind_chk check (kind = any (array['poster'::text,'poster_vertical'::text,'poster_horizontal'::text,'backdrop_horizontal'::text,'thumbnail'::text,'screener'::text,'trailer'::text,'master'::text,'streaming_copy'::text,'subtitle'::text,'technical'::text,'censor_certificate'::text])) not valid",
     ],
     verify: {
       tables: ["bridge_assets"],

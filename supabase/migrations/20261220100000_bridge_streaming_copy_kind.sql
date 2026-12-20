@@ -12,8 +12,10 @@ alter table public.bridge_assets
         'poster'::text,
         'poster_vertical'::text,
         'poster_horizontal'::text,
+        'backdrop_horizontal'::text,
         'thumbnail'::text,
         'screener'::text,
+        'trailer'::text,
         'master'::text,
         'streaming_copy'::text,
         'subtitle'::text,
@@ -21,4 +23,4 @@ alter table public.bridge_assets
         'censor_certificate'::text
       ]
     )
-  );
+  ) not valid;
