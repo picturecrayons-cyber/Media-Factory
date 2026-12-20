@@ -124,7 +124,6 @@ export function FilmStatusCards() {
       channel !== undefined &&
       !channel.gates.legalApproved &&
       channel.missing.length === 0;
-    if (t.status === "REJECTED" || t.status === "CHANGES_REQUESTED") return -1;
     if (agreementWaiting) return 0;
     if (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") return 1;
     if (t.status === "LICENSING_READY" || t.status === "LIVE_FOR_BUYERS") return 2;

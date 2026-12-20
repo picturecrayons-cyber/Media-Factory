@@ -62,6 +62,6 @@ test("done clutter hidden: legal form only while legal is pending", () => {
 test("returned films surface first on owner dashboard", () => {
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes("Returned — needs your fix"));
-  assert.ok(card.includes('t.status === "REJECTED"'));
+  assert.ok(card.includes('"REJECTED", "CHANGES_REQUESTED"'));
   assert.ok(card.includes("completed —"));
 });
