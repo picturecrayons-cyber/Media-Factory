@@ -85,7 +85,7 @@ const allNames = (await readdir(MIGRATIONS_DIR))
 // This workflow replays the reconciled Production ledger, not new feature
 // migrations introduced by the Preview branch. Only manifest-listed files
 // belong to that historical ledger; newer Preview-only migrations are tested
-// by their own isolated Testing DB migration workflow.
+// in the separate disposable-local-stack candidate replay below. No hosted Testing or Production database is used.
 const names = allNames.filter((name) => manifestRows.has(name));
 const previewOnlyNames = allNames.filter((name) => !manifestRows.has(name));
 const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
