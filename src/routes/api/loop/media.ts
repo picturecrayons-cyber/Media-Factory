@@ -2,7 +2,16 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
 import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loop-media-auth";
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
-import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
+import {
+  fetchObjectResponse,
+  signDownload,
+  verifyObject,
+} from "@/lib/bridge/oci-object-storage.server";
+import {
+  parObjectMatchesAsset,
+  parTtlSeconds,
+  wantsParRedirect,
+} from "@/lib/bridge/loop-media-delivery";
 import { bridgeEnv } from "@/lib/bridge/env";
 import {
   assetObjectKey,
@@ -11,6 +20,15 @@ import {
   isReferencedArchivedAsset,
   publishObjectKey,
 } from "@/lib/bridge/asset-provenance";
+import {
+  POSTER_DERIVATIVE_MAX_INPUT_BYTES,
+  POSTER_DERIVATIVE_WIDTH,
+  derivePosterJpeg,
+  isDerivablePosterType,
+  posterDerivativeCache,
+  posterDerivativeCacheKey,
+  shouldDerivePoster,
+} from "@/lib/bridge/poster-derivative";
 
 type MediaRole = "MASTER" | "POSTER" | "TRAILER";
 
@@ -256,6 +274,7 @@ export const Route = createFileRoute("/api/loop/media")({
           ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
           }
 
+          let entitlementExpiresAtMs: number | null = null;
           if (input.role === "MASTER") {
             const identities = await sql<{ bridge_user_id: string }>`
               select bridge_user_id from bridge_loop_identity_links
@@ -264,8 +283,8 @@ export const Route = createFileRoute("/api/loop/media")({
             `;
             if (!identities[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
 
-            const entitlements = await sql<{ id: string }>`
-              select id from loop_user_tvod_entitlements
+            const entitlements = await sql<{ id: string; expires_at: string | Date }>`
+              select id, expires_at from loop_user_tvod_entitlements
               where user_id = ${input.userId}::uuid
                 and title_id = ${input.loopTitleId}
                 and access_type = 'RENTAL'
@@ -274,6 +293,7 @@ export const Route = createFileRoute("/api/loop/media")({
               limit 1
             `;
             if (!entitlements[0]) return Response.json({ error: "Active rental entitlement required" }, { status: 403 });
+            entitlementExpiresAtMs = new Date(String(entitlements[0].expires_at)).getTime();
           }
 
           type AssetRow = {
@@ -362,6 +382,199 @@ export const Route = createFileRoute("/api/loop/media")({
             (asset.storage_bucket && asset.storage_bucket !== bucket) ||
             (asset.checksum_sha256 && !/^[a-f0-9]{64}$/i.test(asset.checksum_sha256))
           ) return Response.json({ error: "Verified OCI asset is unavailable" }, { status: 404 });
+
+          // Poster derivative: Loop cards must not download a multi-MB
+          // print original (Jananam's verified vertical poster is
+          // ~18.6 MB, so it looked blank on mobile). Derive a small JPEG
+          // at serve time from this exact gate-checked poster asset —
+          // same artwork, aspect preserved, vertical stays vertical, no
+          // stored derivative and no production data written. Range is
+          // ignored for the derivative (a 200 full-body reply is valid);
+          // master/trailer streaming below is unchanged. Any resize
+          // failure falls back to the original verified bytes.
+          if (
+            shouldDerivePoster({
+              role: input.role,
+              byteSize: asset.byte_size,
+              contentType: asset.content_type,
+            })
+          ) {
+            const derivativeHeaders = (byteLength: number, source: string) =>
+              new Headers({
+                "Content-Type": "image/jpeg",
+                "Content-Length": String(byteLength),
+                "Cache-Control": "private, no-store",
+                "Vary": "Authorization",
+                "Cross-Origin-Resource-Policy": "same-site",
+                "X-Content-Type-Options": "nosniff",
+                "X-Poster-Derivative": `${source};w=${POSTER_DERIVATIVE_WIDTH}`,
+              });
+            const cacheKey = posterDerivativeCacheKey(asset);
+            const cached = posterDerivativeCache.get(cacheKey);
+            if (cached) {
+              return new Response(cached as BodyInit, {
+                status: 200,
+                headers: derivativeHeaders(cached.byteLength, "cache"),
+              });
+            }
+            try {
+              const full = await fetchObjectResponse(objectKey, bucket);
+              if (!full.ok || !full.body) {
+                await full.body?.cancel();
+                return new Response(null, { status: 502 });
+              }
+              const fullType = (full.headers.get("content-type") || "")
+                .split(";")[0]
+                .trim()
+                .toLowerCase();
+              const recordedType = (asset.content_type || "")
+                .split(";")[0]
+                .trim()
+                .toLowerCase();
+              if (
+                !fullType ||
+                (recordedType && fullType !== recordedType) ||
+                !fullType.startsWith("image/")
+              ) {
+                await full.body.cancel();
+                return new Response(null, { status: 502 });
+              }
+              if (!isDerivablePosterType(fullType)) {
+                // Valid image outside the derivative allowlist (legacy
+                // poster, e.g. GIF/BMP): serve the verified original
+                // bytes instead of failing the poster.
+                const headers = new Headers({
+                  "Content-Type": fullType,
+                  "Cache-Control": "private, no-store",
+                  "Vary": "Authorization",
+                  "Accept-Ranges": "bytes",
+                  "Cross-Origin-Resource-Policy": "same-site",
+                  "X-Content-Type-Options": "nosniff",
+                  "X-Poster-Derivative": "fallback-original",
+                });
+                const length = full.headers.get("content-length");
+                if (length) headers.set("Content-Length", length);
+                return new Response(full.body, { status: 200, headers });
+              }
+              const declaredLength = Number(
+                full.headers.get("content-length") || "",
+              );
+              if (
+                Number.isFinite(declaredLength) &&
+                declaredLength > POSTER_DERIVATIVE_MAX_INPUT_BYTES
+              ) {
+                // Too large to buffer safely; stream the original below.
+                await full.body.cancel();
+              } else {
+                const original = new Uint8Array(await full.arrayBuffer());
+                if (original.byteLength <= POSTER_DERIVATIVE_MAX_INPUT_BYTES) {
+                  try {
+                    const derived = await derivePosterJpeg(original);
+                    if (derived.byteLength < original.byteLength) {
+                      posterDerivativeCache.set(cacheKey, derived);
+                      return new Response(derived as BodyInit, {
+                        status: 200,
+                        headers: derivativeHeaders(
+                          derived.byteLength,
+                          "derived",
+                        ),
+                      });
+                    }
+                  } catch (deriveError) {
+                    console.error("[bridge] poster derivative failed", {
+                      errorType:
+                        deriveError instanceof Error
+                          ? deriveError.name
+                          : "unknown",
+                    });
+                  }
+                  // Resize failed or did not shrink: serve the verified
+                  // original bytes already in hand rather than refetching.
+                  return new Response(original as BodyInit, {
+                    status: 200,
+                    headers: new Headers({
+                      "Content-Type": fullType,
+                      "Content-Length": String(original.byteLength),
+                      "Cache-Control": "private, no-store",
+                      "Vary": "Authorization",
+                      "Accept-Ranges": "bytes",
+                      "Cross-Origin-Resource-Policy": "same-site",
+                      "X-Content-Type-Options": "nosniff",
+                      "X-Poster-Derivative": "fallback-original",
+                    }),
+                  });
+                }
+              }
+            } catch (derivativeError) {
+              // Fall through to the original streaming path below.
+              console.error("[bridge] poster derivative unavailable", {
+                errorType:
+                  derivativeError instanceof Error
+                    ? derivativeError.name
+                    : "unknown",
+              });
+            }
+          }
+
+          // Direct OCI delivery for master/trailer: proxying every byte
+          // through the Loop and Bridge Vercel functions capped playback
+          // at ~7 Mbps with 5-7s first-byte (measured live 2026-12-20),
+          // far below the master's ~50 Mbps. All gates above have
+          // already passed; mint a short-lived PAR for this exact
+          // verified object and let the browser range directly from OCI.
+          // If PAR minting fails, fall through to the streaming path
+          // below: slow playback beats no playback.
+          if (
+            wantsParRedirect(
+              input.role,
+              request.headers.get("x-bridge-delivery"),
+            )
+          ) {
+            try {
+              const live = await verifyObject(objectKey, undefined, bucket);
+              if (
+                !parObjectMatchesAsset({
+                  role: input.role,
+                  recordedByteSize: asset.byte_size,
+                  recordedContentType: asset.content_type,
+                  liveByteSize: live.byteSize,
+                  liveContentType: live.contentType,
+                })
+              ) {
+                return new Response(null, { status: 502 });
+              }
+              // Cap the PAR by rental + publication expiry: a direct URL
+              // must not keep authorizing reads after either ends.
+              const expiresInSeconds = parTtlSeconds(input.role, [
+                entitlementExpiresAtMs,
+                publication.window_end
+                  ? new Date(String(publication.window_end)).getTime()
+                  : null,
+              ]);
+              if (expiresInSeconds === 0) {
+                throw new Error("Authorization expiry too near for direct delivery");
+              }
+              const signed = await signDownload({
+                key: objectKey,
+                bucket,
+                expiresIn: expiresInSeconds,
+              });
+              return Response.json(
+                {
+                  delivery: "redirect",
+                  url: signed.url,
+                  expiresInSeconds,
+                },
+                { headers: { "Cache-Control": "private, no-store" } },
+              );
+            } catch (parError) {
+              console.error("[bridge] PAR delivery unavailable, streaming", {
+                errorType:
+                  parError instanceof Error ? parError.name : "unknown",
+                role: input.role,
+              });
+            }
+          }
 
           const upstream = await fetchObjectResponse(objectKey, bucket, range || undefined);
           if (!upstream.ok || !upstream.body) {
