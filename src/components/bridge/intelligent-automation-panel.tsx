@@ -6,7 +6,7 @@ import { listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { submitLoopLicense, requestOwnerDocuments } from "@/lib/bridge/title-licensing";
 import { listTitles, archiveTestTitles } from "@/lib/bridge/titles";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
-import { chooseNextAction, filmProgress, licenceWindow, proposalNeedsSending } from "@/lib/bridge/intelligent-automation";
+import { commandChain, filmProgress, licenceWindow, proposalNeedsSending } from "@/lib/bridge/intelligent-automation";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { DoneCollapse } from "@/components/bridge/ia-clarity";
 
@@ -39,12 +39,6 @@ export function IntelligentAutomationPanel({
   const ownerOf = (id: string) => ownersQ.data?.titles.find((t) => t.titleId === id);
   const proposalsToSend = titles.filter((t) => proposalNeedsSending(ownerOf(t.id)?.licenceStatus));
   const testTitles = (allTitlesQ.data?.titles ?? []).filter((t) => !t.archivedAt && isObviousTestTitle(t.name));
-  const next = chooseNextAction({
-    pendingMigrations: pendingMigrations.length,
-    proposalsToSend: proposalsToSend.length,
-    ownersToRemind: reminded ? 0 : titles.filter((t) => ownerOf(t.id)?.licenceStatus === "PENDING_OWNER_ACCEPTANCE").length,
-    testTitlesToArchive: testTitles.length,
-  });
 
   async function refresh() {
     await Promise.all([
@@ -69,18 +63,16 @@ export function IntelligentAutomationPanel({
     }
   }
 
-  const applyAll = () =>
-    run("migrations", async () => {
+  const applyAllRaw = async () => {
       const done: string[] = [];
       for (const m of pendingMigrations) {
         await applyRegisteredMigration({ data: { migrationId: m.id, confirm: true as const } });
         done.push(m.label);
       }
       return done.length ? `Applied: ${done.join(", ")}` : "All database updates already applied.";
-    });
+  };
 
-  const sendAllProposals = () =>
-    run("proposals", async () => {
+  const sendAllProposalsRaw = async () => {
       const results: string[] = [];
       for (const title of proposalsToSend) {
         try {
@@ -101,10 +93,9 @@ export function IntelligentAutomationPanel({
         }
       }
       return results.join(" · ") || "Proposals already sent to all owners.";
-    });
+  };
 
-  const remindAll = () =>
-    run("remind", async () => {
+  const remindAllRaw = async () => {
       setReminded(true);
       const results: string[] = [];
       for (const title of titles) {
@@ -112,29 +103,52 @@ export function IntelligentAutomationPanel({
         results.push(r.sent ? `${title.name}: reminded (${r.missing.length} document${r.missing.length === 1 ? "" : "s"} missing)` : `${title.name}: documents complete`);
       }
       return results.join(" · ");
-    });
+  };
 
-  const archiveAll = () =>
-    run("archive", async () => {
+  const archiveAllRaw = async () => {
       if (!testTitles.length) return "No test titles to archive.";
       const r = await archiveTestTitles({ data: { titleIds: testTitles.map((t) => t.id), confirm: true as const } });
       return `Archived ${r.archived.length} test title${r.archived.length === 1 ? "" : "s"}${r.skipped.length ? `, skipped ${r.skipped.length}` : ""}.`;
-    });
-
-  const doNext = () => {
-    if (next.kind === "apply-migrations") void applyAll();
-    else if (next.kind === "send-proposals") void sendAllProposals();
-    else if (next.kind === "remind-owners") void remindAll();
-    else if (next.kind === "archive-test-titles") void archiveAll();
   };
 
+  const applyAll = () => run("migrations", applyAllRaw);
+  const sendAllProposals = () => run("proposals", sendAllProposalsRaw);
+  const remindAll = () => run("remind", remindAllRaw);
+  const archiveAll = () => run("archive", archiveAllRaw);
+
+  const chain = commandChain({
+    pendingMigrations: pendingMigrations.length,
+    proposalsToSend: proposalsToSend.length,
+    ownersToRemind: reminded ? 0 : titles.filter((t) => ownerOf(t.id)?.licenceStatus === "PENDING_OWNER_ACCEPTANCE").length,
+    testTitlesToArchive: testTitles.length,
+  });
+
+  /** ONE click: process every safe automatic step, then stop at the
+   * next human decision (owner sign / legal / publish). */
+  const runEverythingSafe = () =>
+    run("command-centre", async () => {
+      const raw: Record<string, () => Promise<string>> = {
+        "apply-migrations": applyAllRaw,
+        "send-proposals": sendAllProposalsRaw,
+        "remind-owners": remindAllRaw,
+        "archive-test-titles": archiveAllRaw,
+      };
+      const done: string[] = [];
+      for (const step of chain) {
+        try { done.push(`✓ ${step.label} — ${await raw[step.kind]()}`); }
+        catch (e) { done.push(`✗ ${step.label} — ${e instanceof Error ? e.message : "failed"}`); }
+      }
+      return done.length ? done.join(" · ") + " · Next: only human decisions remain below." : "All caught up — only human decisions remain below.";
+    });
+
+
   return (
-    <section aria-label="Do next" className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
+    <section aria-label="Command Centre" className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Do next — app handles the rest</h3>
+          <h3 className="text-base font-semibold">⚡ Command Centre — one click, app processes the rest</h3>
           <p className="mt-1 text-xs text-muted">
-            Owners and terms are prefilled (80:20 · WORLDWIDE · TVOD). Owner sign, legal approve and publish stay human decisions.
+            One click runs every safe step in order (database updates → proposals → owner reminders → clean-up). Owners/terms prefilled (80:20 · WORLDWIDE · TVOD). Only owner sign, legal approve and publish stay human decisions — they appear in Do next below.
           </p>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
@@ -152,9 +166,14 @@ export function IntelligentAutomationPanel({
         </label>
       </div>
 
-      <Button type="button" className="w-full sm:w-auto" disabled={busy !== null || next.kind === "waiting"} onClick={doNext}>
-        {busy ? "Working…" : next.label}
+      <Button type="button" className="min-h-12 w-full text-base sm:w-auto" disabled={busy !== null || chain.length === 0} onClick={() => void runEverythingSafe()}>
+        {busy ? "Working — processing every safe step…" : chain.length ? `▶ Run everything safe now (${chain.length} step${chain.length === 1 ? "" : "s"}) →` : "✓ All caught up — only human decisions below"}
       </Button>
+      {chain.length ? (
+        <ol className="list-decimal space-y-0.5 pl-5 text-xs text-muted">
+          {chain.map((step) => <li key={step.kind}>{step.label}</li>)}
+        </ol>
+      ) : null}
 
       {/* Completed bulk work disappears: a button with nothing left to
           do is not shown at all, never left greyed on the front. */}

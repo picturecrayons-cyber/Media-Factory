@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { chooseNextAction, filmProgress, licenceWindow, proposalNeedsSending } from "./intelligent-automation.ts";
+import { chooseNextAction, commandChain, filmProgress, licenceWindow, proposalNeedsSending } from "./intelligent-automation.ts";
 
 test("do next prioritises migrations, then proposals, reminders, archive", () => {
   assert.equal(chooseNextAction({ pendingMigrations: 2, proposalsToSend: 3, ownersToRemind: 3, testTitlesToArchive: 5 }).kind, "apply-migrations");
@@ -27,4 +27,10 @@ test("film progress percent and next actor", () => {
 test("licence window defaults to term years", () => {
   const w = licenceWindow(3, new Date("2026-12-19T00:00:00Z"));
   assert.equal(w.windowEnd.slice(0, 10), "2029-12-19");
+});
+
+test("one-click command chain runs every safe step in order, human gates excluded", () => {
+  const chain = commandChain({ pendingMigrations: 1, proposalsToSend: 2, ownersToRemind: 1, testTitlesToArchive: 12 });
+  assert.deepEqual(chain.map((c) => c.kind), ["apply-migrations", "send-proposals", "remind-owners", "archive-test-titles"]);
+  assert.deepEqual(commandChain({ pendingMigrations: 0, proposalsToSend: 0, ownersToRemind: 0, testTitlesToArchive: 0 }), []);
 });

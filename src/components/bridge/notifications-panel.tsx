@@ -28,6 +28,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   const inbox = useQuery({
     queryKey: ["bridge-role-notifications", actor.userId],
     queryFn: () => getRoleNotifications(),
+    refetchInterval: 30_000,
   });
   const invalidate = () => {
     void qc.invalidateQueries({ queryKey: ["bridge-role-notifications", actor.userId] });

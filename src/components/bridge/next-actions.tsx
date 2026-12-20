@@ -39,11 +39,11 @@ export function NextActionsPanel({
   parentError?: boolean;
 }) {
   const queryClient = useQueryClient();
-  const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => withTimeout(() => listPendingStoryConcepts()), retry: false, staleTime: 30_000 });
-  const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => withTimeout(() => listStoryConceptPayments()), retry: false, staleTime: 30_000 });
-  const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => withTimeout(() => listBusinessEnquiries()), retry: false, staleTime: 30_000 });
-  const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => withTimeout(() => listOrganizationVerificationQueue()), retry: false, staleTime: 30_000 });
-  const migrationQ = useQuery({ queryKey: ["migration-desk", "story-credits-migration"], queryFn: () => withTimeout(() => getStoryCreditsMigrationStatus()), retry: false, staleTime: 30_000 });
+  const storyQ = useQuery({ queryKey: ["next-actions-story"], queryFn: () => withTimeout(() => listPendingStoryConcepts()), retry: false, staleTime: 30_000, refetchInterval: 30_000 });
+  const paymentsQ = useQuery({ queryKey: ["next-actions-story-payments"], queryFn: () => withTimeout(() => listStoryConceptPayments()), retry: false, staleTime: 30_000, refetchInterval: 30_000 });
+  const enquiriesQ = useQuery({ queryKey: ["next-actions-enquiries"], queryFn: () => withTimeout(() => listBusinessEnquiries()), retry: false, staleTime: 30_000, refetchInterval: 30_000 });
+  const orgQ = useQuery({ queryKey: ["organization-verification-queue"], queryFn: () => withTimeout(() => listOrganizationVerificationQueue()), retry: false, staleTime: 30_000, refetchInterval: 30_000 });
+  const migrationQ = useQuery({ queryKey: ["migration-desk", "story-credits-migration"], queryFn: () => withTimeout(() => getStoryCreditsMigrationStatus()), retry: false, staleTime: 30_000, refetchInterval: 30_000 });
 
   const queries = [storyQ, paymentsQ, enquiriesQ, orgQ, migrationQ];
   const loading = parentLoading || queries.some((q) => q.isPending);

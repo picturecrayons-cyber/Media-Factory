@@ -2,6 +2,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
+import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
+import { useProductionFilms } from "@/components/bridge/admin-desks";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -9,13 +11,17 @@ export const Route = createFileRoute("/dashboard")({
 });
 
 function Dashboard() {
+  const { titles, publications } = useProductionFilms();
   return (
     <RequireBridge allow="super_admin">
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin dashboard">
-          <div className="mx-auto max-w-6xl">
+          <div className="mx-auto max-w-6xl space-y-5">
+            <IntelligentAutomationPanel titles={titles} publications={publications} />
             <NotificationsPanel actor={actor} />
-            <section aria-label="Super Admin commands" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <details>
+              <summary className="cursor-pointer text-sm font-semibold text-muted">All desks — open only if needed</summary>
+            <section aria-label="Super Admin commands" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <Command to="/admin" title="Do next →" description="One queue: what needs you first." />
               <Command to="/admin/licensing" title="Legal approve →" description="Agreements and rights decisions." />
               <Command to="/admin/publishing" title="Publish to Loop →" description="Release gates and publish." />
@@ -26,6 +32,7 @@ function Dashboard() {
               <Command to="/deliveries" title="Deliveries →" description="Delivery status." />
               <Command to="/admin/database" title="Database →" description="Updates apply automatically." />
             </section>
+            </details>
           </div>
         </BridgeShell>
       )}

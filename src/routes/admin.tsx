@@ -28,6 +28,7 @@ function AdminBody({ actor }: { actor: any }) {
   return (
     <BridgeShell actor={actor} title="Super Admin">
       <div className="space-y-6">
+        <IntelligentAutomationPanel titles={titles} publications={publications} />
         <NextActionsPanel
           titles={publications.map((item) => ({
             id: item.id,
@@ -41,9 +42,6 @@ function AdminBody({ actor }: { actor: any }) {
           parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
           parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
-        <MoreSection title="Automatic actions" hint="Bulk send, reminders and clean-up — only when you choose.">
-          <IntelligentAutomationPanel titles={titles} publications={publications} />
-        </MoreSection>
         <MoreSection title="Film progress" hint="Next step per film only — done steps stay hidden until opened.">
           <FilmFlowList />
         </MoreSection>
