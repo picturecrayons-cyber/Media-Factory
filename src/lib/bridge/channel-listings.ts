@@ -5,6 +5,7 @@ import { getSql, type Sql } from "@/lib/db";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor, type BridgeActor } from "./session";
+import { isObviousTestTitle, testTitleRoutingBlock } from "./test-title";
 import {
   canManageChannels,
   canViewPrivateListing,
@@ -103,6 +104,7 @@ export async function notifySuperAdminOfSubmission(
     from bridge_titles b where b.id = ${titleId} limit 1
   `;
   const completeness = {
+    name: titleName,
     synopsis: row?.synopsis ?? null, language: row?.language ?? null, year: row?.year ?? null,
     runtimeMinutes: row?.runtime_minutes ?? null, posterKey: row?.poster_key ?? null,
     masterKey: row?.master_key ?? null,
@@ -196,6 +198,7 @@ const boardSelect = (sql: Sql) => sql<BoardRow>`
 
 function mapBoardRow(row: BoardRow) {
   const completeness = {
+    name: row.name,
     synopsis: row.synopsis, language: row.language, year: row.year,
     runtimeMinutes: row.runtime_minutes, posterKey: row.poster_key, masterKey: row.master_key,
   };
@@ -213,7 +216,8 @@ function mapBoardRow(row: BoardRow) {
     completenessPercent: completenessPercent(completeness),
     missing: missingSubmissionItems(completeness),
     gates,
-    badge: channelBadge(gates),
+    badge: channelBadge(gates, row.name),
+    testTitle: isObviousTestTitle(row.name),
     routing: routingReadiness(completeness, gates),
     loopPublished: row.loop_published,
     buyer: { listed: row.buyer_status === "listed", headline: row.buyer_headline, termsNote: row.buyer_terms },
@@ -320,6 +324,8 @@ export const setChannelListing = createServerFn({ method: "POST" })
       where b.id = ${data.titleId} limit 1
     `;
     if (!title) throw new Error("Title not found");
+    const testBlock = data.listed ? testTitleRoutingBlock(title.name) : null;
+    if (testBlock) throw new Error(testBlock);
     try {
       await sql`
         insert into bridge_channel_listings
@@ -440,7 +446,7 @@ export const listPrivateListings = createServerFn({ method: "GET" })
       return {
         available: true as const,
         accessStatus,
-        listings: rows.map((row) => ({
+        listings: rows.filter((row) => !isObviousTestTitle(row.name)).map((row) => ({
           titleId: row.id,
           name: row.name,
           synopsis: row.synopsis,
@@ -594,7 +600,7 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
           )
         limit 1
       `;
-      if (!listed) throw new Error("This title is not listed on that channel");
+      if (!listed || isObviousTestTitle(listed.name)) throw new Error("This title is not listed on that channel");
       title = listed;
       const [row] = await sql<{ id: string }>`
         insert into bridge_channel_enquiries (title_id, channel, enquirer_user_id, message)

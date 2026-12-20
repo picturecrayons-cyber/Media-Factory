@@ -4,6 +4,7 @@ import { getSql } from "@/lib/db";
 import { assertNotDevUser } from "./guards";
 import { hasPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
+import { isObviousTestTitle } from "./test-title";
 
 export type RoleNotification = {
   id: string;
@@ -252,7 +253,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
               and routed.action in ('channel.listed', 'distribution.authorize_loop')
           )
         order by b.id, a.created_at desc`;
-      for (const row of submissions) {
+      for (const row of submissions.filter((r) => !isObviousTestTitle(r.name))) {
         push({
           id: `channel-submission:${row.id}`,
           category: "NEW SUBMISSION",
@@ -287,7 +288,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
             where lp.bridge_title_id = b.id and lt.published
           )
         order by b.updated_at desc limit 50`;
-      for (const row of readyToRoute) {
+      for (const row of readyToRoute.filter((r) => !isObviousTestTitle(r.name))) {
         push({
           id: `ready-to-route:${row.id}`,
           category: "READY TO ROUTE",
