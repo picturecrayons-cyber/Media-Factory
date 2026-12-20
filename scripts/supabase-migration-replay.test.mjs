@@ -60,3 +60,25 @@ for (const [label, databaseUrl] of rejectedTargets) {
     assert.doesNotMatch(result.stderr, /ECONNREFUSED|ENOTFOUND|ETIMEDOUT/);
   });
 }
+
+test("post-snapshot candidate migrations remain separate from the historical 106-entry Production ledger", () => {
+  assert.match(replaySource, /const EXPECTED_MIGRATIONS = 106/);
+  assert.match(replaySource, /20261219180000_bridge_licence_schedule_fix\.sql/);
+  assert.match(replaySource, /20261220100000_bridge_streaming_copy_kind\.sql/);
+  assert.match(replaySource, /20261220160000_bridge_paid_plan_reference\.sql/);
+  assert.match(replaySource, /Post-snapshot candidates are deliberately replayed only after the exact/);
+  assert.match(replaySource, /Candidate migrations were validated separately and are not part of the Production ledger/);
+  assert.match(replaySource, /const paidPlanBaseName = "20261219160000_bridge_paid_plans\.sql"/);
+  assert.match(replaySource, /Post-snapshot candidate schema verification failed/);
+});
+
+test("candidate SQL source checksums are pinned independently from the Production manifest", () => {
+  for (const digest of [
+    "482da64bcd4e3716ebc1b9943d0e3b2ff7699913aeb9e147a9ee4e7afaf3d881",
+    "53b5018f3d493e61da5e4c64cfcf56e5e783486daf13187ccb5599fd292d2592",
+    "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
+    "4d5a3451c653d5277b22f5e9c84d68307957c2dd7498d9fa4a7542e95a058913",
+  ]) {
+    assert.ok(replaySource.includes(digest), `missing candidate source digest: ${digest}`);
+  }
+});
