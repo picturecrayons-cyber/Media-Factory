@@ -34,7 +34,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     // readiness. Attach evidence state per title and resolve package /
     // publication rows to their canonical title name + language.
     const plain = JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
-    const byId = new Map(plain.titles.map((t: { id: string }) => [t.id, t]));
+    const byId = new Map(plain.titles.map((t: { id: string; name: string; language: string }) => [t.id, t]));
     for (const t of plain.titles) {
       const r = reconcileLicensingTitle({ title: t, rights: plain.rights, legal: plain.legal, qc: plain.qc, packages: plain.packages, publications: plain.publications });
       t.reconciliation = r.state;
