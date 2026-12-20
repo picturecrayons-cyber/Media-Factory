@@ -882,21 +882,25 @@ async function buildArchivedDeletionManifest(sql: Sql, requestedIds: string[] | 
   const publications = new Map(publicationRows.map((r) => [r.bridge_title_id, Number(r.n)]));
   // Assets referenced by the production register keep their objects.
   const productionAssetIds = new Set<string>();
-  try {
+  const productionFilePaths = new Set<string>();
+  // Existence-gated: an absent register is fine, but a query failure or
+  // timeout on an existing register must fail closed, never read as
+  // "no production references".
+  const productionTable = await sql<{ exists: boolean }>`
+    select exists (select 1 from information_schema.tables
+      where table_schema = 'public' and table_name = 'bridge_production_assets') as exists`;
+  if (productionTable[0]?.exists) {
     const production = await sql<{ source_asset_id: string }>`
       select distinct tags->>'source_asset_id' as source_asset_id
       from bridge_production_assets
       where tags->>'source_asset_id' = any(${assets.map((a) => a.id)})`;
     for (const r of production) if (r.source_asset_id) productionAssetIds.add(r.source_asset_id);
-  } catch { /* production register absent on some replays */ }
-  const productionFilePaths = new Set<string>();
-  try {
     const productionPaths = await sql<{ file_path: string | null }>`
       select distinct to_jsonb(bridge_production_assets)->>'file_path' as file_path
       from bridge_production_assets
       where to_jsonb(bridge_production_assets)->>'file_path' is not null`;
     for (const r of productionPaths) if (r.file_path) productionFilePaths.add(r.file_path);
-  } catch { /* production register absent on some replays */ }
+  }
 
   const entries: ArchivedDeletionEntry[] = rows.map((row) => {
     const title = mapTitle(row);
@@ -982,6 +986,7 @@ async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: Arc
     if ((licences[0]?.n ?? 0) > 0) throw new Error("This title has licence records, so it cannot be permanently deleted. It stays archived.");
     const publications = await tx<{ n: number }>`select count(*)::int as n from bridge_loop_publications where bridge_title_id = ${title.id}`;
     if ((publications[0]?.n ?? 0) > 0) throw new Error("This title has a Loop publication record, so it cannot be permanently deleted. It stays archived.");
+    await tx`select id from bridge_assets where title_id = ${title.id} for update`;
     const protectedAssets = await tx<{ n: number }>`
       select count(*)::int as n from bridge_assets
       where title_id = ${title.id} and (
@@ -1035,13 +1040,16 @@ async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: Arc
       const survivingKeys = new Set<string>();
       for (const r of survivingAssets) { if (r.s3_key) survivingKeys.add(r.s3_key); if (r.verified_object_key) survivingKeys.add(r.verified_object_key); }
       for (const r of survivingTitles) { if (r.poster_key) survivingKeys.add(r.poster_key); if (r.master_key) survivingKeys.add(r.master_key); }
-      try {
+      const productionTable = await sql<{ exists: boolean }>`
+        select exists (select 1 from information_schema.tables
+          where table_schema = 'public' and table_name = 'bridge_production_assets') as exists`;
+      if (productionTable[0]?.exists) {
         const survivingProduction = await sql<{ file_path: string | null }>`
           select distinct to_jsonb(bridge_production_assets)->>'file_path' as file_path
           from bridge_production_assets
           where to_jsonb(bridge_production_assets)->>'file_path' = any(${keys})`;
         for (const r of survivingProduction) if (r.file_path) survivingKeys.add(r.file_path);
-      } catch { /* production register absent on some replays */ }
+      }
       const reclassified = classifyDeletionObjects(deletableObjects, survivingKeys);
       deletableObjects = reclassified.exclusive;
       preservedAfterRecheck = reclassified.shared.length;
