@@ -39,10 +39,10 @@ function human(value: string | null | undefined) {
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5"><h3 className="mb-3 text-sm font-semibold">{title}</h3>{children}</section>;
 }
-function Field({ label, value }: { label: string; value: React.ReactNode }) {
+function Field({ label, value }: { label: string; value: ReactNode }) {
   return <div className="min-w-0 rounded-xl border border-line bg-elevated/40 p-3"><p className="text-[11px] text-muted">{label}</p><p className="mt-1 break-words text-sm font-medium">{value}</p></div>;
 }
-function Empty({ children }: { children: React.ReactNode }) {
+function Empty({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted">{children}</p>;
 }
 
