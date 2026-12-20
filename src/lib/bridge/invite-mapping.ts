@@ -7,6 +7,7 @@ import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { requireVerifiedActor, type BridgeActor } from "./session";
 import { bridgeEnv } from "./env";
+import { isObviousTestTitle, testTitleRoutingBlock } from "./test-title";
 import { bridgeInvitationUrl } from "./origin";
 import {
   INVITE_ROLES,
@@ -129,7 +130,14 @@ async function approveChannelAccess(sql: Sql, userId: string, channel: string, a
 async function applyTitleMaps(sql: Sql, opts: {
   titleIds: string[]; channel: string; userId: string; mappedBy: string;
 }) {
-  for (const titleId of opts.titleIds) {
+  // Hard exclusion: test/internal titles never map to Buyers/Investors,
+  // including via a role invite created before this guard existed.
+  const routable = opts.titleIds.length
+    ? await sql<{ id: string; name: string }>`
+        select id, name from bridge_titles where id = any(${opts.titleIds})`
+    : [];
+  const routableIds = new Set(routable.filter((t) => !isObviousTestTitle(t.name)).map((t) => t.id));
+  for (const titleId of opts.titleIds.filter((id) => routableIds.has(id))) {
     await sql`
       insert into bridge_title_audience_maps (title_id, channel, audience_scope, user_id, status, mapped_by)
       values (${titleId}, ${opts.channel}, 'account', ${opts.userId}, 'active', ${opts.mappedBy})
@@ -186,7 +194,7 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
           expiresAt: iso(r.expires_at), emailSentAt: iso(r.email_sent_at), emailError: r.email_error,
           createdAt: iso(r.created_at),
         })),
-        titles: titles.map((t: any) => ({ id: t.id, name: t.name, status: t.status, language: t.language, year: t.year })),
+        titles: titles.filter((t: any) => !isObviousTestTitle(t.name)).map((t: any) => ({ id: t.id, name: t.name, status: t.status, language: t.language, year: t.year })),
         accounts: accounts.map((a: any) => ({
           userId: a.user_id, email: a.email, displayName: a.display_name,
           accountType: a.account_type, organizationName: a.organization_name,
@@ -226,6 +234,12 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
+    if (channelForInviteRole(role) && titleIds.length) {
+      const named = await sql<{ name: string }>`
+        select name from bridge_titles where id = any(${titleIds})`;
+      const blocked = named.map((t) => testTitleRoutingBlock(t.name)).find(Boolean);
+      if (blocked) throw new Error(blocked);
+    }
     await sql`
       insert into bridge_role_invites (id, email, display_name, invite_role, title_ids, token_hash, invited_by, expires_at)
       values (${id}, ${email}, ${data.displayName?.trim() || null}, ${role}, ${titleIds}, ${hash},
@@ -416,6 +430,8 @@ export const mapTitleToAudience = createServerFn({ method: "POST" })
       select id, name from bridge_titles where id = ${data.titleId} limit 1
     `;
     if (!title) throw new Error("Title not found");
+    const testBlock = testTitleRoutingBlock(title.name);
+    if (testBlock) throw new Error(testBlock);
 
     let recipients: Array<{ user_id: string; email: string }> = [];
     if (data.scope === "account") {
@@ -547,7 +563,7 @@ export const listMyMappedTitles = createServerFn({ method: "GET" })
       `;
       return {
         available: true as const,
-        titles: rows.map((r: any) => ({
+        titles: rows.filter((r: any) => !isObviousTestTitle(r.name)).map((r: any) => ({
           id: r.id, name: r.name, synopsis: r.synopsis, language: r.language,
           year: r.year, runtimeMinutes: r.runtime_minutes, status: r.status,
           badge: mappedTitleBadge({
@@ -588,6 +604,8 @@ export const createLoopViewerInvite = createServerFn({ method: "POST" })
         select name, slug from bridge_titles where id = ${data.titleId} limit 1
       `;
       if (!t) throw new Error("Title not found");
+      const testBlock = testTitleRoutingBlock(t.name);
+      if (testBlock) throw new Error(testBlock);
       titleName = t.name; titleSlug = t.slug;
     }
     const { token, hash } = tokenPair();

@@ -8,6 +8,7 @@ import * as rights from "./rights-coverage.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 import * as publishGates from "./publish-gates.ts";
 import * as assetProvenance from "./asset-provenance.ts";
+import * as testTitle from "./test-title.ts";
 
 // Execute the real server handler with isolated transport/database dependencies.
 // No database or AWS requests are made by this harness.
@@ -127,6 +128,7 @@ function harness(
     "./rights-coverage": rights,
     "./publish-gates": publishGates,
     "./asset-provenance": assetProvenance,
+    "./test-title": testTitle,
     "./oci-object-storage.server": {
       verifyObject: async (key: string) => ({
         byteSize: key.includes("master") ? 100 : 20,
