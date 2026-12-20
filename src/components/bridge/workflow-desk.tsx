@@ -424,9 +424,9 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                 </>
               ) : null}
               {workflow.data?.qc?.reviewer_findings.length ? (
-                <details className="group">
+                <details className="group" open={workflow.data.qc.status !== "PASSED"}>
                   <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
-                    ✓ {workflow.data.qc.reviewer_findings.length} completed QC note{workflow.data.qc.reviewer_findings.length === 1 ? "" : "s"} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
+                    {workflow.data.qc.status === "PASSED" ? "✓" : "✕"} {workflow.data.qc.reviewer_findings.length} {workflow.data.qc.status === "PASSED" ? "completed" : "open"} QC note{workflow.data.qc.reviewer_findings.length === 1 ? "" : "s"} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
                   </summary>
                   <div className="mt-1.5 space-y-1 opacity-80">
                     {workflow.data.qc.reviewer_findings.map((f, i) => (
