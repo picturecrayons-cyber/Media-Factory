@@ -1,14 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { parseSingleByteRange } from "@/lib/bridge/loop-media-auth";
+import {
+  parseSingleByteRange,
+  verifyLoopMediaSignature,
+} from "@/lib/bridge/loop-media-auth";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { getSql } from "@/lib/db";
 
-// Public Coming Soon trailer for the featured slate only.
+// Coming Soon trailer for the featured slate only — plan-gated.
 // Allowlisted slugs, trailer-kind assets only — master, screener, documents
 // and every other title are never served here. Loop has no loop_titles
 // records for these unpublished titles, so its stream-url route cannot
 // resolve them; Bridge holds the verified trailer assets. Serving a
 // trailer does not imply rights/legal clearance or Loop publication.
+//
+// Trailer gate (Abijith, 2026-12-20): no subscription, no trailer. Loop
+// verifies the viewer's active plan, then signs this request with the
+// shared media secret; unsigned/public requests are refused, so this is
+// no longer a public URL anyone can open or share.
 const FEATURED_TITLES = new Map([
   ["jananam-1947-pranayam-thudarunnu", "cb8c141dc72d727a53a4f35d8851e100"],
   ["pranayam-1947", "f15e0a5385aaf8365f6ad730de747da0"],
@@ -42,6 +50,33 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           const titleId = FEATURED_TITLES.get(slug);
           const titleName = FEATURED_TITLE_NAMES.get(slug) ?? "";
           if (!titleId) return new Response(null, { status: 404 });
+
+          const secret = process.env.BRIDGE_MEDIA_SHARED_SECRET?.trim() ?? "";
+          const timestamp = request.headers.get("x-bridge-timestamp") ?? "";
+          const signature = request.headers.get("x-bridge-signature") ?? "";
+          if (
+            !verifyLoopMediaSignature(
+              `featured-trailer:${slug}`,
+              timestamp,
+              signature,
+              secret,
+            )
+          ) {
+            return new Response(
+              JSON.stringify({
+                error:
+                  "Trailers are included with a Crayons Loop plan. Choose a plan to watch.",
+                code: "SUBSCRIPTION_REQUIRED",
+              }),
+              {
+                status: 403,
+                headers: {
+                  "Content-Type": "application/json",
+                  "Cache-Control": "private, no-store",
+                },
+              },
+            );
+          }
 
           const range = parseSingleByteRange(request.headers.get("range"));
           if (range === undefined) return new Response(null, { status: 416 });
@@ -92,10 +127,8 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
               status: 304,
               headers: {
                 ETag: etag,
-                "Cache-Control":
-                  "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-                "Cross-Origin-Resource-Policy": "cross-origin",
-                "Access-Control-Allow-Origin": "*",
+                "Cache-Control": "private, no-store",
+                "Cross-Origin-Resource-Policy": "same-site",
               },
             });
           }
@@ -137,13 +170,11 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           const headers = new Headers({
             "Content-Type": servedType,
             "Accept-Ranges": "bytes",
-            // CDN-cache the public trailer (Range responses included where
-            // the CDN supports them); ETag revalidates a replaced trailer.
-            "Cache-Control":
-              "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
+            // Plan-gated playback: never CDN/browser-cache trailer bytes.
+            "Cache-Control": "private, no-store",
+            "Referrer-Policy": "no-referrer",
             ETag: etag,
-            "Cross-Origin-Resource-Policy": "cross-origin",
-            "Access-Control-Allow-Origin": "*",
+            "Cross-Origin-Resource-Policy": "same-site",
             "X-Content-Type-Options": "nosniff",
           });
           for (const name of ["content-length", "content-range"]) {
