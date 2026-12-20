@@ -8,6 +8,7 @@ import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { buyerGateDisplayState, buyerReleaseExclusion, missingBuyerGateEvidence, type BuyerGate } from "@/lib/bridge/buyer-release-gates";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 import { classifyAsset, assetKindIssues, formatBytes, summarizeTitleAssets, VERIFICATION_LABELS } from "@/lib/bridge/asset-reconciliation";
 import { auditActorLabel, auditCompleteness, auditReason, auditTitleLabel } from "@/lib/bridge/audit-reconciliation";
@@ -94,7 +95,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       ) : activeTab === "Assets" ? (
         <AssetsDesk titles={data.titles} assets={data.assets} assetVersions={data.assetVersions} />
       ) : activeTab === "Buyers" ? (
-        <BuyerRelease titles={data.titles} canApprove={hasPermission(actor, "title.approve")}
+        <BuyerRelease titles={data.titles} gateCertifications={data.gateCertifications ?? []} canApprove={hasPermission(actor, "title.approve")}
           onGate={(titleId, gateName) => { const notes = window.prompt(`Reason for certifying ${gateName} (recorded in audit trail):`) ?? ""; if (notes.trim().length >= 8) gate.mutate({ data: { titleId, gate: gateName as "OTT" | "PACKAGING" | "CURATION" | "DELIVERY", decision: "PASS", notes } }); }} />
       ) : activeTab === "Deliveries" ? (
         <div className="space-y-6">
@@ -252,30 +253,64 @@ function AuditHistory({ rows }: { rows: any[] }) {
     </section>
   );
 }
-function BuyerRelease({ titles, canApprove, onGate }: { titles: any[]; canApprove: boolean; onGate: (titleId: string, gateName: string) => void }) {
-  const gates = [
-    ["OTT", "OTT READY"],
-    ["PACKAGING", "Packaging COMPLETE"],
-    ["CURATION", "Curation APPROVED"],
-    ["DELIVERY", "Delivery READY"],
-  ] as const;
+function BuyerRelease({ titles, gateCertifications, canApprove, onGate }: { titles: any[]; gateCertifications: any[]; canApprove: boolean; onGate: (titleId: string, gateName: string) => void }) {
+  const gates: { gate: BuyerGate; label: string; field: string }[] = [
+    { gate: "OTT", label: "OTT", field: "ott_preparation_status" },
+    { gate: "PACKAGING", label: "Packaging", field: "packaging_status" },
+    { gate: "CURATION", label: "Curation", field: "curation_status" },
+    { gate: "DELIVERY", label: "Delivery", field: "delivery_status" },
+  ];
+  const certByTitle = new Map(gateCertifications.map((g: any) => [g.title_id, g]));
+  const eligible = titles.filter((t) => !buyerReleaseExclusion({ name: t.name, status: t.status, submissionType: t.submission_type }));
+  const excludedCount = titles.length - eligible.length;
   return (
     <section className="space-y-3">
-      <SectionHeader title="Buyer release" description="Certify each gate only after the required check. Every certification is audit-logged." />
-      {titles.map((t) => (
-        <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line p-4">
-          <span>{t.name}</span>
-          {canApprove ? (
-            <div className="flex flex-wrap gap-2">
-              {gates.map(([gate, label]) => (
-                <ActionButton key={gate} label={label} onClick={() => onGate(t.id, gate)} />
-              ))}
+      <SectionHeader title="Buyer release" description="Gate status below is the stored certification — PENDING until certified with canonical evidence. Draft, test, concept and in-review titles cannot be certified." />
+      {excludedCount ? (
+        <p className="rounded-xl border border-line p-3 text-xs text-muted">
+          {excludedCount} draft / test / concept / in-review title(s) excluded — buyer gates open only at LICENSING_READY with QC, legal, rights and verified-asset evidence.
+        </p>
+      ) : null}
+      {eligible.length ? eligible.map((t) => {
+        const cert = certByTitle.get(t.id);
+        const evidence = {
+          qcPassed: t.qc_passed === true,
+          legalApproved: t.legal_approved === true,
+          validGrant: t.valid_grant === true,
+          verifiedMasterAndArtwork: t.verified_assets === true,
+          destinationPackageReady: t.package_ready === true,
+          certified: {
+            OTT: cert?.ott_preparation_status ?? null,
+            PACKAGING: cert?.packaging_status ?? null,
+            CURATION: cert?.curation_status ?? null,
+            DELIVERY: cert?.delivery_status ?? null,
+          },
+        };
+        return (
+          <div key={t.id} className="space-y-2 rounded-2xl border border-line p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">{t.name}</span>
+              <span className="text-xs text-muted">{STATUS_LABELS[t.status] ?? t.status}</span>
             </div>
-          ) : (
-            <span className="text-xs text-muted">Approval reserved to Super Admin</span>
-          )}
-        </div>
-      ))}
+            <div className="flex flex-wrap gap-2">
+              {gates.map(({ gate, label, field }) => {
+                const state = buyerGateDisplayState(gate, cert?.[field]);
+                const missing = missingBuyerGateEvidence({ name: t.name, status: t.status, submissionType: t.submission_type }, gate, evidence);
+                return (
+                  <span key={gate} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-xs">
+                    {label}: {state === "READY" ? "✓ READY" : state === "BLOCKED" ? "✕ BLOCKED" : "○ PENDING"}
+                    {canApprove && state !== "READY" ? (
+                      <ActionButton label={"Certify " + label} disabled={missing.length > 0} onClick={() => onGate(t.id, gate)} />
+                    ) : null}
+                    {state !== "READY" && missing.length ? <span className="text-muted">needs {missing.join(", ")}</span> : null}
+                  </span>
+                );
+              })}
+            </div>
+            {!canApprove ? <p className="text-xs text-muted">Certification reserved to Super Admin</p> : null}
+          </div>
+        );
+      }) : <Empty text="No title has reached LICENSING_READY yet — nothing can be buyer-certified." />}
     </section>
   );
 }
