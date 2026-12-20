@@ -25,7 +25,7 @@ function master(over: Partial<DuplicateMasterAsset>): DuplicateMasterAsset {
     archivedAt: null,
     headByteSize: SIZE,
     headEtag: "etag-same",
-    dbChecksum: null,
+    dbChecksum: "a".repeat(64),
     ...over,
   };
 }
@@ -46,10 +46,10 @@ test("three identical masters: referenced one kept, two exact duplicates", () =>
 test("same size but different checksum is never eligible", () => {
   const groups = planDuplicateMasters([
     master({ id: "a", referencedAsMaster: true }),
-    master({ id: "b", key: "k/b", headEtag: "etag-different-cut" }),
+    master({ id: "b", key: "k/b", headEtag: "etag-different-cut", dbChecksum: "b".repeat(64) }),
   ]);
   assert.equal(groups[0].duplicates[0].exact, false);
-  assert.match(groups[0].duplicates[0].blockers.join(" "), /checksum\/ETag differs/);
+  assert.match(groups[0].duplicates[0].blockers.join(" "), /SHA-256/);
   assert.equal(groups[0].reclaimableBytes, 0);
 });
 
@@ -80,10 +80,30 @@ test("single master, other kinds and archived rows form no group", () => {
 test("different ETag but same recorded checksum is exact; unverified oldest does not block keeper", () => {
   const groups = planDuplicateMasters([
     master({ id: "old-unverified", key: "k/old", createdAt: "2026-11-01T00:00:00.000Z", headByteSize: null, headEtag: null }),
-    master({ id: "keep", key: "k/keep", createdAt: "2026-12-01T00:00:00.000Z", headEtag: "etag-1", dbChecksum: "sum-same" }),
-    master({ id: "dup", key: "k/dup", createdAt: "2026-12-02T00:00:00.000Z", headEtag: "etag-2", dbChecksum: "sum-same" }),
+    master({ id: "keep", key: "k/keep", createdAt: "2026-12-01T00:00:00.000Z", headEtag: "etag-1", dbChecksum: "c".repeat(64) }),
+    master({ id: "dup", key: "k/dup", createdAt: "2026-12-02T00:00:00.000Z", headEtag: "etag-2", dbChecksum: "c".repeat(64) }),
   ]);
   assert.equal(groups[0].keep.id, "keep");
   const dup = groups[0].duplicates.find((d) => d.asset.id === "dup");
   assert.equal(dup?.exact, true);
+});
+
+test("ETag match alone is never exact without SHA-256", () => {
+  const groups = planDuplicateMasters([
+    master({ id: "a", referencedAsMaster: true, dbChecksum: null }),
+    master({ id: "b", key: "k/b", dbChecksum: null }),
+  ]);
+  assert.equal(groups[0].duplicates[0].exact, false);
+  assert.match(groups[0].duplicates[0].blockers.join(" "), /SHA-256 not recorded/);
+});
+
+test("zero-size candidates surface unresolved, never reclaimable", () => {
+  const groups = planDuplicateMasters([
+    master({ id: "a", referencedAsMaster: true, byteSize: 0, headByteSize: 0 }),
+    master({ id: "b", key: "k/b", byteSize: 0, headByteSize: 0 }),
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].duplicates[0].exact, false);
+  assert.match(groups[0].duplicates[0].blockers.join(" "), /byte size missing/);
+  assert.equal(groups[0].reclaimableBytes, 0);
 });

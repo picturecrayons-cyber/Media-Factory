@@ -181,7 +181,7 @@ export function DuplicateMasterCleanup() {
   return (
     <div className="space-y-3 border-t border-line pt-4">
       <p className="text-sm font-semibold">Duplicate masters in storage</p>
-      <p className="text-sm text-muted">Same film master uploaded more than once? Check verifies exact size + checksum in storage first. One master is always kept; exact duplicates archive reversibly (Restore anytime) — nothing is deleted by this step.</p>
+      <p className="text-sm text-muted">Same film master uploaded more than once? Check verifies exact size in OCI storage + recorded SHA-256 match first (ETag alone is not proof). One master is always kept; exact duplicates archive reversibly (Restore anytime) — nothing is deleted by this step.</p>
       {!checked ? (
         <Button type="button" variant="outline" onClick={() => setChecked(true)}>Check duplicates</Button>
       ) : previewQ.isPending ? (
@@ -196,12 +196,13 @@ export function DuplicateMasterCleanup() {
             return (
               <div key={`${g.titleId}-${g.keep.id}`} className="space-y-2 rounded-lg border border-line px-3 py-2">
                 <p className="text-sm"><span className="font-semibold">{g.titleName}</span> · master {gb(g.byteSize)} · {g.duplicates.length} duplicate record(s), {exactIds.length} exact ({gb(g.reclaimableBytes)} reclaimable)</p>
-                {g.duplicates.filter((d) => !d.exact).map((d) => (
-                  <p key={d.id} className="text-xs text-muted">Not eligible: {d.blockers.join("; ")}</p>
+                <p className="break-all text-xs text-muted">Kept {g.keep.id} · {g.keep.byteSize.toLocaleString()} bytes · SHA-256 {g.keep.sha256 ?? "not recorded"} · refs {g.keep.otherReferences} · verified {g.verifiedAt}</p>
+                {g.duplicates.map((d) => (
+                  <p key={d.id} className="break-all text-xs text-muted">{d.exact ? "Exact" : "Not eligible"}: {d.id} · {d.byteSize.toLocaleString()} bytes (storage {d.headByteSize ?? "unverified"}) · SHA-256 {d.sha256 ?? "not recorded"} · ETag {d.etag ?? "—"} · live refs {d.otherReferences}{d.blockers.length ? ` · ${d.blockers.join("; ")}` : ""}</p>
                 ))}
                 {exactIds.length ? (
                   <Button type="button" disabled={!previewQ.data.migrationApplied || archiveMut.isPending}
-                    onClick={() => { if (window.confirm(`Archive ${exactIds.length} exact duplicate master(s) of ${g.titleName}? The kept master stays. This is reversible with Restore.`)) archiveMut.mutate({ titleId: g.titleId, titleName: g.titleName, keepId: g.keep.id, ids: exactIds }); }}>
+                    onClick={() => { if (window.confirm(`Archive ${exactIds.length} exact duplicate master(s) of ${g.titleName}?\nKept: ${g.keep.id}\nArchive: ${exactIds.join(', ')}\nSHA-256: ${g.keep.sha256 ?? 'not recorded'}\nStorage objects retained; reversible with Restore.`)) archiveMut.mutate({ titleId: g.titleId, titleName: g.titleName, keepId: g.keep.id, ids: exactIds }); }}>
                     {archiveMut.isPending ? "Archiving…" : `Archive ${exactIds.length} exact duplicate(s)`}
                   </Button>
                 ) : null}
