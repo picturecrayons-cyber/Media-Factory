@@ -180,9 +180,9 @@ export function StoryConceptDesk() {
             {paymentsQ.data.payments.map((pay) => (
               <article key={pay.paymentId} className="rounded-xl border border-line bg-surface p-4 text-sm">
                 <p className="font-medium">
-                  {pay.amountLabel} · {pay.paymentStatus}
-                  {pay.creditStatus ? ` · credit ${pay.creditStatus}` : " · no credit granted"}
+                  {pay.amountLabel} · {pay.paymentState.label}
                 </p>
+                <p className="mt-1 text-xs text-muted">{pay.paymentState.detail}</p>
                 <p className="mt-1 text-xs text-muted">
                   {pay.displayName ?? pay.userId}{pay.email ? ` · ${pay.email}` : ""}
                   {pay.providerPaymentId ? ` · ${pay.providerPaymentId}` : ""}

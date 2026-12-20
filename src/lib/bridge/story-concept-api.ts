@@ -24,6 +24,7 @@ import {
   storyConceptCreatorFeePaise,
   storyConceptFeePendingConfirmation,
   STORY_CONCEPT_PAYMENT_PURPOSE,
+  storyConceptPaymentState,
 } from "./story-concept-credits";
 import {
   grantFromCapturedPayment,
@@ -372,6 +373,10 @@ export const listPendingStoryConcepts = createServerFn({ method: "GET" })
           paymentId: r.payment_id,
           paymentAmountPaise: r.payment_amount_paise,
           paymentStatus: r.payment_status,
+          paymentState: storyConceptPaymentState({
+            paymentStatus: r.payment_status,
+            creditStatus: r.credit_status,
+          }),
           providerPaymentId: r.provider_payment_id,
           creditStatus: r.credit_status,
         })),

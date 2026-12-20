@@ -13,6 +13,7 @@ import { assertNotDevUser } from "./guards";
 import { loopStageType } from "./loop-lanes";
 import { assertBuyerPublishable, getBuyerGateStatus } from "./buyer-visibility";
 import { submitTitleForQc } from "./title-submission";
+import { isStoryConceptSubmission, STORY_CONCEPT_QC_MESSAGE } from "./story-concept-credits";
 import { isObviousTestTitle } from "./test-title";
 
 type TitleRow = {
@@ -666,6 +667,12 @@ export const advanceTitle = createServerFn({ method: "POST" })
     const expected = nextStatus(title.status);
     if (expected !== data.to) throw new Error("Illegal title transition");
     const sql = await getSql();
+    const [kind] = await sql<{ submission_type: string | null }>`
+      select submission_type from bridge_titles where id = ${title.id} limit 1
+    `;
+    if (isStoryConceptSubmission(kind?.submission_type)) {
+      throw new Error(STORY_CONCEPT_QC_MESSAGE);
+    }
     if (data.to === "QC_REVIEW") {
       return submitTitleForQc(sql, title, actor.userId, data.note);
     }
