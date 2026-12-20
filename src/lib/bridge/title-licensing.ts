@@ -916,3 +916,100 @@ export const requestOwnerDocuments = createServerFn({ method: "POST" })
     }
     return { sent: result.sent, missing: result.missing, ownerEmailSent };
   });
+
+// One-click owner reminder (Abijith, 2026-12-20): dashboard must show the
+// exact next step and let Super Admin intimate the owner in one click —
+// in-app notification + email from Bridge, plus a ready WhatsApp message
+// (wa.me link when the owner's phone is on file, copy text otherwise).
+// Backend decides what the owner is actually waiting on; nothing is typed.
+export const remindTitleOwner = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "title.license");
+    const sql = await getSql();
+    const { buildOwnerReminder, whatsAppReminderUrl, OWNER_REMINDER_LABEL } =
+      await import("./owner-reminder");
+    const origin = resolveBridgeCanonicalOrigin(bridgeEnv.appUrl());
+    const url = `${origin}/title/${data.titleId}?tab=licensing`;
+
+    const result = await sql.transaction(async (tx) => {
+      const [title] = await tx<{ name: string; owner_user_id: string }>`
+        select name, owner_user_id from bridge_titles where id=${data.titleId}`;
+      if (!title) throw new Error("Title not found");
+      const [draft] = await tx<{ status: string }>`
+        select status from bridge_agreement_drafts
+        where title_id=${data.titleId} order by created_at desc limit 1`;
+      const [license] = await tx<{ status: string }>`
+        select status from bridge_title_licenses
+        where title_id=${data.titleId} and status='PENDING_OWNER_ACCEPTANCE'
+        order by created_at desc limit 1`;
+      const docs = await tx<{ evidence_type: string }>`
+        select dl.evidence_type from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        where dl.title_id=${data.titleId} and d.status='VERIFIED' and d.revoked_at is null`;
+      const missing = [
+        ...(docs.some((d) => ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidence_type))
+          ? [] : ["executed agreement (signed distribution/licence agreement)"]),
+        ...(docs.some((d) => d.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE")
+          ? [] : ["ownership / chain-of-title document (proof you hold the rights)"]),
+      ];
+      const action = draft?.status === "SENT"
+        ? "sign-agreement" as const
+        : license
+          ? "accept-licence" as const
+          : missing.length
+            ? "upload-documents" as const
+            : null;
+      if (!action) return { sent: false as const, titleName: title.name };
+      const [owner] = await tx<{ email: string; display_name: string | null; organization_name: string | null }>`
+        select email, display_name, organization_name from bridge_profiles
+        where user_id=${title.owner_user_id} limit 1`;
+      const ownerName = owner?.organization_name || owner?.display_name || null;
+      const copy = buildOwnerReminder({ titleName: title.name, ownerName, action, url, missing });
+      await notifyTitleOwner(tx, {
+        titleId: data.titleId,
+        eventKey: `owner-reminder:${data.titleId}:${action}:${Date.now()}`,
+        category: "LICENSING",
+        title: `Action needed: ${title.name}`,
+        message: `${OWNER_REMINDER_LABEL[action]}. Open your dashboard to finish this step — Bridge handles the next step after that.`,
+        targetPath: `/title/${data.titleId}?tab=licensing`,
+      });
+      await audit(tx, actor.userId, data.titleId, "license.owner_reminded", { action });
+      return {
+        sent: true as const, action, titleName: title.name, ownerName,
+        ownerEmail: owner?.email ?? null, ownerUserId: title.owner_user_id, copy,
+      };
+    });
+    if (!result.sent) {
+      return { sent: false, action: null, emailSent: false, whatsappUrl: null, whatsappText: "", ownerName: null };
+    }
+    let emailSent = false;
+    if (result.ownerEmail) {
+      try {
+        const { sendBridgeMail } = await import("./mail.server");
+        await sendBridgeMail({
+          to: result.ownerEmail,
+          subject: result.copy.subject,
+          text: result.copy.text,
+          html: `<p>${escapeHtml(result.copy.text).replaceAll("\n", "<br>")}</p>`,
+        });
+        emailSent = true;
+      } catch { emailSent = false; }
+    }
+    let phone: string | null = null;
+    try {
+      const [org] = await sql<{ phone: string | null }>`
+        select phone from bridge_organization_profiles where user_id=${result.ownerUserId} limit 1`;
+      phone = org?.phone ?? null;
+    } catch { phone = null; }
+    return {
+      sent: true,
+      action: result.action,
+      emailSent,
+      whatsappUrl: whatsAppReminderUrl(phone, result.copy.whatsappText),
+      whatsappText: result.copy.whatsappText,
+      ownerName: result.ownerName,
+    };
+  });

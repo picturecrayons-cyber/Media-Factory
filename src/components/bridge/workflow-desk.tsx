@@ -6,7 +6,7 @@ import {
   recordSettlementEvidence,
   reviewTitleWorkflow,
 } from "@/lib/bridge/workflow";
-import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview, requestOwnerDocuments } from "@/lib/bridge/title-licensing";
+import { approveBridgeDigitalLicense, attachDraftEvidence, recordBridgeLegalEvidenceReview } from "@/lib/bridge/title-licensing";
 import { setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { advanceTitle } from "@/lib/bridge/titles";
 import {
@@ -21,6 +21,7 @@ import { publicationIsActive } from "@/lib/bridge/workflow-policy";
 import type { BridgeActor } from "@/lib/bridge/session";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { AgreementDesk } from "./agreement-desk";
+import { OwnerReminderModule } from "./owner-reminder";
 import { hierarchy } from "./ia-clarity";
 
 type LinkedTitleDocument = {
@@ -500,12 +501,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                 </section>
               ) : null}
               {!valid && !showPrimaryApprove && hasPermission(actor, "title.license") ? (
-                <section className="space-y-2 rounded-xl border border-line p-4">
-                  <h3 className="font-semibold">Owner documents</h3>
-                  <p className="text-sm text-muted">Waiting on owner documents if the executed agreement or chain-of-title is missing. References are auto-generated.</p>
-                  {button("Remind owner to upload documents", () =>
-                    requestOwnerDocuments({ data: { titleId: title.id } }))}
-                </section>
+                <OwnerReminderModule titleId={title.id} />
               ) : null}
               {hasPermission(actor, "title.rights_review") && !showPrimaryApprove ? (
                 <>
