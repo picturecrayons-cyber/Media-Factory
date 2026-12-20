@@ -142,6 +142,7 @@ function InternalBody({
 }
 
 const DISTRIBUTION_TABS = [
+  "All catalogue",
   "Ready for Distribution",
   "Destinations",
   "Authorizations",
@@ -156,7 +157,7 @@ type DistTab = (typeof DISTRIBUTION_TABS)[number];
 
 function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canRevoke: boolean }) {
   const qc = useQueryClient();
-  const [activeTab, setActiveTab] = useState<DistTab>("Ready for Distribution");
+  const [activeTab, setActiveTab] = useState<DistTab>("All catalogue");
 
   const q = useQuery({
     queryKey: ["loop-publication-readiness"],
@@ -259,6 +260,8 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   const filteredTitles = allTitles.filter((t) => {
     const pubStatus = t.publication?.authorizationStatus?.toLowerCase();
     switch (activeTab) {
+      case "All catalogue":
+        return true;
       case "Ready for Distribution":
         return t.ready && (!t.publication || pubStatus === "pending" || pubStatus === "draft");
       case "Destinations":
@@ -293,7 +296,16 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
           </h2>
           <p className="mt-1 text-xs text-muted">
             Bridge authorizes master titles for consumer destinations and external distribution
-            licenses.
+            licenses. Catalogue: {allTitles.length} titles · Ready:{" "}
+            {allTitles.filter((t) => t.ready).length} · Live:{" "}
+            {
+              allTitles.filter((t) =>
+                ["live", "authorized"].includes(
+                  t.publication?.authorizationStatus?.toLowerCase() || "",
+                ),
+              ).length
+            }
+            . An empty Ready queue means titles are blocked, not that the catalogue is empty.
           </p>
         </div>
       </div>
@@ -730,7 +742,7 @@ function InviteForm() {
         <input
           required
           type="email"
-          placeholder="colleague@crayonspictures.com"
+          placeholder="colleague@crayonspictures.in"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg placeholder:text-faint focus:border-accent focus:outline-none"
