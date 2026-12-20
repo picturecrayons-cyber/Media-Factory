@@ -100,12 +100,16 @@ export const listCmsLicensingStatus = createServerFn({ method: "GET" })
         exists (
           select 1 from bridge_assets a
           where a.title_id = t.id and a.kind = 'master' and coalesce(a.byte_size, 0) > 0
-            and t.master_key is not null and a.s3_key = t.master_key
+            and t.master_key is not null
+            and (a.s3_key = t.master_key or a.verified_object_key = t.master_key
+              or a.s3_key || '.verified/' || a.id::text = t.master_key)
         ) as master_ok,
         exists (
           select 1 from bridge_assets a
           where a.title_id = t.id and a.kind in ('poster', 'poster_vertical') and coalesce(a.byte_size, 0) > 0
-            and t.poster_key is not null and a.s3_key = t.poster_key
+            and t.poster_key is not null
+            and (a.s3_key = t.poster_key or a.verified_object_key = t.poster_key
+              or a.s3_key || '.verified/' || a.id::text = t.poster_key)
         ) as poster_ok,
         exists (
           select 1 from bridge_destination_packages p
