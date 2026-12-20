@@ -41,6 +41,7 @@ test("legacy audit rows without actor/reason/evidence are flagged, not trusted",
     metadata: JSON.stringify({ reason: "delivery package verified", evidence_refs: ["gate:DELIVERY"] }),
   };
   assert.deepEqual(auditCompleteness(complete), []);
+  assert.deepEqual(auditCompleteness({ action: "license.digital_approved", actor_name: "Owner", title_name: "Jananam", metadata: { note: "owner accepted licence", grantId: "g1" } }), []);
   assert.match(auditActorLabel(complete), /StreamvistaOPC PVT LTD \(super_admin\)/);
   assert.match(auditTitleLabel(complete), /Jananam.*Malayalam/);
 });

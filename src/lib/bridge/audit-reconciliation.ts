@@ -85,9 +85,9 @@ export function auditCompleteness(row: AuditRowLike): string[] {
   const missing: string[] = [];
   const actorKnown = row.actor_name || row.actor_email || meta.actor_name || meta.actor_email;
   if (!actorKnown) missing.push("actor identity");
-  const reason = typeof meta.reason === "string" ? meta.reason : typeof meta.notes === "string" ? meta.notes : "";
+  const reason = [meta.reason, meta.notes, meta.note].find((v) => typeof v === "string") as string | undefined ?? "";
   if (reason.trim().length < 8) missing.push("decision reason");
-  const evidence = meta.evidence_refs ?? meta.evidence;
+  const evidence = meta.evidence_refs ?? meta.evidence ?? (meta.grantId || meta.grant_id || meta.agreement_ref ? [meta.grantId ?? meta.grant_id ?? meta.agreement_ref] : undefined);
   const hasEvidence = Array.isArray(evidence)
     ? evidence.length > 0
     : evidence != null && typeof evidence === "object" && Object.keys(evidence as object).length > 0;
@@ -117,6 +117,7 @@ export function auditReason(row: AuditRowLike): string | null {
   const meta = parseAuditMetadata(row.metadata);
   if (typeof meta.reason === "string" && meta.reason.trim()) return meta.reason;
   if (typeof meta.notes === "string" && meta.notes.trim()) return meta.notes;
+  if (typeof meta.note === "string" && meta.note.trim()) return meta.note;
   return null;
 }
 
