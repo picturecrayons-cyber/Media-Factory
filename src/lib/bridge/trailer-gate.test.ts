@@ -60,5 +60,5 @@ test("featured-trailer maps screener-stored trailer uploads, never private scree
   // alone 404'd Pranayam 1947's loaded trailer.
   assert.match(route, /lower\(a\.kind\) in \('trailer', 'screener'\)/);
   assert.match(route, /isPublicTrailerAsset/);
-  assert.doesNotMatch(route, /like '%trailer%'/);
+  assert.doesNotMatch(route, /lower\(a\.kind\) like/);
 });
