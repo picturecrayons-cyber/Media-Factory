@@ -116,9 +116,20 @@ export function IntelligentAutomationPanel({
   };
 
   const applyAll = () => run("migrations", applyAllRaw);
-  const sendAllProposals = () => run("proposals", sendAllProposalsRaw);
+  const sendAllProposals = () => {
+    // Prefilled terms are a proposal, never accepted terms: owner must
+    // review/sign, then legal approval and publish stay separate.
+    const list = proposalsToSend.map((t) => `• ${t.name} → ${ownerOf(t.id)?.ownerEmail ?? "owner"}`).join("\n");
+    if (!window.confirm(`Send licence proposals?\n\n${list}\n\nProposed terms: 80:20 · WORLDWIDE · TVOD · ${termYears} year${termYears === 1 ? "" : "s"}. These are not accepted until each owner reviews and signs; legal approval and publish remain separate decisions.`)) return;
+    void run("proposals", sendAllProposalsRaw);
+  };
   const remindAll = () => run("remind", remindAllRaw);
-  const archiveAll = () => run("archive", archiveAllRaw);
+  const archiveAll = () => {
+    // Reviewed bulk action: exact titles + status shown before archiving.
+    const list = testTitles.map((t) => `• ${t.name} (${t.status})`).join("\n");
+    if (!window.confirm(`Archive these ${testTitles.length} test title${testTitles.length === 1 ? "" : "s"}?\n\n${list}\n\nArchiving is reversible from Archived titles and is audit-logged. Titles in review/licensing/published states are skipped by the server.`)) return;
+    void run("archive", archiveAllRaw);
+  };
 
   const chain = commandChain({
     pendingMigrations: pendingMigrations.length,
@@ -135,7 +146,7 @@ export function IntelligentAutomationPanel({
         "apply-migrations": applyAllRaw,
         "send-proposals": sendAllProposalsRaw,
         "remind-owners": remindAllRaw,
-        "archive-test-titles": archiveAllRaw,
+        
       };
       const done: string[] = [];
       for (const step of chain) {
@@ -152,7 +163,7 @@ export function IntelligentAutomationPanel({
         <div>
           <h3 className="text-base font-semibold">⚡ Command Centre — one click, app processes the rest</h3>
           <p className="mt-1 text-xs text-muted">
-            One click runs every safe step in order (database updates → proposals → owner reminders → clean-up). Owners/terms prefilled (80:20 · WORLDWIDE · TVOD). Only owner sign, legal approve and publish stay human decisions — they appear in Do next below.
+            One click runs safe steps in order (database updates → proposals → owner reminders). Prefilled terms (80:20 · WORLDWIDE · TVOD) are a proposal only — owner sign, legal approve and publish stay separate human decisions. Bulk archive is a separate reviewed action below.
           </p>
         </div>
         <label className="flex items-center gap-2 text-xs text-muted">
@@ -199,7 +210,7 @@ export function IntelligentAutomationPanel({
         ) : null}
         {testTitles.length ? (
           <Button type="button" size="sm" variant="outline" disabled={busy !== null} onClick={() => void archiveAll()}>
-            Archive all test titles ({testTitles.length})
+            Review & archive test titles ({testTitles.length})
           </Button>
         ) : null}
       </div>

@@ -751,7 +751,7 @@ export const archiveTestTitles = createServerFn({ method: "POST" })
     const skipped: string[] = [];
     for (const id of data.titleIds) {
       const title = await loadTitle(id);
-      if (!title || title.archivedAt || !isObviousTestTitle(title.name)) { skipped.push(title?.name ?? id); continue; }
+      if (!title || title.archivedAt || !isObviousTestTitle(title.name) || PROTECTED_TITLE_STATUSES.has(title.status)) { skipped.push(title?.name ?? id); continue; }
       await sql`update bridge_titles set archived_at = now(), archived_by = ${actor.userId}, updated_at = now() where id = ${id} and archived_at is null`;
       await writeAudit({ actorUserId: actor.userId, action: "title.archived_test_cleanup", entityType: "bridge_title", entityId: id, metadata: { name: title.name, status: title.status } });
       archived.push(title.name);

@@ -36,7 +36,7 @@ export type CommandStep = { kind: Exclude<NextAction["kind"], "waiting">; label:
  * One-click command chain (Abijith, 2026-12-20): every safe automatic
  * step, in dependency order, behind ONE button. The backend already
  * knows owners, terms and state — Super Admin clicks once and the app
- * processes migrations -> proposals -> reminders -> clean-up, then
+ * processes migrations -> proposals -> reminders, then
  * surfaces only the next human decision. Owner sign/accept, legal
  * approval and publish are never in this chain.
  */
@@ -51,8 +51,9 @@ export function commandChain(state: AutomationState): CommandStep[] {
   const remindCount = state.ownersToRemind + state.proposalsToSend;
   if (remindCount > 0)
     steps.push({ kind: "remind-owners", count: remindCount, label: `Remind ${remindCount} owner${remindCount === 1 ? "" : "s"} for documents` });
-  if (state.testTitlesToArchive > 0)
-    steps.push({ kind: "archive-test-titles", count: state.testTitlesToArchive, label: `Archive ${state.testTitlesToArchive} test title${state.testTitlesToArchive === 1 ? "" : "s"}` });
+  // Bulk archive is deliberately NOT in the one-click chain: it changes
+  // title status, so Super Admin reviews the exact title list and
+  // confirms it as a separate action (Super Admin audit, 2026-12-20).
   return steps;
 }
 
