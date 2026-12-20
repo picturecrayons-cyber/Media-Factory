@@ -579,10 +579,19 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
       }
       const [listed] = await sql<{ name: string; owner_user_id: string; owner_email: string | null }>`
         select b.name, b.owner_user_id, p.email as owner_email
-        from bridge_channel_listings l
-        join bridge_titles b on b.id = l.title_id
+        from bridge_titles b
+        left join bridge_channel_listings l
+          on l.title_id = b.id and l.channel = ${data.channel} and l.status = 'listed'
         left join bridge_profiles p on p.user_id = b.owner_user_id
-        where l.title_id = ${data.titleId} and l.channel = ${data.channel} and l.status = 'listed'
+        where b.id = ${data.titleId}
+          and (
+            l.id is not null
+            or exists (
+              select 1 from bridge_title_audience_maps m
+              where m.title_id = b.id and m.channel = ${data.channel} and m.status = 'active'
+                and (m.audience_scope = 'all_approved' or m.user_id = ${actor.userId})
+            )
+          )
         limit 1
       `;
       if (!listed) throw new Error("This title is not listed on that channel");
