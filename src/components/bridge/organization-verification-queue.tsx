@@ -8,6 +8,7 @@ import {
   reviewOrganizationDocument,
 } from "@/lib/bridge/organization-profile-api";
 import { ORGANIZATION_DOCUMENT_LABELS, type OrganizationDocumentType } from "@/lib/bridge/organization-profile";
+import { orgVerificationLabel, ORG_QUEUE_EMPTY_MESSAGE } from "@/lib/bridge/users-access-safeguards";
 
 export function OrganizationVerificationQueue() {
   const queryClient = useQueryClient();
@@ -50,7 +51,7 @@ export function OrganizationVerificationQueue() {
     return (
       <section className="rounded-2xl border border-line bg-surface p-4">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Organisation verification</h3>
-        <p className="mt-2 text-sm text-muted">No organisation profiles awaiting verification.</p>
+        <p className="mt-2 text-sm text-muted">{ORG_QUEUE_EMPTY_MESSAGE}</p>
       </section>
     );
 
@@ -106,7 +107,7 @@ export function OrganizationVerificationQueue() {
           </p>
           <p className="text-sm text-muted">
             {entry.displayName} · {entry.email} · {entry.accountType.replaceAll("_", " ")} ·{" "}
-            {entry.profile?.verificationStatus.replaceAll("_", " ")}
+            {orgVerificationLabel(entry.profile?.verificationStatus)}
           </p>
           <p className="mt-1 text-sm text-muted">
             GSTIN {entry.profile?.gstinMasked ?? (entry.profile?.gstRegistered ? "missing" : "not registered")}
