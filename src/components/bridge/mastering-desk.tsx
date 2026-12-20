@@ -66,7 +66,7 @@ export function MasteringDesk() {
 
 function MasteringFilm({ title }: { title: BridgeTitle }) {
   const queryClient = useQueryClient();
-  const [presetId, setPresetId] = useState<MasteringPresetId>("loop-1080p-h265");
+  const [presetId, setPresetId] = useState<MasteringPresetId>("loop-1080p-h264");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const preset = masteringPreset(presetId);

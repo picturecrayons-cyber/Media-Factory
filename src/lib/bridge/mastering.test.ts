@@ -80,6 +80,10 @@ test("undersized or unverifiable copies are not ready; title cannot inject scrip
   );
   assert.equal(
     masteringStatus({ masterByteSize: 39_675_600_000, streamingCopyByteSize: 6_500_000_000, runtimeMinutes: null }),
+    "copy-ready",
+  );
+  assert.equal(
+    masteringStatus({ masterByteSize: 39_675_600_000, streamingCopyByteSize: 100_000_000, runtimeMinutes: null }),
     "copy-unsuitable",
   );
   const script = masteringScript({
@@ -88,4 +92,14 @@ test("undersized or unverifiable copies are not ready; title cannot inject scrip
     platform: "mac",
   });
   assert.ok(!script.split("\n").some((line) => line.trim() === "rm -rf ~"));
+});
+
+test("windows script title cannot break out of the rem comment", () => {
+  const script = masteringScript({
+    titleName: "Film & del /q * %PATH%",
+    preset: masteringPreset("loop-1080p-h264"),
+    platform: "windows",
+  });
+  assert.ok(!script.includes("Film &"));
+  assert.ok(!script.includes("%PATH%"));
 });

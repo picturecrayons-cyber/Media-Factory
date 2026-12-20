@@ -102,9 +102,13 @@ export function masteringStatus(args: {
   if (!args.masterByteSize || args.masterByteSize <= 0) return "no-master";
   if (!args.streamingCopyByteSize || args.streamingCopyByteSize <= 0) return "needs-copy";
   const mbps = masterBitrateMbps(args.streamingCopyByteSize, args.runtimeMinutes);
-  // Loop only prefers a copy in the 2.5-20 Mbps band; undersized,
-  // oversized, or unverifiable (no runtime) copies are not "ready".
-  if (mbps === null || mbps < 2.5 || mbps > 20) return "copy-unsuitable";
+  // Loop prefers a copy in the 2.5-20 Mbps band; without runtime it
+  // falls back to a 300 MiB-12 GiB size window. Mirror both exactly.
+  if (mbps === null) {
+    const bytes = args.streamingCopyByteSize;
+    return bytes >= 300 * 1024 * 1024 && bytes <= 12 * 1024 * 1024 * 1024 ? "copy-ready" : "copy-unsuitable";
+  }
+  if (mbps < 2.5 || mbps > 20) return "copy-unsuitable";
   return "copy-ready";
 }
 
@@ -162,7 +166,7 @@ export function masteringScript(args: {
 }): string {
   const output = streamingCopyFileName(args.titleName, args.preset);
   // Title goes into script comments: one line only, no injection.
-  const safeTitle = args.titleName.replace(/\s+/g, " ").trim();
+  const safeTitle = args.titleName.replace(/\s+/g, " ").replace(/[^\p{L}\p{N} .,_\-()]/gu, "").trim();
   const ffArgs = masteringFfmpegArgs(args.preset, "INPUT", output)
     .map((a) => (a === "INPUT" ? '"$INPUT"' : shellQuote(a)))
     .join(" ");
