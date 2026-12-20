@@ -87,7 +87,7 @@ export function masterBitrateMbps(byteSize: number | null, runtimeMinutes: numbe
   return (byteSize * 8) / (runtimeMinutes * 60) / 1_000_000;
 }
 
-export type MasteringStatus = "no-master" | "needs-copy" | "copy-ready" | "copy-heavy";
+export type MasteringStatus = "no-master" | "needs-copy" | "copy-ready" | "copy-unsuitable";
 
 /**
  * Status from the title's real assets only — never assumed.
@@ -102,7 +102,9 @@ export function masteringStatus(args: {
   if (!args.masterByteSize || args.masterByteSize <= 0) return "no-master";
   if (!args.streamingCopyByteSize || args.streamingCopyByteSize <= 0) return "needs-copy";
   const mbps = masterBitrateMbps(args.streamingCopyByteSize, args.runtimeMinutes);
-  if (mbps !== null && mbps > 20) return "copy-heavy";
+  // Loop only prefers a copy in the 2.5-20 Mbps band; undersized,
+  // oversized, or unverifiable (no runtime) copies are not "ready".
+  if (mbps === null || mbps < 2.5 || mbps > 20) return "copy-unsuitable";
   return "copy-ready";
 }
 
@@ -159,6 +161,8 @@ export function masteringScript(args: {
   platform: "mac" | "windows";
 }): string {
   const output = streamingCopyFileName(args.titleName, args.preset);
+  // Title goes into script comments: one line only, no injection.
+  const safeTitle = args.titleName.replace(/[\r\n\u0000-\u001f\u007f]+/g, " ").trim();
   const ffArgs = masteringFfmpegArgs(args.preset, "INPUT", output)
     .map((a) => (a === "INPUT" ? '"$INPUT"' : shellQuote(a)))
     .join(" ");
@@ -168,7 +172,7 @@ export function masteringScript(args: {
       .join(" ");
     return [
       "@echo off",
-      `rem Crayons Bridge mastering - ${args.titleName} - ${args.preset.label}`,
+      `rem Crayons Bridge mastering - ${safeTitle} - ${args.preset.label}`,
       "rem 0-cost: runs on this computer with free ffmpeg. Nothing is uploaded by this script.",
       "cd /d %~dp0",
       "where ffmpeg >nul 2>nul || (echo ffmpeg not found. Install it free from https://ffmpeg.org/download.html then run again. & pause & exit /b 1)",
@@ -186,7 +190,7 @@ export function masteringScript(args: {
   }
   return [
     "#!/bin/bash",
-    `# Crayons Bridge mastering — ${args.titleName} — ${args.preset.label}`,
+    `# Crayons Bridge mastering — ${safeTitle} — ${args.preset.label}`,
     "# 0-cost: runs on this computer with free ffmpeg. Nothing is uploaded by this script.",
     'cd "$(dirname "$0")" || exit 1',
     'if ! command -v ffmpeg >/dev/null 2>&1; then echo "ffmpeg not found. Install it free: brew install ffmpeg (or https://ffmpeg.org/download.html)"; read -r -p "Press Enter to close"; exit 1; fi',

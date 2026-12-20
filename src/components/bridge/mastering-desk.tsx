@@ -79,7 +79,14 @@ function MasteringFilm({ title }: { title: BridgeTitle }) {
   });
   const assets = assetsQ.data?.assets ?? [];
   const master = assets.filter((a) => a.kind === "master").sort((x, y) => (y.byteSize ?? 0) - (x.byteSize ?? 0))[0];
-  const copy = assets.filter((a) => a.kind === "streaming_copy").sort((x, y) => (y.byteSize ?? 0) - (x.byteSize ?? 0))[0];
+  const copies = assets.filter((a) => a.kind === "streaming_copy");
+  // Loop prefers a suitable copy; report that one, not an old heavy one.
+  const copy =
+    copies.find(
+      (a) =>
+        masteringStatus({ masterByteSize: 1, streamingCopyByteSize: a.byteSize, runtimeMinutes: title.runtimeMinutes }) ===
+        "copy-ready",
+    ) ?? copies.sort((x, y) => (y.byteSize ?? 0) - (x.byteSize ?? 0))[0];
   const status = masteringStatus({
     masterByteSize: master?.byteSize ?? null,
     streamingCopyByteSize: copy?.byteSize ?? null,
@@ -105,8 +112,8 @@ function MasteringFilm({ title }: { title: BridgeTitle }) {
   const statusLine =
     status === "copy-ready"
       ? `✓ Streaming copy ready (${gb(copy?.byteSize)}) — Loop plays it first. Nothing to do.`
-      : status === "copy-heavy"
-        ? `⚠ Streaming copy is still heavy (${gb(copy?.byteSize)}). Master a smaller one below.`
+      : status === "copy-unsuitable"
+        ? `⚠ Streaming copy is not suitable for Loop playback (${gb(copy?.byteSize)}). Master a correct one below.`
         : status === "needs-copy"
           ? "Streaming copy missing — this is why playback buffers. Master one below."
           : "No master uploaded yet — mastering starts after the master is Ready.";
@@ -183,7 +190,8 @@ function MasteringFilm({ title }: { title: BridgeTitle }) {
             </Button>
           </div>
           <p className="text-xs text-muted">
-            First time on Mac: right-click the .command file → Open (one-time). ffmpeg free install:{" "}
+            Mac: open Terminal, type <code>bash </code> then drag the downloaded .command file into Terminal and
+            press Enter (downloaded scripts have no execute permission). ffmpeg free install:{" "}
             <code>brew install ffmpeg</code>. Script auto-finds the master in its folder — no typing.
           </p>
         </div>

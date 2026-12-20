@@ -40,7 +40,7 @@ test("a suitable copy is ready, a heavy copy is not", () => {
   );
   assert.equal(
     masteringStatus({ masterByteSize: 39_675_600_000, streamingCopyByteSize: 30_000_000_000, runtimeMinutes: 106 }),
-    "copy-heavy",
+    "copy-unsuitable",
   );
 });
 
@@ -71,4 +71,21 @@ test("scripts auto-detect the master and name the output", () => {
   assert.match(win, /where ffmpeg/);
   assert.match(win, /libx264/);
   assert.equal(streamingCopyFileName("!!!", preset), "film-streaming-1080p.mp4");
+});
+
+test("undersized or unverifiable copies are not ready; title cannot inject script lines", () => {
+  assert.equal(
+    masteringStatus({ masterByteSize: 39_675_600_000, streamingCopyByteSize: 100_000_000, runtimeMinutes: 106 }),
+    "copy-unsuitable",
+  );
+  assert.equal(
+    masteringStatus({ masterByteSize: 39_675_600_000, streamingCopyByteSize: 6_500_000_000, runtimeMinutes: null }),
+    "copy-unsuitable",
+  );
+  const script = masteringScript({
+    titleName: "Film\nrm -rf ~",
+    preset: masteringPreset("loop-1080p-h265"),
+    platform: "mac",
+  });
+  assert.ok(!script.split("\n").some((line) => line.trim() === "rm -rf ~"));
 });
