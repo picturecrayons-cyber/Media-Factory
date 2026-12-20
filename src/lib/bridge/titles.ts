@@ -408,8 +408,6 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } catch (error) { console.error("[bridge] poster batch lookup failed", error); }
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
-    const investorView = actor.accountType === "investor" && !actor.internalRole;
-    const privateView = buyerView || investorView;
     return { titles: rows.flatMap((row) => {
       try {
         const mapped = mapTitle(row);
@@ -435,6 +433,8 @@ export const getTitle = createServerFn({ method: "GET" })
     if (!title) throw new Error("Not found");
     const sql = await getSql();
     const buyerView = actor.accountType === "buyer" && !actor.internalRole;
+    const investorView = actor.accountType === "investor" && !actor.internalRole;
+    const privateView = buyerView || investorView;
     if (buyerView) {
       // A published status alone is not enough: re-check every publication gate
       // on direct listing access, not only when the catalogue is queried.
