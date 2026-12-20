@@ -179,9 +179,11 @@ async function ensureStreamVistaAuthorisedOwnerAssociation(
       }>`
         select organization_id::text as organization_id, membership_role, status
         from bridge_organization_memberships
-        where user_id = ${actor.userId} and status in ('invited', 'active')
+        where user_id = ${actor.userId}
         for update`;
       if (memberships.some((m) => m.organization_id !== organization.id)) return null;
+      if (memberships.some((m) => m.status === "suspended" || m.status === "removed"))
+        return null;
       const existingMembership = memberships[0] ?? null;
       const associationStatus = existingMembership?.status === "active" ? "active" : "invited";
 
@@ -192,8 +194,9 @@ async function ensureStreamVistaAuthorisedOwnerAssociation(
         on conflict (organization_id, user_id) do update
           set membership_role = 'owner',
               status = case
-                when bridge_organization_memberships.status = 'active' then 'active'
-                else 'invited'
+                when bridge_organization_memberships.status in ('active', 'invited')
+                  then bridge_organization_memberships.status
+                else bridge_organization_memberships.status
               end,
               updated_at = now()`;
 
@@ -344,7 +347,7 @@ async function completeOrganizationVerificationIfReady(
       update bridge_organization_memberships
       set status = 'active', updated_at = now()
       where organization_id = ${row.organization_id}::uuid
-        and user_id = ${userId} and membership_role = 'owner'`;
+        and user_id = ${userId} and membership_role = 'owner' and status = 'invited'`;
     await tx`
       update bridge_profiles
       set organization_id = coalesce(organization_id, ${row.organization_id}::uuid),
@@ -501,6 +504,15 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
       existing = (await loadRow(sql, targetUserId)) ?? existing;
     }
     const submittedStatus = draft ? "not_submitted" : "pending";
+    const identityChanged = Boolean(
+      existing &&
+        (clean(data.legalName) !== existing.legal_name ||
+          data.entityType !== existing.entity_type ||
+          clean(data.registrationNumber) !== existing.registration_number ||
+          clean(data.signatoryName) !== existing.signatory_name ||
+          gstin !== existing.gstin ||
+          pan !== existing.pan),
+    );
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_organization_profiles (
@@ -562,6 +574,16 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
         update bridge_profiles set organization_name = ${clean(data.bannerName)}
         where user_id = ${targetUserId}`;
 
+      if (identityChanged) {
+        // Documents approved for the previous identity cannot verify a
+        // changed legal name / PAN / GSTIN / registration / signatory.
+        await tx`
+          update bridge_organization_documents
+          set status = 'PENDING_REVIEW', reviewed_by = null, reviewed_at = null,
+              review_note = 'Identity details changed; document needs re-review.',
+              updated_at = now()
+          where user_id = ${targetUserId} and status = 'VERIFIED'`;
+      }
       if (!draft) await completeOrganizationVerificationIfReady(tx, targetUserId);
 
       await writeAudit(
@@ -579,6 +601,7 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
             payoutChanged,
             savedBySuperAdmin: targetUserId !== actor.userId,
             submissionIntent: draft ? "draft" : "submit",
+            identityChanged,
           },
         },
         tx,
