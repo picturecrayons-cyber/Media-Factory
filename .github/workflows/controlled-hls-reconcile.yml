@@ -39,7 +39,7 @@ jobs:
           test "${GITHUB_REF}" = "refs/heads/main"
 
       - name: Checkout and reconcile
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: main
           fetch-depth: 0
@@ -59,4 +59,11 @@ jobs:
           test "${ACTUAL_HEAD}" = "${EXPECTED_HEAD}"
           git checkout -B "${TARGET_BRANCH}" "origin/${TARGET_BRANCH}"
           git merge --no-edit "origin/main"
+          MERGED_HEAD="$(git rev-parse HEAD)"
           git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+          git fetch origin "${TARGET_BRANCH}" main
+          REMOTE_HEAD="$(git rev-parse "origin/${TARGET_BRANCH}")"
+          test "${REMOTE_HEAD}" = "${MERGED_HEAD}"
+          git merge-base --is-ancestor "${EXPECTED_HEAD}" "origin/${TARGET_BRANCH}"
+          git merge-base --is-ancestor "origin/main" "origin/${TARGET_BRANCH}"
+          echo "Verified remote branch head: ${REMOTE_HEAD}"
