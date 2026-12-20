@@ -134,11 +134,28 @@ export function summarizeTitleAssets(
           .map((r) => r.state),
       );
       const verified = (s: string) => s === "VERIFIED_OCI" || s === "SEALED_UPLOAD" || s === "CANONICAL_POINTER";
-      const qcReady = verified(master) && verified(poster);
+      // Exact enforced QC gate (bridge_require_verified_assets_before_qc):
+      // title pointers must be sealed (.verified/) and backed by a matching
+      // master / poster|poster_vertical row with recorded size. DIT
+      // provenance or horizontal artwork alone does not pass that trigger.
+      const gateBacked = (kinds: string[], pointer: string | null | undefined) =>
+        Boolean(
+          pointer &&
+            pointer.includes(".verified/") &&
+            rows.some(
+              (a) =>
+                kinds.includes(String(a.kind).toLowerCase()) &&
+                Number(a.byte_size) > 0 &&
+                (a.s3_key === pointer || (a.id && a.s3_key && `${a.s3_key}.verified/${a.id}` === pointer)),
+            ),
+        );
+      const qcReady = gateBacked(["master"], title.master_key) && gateBacked(["poster", "poster_vertical"], title.poster_key);
       const issueCount = rows.reduce((n, a) => n + assetKindIssues(a).length, 0);
       const nextStep = qcReady
         ? "Master + poster reconciled — QC gate can pass on assets."
-        : master === "MISSING"
+        : verified(master) && verified(poster)
+          ? "Assets look verified, but the QC gate needs sealed title pointers (.verified/) backed by master + poster/poster_vertical rows — re-confirm master/poster so the pointers seal."
+          : master === "MISSING"
           ? "No master asset recorded for this title — upload the master."
           : !verified(master)
             ? "Master is not verified (no OCI provenance, sealed upload or canonical pointer) — QC will block. Re-upload/confirm the master so it seals, or run DIT ingest."

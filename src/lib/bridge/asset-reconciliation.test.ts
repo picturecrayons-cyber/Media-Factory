@@ -31,3 +31,17 @@ test("summary flags QC block and next step; jpeg censor scan is not an issue", (
   assert.deepEqual(assetKindIssues({ kind: "censor_certificate", content_type: "image/jpeg", byte_size: 1 }), []);
   assert.equal(formatBytes(2490000000), "2.32 GB");
 });
+
+test("qcReady follows the enforced sealed-pointer gate, not provenance alone", () => {
+  const sealed = { id: "t2", name: "Sealed", master_key: "titles/t2/m.mp4.verified/m1", poster_key: "titles/t2/p.jpg.verified/p1" };
+  const [ok] = summarizeTitleAssets([sealed], [
+    { id: "m1", title_id: "t2", kind: "master", s3_key: "titles/t2/m.mp4", byte_size: 10 },
+    { id: "p1", title_id: "t2", kind: "poster_vertical", s3_key: "titles/t2/p.jpg", byte_size: 10 },
+  ]);
+  assert.equal(ok.qcReady, true);
+  const [horizontalOnly] = summarizeTitleAssets([sealed], [
+    { id: "m1", title_id: "t2", kind: "master", s3_key: "titles/t2/m.mp4", byte_size: 10 },
+    { id: "p1", title_id: "t2", kind: "poster_horizontal", s3_key: "titles/t2/p.jpg", byte_size: 10 },
+  ]);
+  assert.equal(horizontalOnly.qcReady, false);
+});
