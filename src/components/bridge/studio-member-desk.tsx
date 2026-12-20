@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { listStudioMembers } from "@/lib/bridge/studio-members";
+import { StatusBadge } from "./ia-clarity";
 
 export function StudioMemberDesk() {
   const query = useQuery({
@@ -42,7 +43,7 @@ export function StudioMemberDesk() {
                 <td className="px-2 py-3">{member.email}</td>
                 <td className="px-2 py-3">{member.accountType}</td>
                 <td className="px-2 py-3">{member.membershipRole}</td>
-                <td className="px-2 py-3">{member.status}</td>
+                <td className="px-2 py-3"><StatusBadge status={member.status} /></td>
               </tr>
             ))}
           </tbody>

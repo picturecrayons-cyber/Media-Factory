@@ -9,7 +9,7 @@ import {
 } from "@/lib/bridge/agreement-drafts";
 import { defaultTermsForTitle } from "@/lib/bridge/agreement-template";
 import { getTitleGateSummary } from "@/lib/bridge/loop-publication";
-import { NextMovementBanner, hierarchy, type NextTurn } from "./ia-clarity";
+import { NextMovementBanner, StatusBadge, hierarchy, type NextTurn } from "./ia-clarity";
 import { usePersistedTicks } from "./persisted-tick";
 import { tickKey } from "@/lib/bridge/tick-persist";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -163,11 +163,18 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
     <section className="space-y-4" aria-labelledby="agreement-desk">
       <div>
         <h3 id="agreement-desk" className="font-semibold">Loop licence agreement</h3>
-        <p className="text-sm text-muted">
-          {isSuperAdmin
-            ? "Digital aanu — download venda. Details check cheyyuka, confirmations tick cheyyuka, pinne Send to owner. Owner dashboard-il sign cheyyum."
-            : "Bridge ayacha agreement vaayichu Accept & sign cheyyuka. Download venda."}
-        </p>
+        {!alreadySent ? (
+          <p className="text-sm text-muted">
+            {isSuperAdmin
+              ? "Digital aanu — download venda. Details check cheyyuka, confirmations tick cheyyuka, pinne Send to owner. Owner dashboard-il sign cheyyum."
+              : "Bridge ayacha agreement vaayichu Accept & sign cheyyuka. Download venda."}
+          </p>
+        ) : null}
+        {latest ? (
+          <p className="mt-1.5 flex flex-wrap items-center gap-2">
+            <StatusBadge status={latest.status} label={STATUS_LABEL[latest.status] ?? latest.status} />
+          </p>
+        ) : null}
       </div>
       {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : null}
       {drafts.isError ? <p role="alert" className="text-sm text-red-600">Agreement load failed. Refresh cheyyuka.</p> : null}
@@ -290,6 +297,34 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
 
       {latest ? (
         <div className="space-y-3">
+          {alreadySent && !(isOwner && latest.status === "SENT") ? (
+            <details className="group">
+              <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
+                {latest.status === "SIGNED" ? "✓ Completed: agreement signed" : "⏳ Waiting: agreement with owner"} — <span className="group-open:hidden">show copy</span><span className="hidden group-open:inline">hide</span>
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {secondary(showText === latest.id ? "Hide agreement" : "Read agreement", async () =>
+                  setShowText(showText === latest.id ? null : latest.id),
+                )}
+                {secondary("Download copy", async () => {
+                  const url = URL.createObjectURL(
+                    new Blob([latest.agreement_text], { type: "text/markdown;charset=utf-8" }),
+                  );
+                  const link = document.createElement("a");
+                  link.href = url;
+                  link.download = `loop-tvod-agreement-${title.id}.md`;
+                  link.click();
+                  URL.revokeObjectURL(url);
+                })}
+              </div>
+              {showText === latest.id ? (
+                <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap rounded-lg border border-line p-3 text-xs">
+                  {latest.agreement_text}
+                </pre>
+              ) : null}
+            </details>
+          ) : (
+          <>
           <div className="flex flex-wrap gap-2">
             {secondary(showText === latest.id ? "Hide agreement" : "Read agreement", async () =>
               setShowText(showText === latest.id ? null : latest.id),
@@ -310,6 +345,8 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
               {latest.agreement_text}
             </pre>
           ) : null}
+          </>
+          )}
 
           {isOwner && latest.status === "SENT" ? (
             <div className="space-y-3 border-t border-line pt-3">

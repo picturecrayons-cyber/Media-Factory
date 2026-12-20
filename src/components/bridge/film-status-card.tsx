@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
-import { NextMovementBanner, hierarchy } from "@/components/bridge/ia-clarity";
+import { NextMovementBanner, StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 
 /**
@@ -31,6 +31,10 @@ function plainStatus(status: string): string {
       return "Licensed";
     case "DELIVERED":
       return "Delivered";
+    case "REJECTED":
+      return "Returned for correction";
+    case "CHANGES_REQUESTED":
+      return "Changes requested";
     default:
       return "With Bridge";
   }
@@ -49,6 +53,8 @@ function nextStep(
         : "Next: finish uploading, then submit for review.",
       yours: true,
     };
+  if (status === "REJECTED" || status === "CHANGES_REQUESTED")
+    return { text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
   if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
     return { text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
   // In review, the owner may be the one holding things up: an agreement
@@ -74,6 +80,7 @@ const STAGES = [
   { id: "submitted", heading: "Submitted", caption: "Sent to Bridge — files are being completed.", statuses: ["UPLOADING", "PREPARING"] },
   { id: "under-review", heading: "Under review by Bridge", caption: "Bridge is checking your film, rights and agreement.", statuses: ["QC_REVIEW", "RIGHTS_REVIEW"] },
   { id: "licensed", heading: "Ready & licensed", caption: "Cleared, live for buyers, licensed or delivered.", statuses: ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"] },
+  { id: "returned", heading: "Returned — needs your fix", caption: "Bridge sent these back. Fix what was asked and resubmit.", statuses: ["REJECTED", "CHANGES_REQUESTED"] },
 ] as const;
 
 function stageOf(status: string): string {
@@ -117,6 +124,7 @@ export function FilmStatusCards() {
       channel !== undefined &&
       !channel.gates.legalApproved &&
       channel.missing.length === 0;
+    if (t.status === "REJECTED" || t.status === "CHANGES_REQUESTED") return -1;
     if (agreementWaiting) return 0;
     if (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") return 1;
     if (t.status === "LICENSING_READY" || t.status === "LIVE_FOR_BUYERS") return 2;
@@ -184,9 +192,7 @@ export function FilmStatusCards() {
                     {title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}
                   </p>
                 </div>
-                <span className="shrink-0 rounded-full border border-accent/50 px-2.5 py-0.5 text-[11px] font-semibold text-accent">
-                  {plainStatus(title.status)}
-                </span>
+                <StatusBadge status={title.status} label={plainStatus(title.status)} />
               </div>
 
               {channel && channel.completenessPercent < 100 ? (
@@ -246,7 +252,7 @@ export function FilmStatusCards() {
               <details className="group">
                 <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-2 [&::-webkit-details-marker]:hidden">
                   <h3 className="font-display text-base font-semibold text-muted">✓ {stage.heading}</h3>
-                  <span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-muted">{groupTitles.length} done — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span></span>
+                  <span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-semibold text-muted">{groupTitles.length} completed — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span></span>
                 </summary>
                 <div className="mt-2 opacity-80">{stageBody}</div>
               </details>

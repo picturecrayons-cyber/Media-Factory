@@ -47,7 +47,7 @@ import {
   sessionStorageKey,
 } from "@/lib/bridge/multipart-upload";
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
-import { NextMovementBanner, type NextTurn } from "@/components/bridge/ia-clarity";
+import { NextMovementBanner, StatusBadge, type NextTurn } from "@/components/bridge/ia-clarity";
 import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
 
 export const Route = createFileRoute("/title/$id")({
@@ -258,7 +258,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
                 ? "Preparing your film"
                 : "With Bridge for review";
-  const statusLabel = internalView ? title.status : plainStatus;
+  // Plain status for everyone (2026-12-20): raw codes like RIGHTS_REVIEW
+  // never stand alone; the badge says Completed/Accepted/Rejected/Pending.
+  const statusLabel = plainStatus;
 
   // Next movement: whose move is next, clear for Super Admin and owner
   // alike (Abijith, 2026-12-19). One banner at the very top of the title.
@@ -374,9 +376,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                   {title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}
                 </p>
               </div>
-              <span className="rounded-full border border-line bg-elevated px-3 py-1.5 text-xs font-semibold">
-                {statusLabel}
-              </span>
+              <StatusBadge status={distributionReady ? "PUBLISHED" : title.status} label={statusLabel} />
             </div>
             {title.synopsis ? (
               <details className="group mt-2 max-w-3xl"><summary className="cursor-pointer text-sm leading-6 text-muted line-clamp-2 group-open:line-clamp-none">{title.synopsis}</summary></details>
@@ -403,10 +403,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             </div>
             {internalView ? (
               <div className="mt-3 flex flex-wrap gap-1.5 text-[11px]" aria-label="Publish gate summary">
-                <span className="rounded-full border border-line px-3 py-1">QC {qcReady ? "READY" : "PENDING"}</span>
-                <span className="rounded-full border border-line px-3 py-1">Rights {rightsReady ? "READY" : "PENDING"}</span>
-                <span className="rounded-full border border-line px-3 py-1">Licensing {legalReady ? "READY" : "PENDING"}</span>
-                <span className="rounded-full border border-line px-3 py-1">Publish {distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"}</span>
+                <span className="rounded-full border border-line px-3 py-1">QC {qcReady ? "✓ Completed" : "○ Pending"}</span>
+                <span className="rounded-full border border-line px-3 py-1">Rights {rightsReady ? "✓ Accepted" : "○ Pending"}</span>
+                <span className="rounded-full border border-line px-3 py-1">Licensing {legalReady ? "✓ Accepted" : "○ Pending"}</span>
+                <span className="rounded-full border border-line px-3 py-1">Publish {distributionReady ? "✓ Completed · Live" : packageReady ? "○ Pending · Ready to publish" : "○ Pending"}</span>
               </div>
             ) : null}
             {!buyerView && !ownerView ? (
@@ -456,7 +456,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Metadata</p>
               <h2 className="mt-0.5 font-display text-lg font-semibold">Title details</h2>
             </div>
-            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{statusLabel}</span>
+            <StatusBadge status={distributionReady ? "PUBLISHED" : title.status} label={statusLabel} />
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
             <Metric label="Original title" value={title.nameMl || "—"} />
@@ -475,10 +475,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               {title.synopsis ? <p className="mt-4 text-sm leading-6 text-muted">{title.synopsis}</p> : null}
               {internalView ? (
               <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <Metric label="QC" value={qcReady ? "READY" : "PENDING"} />
-                <Metric label="Rights" value={rightsReady ? "READY" : "PENDING"} />
-                <Metric label="Licensing" value={legalReady ? "READY" : "PENDING"} />
-                <Metric label="Publish" value={distributionReady ? "LIVE" : packageReady ? "READY" : "PENDING"} />
+                <Metric label="QC" value={qcReady ? "✓ Completed" : "○ Pending"} />
+                <Metric label="Rights" value={rightsReady ? "✓ Accepted" : "○ Pending"} />
+                <Metric label="Licensing" value={legalReady ? "✓ Accepted" : "○ Pending"} />
+                <Metric label="Publish" value={distributionReady ? "✓ Completed · Live" : packageReady ? "○ Pending · Ready" : "○ Pending"} />
               </div>
               ) : null}
             </>
