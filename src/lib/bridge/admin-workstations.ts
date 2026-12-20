@@ -6,6 +6,7 @@ import { assertPermission, canAccessAdminWorkstations } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
+import { reconcileLicensingTitle, languageCovered } from "./licensing-reconciliation";
 
 async function actorFor(userId: string) {
   assertNotDevUser(userId);
@@ -29,7 +30,28 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
       sql`select id, bridge_title_id, loop_title_id, authorization_status, territories, languages, exploitation_models, window_start, window_end, approved_by, approved_at, revoked_at, updated_at from bridge_loop_publications order by updated_at desc limit 200`,
       sql`select id, actor_user_id, action, entity_type, entity_id, metadata, created_at from bridge_audit_logs order by created_at desc limit 200`,
     ]);
-    return JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    // Canonical reconciliation: a LICENSING_READY label alone never proves
+    // readiness. Attach evidence state per title and resolve package /
+    // publication rows to their canonical title name + language.
+    const plain = JSON.parse(JSON.stringify({ titles, assets, assetVersions, qc, legal, rights, packages, publications, audit }, (_, value) => typeof value === "bigint" ? value.toString() : value));
+    const byId = new Map(plain.titles.map((t: any) => [t.id, t]));
+    for (const t of plain.titles) {
+      const r = reconcileLicensingTitle({ title: t, rights: plain.rights, legal: plain.legal, qc: plain.qc, packages: plain.packages, publications: plain.publications });
+      t.reconciliation = r.state;
+      t.reconciliation_reasons = r.reasons.join(" ");
+    }
+    for (const p of plain.packages) {
+      const t = byId.get(p.title_id);
+      p.title_name = t?.name ?? p.title_id;
+      p.title_language = t?.language ?? null;
+    }
+    for (const p of plain.publications) {
+      const t = byId.get(p.bridge_title_id);
+      p.title_name = t?.name ?? p.bridge_title_id;
+      p.title_language = t?.language ?? null;
+      p.language_match = t ? (languageCovered(t.language, p.languages) ? "✓ covers title language" : "✕ does not cover title language") : "unknown title";
+    }
+    return plain;
   });
 
 const reviewInput = z.object({
@@ -45,7 +67,7 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     const actor = await actorFor(context.userId);
     if (!actor.internalRole) throw new Error("Forbidden");
     const sql = await getSql();
-    const rows = await sql<{ id: string; status: string }>`select id, status from bridge_titles where id = ${data.titleId} limit 1`;
+    const rows = await sql<{ id: string; status: string; name: string; language: string }>`select id, status, name, language from bridge_titles where id = ${data.titleId} limit 1`;
     const title = rows[0];
     if (!title) throw new Error("Title not found");
     let next: string | null = null;
@@ -67,6 +89,20 @@ export const reviewAdminTitle = createServerFn({ method: "POST" })
     } else if (data.decision === "APPROVE") {
       assertPermission(actor, "title.rights_review");
       if (title.status !== "RIGHTS_REVIEW") throw new Error("Title is not in rights review");
+      // Fail-closed: LICENSING_READY requires a VALID grant covering the
+      // canonical title language in an active window, plus passed QC.
+      // The digital-licence approval path creates that grant; this desk
+      // must never mint readiness on its own.
+      const [grants, qcCases] = await Promise.all([
+        sql`select id, title_id, status, languages, territories, window_start, window_end from bridge_rights_grants where title_id = ${title.id}`,
+        sql`select title_id, status, created_at from bridge_qc_cases where title_id = ${title.id} order by created_at desc limit 1`,
+      ]);
+      const r = reconcileLicensingTitle({
+        title, rights: grants as any[], qc: qcCases as any[],
+        legal: [{ title_id: title.id, status: "APPROVED" }], packages: [], publications: [],
+      });
+      if (r.state !== "VERIFIED")
+        throw new Error(`Cannot mark licensing ready: ${r.reasons.join(" ")}`);
       next = "LICENSING_READY"; action = "rights.approve";
     } else {
       assertPermission(actor, "title.rights_review");
