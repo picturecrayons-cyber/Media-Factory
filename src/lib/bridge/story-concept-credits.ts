@@ -108,7 +108,13 @@ export function canConsumeCredit(status: StoryConceptCreditStatus): boolean {
 }
 
 export interface StoryConceptPaymentState {
-  code: "checkout_started" | "paid_credit_granted" | "paid_credit_missing" | "payment_failed" | "refunded" | "unknown";
+  code:
+    | "checkout_started"
+    | "paid_credit_granted"
+    | "paid_credit_missing"
+    | "payment_failed"
+    | "refunded"
+    | "unknown";
   label: string;
   detail: string;
 }
@@ -129,7 +135,8 @@ export function storyConceptPaymentState(opts: {
     return {
       code: "checkout_started",
       label: "Checkout started — not paid yet",
-      detail: "No captured payment, so no submission credit is granted. Nothing to reconcile unless Razorpay shows this payment captured.",
+      detail:
+        "No captured payment, so no submission credit is granted. Nothing to reconcile unless Razorpay shows this payment captured.",
     };
   }
   if (payment === "captured" && credit) {
@@ -143,14 +150,23 @@ export function storyConceptPaymentState(opts: {
     return {
       code: "paid_credit_missing",
       label: "Paid — credit missing",
-      detail: "Captured payment has no linked credit. Reconcile from the Razorpay payment record; do not grant a second credit manually.",
+      detail:
+        "Captured payment has no linked credit. Reconcile from the Razorpay payment record; do not grant a second credit manually.",
     };
   }
   if (payment === "failed") {
-    return { code: "payment_failed", label: "Payment failed", detail: "No credit is granted for a failed payment." };
+    return {
+      code: "payment_failed",
+      label: "Payment failed",
+      detail: "No credit is granted for a failed payment.",
+    };
   }
   if (payment === "refunded" || credit === "refunded") {
-    return { code: "refunded", label: "Refunded", detail: "Refund recorded; the linked credit must not be spent." };
+    return {
+      code: "refunded",
+      label: "Refunded",
+      detail: "Refund recorded; the linked credit must not be spent.",
+    };
   }
   return {
     code: "unknown",
@@ -160,7 +176,9 @@ export function storyConceptPaymentState(opts: {
 }
 
 /** Story/Concept titles use curation review, never finished-film QC. */
-export function isStoryConceptSubmission(submissionType: string | null | undefined): boolean {
+export function isStoryConceptSubmission(
+  submissionType: string | null | undefined,
+): boolean {
   return submissionType === "story_concept";
 }
 
