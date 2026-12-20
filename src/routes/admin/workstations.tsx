@@ -9,7 +9,6 @@ import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
-import { auditActorLabel, auditCompleteness, auditReason, auditTitleLabel } from "@/lib/bridge/audit-reconciliation";
 
 export const Route = createFileRoute("/admin/workstations")({
   component: AdminWorkstations,
@@ -73,7 +72,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 
       <nav className="flex gap-2 overflow-x-auto border-b border-line pb-2">
         {TABS.map((tab) => (
-          <button key={tab} type="button" onClick={() => setActiveTab(tab)}
+          <button key={tab} type="button" onClick={() => { setActiveTab(tab); review.reset(); gate.reset(); }}
             className={"whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition " + (activeTab === tab ? "bg-fg text-bg" : "border border-line bg-surface text-muted hover:text-fg")}>
             {tab}
           </button>
@@ -85,17 +84,17 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
       ) : activeTab === "Concepts" ? (
         <StoryConceptDesk />
       ) : activeTab === "QC" ? (
-        <ReviewQueue title="QC Review" description="Review technical quality before rights review." titles={qcQueue}
+        <ReviewQueue title="QC Review" description="Technical gate only: verified master and artwork. Separate from rights/legal review." titles={qcQueue}
           canAct={hasPermission(actor, "title.qc_review")} actions={[["PASS", "Approve → Rights"], ["FAIL", "Fail QC"]]} mutation={review} />
       ) : activeTab === "Rights" ? (
-        <ReviewQueue title="Rights Review" description="Clear ownership, territory, language and window before licensing." titles={rightsQueue}
+        <ReviewQueue title="Rights Review" description="Legal gate only, separate from QC/assets: ownership, territory, language and window. Approve needs QC passed plus legal approval with a valid grant recorded in the title Business desk." titles={rightsQueue}
           canAct={hasPermission(actor, "title.rights_review")} actions={[["APPROVE", "Approve → Licensing"], ["REJECT", "Reject"]]} mutation={review} />
       ) : activeTab === "Assets" ? (
         <SimpleTable title="Assets" description={data.assets.length + " base assets · " + data.assetVersions.length + " versioned assets"}
           rows={data.assets} fields={["kind", "s3_key", "content_type", "byte_size"]} />
       ) : activeTab === "Buyers" ? (
         <BuyerRelease titles={data.titles} canApprove={hasPermission(actor, "title.approve")}
-          onGate={(titleId, gateName) => { const notes = window.prompt(`Reason for certifying ${gateName} (recorded in audit trail):`) ?? ""; if (notes.trim().length >= 8) gate.mutate({ data: { titleId, gate: gateName as "OTT" | "PACKAGING" | "CURATION" | "DELIVERY", decision: "PASS", notes } }); }} />
+          onGate={(titleId, gateName) => gate.mutate({ data: { titleId, gate: gateName as "OTT" | "PACKAGING" | "CURATION" | "DELIVERY", decision: "PASS" } })} />
       ) : activeTab === "Deliveries" ? (
         <div className="space-y-6">
           <SimpleTable title="Licensing & Delivery" description={ready.length + " titles in the commercial pipeline"}
@@ -106,7 +105,8 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
             rows={data.publications} titleName={titleName} fields={["bridge_title_id", "authorization_status", "territories", "languages", "window_end"]} />
         </div>
       ) : (
-        <AuditHistory rows={data.audit} />
+        <SimpleTable title="Audit History" description="Persisted operator activity. No UI-only decisions."
+          rows={data.audit} fields={["action", "entity_type", "entity_id", "actor_user_id", "created_at"]} />
       )}
 
       {review.isError || gate.isError ? <p className="rounded-xl border border-line p-4 text-sm">Action failed: {String(review.error ?? gate.error)}</p> : null}
@@ -166,33 +166,10 @@ function ActionButton({ label, onClick, disabled }: { label: string; onClick: ()
   return <Button size="sm" disabled={disabled} onClick={onClick}>{label}</Button>;
 }
 function ReviewQueue({ title, description, titles, canAct, actions, mutation }: { title: string; description: string; titles: any[]; canAct: boolean; actions: [string, string][]; mutation: any }) {
-  return <section className="space-y-3"><SectionHeader title={title} description={description} />{titles.length ? titles.map((t) => <div key={t.id} className="flex items-center justify-between rounded-2xl border border-line p-4"><span>{t.name}</span>{canAct ? <div className="flex gap-2">{actions.map(([decision, label]) => <ActionButton key={decision} label={label} disabled={mutation.isPending} onClick={() => { if (decision === "APPROVE" || decision === "REJECT") { const notes = window.prompt(`Decision reason for ${t.name} (recorded in audit trail):`) ?? ""; if (notes.trim().length < 8) return; mutation.mutate({ data: { titleId: t.id, decision, notes } }); } else mutation.mutate({ data: { titleId: t.id, decision } }); }} />)}</div> : <span className="text-xs text-muted">Review reserved to designated {title.startsWith("QC") ? "QC Reviewer" : "Legal Reviewer"} or Super Admin</span>}</div>) : <Empty text="Queue is clear." />}</section>;
+  return <section className="space-y-3"><SectionHeader title={title} description={description} />{titles.length ? titles.map((t) => <div key={t.id} className="flex items-center justify-between rounded-2xl border border-line p-4"><span>{t.name}</span>{canAct ? <div className="flex gap-2">{actions.map(([decision, label]) => <ActionButton key={decision} label={label} disabled={mutation.isPending} onClick={() => mutation.mutate({ data: { titleId: t.id, decision } })} />)}</div> : <span className="text-xs text-muted">Review reserved to designated {title.startsWith("QC") ? "QC Reviewer" : "Legal Reviewer"} or Super Admin</span>}</div>) : <Empty text="Queue is clear." />}</section>;
 }
 function SimpleTable({ title, description, rows, fields, titleName }: { title: string; description: string; rows: any[]; fields: string[]; titleName?: Map<any, any> }) {
   return <section className="space-y-3"><SectionHeader title={title} description={description} /><RecordTable rows={rows} fields={fields} titleName={titleName ?? new Map()} /></section>;
-}
-function AuditHistory({ rows }: { rows: any[] }) {
-  return (
-    <section className="space-y-3">
-      <SectionHeader title="Audit History" description="Persisted operator activity with actor, title mapping, reason and evidence. Rows flagged evidence not recorded must not be treated as proof a decision was valid." />
-      {rows.length ? (
-        <div className="overflow-x-auto rounded-2xl border border-line"><table className="w-full min-w-[860px] text-left text-sm">
-          <thead className="border-b border-line text-xs uppercase tracking-wider text-muted"><tr>{["Action", "Title", "Actor", "Reason / evidence", "When"].map((h) => <th key={h} className="px-3 py-3">{h}</th>)}</tr></thead>
-          <tbody className="divide-y divide-line">{rows.slice(0, 100).map((row: any) => {
-            const missing = auditCompleteness(row);
-            const reason = auditReason(row);
-            return <tr key={row.id}>
-              <td className="px-3 py-3">{row.action}</td>
-              <td className="max-w-[260px] truncate px-3 py-3">{auditTitleLabel(row)}</td>
-              <td className="max-w-[220px] truncate px-3 py-3">{auditActorLabel(row)}</td>
-              <td className="max-w-[320px] px-3 py-3">{missing.length ? <span className="text-amber-500">⚠ evidence not recorded: {missing.join(", ")}</span> : reason ?? "—"}</td>
-              <td className="whitespace-nowrap px-3 py-3">{row.created_at ? new Date(row.created_at).toLocaleString() : "—"}</td>
-            </tr>;
-          })}</tbody>
-        </table></div>
-      ) : <Empty text="No persisted records." />}
-    </section>
-  );
 }
 function BuyerRelease({ titles, canApprove, onGate }: { titles: any[]; canApprove: boolean; onGate: (titleId: string, gateName: string) => void }) {
   const gates = [
