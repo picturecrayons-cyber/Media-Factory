@@ -512,7 +512,7 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
 
 export const inviteInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ email: z.string().email(), role: z.enum(INTERNAL_ROLES) }))
+  .validator(z.object({ email: z.string().email().refine((e) => e.toLowerCase().endsWith("@crayonspictures.in"), "Internal invites use the @crayonspictures.in domain only"), role: z.enum(INTERNAL_ROLES) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "users.invite_internal");
