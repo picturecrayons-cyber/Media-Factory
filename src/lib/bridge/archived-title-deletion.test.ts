@@ -31,6 +31,8 @@ test("archived deletion: manifest fail-closed, audit preserved, bulk confirm", (
   assert.ok(server.includes("sharedObjectsPreserved"), "shared objects preserved + audited");
   assert.ok(server.includes("title.deleted_permanent_storage"), "storage outcome audited");
   assert.ok(server.includes("verifiedRemaining"), "deletion verified after commit");
+  assert.ok(server.includes("NO_DELETE/PRESERVATION storage policy"), "protected storage policy blocks");
+  assert.ok(server.includes("preservedAfterRecheck"), "surviving references rechecked before OCI delete");
   assert.ok(!server.includes("storageObjectsKept: true"), "exclusive storage no longer kept");
 
   const desk = read("../../components/bridge/title-desk.tsx");

@@ -866,13 +866,15 @@ async function buildArchivedDeletionManifest(sql: Sql, requestedIds: string[] | 
     : await sql<TitleRow>`select * from bridge_titles where archived_at is not null order by archived_at desc limit 200`;
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
-  const assets = await sql<{ id: string; title_id: string; s3_key: string | null; verified_object_key: string | null; storage_bucket: string | null; byte_size: number | string | null; legal_hold: string | null; commercial_hold: string | null }>`
+  const assets = await sql<{ id: string; title_id: string; s3_key: string | null; verified_object_key: string | null; storage_bucket: string | null; byte_size: number | string | null; legal_hold: string | null; commercial_hold: string | null; storage_policy: string | null; storage_business_state: string | null }>`
     select id, title_id, s3_key,
       to_jsonb(bridge_assets)->>'verified_object_key' as verified_object_key,
       to_jsonb(bridge_assets)->>'storage_bucket' as storage_bucket,
       byte_size,
       to_jsonb(bridge_assets)->>'legal_hold' as legal_hold,
-      to_jsonb(bridge_assets)->>'commercial_hold' as commercial_hold
+      to_jsonb(bridge_assets)->>'commercial_hold' as commercial_hold,
+      to_jsonb(bridge_assets)->>'storage_policy' as storage_policy,
+      to_jsonb(bridge_assets)->>'storage_business_state' as storage_business_state
     from bridge_assets where title_id = any(${ids})`;
   const licenceRows = await sql<{ title_id: string; n: number }>`select title_id, count(*)::int as n from bridge_title_licenses where title_id = any(${ids}) group by title_id`;
   const publicationRows = await sql<{ bridge_title_id: string; n: number }>`select bridge_title_id, count(*)::int as n from bridge_loop_publications where bridge_title_id = any(${ids}) group by bridge_title_id`;
@@ -896,6 +898,7 @@ async function buildArchivedDeletionManifest(sql: Sql, requestedIds: string[] | 
     if ((licences.get(title.id) ?? 0) > 0) blockers.push("licence records exist");
     if ((publications.get(title.id) ?? 0) > 0) blockers.push("Loop publication record exists");
     if (titleAssets.some((a) => a.legal_hold === "true" || a.commercial_hold === "true")) blockers.push("legal/commercial hold on an asset");
+    if (titleAssets.some((a) => ["NO_ARCHIVE", "NO_DELETE", "PRESERVATION"].includes(a.storage_policy ?? "") || a.storage_business_state === "PRESERVATION")) blockers.push("NO_DELETE/PRESERVATION storage policy on an asset");
     return {
       title,
       blockers,
@@ -999,9 +1002,28 @@ async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: Arc
   let storageDeleted = 0;
   let storageAlreadyGone = 0;
   const storageFailed: string[] = [];
-  if (entry.exclusiveObjects.length) {
+  // Re-check surviving references after the DB commit: if another bulk
+  // item was skipped, objects it still references are shared now and
+  // must be preserved, even though the manifest called them exclusive.
+  let deletableObjects = entry.exclusiveObjects;
+  let preservedAfterRecheck = 0;
+  if (deletableObjects.length) {
+    const keys = deletableObjects.map((r) => r.key);
+    const survivingAssets = await sql<{ s3_key: string | null; verified_object_key: string | null }>`
+      select s3_key, to_jsonb(bridge_assets)->>'verified_object_key' as verified_object_key
+      from bridge_assets where s3_key = any(${keys}) or to_jsonb(bridge_assets)->>'verified_object_key' = any(${keys})`;
+    const survivingTitles = await sql<{ poster_key: string | null; master_key: string | null }>`
+      select poster_key, master_key from bridge_titles where poster_key = any(${keys}) or master_key = any(${keys})`;
+    const survivingKeys = new Set<string>();
+    for (const r of survivingAssets) { if (r.s3_key) survivingKeys.add(r.s3_key); if (r.verified_object_key) survivingKeys.add(r.verified_object_key); }
+    for (const r of survivingTitles) { if (r.poster_key) survivingKeys.add(r.poster_key); if (r.master_key) survivingKeys.add(r.master_key); }
+    const reclassified = classifyDeletionObjects(deletableObjects, survivingKeys);
+    deletableObjects = reclassified.exclusive;
+    preservedAfterRecheck = reclassified.shared.length;
+  }
+  if (deletableObjects.length) {
     const { deleteObject } = await import("./oci-object-storage.server");
-    for (const ref of entry.exclusiveObjects) {
+    for (const ref of deletableObjects) {
       try {
         const res = await deleteObject(ref.key, ref.bucket ?? undefined);
         if (res.deleted) storageDeleted += 1;
@@ -1017,10 +1039,10 @@ async function executeArchivedDeletion(sql: Sql, actorUserId: string, entry: Arc
       action: "title.deleted_permanent_storage",
       entityType: "bridge_title",
       entityId: title.id,
-      metadata: { name: title.name, storageDeleted, storageAlreadyGone, storageFailed, sharedPreserved: entry.sharedObjects.length },
+      metadata: { name: title.name, storageDeleted, storageAlreadyGone, storageFailed, sharedPreserved: entry.sharedObjects.length + preservedAfterRecheck },
     });
   } catch { /* manifest audit already recorded in the delete transaction */ }
-  return { storageDeleted, storageAlreadyGone, storageFailed, sharedPreserved: entry.sharedObjects.length };
+  return { storageDeleted, storageAlreadyGone, storageFailed, sharedPreserved: entry.sharedObjects.length + preservedAfterRecheck };
 }
 
 /** Permanently delete an already-archived draft/test title record and its
