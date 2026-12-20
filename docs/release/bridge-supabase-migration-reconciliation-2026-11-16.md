@@ -186,3 +186,5 @@ The following SQL files were added after the 2026-12-14 Production migration sna
 | `20261220160000_bridge_paid_plan_reference.sql` | Offline paid-plan payment reference/source fields and unique reference index | 689 | `9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d` |
 
 Candidate migrations must not be promoted to Production or recorded as applied without separate evidence from the authoritative Supabase Production ledger. The historical 106-entry manifest above remains unchanged.
+
+The candidate replay uses `20261219160000_bridge_paid_plans.sql` as a local-only dependency for the paid-plan-reference candidate. This dependency is also outside the historical 106-entry Production ledger; source integrity is checked before execution (1,356 bytes, SHA-256 `4d5a3451c653d5277b22f5e9c84d68307957c2dd7498d9fa4a7542e95a058913`). The candidate runner executes the base dependency and the three candidates only on the disposable local Supabase stack, then checks the expected columns, constraints and unique index.
