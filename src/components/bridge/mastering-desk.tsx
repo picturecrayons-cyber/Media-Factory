@@ -78,7 +78,12 @@ function MasteringFilm({ title }: { title: BridgeTitle }) {
     staleTime: 30_000,
   });
   const assets = assetsQ.data?.assets ?? [];
-  const master = assets.filter((a) => a.kind === "master").sort((x, y) => (y.byteSize ?? 0) - (x.byteSize ?? 0))[0];
+  const masters = assets.filter((a) => a.kind === "master");
+  // Current master = the one the title points at (master_key, sealed
+  // variant included), never simply the largest old upload.
+  const master =
+    masters.find((a) => a.key && title.masterKey && (a.key === title.masterKey || title.masterKey.startsWith(`${a.key}.verified/`))) ??
+    masters[0];
   const copies = assets.filter((a) => a.kind === "streaming_copy");
   // Loop prefers a suitable copy; report that one, not an old heavy one.
   const copy =
@@ -191,7 +196,8 @@ function MasteringFilm({ title }: { title: BridgeTitle }) {
           </div>
           <p className="text-xs text-muted">
             Mac: open Terminal, type <code>bash </code> then drag the downloaded .command file into Terminal and
-            press Enter (downloaded scripts have no execute permission). ffmpeg free install:{" "}
+            press Enter (downloaded scripts have no execute permission). If the master opens as video instead of
+            downloading, right-click it → Save video as. ffmpeg free install:{" "}
             <code>brew install ffmpeg</code>. Script auto-finds the master in its folder — no typing.
           </p>
         </div>
