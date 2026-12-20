@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, sharesStudioOrganization, type Actor } from "./rbac";
+import { assertPermission, hasPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, sharesStudioOrganization, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { APPROVED_LOOP_TVOD_TITLE_IDS, autoDocumentReference, loopLicenseInput } from "./workflow-policy";
@@ -927,7 +927,10 @@ export const remindTitleOwner = createServerFn({ method: "POST" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "title.license");
+    // Legal reviewers see the chain-of-title request card too, so the
+    // reminder must work for them, not only title.license holders.
+    if (!hasPermission(actor, "title.license") && !hasPermission(actor, "title.rights_review"))
+      throw new Error("Forbidden");
     const sql = await getSql();
     const { buildOwnerReminder, whatsAppReminderUrl, OWNER_REMINDER_LABEL } =
       await import("./owner-reminder");

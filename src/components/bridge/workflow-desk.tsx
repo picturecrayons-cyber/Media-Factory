@@ -257,6 +257,28 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   const showPrimaryApprove = Boolean(
     ownerAcceptedLicense && !valid && hasPermission(actor, "title.rights_review"),
   );
+  // Chain/legal cleanup (Abijith 2026-12-20): Approve must not be offered
+  // only to fail on a missing chain-of-title document. Until a verified
+  // chain document is linked, the ONE next step is asking the owner for
+  // it (reminder module below); the Approve form appears only when the
+  // genuine document exists. Duplicate/orphan draft grants from older
+  // proposal+signing flows are hidden — only the licence's own grant (or
+  // the VALID grant) is the canonical record.
+  const chainDocumentPresent = linkedDocuments.some(
+    (d) => d.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE" && d.status === "VERIFIED" && !d.revoked_at,
+  );
+  const chainMissingForApprove = Boolean(showPrimaryApprove && !chainDocumentPresent);
+  const canonicalGrantId = ownerAcceptedLicense?.rights_grant_id ?? valid?.id ?? null;
+  const visibleGrants = canonicalGrantId
+    ? grants.filter((g) => g.id === canonicalGrantId)
+    : grants;
+  const hiddenDuplicateGrants = grants.length - visibleGrants.length;
+  const visibleAgreementEntries = Object.entries(grantsByAgreement)
+    .map(([reference, agreementGrants]) => [
+      reference,
+      canonicalGrantId ? agreementGrants.filter((g) => g.id === canonicalGrantId) : agreementGrants,
+    ] as const)
+    .filter(([, agreementGrants]) => agreementGrants.length > 0);
   const button = (label: string, run: () => Promise<unknown>, disabled = false) => (
     <button
       type="button"
@@ -453,7 +475,21 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
                     After signature · legal review
                   </p>
-              {showPrimaryApprove && ownerAcceptedLicense ? (
+              {chainMissingForApprove ? (
+                <section className="space-y-3 rounded-xl border-2 border-accent p-4">
+                  <div>
+                    <h3 className="text-lg font-semibold">Chain-of-title document needed</h3>
+                    <p className="text-sm text-muted">
+                      Owner signed the agreement ✓. Legal approval needs the
+                      chain-of-title document (proof the owner holds the rights) —
+                      it is not on file yet, so Approve is hidden instead of
+                      failing. Ask the owner for it in one click; when it arrives,
+                      Approve appears here and works in one click.
+                    </p>
+                  </div>
+                  <OwnerReminderModule titleId={title.id} />
+                </section>
+              ) : showPrimaryApprove && ownerAcceptedLicense ? (
                 <section className="space-y-3 rounded-xl border-2 border-accent p-4">
                   <div>
                     <h3 className="text-lg font-semibold">Legal approve</h3>
@@ -558,7 +594,13 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   <summary className="cursor-pointer font-semibold">
                     Grant records &amp; evidence — only if needed (tap to open)
                   </summary>
-                  {Object.entries(grantsByAgreement).map(([reference, agreementGrants]) => {
+                  {hiddenDuplicateGrants > 0 ? (
+                    <p className="text-xs text-muted">
+                      {hiddenDuplicateGrants} older duplicate draft record{hiddenDuplicateGrants === 1 ? "" : "s"} hidden —
+                      only the current licence grant is shown. Nothing to click there.
+                    </p>
+                  ) : null}
+                  {visibleAgreementEntries.map(([reference, agreementGrants]) => {
                 const selectedId = selectedGrantByAgreement[reference] ?? agreementGrants[0]?.id ?? "";
                 const selectedGrant = agreementGrants.find((grant) => grant.id === selectedId) ?? agreementGrants[0];
                 return (
@@ -701,19 +743,17 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                           if (titleLicense?.status === "PENDING_OWNER_ACCEPTANCE") {
                             return <p className="text-xs text-muted">Waiting for the registered title owner to accept this exact title licence.</p>;
                           }
-                          return titleLicense?.status === "OWNER_ACCEPTED" &&
-                            hasEvidence &&
-                            hasPermission(actor, "title.rights_review") ? (
-                              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                                {button(
-                                  "Approve owner-accepted licence as Legal Reviewer",
-                                  () => approveBridgeDigitalLicense({
-                                    data: { licenseId: titleLicense.id, note, legalConfirmation: true },
-                                  }),
-                                  note.trim().length < 8 || !legalConfirmation,
-                                )}
-                              </div>
-                            ) : null;
+                          // One legal approve path only: the primary card above
+                          // (or the chain-of-title request when that document
+                          // is missing). No second Approve button in records.
+                          void hasEvidence;
+                          return titleLicense?.status === "OWNER_ACCEPTED" ? (
+                            <p className="text-xs text-muted">
+                              {chainMissingForApprove
+                                ? "Waiting on the chain-of-title document from the owner — see the request above."
+                                : "Use the Legal approve card above — one click, evidence attaches automatically."}
+                            </p>
+                          ) : null;
                         })()}
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
