@@ -20,7 +20,7 @@ export const listAdminWorkstations = createServerFn({ method: "GET" })
     if (!canAccessAdminWorkstations(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const [titles, assets, assetVersions, qc, legal, rights, packages, publications, audit, gateCertifications] = await Promise.all([
-      sql`select t.id, t.name, t.owner_user_id, t.owner_account_type, t.status, t.language, t.submission_type, t.updated_at,
+      sql`select t.id, t.name, t.owner_user_id, t.owner_account_type, t.status, t.language, to_jsonb(t)->>'submission_type' as submission_type, t.updated_at,
         (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'
@@ -112,7 +112,7 @@ export const setBuyerPublicationGate = createServerFn({ method: "POST" })
     if (!actor.internalRole) throw new Error("Forbidden");
     assertPermission(actor, "title.approve");
     const sql = await getSql();
-    const rows = await sql<any>`select t.id, t.name, t.status, t.submission_type,
+    const rows = await sql<any>`select t.id, t.name, t.status, to_jsonb(t)->>'submission_type' as submission_type,
         (select q.status from bridge_qc_cases q where q.title_id = t.id order by q.created_at desc limit 1) = 'PASSED' as qc_passed,
         (select l.status from bridge_legal_cases l where l.title_id = t.id order by l.created_at desc limit 1) = 'APPROVED' as legal_approved,
         exists(select 1 from bridge_rights_grants g where g.title_id = t.id and g.status = 'VALID'

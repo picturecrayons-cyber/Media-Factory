@@ -85,6 +85,7 @@ const GATE_REQUIREMENTS: Record<
     { key: "qcPassed", label: "latest QC PASSED" },
     { key: "legalApproved", label: "latest legal APPROVED" },
     { key: "validGrant", label: "VALID rights grant in window" },
+    { key: "verifiedMasterAndArtwork", label: "verified master + artwork" },
     { key: "destinationPackageReady", label: "destination package READY" },
   ],
 };
