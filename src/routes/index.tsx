@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BrandMark } from "@/components/bridge/shell";
@@ -90,7 +89,6 @@ const WORKSPACES = [
 ] as const;
 
 function Home() {
-  const [trailerSlug, setTrailerSlug] = useState<string | null>(null);
   const { user, isPending } = useCurrentUserState();
   const storyFeeQ = useQuery({
     queryKey: ["public-story-fee"],
@@ -337,18 +335,7 @@ function Home() {
                   key={film.title}
                   className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
                 >
-                  {trailerSlug === film.slug && film.trailerAvailable ? (
-                    <video
-                      src={`/api/public/featured-trailer?slug=${film.slug}`}
-                      poster={film.poster ?? undefined}
-                      controls
-                      autoPlay
-                      playsInline
-                      preload="auto"
-                      aria-label={`${film.title} trailer`}
-                      className="block aspect-video w-full bg-black object-contain"
-                    />
-                  ) : film.poster ? (
+                  {film.poster ? (
                     <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy sm:aspect-[4/5]">
                       <span className="absolute inset-0 grid place-items-center p-6 text-center font-display text-2xl font-semibold leading-tight text-white/80">
                         {film.title}
@@ -382,14 +369,12 @@ function Home() {
                     </span>
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                       {film.trailerAvailable ? (
-                      <button
-                        type="button"
-                        onClick={() => setTrailerSlug(trailerSlug === film.slug ? null : film.slug)}
-                        aria-expanded={trailerSlug === film.slug}
-                        className="min-h-11 rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+                      <a
+                        href="https://crayonsloop.in/plans"
+                        className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
-                        {trailerSlug === film.slug ? "Close trailer" : "▶ Watch trailer"}
-                      </button>
+                        ▶ Watch trailer with plan
+                      </a>
                       ) : null}
                       <Link
                         to="/contact"

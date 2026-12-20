@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import { verifyLoopMediaSignature } from "./loop-media-auth.ts";
+
+// Trailer gate (Abijith, 2026-12-20): no subscription, no trailer.
+// Loop verifies the active plan, then signs `featured-trailer:<slug>`.
+test("loop-signed featured-trailer request verifies for the exact slug", () => {
+  const secret = "testing-only-secret";
+  const timestamp = "1795910400";
+  const body = "featured-trailer:malayalakkara-residency";
+  const signature = createHmac("sha256", secret)
+    .update(timestamp + "." + body)
+    .digest("hex");
+  assert.equal(
+    verifyLoopMediaSignature(body, timestamp, signature, secret, 1795910400000),
+    true,
+  );
+  assert.equal(
+    verifyLoopMediaSignature(
+      "featured-trailer:pranayam-1947",
+      timestamp,
+      signature,
+      secret,
+      1795910400000,
+    ),
+    false,
+  );
+});
+
+test("featured-trailer endpoint refuses unsigned/public requests", () => {
+  const route = readFileSync(
+    new URL("../../routes/api/public/featured-trailer.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(route, /verifyLoopMediaSignature/);
+  assert.match(route, /SUBSCRIPTION_REQUIRED/);
+  assert.match(route, /private, no-store/);
+  assert.doesNotMatch(route, /Access-Control-Allow-Origin/);
+  assert.doesNotMatch(route, /public, max-age/);
+});
+
+test("bridge homepage sends trailer viewers to Loop plans, no public video", () => {
+  const home = readFileSync(
+    new URL("../../routes/index.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(home, /Watch trailer with plan/);
+  assert.match(home, /https:\/\/crayonsloop\.in\/plans/);
+  assert.doesNotMatch(home, /featured-trailer\?slug=/);
+});
