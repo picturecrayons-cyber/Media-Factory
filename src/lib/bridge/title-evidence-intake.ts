@@ -111,9 +111,10 @@ export const confirmTitleEvidenceUpload = createServerFn({ method: "POST" })
         status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
       }>`select id,storage_key,content_type,byte_size,status,owner_user_id,owner_account_type,owner_organization_id
         from bridge_creator_documents where id=${data.documentId} for update`;
-      if (!doc || doc.owner_user_id !== actor.userId ||
-          doc.owner_account_type !== title.ownerAccountType ||
-          (doc.owner_account_type === "studio" && doc.owner_organization_id !== title.ownerOrganizationId)) {
+      if (!doc || doc.owner_account_type !== title.ownerAccountType ||
+          (doc.owner_account_type === "studio"
+            ? doc.owner_organization_id !== title.ownerOrganizationId
+            : doc.owner_user_id !== actor.userId)) {
         throw new Error("Evidence upload does not belong to this title owner");
       }
       const existing = await tx<{ id: string }>`select id from bridge_title_document_links
