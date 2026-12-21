@@ -53,6 +53,16 @@ test("pending owner acceptance keeps the current sign request and hides old uplo
   assert.deepEqual(rows.map((row) => row.id), ["sign"]);
 });
 
+test("pending owner acceptance creates a live sign action when no stored reminder exists", () => {
+  const rows = reconcileOwnerNotifications([], [
+    { ...accepted, licenseStatus: "PENDING_OWNER_ACCEPTANCE" },
+  ]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, "owner-agreement-sign:title-1");
+  assert.equal(rows[0].ctaLabel, "Review & sign");
+  assert.equal(rows[0].actionNeeded, true);
+});
+
 test("unrelated inbox items and titles without a current licence remain visible", () => {
   const unrelated = { ...base, id: "other", source_type: "story_concept", source_id: "story-1" };
   const unknownTitle = { ...base, id: "unknown", source_id: "title-2" };
