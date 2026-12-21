@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  getOwnerAgreementNextStep,\n  reconcileOwnerNotifications,
+  getOwnerAgreementNextStep,
+  reconcileOwnerNotifications,
   type OwnerInboxNotification,
   type OwnerTitleWorkflow,
 } from "./owner-notification-reconciliation.ts";
