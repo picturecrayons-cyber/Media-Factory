@@ -11,7 +11,7 @@ import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { destinationSchema, detectRequiredWork, type DetectedAsset, type RequiredWork } from "./service-pricing";
-import { calculateServiceLine, calculateRefundSplit, calculateNetProfit } from "./commercial-math";
+import { calculateServiceLine, calculateRefundSplit, calculateNetProfit, isVerifiedApplicableTaxRate } from "./commercial-math";
 
 const quoteInputSchema = z.object({
   titleId: z.string().min(8),
@@ -94,12 +94,31 @@ async function getCatalog(serviceCode: string) {
 
 async function getTaxRate() {
   const sql = await getSql();
-  const rows = await sql.query<{ id: string; rate_percent: number }>(
-    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+  // to_jsonb keeps this query compatible with the existing table while
+  // failing closed until the tax-classification migration is installed.
+  const rows = await sql.query<{
+    id: string;
+    rate_percent: number;
+    tax_category: string | null;
+    supply_type: string | null;
+    jurisdiction: string | null;
+    verification_status: string | null;
+  }>(
+    "select t.id,t.rate_percent,to_jsonb(t)->>'tax_category' as tax_category,to_jsonb(t)->>'supply_type' as supply_type,to_jsonb(t)->>'jurisdiction' as jurisdiction,to_jsonb(t)->>'verification_status' as verification_status from public.bridge_tax_rates t where t.active=true and t.currency='INR' and t.effective_from<=now() and (t.effective_to is null or t.effective_to>now()) order by t.effective_from desc",
     [],
   );
-  if (!rows[0]) throw new Error("TAX_CONFIGURATION_REQUIRED");
-  return rows[0];
+  const applicable = rows.find((row) =>
+    isVerifiedApplicableTaxRate({
+      taxCategory: row.tax_category,
+      supplyType: row.supply_type,
+      jurisdiction: row.jurisdiction,
+      verificationStatus: row.verification_status,
+    }),
+  );
+  if (!applicable) {
+    throw new Error("TAX_CONFIGURATION_REQUIRED: active tax rate must have Finance-verified tax category, supply type and jurisdiction");
+  }
+  return applicable;
 }
 
 function quantityFor(method: string, requestedQuantity: number) {

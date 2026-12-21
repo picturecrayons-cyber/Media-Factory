@@ -59,3 +59,25 @@ export function calculateNetProfit(input: {
     input.passThroughCostsPaise -
     input.settlementsPaise;
 }
+
+
+export type TaxApplicabilityEvidence = {
+  taxCategory?: string | null;
+  supplyType?: string | null;
+  jurisdiction?: string | null;
+  verificationStatus?: string | null;
+};
+
+/**
+ * A percentage alone is not enough to calculate tax. Require explicit,
+ * Finance-verified tax category, supply type and jurisdiction before a
+ * service quote can include a tax amount.
+ */
+export function isVerifiedApplicableTaxRate(evidence: TaxApplicabilityEvidence): boolean {
+  return Boolean(
+    evidence.taxCategory?.trim() &&
+    evidence.supplyType?.trim() &&
+    evidence.jurisdiction?.trim() &&
+    evidence.verificationStatus === "VERIFIED"
+  );
+}

@@ -37,6 +37,11 @@ function Internal() {
                 {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
               </p>
               <NotificationsPanel actor={actor} />
+              {hasPermission(actor, "finance.read") ? (
+                <a href="/finance" className="mb-4 block rounded-xl border border-line bg-surface p-4 text-sm font-semibold hover:border-accent">
+                  Finance Workspace <span className="ml-2 text-xs font-normal text-muted">Rates · settlements · financial summary</span>
+                </a>
+              ) : null}
               <InternalBody
                 userId={actor.userId}
                 canDeleteDrafts={actor.internalRole === "super_admin"}
