@@ -58,8 +58,8 @@ function nextStep(
     return { heading: "Your turn", text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
   if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
     return { heading: "Nothing to do", text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
-  // In review, the owner may be the one holding things up: an agreement
-  // Bridge sent still needs their signature. Never tell them to just wait.
+  // In review, ownership is determined by the explicit licence state.
+  // Legal approval being pending does not mean the owner still needs to sign.
   if (missing.length)
     return { text: `Next: add ${missing.slice(0, 2).join(" and ")}.`, yours: true };
   if (ownerLicenseStatus === "PENDING_OWNER_ACCEPTANCE")
@@ -121,8 +121,7 @@ export function FilmStatusCards() {
     const channel = channelById.get(t.id);
     const agreementWaiting =
       (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") &&
-      channel !== undefined &&
-      !channel.gates.legalApproved &&
+      channel?.ownerLicenseStatus === "PENDING_OWNER_ACCEPTANCE" &&
       channel.missing.length === 0;
     if (agreementWaiting) return 0;
     if (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") return 1;
