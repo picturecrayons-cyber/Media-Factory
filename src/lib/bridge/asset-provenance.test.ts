@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  assetMatchesTitlePointer,
+  assetObjectKey,
+  hasDitProvenance,
+  isPublicTrailerAsset,
+  isPublishableAsset,
+  isReferencedArchivedAsset,
+  isSealedUploadAsset,
+  needsLiveOciVerification,
+  publishObjectKey,
+} from "./asset-provenance.ts";
+
+const base = {
+  byte_size: 100,
+  storage_business_state: "ACTIVE",
+  restore_state: "READY",
+  legal_hold: false,
+  commercial_hold: false,
+};
+
+test("DIT-mirrored provenance is publishable without live re-verification", () => {
+  const asset = {
+    ...base,
+    id: "a1",
+    s3_key: "sealed/master",
+    verified_object_key: "sealed/master",
+    storage_provider: "OCI",
+    storage_bucket: "primary",
+    storage_verified_at: "2026-01-01T00:00:00.000Z",
+    checksum_sha256: "a".repeat(64),
+  };
+  assert.equal(hasDitProvenance(asset), true);
+  assert.equal(isPublishableAsset(asset), true);
+  assert.equal(needsLiveOciVerification(asset), false);
+  assert.equal(assetObjectKey(asset), "sealed/master");
+});
+
+test("sealed owner upload without DIT columns is publishable, live-verified at publish", () => {
+  const asset = {
+    ...base,
+    id: "asset-123",
+    s3_key: "titles/t1/master.mp4.verified/asset-123",
+    verified_object_key: null,
+    storage_provider: null,
+    storage_bucket: null,
+    storage_verified_at: null,
+    checksum_sha256: null,
+  };
+  assert.equal(hasDitProvenance(asset), false);
+  assert.equal(isSealedUploadAsset(asset), true);
+  assert.equal(isPublishableAsset(asset), true);
+  assert.equal(needsLiveOciVerification(asset), true);
+  assert.equal(assetObjectKey(asset), "titles/t1/master.mp4.verified/asset-123");
+});
+
+test("legacy verified asset needs live OCI verification; holds and empty rows fail", () => {
+  const legacy = { ...base, id: "a2", s3_key: "legacy/poster.jpg" };
+  assert.equal(isPublishableAsset(legacy), true);
+  assert.equal(needsLiveOciVerification(legacy), true);
+  assert.equal(isPublishableAsset({ ...legacy, byte_size: null }), false);
+  assert.equal(isPublishableAsset({ ...legacy, legal_hold: true }), false);
+  assert.equal(isPublishableAsset({ ...legacy, storage_business_state: "ARCHIVED" }), false);
+  assert.equal(isPublishableAsset(undefined), false);
+});
+
+test("sealed title pointer matches source-key row and verifies the sealed object", () => {
+  const asset = { ...base, id: "asset-9", s3_key: "titles/t1/master.mp4" };
+  const pointer = "titles/t1/master.mp4.verified/asset-9";
+  assert.equal(assetMatchesTitlePointer(asset, pointer), true);
+  assert.equal(assetMatchesTitlePointer(asset, "titles/t1/master.mp4"), true);
+  assert.equal(assetMatchesTitlePointer(asset, "titles/t1/other.mp4.verified/asset-9"), false);
+  assert.equal(publishObjectKey(asset, pointer), pointer);
+  assert.equal(isPublishableAsset({ ...asset, storage_business_state: "STREAMING", restore_state: "AVAILABLE" }), true);
+  assert.equal(isPublishableAsset({ ...asset, storage_business_state: "ABANDONED" }), false);
+  assert.equal(isReferencedArchivedAsset({ ...asset, storage_business_state: "ABANDONED", archived_at: "2026-12-19T00:00:00.000Z" }, pointer), true);
+  assert.equal(isReferencedArchivedAsset({ ...asset, legal_hold: true, archived_at: "2026-12-19T00:00:00.000Z" }, pointer), false);
+});
+
+test("public trailer: trailer kind or trailer-named trailer-sized screener only", () => {
+  const mb = 1024 * 1024;
+  // Jananam shape: trailer upload stored as screener, key names the trailer.
+  assert.equal(isPublicTrailerAsset({ kind: "screener", s3_key: "uploads/1793-TRAILER_JANANAM_1947.mp4", byte_size: 170 * mb }), true);
+  assert.equal(isPublicTrailerAsset({ kind: "trailer", s3_key: "uploads/trailer.mp4", byte_size: 170 * mb }), true);
+  // Private buyer screener and film-sized files never qualify.
+  assert.equal(isPublicTrailerAsset({ kind: "screener", s3_key: "uploads/screener.mp4", byte_size: 170 * mb }), false);
+  assert.equal(isPublicTrailerAsset({ kind: "screener", s3_key: "uploads/TRAILER.mp4", byte_size: 600 * mb }), false);
+  assert.equal(isPublicTrailerAsset({ kind: "master", s3_key: "uploads/TRAILER.mp4", byte_size: 170 * mb }), false);
+  assert.equal(isPublicTrailerAsset({ kind: "trailer", s3_key: "uploads/trailer.mp4", byte_size: 0 }), false);
+  assert.equal(isPublicTrailerAsset(undefined), false);
+});
+
+test("streaming copy: suitable bitrate preferred, trailer/heavy copy never poses as film", async () => {
+  const { isSuitableStreamingAsset, pickStreamingAsset } = await import("./asset-provenance.ts");
+  const gb = 1024 * 1024 * 1024;
+  const runtime = 106; // Jananam
+  const copy = { ...base, id: "sc1", kind: "streaming_copy", s3_key: "titles/t1/streaming.mp4.verified/sc1", byte_size: 6 * gb };
+  assert.equal(isSuitableStreamingAsset(copy, runtime), true); // ~8 Mbps
+  // Trailer-sized upload in the streaming slot is rejected by bitrate.
+  assert.equal(isSuitableStreamingAsset({ ...copy, byte_size: 170 * 1024 * 1024 }, runtime), false);
+  // A second heavy master gains nothing.
+  assert.equal(isSuitableStreamingAsset({ ...copy, byte_size: 39 * gb }, runtime), false);
+  // Jananam's screener is its trailer: never the film.
+  const trailerScreener = { ...base, id: "s1", kind: "screener", s3_key: "uploads/TRAILER_JANANAM.mp4", byte_size: 170 * 1024 * 1024 };
+  assert.equal(isSuitableStreamingAsset(trailerScreener, runtime), false);
+  // A screener never stands in for the film, even at streaming bitrate
+  // with an arbitrary filename.
+  const filmScreener = { ...base, id: "s2", kind: "screener", s3_key: "uploads/film.mp4", byte_size: 4 * gb };
+  assert.equal(isSuitableStreamingAsset(filmScreener, runtime), false);
+  assert.equal(pickStreamingAsset([filmScreener, copy], runtime)?.id, "sc1");
+  assert.equal(pickStreamingAsset([filmScreener], runtime), null);
+  assert.equal(pickStreamingAsset([{ ...copy, archived_at: "2026-12-20T00:00:00.000Z" }], runtime), null);
+  assert.equal(pickStreamingAsset([{ ...copy, legal_hold: true }], runtime), null);
+  assert.equal(pickStreamingAsset([], runtime), null);
+});

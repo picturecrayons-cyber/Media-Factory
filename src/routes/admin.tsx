@@ -1,0 +1,80 @@
+import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
+import { RequireBridge } from "@/components/bridge/gate";
+import { BridgeShell } from "@/components/bridge/shell";
+import { NextActionsPanel } from "@/components/bridge/next-actions";
+import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
+import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
+import { MoreSection } from "@/components/bridge/ia-clarity";
+
+export const Route = createFileRoute("/admin")({
+  head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
+  component: AdminControlPlane,
+});
+
+function AdminControlPlane() {
+  // /admin is the parent layout for every desk below it: child desks must
+  // render through the Outlet, only the exact /admin path shows Do next.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  if (pathname.replace(/\/$/, "") !== "/admin") return <Outlet />;
+  return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
+}
+
+/**
+ * Super Admin home = Do next only. Every desk lives on its own page below,
+ * so nothing is buried in one long page and sent/waiting/returned is clear.
+ */
+function AdminBody({ actor }: { actor: any }) {
+  const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
+  return (
+    <BridgeShell actor={actor} title="Super Admin">
+      <div className="space-y-6">
+        <IntelligentAutomationPanel titles={titles} publications={publications} />
+        <NextActionsPanel
+          titles={publications.map((item) => ({
+            id: item.id,
+            name: titles.find((t) => t.id === item.id)?.name ?? item.slug,
+            status: titles.find((t) => t.id === item.id)?.status ?? "",
+            ready: item.ready,
+            published: Boolean(item.publication?.published),
+            blockers: item.blockers,
+          }))}
+          publishRequests={requests}
+          parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
+          parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
+        />
+        <MoreSection title="Film progress" hint="Next step per film only — done steps stay hidden until opened.">
+          <FilmFlowList />
+        </MoreSection>
+        <MoreSection title="All desks" hint="One page each — open only the desk you need.">
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
+            <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
+            <Command href="/admin/mastering" title="Mastering" detail="Free internal tool · streaming copy for smooth Loop playback" />
+            <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
+            <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
+            <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
+            <Command href="/admin/invitations" title="Invitations & Mapping" detail="Invite people, map titles to Buyers / Investors" />
+            <Command href="/admin/users" title="Users & Access" detail="Internal users, roles, organisation verification" />
+            <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
+            <Command href="/admin/database" title="Database Updates" detail="Apply registered production updates" />
+            <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
+            <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
+            <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
+          </div>
+        </MoreSection>
+      </div>
+    </BridgeShell>
+  );
+}
+
+function Command({ href, title, detail, badge }: { href: string; title: string; detail: string; badge?: string }) {
+  return (
+    <a href={href} aria-label={title + " — " + detail} className="group flex min-h-20 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 transition-colors hover:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-2 font-semibold">{title}{badge ? <span className="rounded-full border border-line px-2 py-0.5 text-[10px] font-semibold text-muted">{badge}</span> : null}</span>
+        <span className="mt-1 block text-xs text-muted">{detail}</span>
+      </span>
+      <span aria-hidden="true" className="shrink-0 text-lg text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-accent">→</span>
+    </a>
+  );
+}
