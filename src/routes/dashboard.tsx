@@ -16,7 +16,7 @@ function Dashboard() {
     <RequireBridge allow="super_admin">
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin dashboard">
-          <div className="mx-auto max-w-6xl space-y-5">
+          <div className="bridge-dashboard mx-auto max-w-6xl space-y-5">
             <IntelligentAutomationPanel titles={titles} publications={publications} />
             <NotificationsPanel actor={actor} />
             <details>
