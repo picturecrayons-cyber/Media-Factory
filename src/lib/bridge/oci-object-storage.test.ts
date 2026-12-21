@@ -457,7 +457,7 @@ test("OCI diagnostic deletes only the exact version IDs created in each versione
       const method = init?.method || "GET";
       if (url.pathname === "/n/test-namespace/") return new Response('"test-namespace"', { status: 200 });
       if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
-      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "opc-version-id": "primary-version-new" } });
+      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "version-id": "primary-version-new" } });
       if (method === "POST") return new Response(null, { status: 202, headers: { "opc-work-request-id": "copy-123" } });
       if (url.pathname === "/workRequests/copy-123") return Response.json({ status: "COMPLETED" });
       if (method === "DELETE") {
@@ -472,7 +472,7 @@ test("OCI diagnostic deletes only the exact version IDs created in each versione
         return new Response(null, { status: 200, headers: {
           "content-length": String(Buffer.byteLength(String(init?.body ?? ""))),
           etag: recovery ? '"r-etag"' : '"p-etag"',
-          "opc-version-id": recovery ? "recovery-version-new" : "primary-version-new",
+          "version-id": recovery ? "recovery-version-new" : "primary-version-new",
         } });
       }
       if (method === "GET" && url.pathname.includes("/o/")) {
@@ -556,7 +556,7 @@ test("OCI diagnostic resolves a delayed Recovery copy before deleting its exact 
       const url = new URL(String(input));
       const method = init?.method || "GET";
       if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
-      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "opc-version-id": "primary-version-created" } });
+      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "version-id": "primary-version-created" } });
       if (method === "POST") return new Response(null, { status: 202, headers: { "opc-work-request-id": "late-copy-1" } });
       if (url.pathname === "/workRequests/late-copy-1") {
         copyPolls += 1;
@@ -571,7 +571,7 @@ test("OCI diagnostic resolves a delayed Recovery copy before deleting its exact 
       }
       if (method === "HEAD" && url.searchParams.has("versionId")) return new Response(null, { status: 404 });
       if (method === "HEAD") return new Response(null, { status: 200, headers: {
-        "content-length": "64", etag: '"r-etag"', "opc-version-id": "recovery-version-created",
+        "content-length": "64", etag: '"r-etag"', "version-id": "recovery-version-created",
       }});
       if (method === "DELETE") {
         const id = url.searchParams.get("versionId");
@@ -617,7 +617,7 @@ test("OCI diagnostic fails closed when Recovery copy stays pending beyond both b
       const url = new URL(String(input));
       const method = init?.method || "GET";
       if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
-      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "opc-version-id": "primary-version-safe" } });
+      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "version-id": "primary-version-safe" } });
       if (method === "POST") return new Response(null, { status: 202, headers: { "opc-work-request-id": "never-finishes" } });
       if (url.pathname === "/workRequests/never-finishes") return Response.json({ status: "IN_PROGRESS" });
       if (method === "GET" && url.pathname.includes("/o/")) {
@@ -626,7 +626,7 @@ test("OCI diagnostic fails closed when Recovery copy stays pending beyond both b
         return new Response(payload, { status: 200, headers: { "content-length": String(Buffer.byteLength(payload)) } });
       }
       if (method === "HEAD" && url.searchParams.has("versionId")) return new Response(null, { status: 404 });
-      if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": "64", etag: '"p-etag"', "opc-version-id": "recovery-version-unknown" } });
+      if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": "64", etag: '"p-etag"', "version-id": "recovery-version-unknown" } });
       if (method === "DELETE") {
         const id = url.searchParams.get("versionId");
         assert.equal(id, "primary-version-safe", "only the known Primary version can be deleted");
