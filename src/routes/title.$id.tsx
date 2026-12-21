@@ -297,7 +297,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               : ownerTurn && ownerLicensesQ.isError
                 ? { turn: "bridge", action: "Unable to verify the next step", detail: "Refresh this workspace to check the current agreement and required documents." }
                 : ownerTurn && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
-                  ? { turn: "you", action: "Upload the chain-of-title document", detail: ownerAgreementStep.message }
+                  ? { turn: "you", action: "Provide the chain-of-title document", detail: ownerAgreementStep.message }
                   : !internalView
                     ? { turn: "bridge", action: "Bridge legal approval", detail: ownerAgreementStep?.message ?? "You signed. Nothing to do — Bridge will notify you." }
                     : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner accepted/signed. Check documents, legal-approve in Business, then Publish to Loop." }
@@ -330,7 +330,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "2 · Required document" : !legalReady ? "2 · Agreement" : "3 · Status"}
           </p>
           <p className="mt-1 font-display text-xl font-semibold">
-            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "Upload the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
+            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "Provide the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
           </p>
           <p className="mt-1 text-sm leading-6 text-muted">
             {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? ownerAgreementStep.message : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : ownerAgreementStep?.message ?? "Nothing to do right now. Bridge will notify you."}
