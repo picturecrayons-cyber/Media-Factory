@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm, stat, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -126,8 +126,11 @@ async function verifyObject(client:objectStorage.ObjectStorageClient,cfg:Config,
   for await(const chunk of response.value as NodeJS.ReadableStream){const b=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk as any);hash.update(b);size+=b.byteLength;}
   if(size!==expected.byteSize||hash.digest("hex")!==expected.sha256) throw new Error("OCI_OUTPUT_CHECKSUM_MISMATCH");
 }
-async function processJob(cfg:Config,sql:ReturnType<typeof postgres>,client:objectStorage.ObjectStorageClient,job:Job) {
+async function processJob(cfg:Config,sql:ReturnType<typeof postgres>,client:objectStorage.ObjectStorageClient,job:Job,shutdownSignal?:AbortSignal) {
   const abort=new AbortController();
+  const onShutdown=()=>abort.abort();
+  shutdownSignal?.addEventListener("abort",onShutdown,{once:true});
+  if(shutdownSignal?.aborted) abort.abort();
   let heartbeatBusy=false;
   const heartbeat=setInterval(async()=>{
     if(heartbeatBusy||abort.signal.aborted)return;
@@ -173,6 +176,7 @@ async function processJob(cfg:Config,sql:ReturnType<typeof postgres>,client:obje
     throw error;
   } finally {
     clearInterval(heartbeat);
+    shutdownSignal?.removeEventListener("abort",onShutdown);
     if(dir) await rm(dir,{recursive:true,force:true});
   }
 }
@@ -182,12 +186,12 @@ export async function runWorker(cfg=loadConfig(),signal?:AbortSignal) {
     while(!signal?.aborted) {
       const jobs=await sql<Job[]>`select * from public.claim_streamvista_processing_job(${cfg.workerId},${cfg.leaseSeconds})`;
       if(!jobs[0]) {await sleep(cfg.pollIntervalMs,undefined,{signal}).catch(()=>{});continue;}
-      try {await processJob(cfg,sql,client,jobs[0]);}
+      try {await processJob(cfg,sql,client,jobs[0],signal);}
       catch(error){console.error(JSON.stringify({event:"processing_failed",jobId:jobs[0].job_id,attempt:jobs[0].attempt_count,code:error instanceof Error?error.name:"WORKER_ERROR"}));}
     }
   } finally {client.close();await sql.end({timeout:5});}
 }
-if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]) {
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])) {
   const controller=new AbortController();process.once("SIGINT",()=>controller.abort());process.once("SIGTERM",()=>controller.abort());
   runWorker(undefined,controller.signal).catch(error=>{console.error(error);process.exitCode=1;});
 }
