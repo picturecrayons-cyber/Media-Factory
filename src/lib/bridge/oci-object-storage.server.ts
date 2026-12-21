@@ -445,67 +445,82 @@ export async function runOciStorageSmokeTest() {
   if (!recoveryBucket || recoveryBucket === cfg.bucket) {
     throw new Error("Distinct OCI Primary and Recovery buckets are required");
   }
-  // Validate both authentication and bucket-level access before creating objects.
   const access = await diagnoseOciStorageAccess();
   const nonce = randomUUID();
   const sourceKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
-  const recoveryKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
-  const payload = `StreamVista OCI storage verification\nNonce: ${nonce}\n`;
+  const recoveryKey = sourceKey;
+  const payload = `StreamVista OCI storage verification\\nNonce: ${nonce}\\n`;
   const expectedSha256 = createHash("sha256").update(payload, "utf8").digest("hex");
   const expectedByteSize = Buffer.byteLength(payload, "utf8");
   const namespace = await resolveNamespace(cfg);
   const putObject = async (bucket: string) => {
     const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o/${encodedObjectName(sourceKey)}`;
     const url = new URL(path, endpoint(cfg.region));
-    const headers = signHeaders({
-      cfg,
-      method: "PUT",
-      url,
-      body: payload,
-      contentType: "text/plain; charset=utf-8",
-    });
+    const headers = signHeaders({ cfg, method: "PUT", url, body: payload, contentType: "text/plain; charset=utf-8" });
     const response = await fetch(url, {
-      method: "PUT",
-      headers,
-      body: payload,
-      signal: AbortSignal.timeout(30_000),
-      redirect: "error",
+      method: "PUT", headers, body: payload, signal: AbortSignal.timeout(30_000), redirect: "error",
     });
     if (!response.ok) throw new Error(`OCI smoke-test upload failed (${response.status})`);
     return response.headers.get("etag")?.replaceAll('"', "") ?? null;
   };
+  const cleanupOne = async (key: string, bucket: string) => {
+    try {
+      const deletion = await deleteObject(key, bucket);
+      const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o/${encodedObjectName(key)}`;
+      const check = await signedFetch({ cfg, method: "HEAD", path });
+      if (check.status === 404) return { attempted: true, deleted: deletion.deleted, absentAfterCleanup: true as const, error: null };
+      if (check.ok) return { attempted: true, deleted: deletion.deleted, absentAfterCleanup: false as const, error: "Object still exists after deletion" };
+      return { attempted: true, deleted: deletion.deleted, absentAfterCleanup: false as const, error: `Cleanup verification failed (${check.status})` };
+    } catch (error) {
+      return { attempted: true, deleted: false, absentAfterCleanup: false, error: error instanceof Error ? error.message : "Unknown cleanup error" };
+    }
+  };
+
   let primaryCreated = false;
   let recoveryCreated = false;
+  let primary: { byteSize: number; sha256: string } | null = null;
+  let recovery: { byteSize: number; sha256: string } | null = null;
+  let operationError: string | null = null;
   try {
-    // Mark before the request: a network failure can occur after OCI accepted the PUT.
+    // Mark before network calls because OCI may accept a request before the client times out.
     primaryCreated = true;
     const primaryEtag = await putObject(cfg.bucket);
-    const primary = await verifyObjectSha256(sourceKey, expectedSha256, expectedByteSize, cfg.bucket);
+    primary = await verifyObjectSha256(sourceKey, expectedSha256, expectedByteSize, cfg.bucket);
     if (!primaryEtag) throw new Error("OCI Primary upload returned no ETag");
-    // Mark before copy: OCI may create the destination even if polling/verification fails.
     recoveryCreated = true;
     await sealVerifiedObject(sourceKey, recoveryKey, primaryEtag, undefined, recoveryBucket);
-    const recovery = await verifyObjectSha256(recoveryKey, expectedSha256, expectedByteSize, recoveryBucket);
+    recovery = await verifyObjectSha256(recoveryKey, expectedSha256, expectedByteSize, recoveryBucket);
     if (primary.sha256 !== recovery.sha256 || primary.byteSize !== recovery.byteSize) {
       throw new Error("OCI Primary and Recovery smoke-test checksums differ");
     }
-    return {
-      authenticated: access.authenticated,
-      privateKeyValid: access.privateKeyValid,
-      fingerprintMatches: access.fingerprintMatches,
-      primary: { uploaded: true, sha256Verified: true, byteSize: primary.byteSize, bucket: cfg.bucket },
-      recovery: { copied: true, sha256Verified: true, byteSize: recovery.byteSize, bucket: recoveryBucket },
-      cleanup: "completed",
-      executedAt: new Date().toISOString(),
-    };
-  } finally {
-    // Attempt both exact nonce-scoped cleanup operations, even if the first fails.
-    try {
-      if (recoveryCreated) await deleteObject(recoveryKey, recoveryBucket);
-    } finally {
-      if (primaryCreated) await deleteObject(sourceKey, cfg.bucket);
-    }
+  } catch (error) {
+    operationError = error instanceof Error ? error.message : "Unknown OCI diagnostic failure";
   }
+
+  // Always attempt both exact nonce-scoped deletions independently and verify absence.
+  const recoveryCleanup = recoveryCreated
+    ? await cleanupOne(recoveryKey, recoveryBucket)
+    : { attempted: false, deleted: false, absentAfterCleanup: true as const, error: null };
+  const primaryCleanup = primaryCreated
+    ? await cleanupOne(sourceKey, cfg.bucket)
+    : { attempted: false, deleted: false, absentAfterCleanup: true as const, error: null };
+  const cleanupVerified = recoveryCleanup.absentAfterCleanup && primaryCleanup.absentAfterCleanup
+    && !recoveryCleanup.error && !primaryCleanup.error;
+  const passed = !operationError && Boolean(primary && recovery) && cleanupVerified;
+
+  return {
+    passed,
+    authenticated: access.authenticated,
+    privateKeyValid: access.privateKeyValid,
+    fingerprintMatches: access.fingerprintMatches,
+    region: access.region,
+    namespace: access.namespace,
+    primary: { uploaded: Boolean(primary), sha256Verified: Boolean(primary), byteSize: primary?.byteSize ?? null, sha256: primary?.sha256 ?? null, bucket: cfg.bucket },
+    recovery: { copied: Boolean(recovery), sha256Verified: Boolean(recovery), byteSize: recovery?.byteSize ?? null, sha256: recovery?.sha256 ?? null, bucket: recoveryBucket },
+    operationError,
+    cleanup: { verified: cleanupVerified, primary: primaryCleanup, recovery: recoveryCleanup },
+    executedAt: new Date().toISOString(),
+  };
 }
 
 export async function deleteObject(key: string, bucket?: string) {
