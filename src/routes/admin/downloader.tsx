@@ -25,14 +25,9 @@ function Page() {
     }
   })();
 
-  const validAssetUrl = (() => {
-    try {
-      const url = new URL(assetUrl);
-      return url.protocol === "https:";
-    } catch {
-      return false;
-    }
-  })();
+  // Disabled until approved delivery hosts and server-side authorization are configured.
+  // Do not accept arbitrary URLs in the browser or build an arbitrary-fetch path.
+  const validAssetUrl = false;
 
   function openAuthorizedAsset() {
     if (!validAssetUrl) {
@@ -85,13 +80,13 @@ function Page() {
 
             <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
               <h2 className="font-display text-lg font-semibold">Authorized file access</h2>
-              <p className="mt-1 text-sm text-muted">Paste the direct HTTPS asset URL only if it is supplied by the Filmhub account's authorized download or delivery workflow. Do not paste account passwords or API secrets.</p>
+              <p className="mt-1 text-sm text-muted">Secure download is disabled until the approved Filmhub delivery host, authorization method, and asset metadata are configured server-side. Do not paste account passwords or API secrets here.</p>
               <label className="mt-5 block text-sm font-medium" htmlFor="authorized-asset-url">Authorized download URL</label>
               <input
                 id="authorized-asset-url"
                 value={assetUrl}
                 onChange={(event) => { setAssetUrl(event.target.value); setMessage(""); }}
-                placeholder="https://… (authorized asset link)"
+                placeholder="Awaiting approved delivery handoff"
                 className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm"
                 spellCheck={false}
               />
@@ -102,9 +97,9 @@ function Page() {
                   disabled={!validAssetUrl}
                   className="inline-flex h-10 items-center rounded-full bg-fg px-5 text-sm font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  Open authorized download
+                  Download unavailable
                 </button>
-                <span className="text-xs text-muted">The browser may save the file to your Mac, depending on Filmhub's response headers and permissions.</span>
+                <span className="text-xs text-muted">No file is downloaded by this placeholder interface. The authorized connector is not yet configured.</span>
               </div>
               {message ? <p role="status" className="mt-3 text-sm text-muted">{message}</p> : null}
             </section>
@@ -117,10 +112,10 @@ function Page() {
                 <Status label="Mac download" value="Not started" />
               </div>
               <p className="mt-4 text-sm text-muted">
-                Automatic size inspection and checksum verification require the authorized asset endpoint to be connected to the server-side downloader. This page does not guess a file size or access protected media.
+                Automatic size inspection, received-byte verification, and SHA-256 comparison will run through the existing verified DIT ingest workflow after authorized file access is configured.
               </p>
             </section>
-            <p className="text-xs text-muted">Production media, rights, publication status and OCI configuration are not changed by this tool.</p>
+            <p className="text-xs text-muted">After a verified handoff, use the existing Studio DIT workflow to register the source manifest and verify separate OCI Primary and Recovery copies. This downloader does not bypass title ownership or Studio membership gates.</p>
           </div>
         </BridgeShell>
       )}
