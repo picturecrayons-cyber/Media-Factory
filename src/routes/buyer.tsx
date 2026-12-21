@@ -82,7 +82,7 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
         actionLabel="Discover titles" onAction={() => setWorkspace("discover")} />
-      <MappedTitlesForMe heading="Mapped for you" />
+      <MappedTitlesForMe heading="Mapped for you" actor={actor} />
       <RevenueCatalogue audience="buyer" />
       <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
@@ -98,8 +98,8 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
           <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
         </Link>
       </section>
-      <OriginalConceptsForBuyer />
-      <div className="mt-6"><PrivateListings channel="buyer" /></div>
+      <OriginalConceptsForBuyer actor={actor} />
+      <div className="mt-6"><PrivateListings channel="buyer" actor={actor} /></div>
       {workspace ? (
         <section className="mt-6 space-y-3" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
