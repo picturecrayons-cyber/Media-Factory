@@ -37,7 +37,7 @@ test("film status lives on the dashboard landing, not in pages", () => {
   assert.ok(card.includes("Your turn"));
   assert.ok(!card.includes("RIGHTS_REVIEW") || card.includes("With Bridge for review"));
   for (const route of ["../../routes/creator.tsx", "../../routes/studio.tsx"]) {
-    assert.ok(read(route).includes("<FilmStatusCards />"), route);
+    assert.ok(read(route).includes("<FilmStatusCards actor={actor} />"), route);
   }
 });
 
