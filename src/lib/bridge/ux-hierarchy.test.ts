@@ -91,4 +91,17 @@ test("dashboard title caches are isolated by authenticated account", () => {
   const deliveries = read("../../routes/deliveries.tsx");
   assert.ok(deliveries.includes('["bridge-titles", actor.userId]'));
   assert.ok(deliveries.includes('["bridge-delivery-jobs", actor.userId]'));
+
+  const mapped = read("../../components/bridge/invitations-desk.tsx");
+  assert.ok(mapped.includes('["my-mapped-titles", actor.userId]'));
+  const privateListings = read("../../components/bridge/private-listings.tsx");
+  assert.ok(privateListings.includes('["private-listings", channel, actor.userId]'));
+  const concepts = read("../../components/bridge/original-concepts.tsx");
+  assert.ok(concepts.includes('["mapped-concepts", actor.userId]'));
+  const titleDesk = read("../../components/bridge/title-desk.tsx");
+  assert.ok(titleDesk.includes('["bridge-titles", actor.userId, actor.organizationId ?? null]'));
+  const channel = read("../../components/bridge/my-channel-status.tsx");
+  assert.ok(channel.includes('["own-channel-status", actor.userId, actor.organizationId ?? null]'));
+  const story = read("../../components/bridge/my-story-concepts.tsx");
+  assert.ok(story.includes('["my-story-concepts", actor.userId]'));
 });
