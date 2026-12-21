@@ -562,7 +562,7 @@ test("OCI diagnostic resolves a delayed Recovery copy before deleting its exact 
         copyPolls += 1;
         // The first bounded polling window expires while OCI reports the copy pending.
         // The cleanup window then sees completion and must identify the destination version.
-        return Response.json({ status: copyPolls <= 2 ? "IN_PROGRESS" : "COMPLETED" });
+        return Response.json({ status: copyPolls === 1 ? "IN_PROGRESS" : "COMPLETED" });
       }
       if (method === "GET" && url.pathname.includes("/o/")) {
         const nonce = url.pathname.match(/oci-smoke-([0-9a-f-]+)\.txt$/)?.[1];
@@ -582,11 +582,11 @@ test("OCI diagnostic resolves a delayed Recovery copy before deleting its exact 
       return new Response(null, { status: 200 });
     };
     const { runOciStorageSmokeTest } = await import("./oci-object-storage.server.ts");
-    const result = await runOciStorageSmokeTest({ copyTimeoutMs: 10, cleanupTimeoutMs: 100, pollIntervalMs: 5 });
+    const result = await runOciStorageSmokeTest({ copyTimeoutMs: 2, cleanupTimeoutMs: 100, pollIntervalMs: 5 });
     assert.equal(result.passed, false, "the original copy timed out, so the diagnostic must not pass");
     assert.equal(result.cleanup.recovery.absentAfterCleanup, true);
     assert.equal(result.cleanup.primary.absentAfterCleanup, true);
-    assert.ok(copyPolls >= 3, "cleanup must continue polling the outstanding work request");
+    assert.ok(copyPolls >= 2, "cleanup must continue polling the outstanding work request");
     assert.deepEqual(deleted.sort(), ["primary-version-created", "recovery-version-created"]);
   } finally {
     globalThis.fetch = originalFetch;
