@@ -156,8 +156,8 @@ export const diagnoseProductionOciStorage = createServerFn({ method: "GET" })
     if (!actor.internalRole || !["admin", "super_admin"].includes(String(actor.internalRole).toLowerCase())) {
       throw new Error("Super Admin access is required for Production OCI diagnostics");
     }
-    const { diagnoseOciStorageAccess } = await loadDitOciStorage();
-    return diagnoseOciStorageAccess();
+    const { runOciStorageSmokeTest } = await loadDitOciStorage();
+    return runOciStorageSmokeTest();
   });
 
 export const getDitWorkspace = createServerFn({ method: "GET" })
