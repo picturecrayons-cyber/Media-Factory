@@ -55,7 +55,8 @@ test("owner-accepted licence creates one precise task only when chain of title i
 test("pending owner acceptance keeps the current sign request and hides old upload reminders", () => {
   const sign = { ...base, id: "sign", title: "Loop licence agreement ready to sign", message: "Review and sign the agreement." };
   const upload = { ...base, id: "upload", title: "Action needed: Malayalakkara Residency", message: "Upload missing documents." };
-  const rows = reconcileOwnerNotifications([upload, sign], [
+  const proposal = { ...base, id: "proposal", title: "Digital licence proposed", message: "Review the terms and accept only if authorised." };
+  const rows = reconcileOwnerNotifications([upload, proposal, sign], [
     { ...accepted, licenseStatus: "PENDING_OWNER_ACCEPTANCE" },
   ]);
   assert.deepEqual(rows.map((row) => row.id), ["sign"]);
