@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   acceptBridgeDigitalLicense,
   getOwnTitleLicenses,
-  listOwnTitleNotifications,
   markOwnTitleNotificationRead,
 } from "@/lib/bridge/title-licensing";
 import { getOwnLoopPublishReadiness, requestLoopPublication } from "@/lib/bridge/loop-publication";
