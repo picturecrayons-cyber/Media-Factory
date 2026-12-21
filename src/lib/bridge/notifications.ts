@@ -5,6 +5,7 @@ import { assertNotDevUser } from "./guards";
 import { hasPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { isObviousTestTitle } from "./test-title";
+import { reconcileOwnerNotifications, type OwnerTitleWorkflow } from "./owner-notification-reconciliation";
 
 export type RoleNotification = {
   id: string;
@@ -21,6 +22,8 @@ export type RoleNotification = {
   // Direct one-click command (Abijith 2026-12-19): backend decides the
   // exact action + deep target, user never hunts through desks.
   ctaLabel: string;
+  source_type?: string | null;
+  source_id?: string | null;
 };
 
 function inboxCta(category: string, title: string, targetPath: string): string {
@@ -56,7 +59,8 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
       const rows = await sql<{
         id: string; category: string; title: string; message: string;
         target_path: string; read_at: string | Date | null; created_at: string | Date;
-      }>`select id,category,title,message,target_path,read_at,created_at
+        source_type: string | null; source_id: string | null;
+      }>`select id,category,title,message,target_path,read_at,created_at,source_type,source_id
         from bridge_notifications
         where recipient_user_id=${actor.userId}
           and (read_at is null or id in (
@@ -65,18 +69,60 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
             order by created_at desc limit 100
           ))
         order by created_at desc`;
+      const mapped: RoleNotification[] = rows.map((row) => ({
+        id: row.id,
+        category: row.category,
+        title: row.title,
+        message: row.message,
+        target_path: row.target_path,
+        read_at: row.read_at ? iso(row.read_at) : null,
+        created_at: iso(row.created_at),
+        markable: true,
+        actionNeeded: false,
+        ctaLabel: inboxCta(row.category, row.title, row.target_path),
+        source_type: row.source_type,
+        source_id: row.source_id,
+      }));
+      const workflows = await sql<OwnerTitleWorkflow>`
+        select t.id as "titleId", t.name as "titleName", l.status as "licenseStatus",
+          (
+            l.status = 'OWNER_ACCEPTED' and not exists (
+              select 1
+              from bridge_title_document_links dl
+              join bridge_creator_documents d on d.id = dl.document_id
+              left join lateral (
+                select r.decision
+                from bridge_legal_evidence_reviews r
+                where r.title_id = t.id and r.source_kind = 'creator_document'
+                  and r.document_id = d.id
+                order by r.reviewed_at desc, r.id desc
+                limit 1
+              ) latest_review on true
+              where dl.title_id = t.id
+                and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+                and d.document_type = 'OWNERSHIP_CHAIN_OF_TITLE'
+                and d.status = 'VERIFIED' and d.revoked_at is null
+                and coalesce(latest_review.decision, 'PENDING')
+                  not in ('REQUEST_CHANGES','REJECTED_AS_EVIDENCE')
+            )
+          ) as "chainOfTitleOwnerActionRequired"
+        from bridge_titles t
+        join lateral (
+          select license.status
+          from bridge_title_licenses license
+          where license.title_id = t.id and license.owner_user_id = t.owner_user_id
+          order by license.updated_at desc, license.created_at desc
+          limit 1
+        ) l on true
+        where t.owner_user_id = ${actor.userId}
+          and l.status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED','APPROVED','AUTHORIZED')
+        order by t.updated_at desc
+        limit 100
+      `;
       return {
-        notifications: rows.map((row): RoleNotification => ({
-          id: row.id,
-          category: row.category,
-          title: row.title,
-          message: row.message,
-          target_path: row.target_path,
-          read_at: row.read_at ? iso(row.read_at) : null,
-          created_at: iso(row.created_at),
-          markable: true,
-          actionNeeded: false,
-          ctaLabel: inboxCta(row.category, row.title, row.target_path),
+        notifications: reconcileOwnerNotifications(mapped, workflows).map((row): RoleNotification => ({
+          ...row,
+          read_at: row.read_at,
         })),
       };
     }

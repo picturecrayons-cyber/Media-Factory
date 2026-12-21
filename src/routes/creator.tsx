@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { getRoleNotifications } from "@/lib/bridge/notifications";
+import { isActionNeeded, safeTargetPath, sortNotifications } from "@/lib/bridge/notification-feed";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -40,14 +42,26 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     retry: 1,
     enabled: showMore,
   });
+  const ownerNotificationsQ = useQuery({
+    queryKey: ["bridge-role-notifications", actor.userId],
+    queryFn: () => getRoleNotifications(),
+    enabled: !actor.internalRole,
+  });
+  const nextOwnerAction = sortNotifications(ownerNotificationsQ.data?.notifications ?? [])
+    .find((item) => isActionNeeded(item));
   return (
     <div className="mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       {section ? null : (<>
       {/* One next action only. Everything else stays hidden until asked. */}
-      <PrimaryNextStep title="Open your film" waitingOn="user"
-        detail="Your film workspace shows exactly what Bridge needs next — or clearly says nothing is needed from you."
-        actionLabel="My Titles" onAction={() => setSection("titles")} />
+      <PrimaryNextStep
+        title={nextOwnerAction?.title ?? (ownerNotificationsQ.isPending ? "Checking your next step" : ownerNotificationsQ.isError ? "Unable to verify your next step" : "No action needed right now")}
+        waitingOn={nextOwnerAction ? "user" : "system"}
+        detail={nextOwnerAction?.message ?? (ownerNotificationsQ.isPending ? "Checking your current title and agreement status." : ownerNotificationsQ.isError ? "Refresh to verify the current agreement and document status." : "No owner action is currently pending. Bridge will notify you if that changes.")}
+        actionLabel={nextOwnerAction?.ctaLabel ?? (ownerNotificationsQ.isError ? "Retry" : "My Titles")}
+        href={nextOwnerAction ? safeTargetPath(nextOwnerAction.target_path) : undefined}
+        onAction={() => ownerNotificationsQ.isError ? void ownerNotificationsQ.refetch() : setSection("titles")}
+      />
       <NotificationsPanel actor={actor} />
       <FilmStatusCards />
       <div className="mt-6">

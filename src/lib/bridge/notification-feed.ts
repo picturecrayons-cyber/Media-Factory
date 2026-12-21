@@ -22,6 +22,7 @@ const ACTION_TITLE_PATTERNS = [
   /suspended/i,
   /revoked/i,
   /rejected/i,
+  /(agreement|licen[cs]e).*(ready to sign|review and sign|accept)/i,
 ];
 
 export function isActionNeeded(item: BridgeNotificationItem): boolean {
