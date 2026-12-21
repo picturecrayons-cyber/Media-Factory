@@ -77,7 +77,7 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
     { title: "Agreements", description: "Open your licensing records.", tab: "licenses" as const },
   ];
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="bridge-dashboard mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
