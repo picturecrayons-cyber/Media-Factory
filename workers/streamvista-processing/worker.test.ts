@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {loadConfig,assertTestingDatabaseUrl,assertSourcePathAllowed} from "./worker.ts";
+import {loadConfig,assertTestingDatabaseUrl,assertSourcePathAllowed,assertTestingBucket} from "./worker.ts";
 import {MASTERING_PRESETS,masteringFfmpegArgs} from "../../src/lib/bridge/mastering.ts";
 
 test("worker requires Testing environment marker",()=>{
@@ -22,4 +22,9 @@ test("mastering uses argv preserving spaces and fixed profile codecs",()=>{
   const args=masteringFfmpegArgs(preset,"/tmp/source clip.mov","/tmp/output copy.mp4");
   assert.equal(args[0],"-i");assert.equal(args[1],"/tmp/source clip.mov");
   assert.ok(args.includes("libx264"));assert.equal(args.at(-1),"/tmp/output copy.mp4");
+});
+
+test("worker rejects an unapproved OCI bucket name",()=>{
+  assert.doesNotThrow(()=>assertTestingBucket("streamvista-testing-01","streamvista-testing-01"));
+  assert.throws(()=>assertTestingBucket("streamvista-production","streamvista-testing-01"),/approved Testing bucket/);
 });
