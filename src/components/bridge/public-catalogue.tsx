@@ -1,6 +1,5 @@
-// Public selling surfaces (combined audit, 2026-12-20): services and pricing
-// are visible before sign-in, prices honest — fixed only where the founder set
-// them (Story ₹999, Loop ₹99/₹499/₹1,499), quote-on-enquiry everywhere else.
+// Public selling surfaces: service price state comes from the central product
+// catalogue and the server-controlled rate API. Do not hardcode customer rates.
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/bridge/shell";
@@ -55,6 +54,10 @@ const GROUPS: Array<{ audience: RevenueAudience; heading: string; blurb: string 
 export function ServiceGroups() {
   return (
     <>
+      <section className="mt-10 rounded-2xl border border-line bg-surface p-5">
+        <h2 className="font-display text-xl font-semibold">Pricing policy</h2>
+        <p className="mt-2 text-sm leading-6 text-muted">Story / Concept pricing is provided from the server pricing payload before payment. Finished Film submission is free and remains subject to independent review. Media-service prices are shown only after an approved rate is configured; otherwise a scoped quotation is provided. Buyer and Investor access remains subject to account review and is not sold as an arbitrary access fee.</p>
+      </section>
       {GROUPS.map((group) => (
         <section key={group.audience} className="mt-14">
           <h2 className="font-display text-2xl font-semibold">{group.heading}</h2>
@@ -62,7 +65,9 @@ export function ServiceGroups() {
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {REVENUE_PRODUCTS.filter((p) => p.audiences.includes(group.audience)).map((p) => (
               <article key={p.code} className="flex flex-col rounded-3xl border border-line bg-surface p-6">
-                <p className="text-xs font-semibold uppercase tracking-wide text-accent">Quote on enquiry</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-accent">
+                  {p.priceStatus === "review_required" ? "Access review required" : p.priceStatus === "free_submission" ? "Free submission" : "Quote on enquiry"}
+                </p>
                 <h3 className="mt-2 font-display text-xl font-semibold">{p.name}</h3>
                 <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>
                 {p.stages ? <p className="mt-3 text-xs text-muted">{p.stages.join(" → ")}</p> : null}
@@ -71,7 +76,7 @@ export function ServiceGroups() {
                   search={{ product: p.code }}
                   className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent"
                 >
-                  Request quote
+                  {p.priceStatus === "review_required" ? "Request access review" : "Request quote"}
                 </Link>
               </article>
             ))}
