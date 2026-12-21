@@ -11,7 +11,8 @@ test("browser Supabase client and server token verifier use the same canonical p
 
   assert.match(browser, /resolveCanonicalSupabaseUrl\([\s\S]*VITE_SUPABASE_URL[\s\S]*NEXT_PUBLIC_SUPABASE_URL/);
   assert.match(verifier, /resolveCanonicalSupabaseUrl\([\s\S]*VITE_SUPABASE_URL[\s\S]*NEXT_PUBLIC_SUPABASE_URL/);
-  assert.match(binding, /firstConfigured\(env\.SUPABASE_URL, env\.VITE_SUPABASE_URL, env\.NEXT_PUBLIC_SUPABASE_URL\)/);
+  assert.match(binding, /configuredRefs\.some\(\(ref\) => ref === null\)/);
+  assert.match(binding, /distinctRefs\.length > 1/);
   assert.doesNotMatch(verifier, /mlmgugivsyoxzdgwkbpu/);
   assert.doesNotMatch(browser, /mlmgugivsyoxzdgwkbpu/);
 });
@@ -28,6 +29,7 @@ test("Preview SQL binding cannot bypass the explicit Testing target or project r
   const binding = read("../bridge/database-binding.ts");
   assert.match(binding, /VERCEL_ENV === "preview" && env\.BRIDGE_DATABASE_TARGET !== "staging"/);
   assert.match(binding, /DATABASE_URL or POSTGRES_URL/);
+  assert.match(binding, /identify different projects/);
   assert.match(binding, /does not match the configured STAGING Supabase project/);
   assert.match(binding, /SUPABASE_DATABASE_URL/);
 });
