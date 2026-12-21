@@ -56,7 +56,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       {/* One next action only. Everything else stays hidden until asked. */}
       <PrimaryNextStep
         title={nextOwnerAction?.title ?? (ownerNotificationsQ.isPending ? "Checking your next step" : ownerNotificationsQ.isError ? "Unable to verify your next step" : "No action needed right now")}
-        waitingOn={nextOwnerAction ? "user" : "bridge"}
+        waitingOn={nextOwnerAction ? "user" : "system"}
         detail={nextOwnerAction?.message ?? (ownerNotificationsQ.isPending ? "Checking your current title and agreement status." : ownerNotificationsQ.isError ? "Refresh to verify the current agreement and document status." : "No owner action is currently pending. Bridge will notify you if that changes.")}
         actionLabel={nextOwnerAction?.ctaLabel ?? (ownerNotificationsQ.isError ? "Retry" : "My Titles")}
         href={nextOwnerAction ? safeTargetPath(nextOwnerAction.target_path) : undefined}
