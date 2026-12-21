@@ -9,6 +9,8 @@ import {
 } from "@/lib/bridge/agreement-drafts";
 import { defaultTermsForTitle } from "@/lib/bridge/agreement-template";
 import { getTitleGateSummary } from "@/lib/bridge/loop-publication";
+import { getOwnTitleLicenses } from "@/lib/bridge/title-licensing";
+import { getOwnerAgreementNextStep } from "@/lib/bridge/owner-notification-reconciliation";
 import { NextMovementBanner, StatusBadge, hierarchy, type NextTurn } from "./ia-clarity";
 import { OwnerReminderModule } from "./owner-reminder";
 import { usePersistedTicks } from "./persisted-tick";
@@ -98,6 +100,16 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
     queryFn: () => getTitleGateSummary({ data: { titleId: title.id } }),
     enabled: isSuperAdmin || isOwner,
   });
+  const ownerLicensesQ = useQuery({
+    queryKey: ["bridge-owner-licenses", title.id, actor.userId],
+    queryFn: () => getOwnTitleLicenses({ data: { titleId: title.id } }),
+    enabled: isOwner,
+    staleTime: 30_000,
+  });
+  const ownerLicense = ownerLicensesQ.data?.licenses[0];
+  const ownerAgreementStep = ownerLicense
+    ? getOwnerAgreementNextStep(ownerLicense.status, ownerLicense.chain_of_title_owner_action_required)
+    : null;
   const action = useMutation({
     mutationFn: async (run: () => Promise<unknown>) => run(),
     onSuccess: async () => {
@@ -106,6 +118,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
         qc.invalidateQueries({ queryKey: ["agreement-drafts", title.id] }),
         qc.invalidateQueries({ queryKey: ["title-workflow", title.id] }),
         qc.invalidateQueries({ queryKey: ["title-gate-summary", title.id] }),
+        qc.invalidateQueries({ queryKey: ["bridge-owner-licenses", title.id, actor.userId] }),
       ]);
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Action failed"),
@@ -190,13 +203,19 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
             : latest.status === "SIGNED"
               ? gatesQ.data?.published
                 ? { turn: "done", action: "Live on Loop 🎉", detail: "Agreement signed and film published. Nothing to do." }
-                : gatesQ.data?.legalApproved && gatesQ.data?.validGrant
-                  ? isSuperAdmin
-                    ? { turn: "super_admin", action: "Publish to Loop", detail: "Legal approval done. Finish any remaining gates in Distribution, then publish." }
-                    : { turn: "bridge", action: "Bridge is publishing your film", detail: "Legal approval done. Nothing to do — Bridge will notify you when live." }
-                  : isSuperAdmin
-                    ? { turn: "super_admin", action: "Legal approve, then publish", detail: `Signed by ${latest.signed_name ?? "owner"}. Check the documents, legal-approve below, then Publish to Loop.` }
-                    : { turn: "bridge", action: "Bridge legal approval", detail: `Signed by ${latest.signed_name ?? "owner"}. Nothing to do — Bridge will notify you.` }
+                : isOwner && ownerLicensesQ.isPending
+                ? { turn: "bridge", action: "Checking required documents", detail: "Checking the signed agreement and chain-of-title status before showing the next step." }
+                : isOwner && ownerLicensesQ.isError
+                  ? { turn: "bridge", action: "Unable to verify the next step", detail: "Refresh this page to check the current agreement and document status." }
+                  : isOwner && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
+                    ? { turn: "you", action: "Upload the chain-of-title document", detail: ownerAgreementStep.message }
+                    : gatesQ.data?.legalApproved && gatesQ.data?.validGrant
+                      ? isSuperAdmin
+                        ? { turn: "super_admin", action: "Publish to Loop", detail: "Legal approval done. Finish any remaining gates in Distribution, then publish." }
+                        : { turn: "bridge", action: "Bridge is publishing your film", detail: "Legal approval done. Nothing to do — Bridge will notify you when live." }
+                      : isSuperAdmin
+                        ? { turn: "super_admin", action: "Legal approve, then publish", detail: `Signed by ${latest.signed_name ?? "owner"}. Check the documents, legal-approve below, then Publish to Loop.` }
+                        : { turn: "bridge", action: "Bridge legal approval", detail: ownerAgreementStep?.message ?? `Signed by ${latest.signed_name ?? "owner"}. Bridge Legal review is pending.` }
               : latest.status === "CHANGES_REQUESTED"
                 ? viewerIsOwner
                   ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Your change request is with Bridge. Nothing to do — we will notify you." }
