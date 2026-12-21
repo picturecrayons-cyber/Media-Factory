@@ -12,7 +12,7 @@ import {
 import type { BridgeActor } from "@/lib/bridge/session";
 import { dedupeNotifications } from "@/lib/bridge/clutter-cleanup";
 
-const VISIBLE_COUNT = 3;
+const VISIBLE_COUNT = 2;
 
 // Prominent, role-aware notifications panel — always the first thing
 // on every dashboard home (Abijith: notifications front-il thanne).
@@ -68,7 +68,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
     <section
       id="notifications"
       aria-label="Notifications"
-      className={`bridge-card mb-5 scroll-mt-28 rounded-xl border-2 bg-surface p-4 shadow-sm ${badge > 0 ? "border-accent" : "border-line"}`}
+      className={`mb-4 scroll-mt-28 rounded-xl border bg-surface p-3 ${badge > 0 ? "border-accent/50" : "border-line"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
@@ -138,7 +138,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
                         window.location.href = target;
                       });
                   }}
-                  className={`bridge-card block rounded-lg border p-3 hover:border-accent ${
+                  className={`block rounded-lg border p-2.5 transition-colors hover:border-accent ${
                     highlighted ? "border-accent/50 bg-accent-soft/60" : "border-line opacity-80"
                   }`}
                 >
