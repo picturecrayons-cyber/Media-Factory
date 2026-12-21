@@ -83,3 +83,22 @@ test("next movement banner: whose turn is clear on title, agreement, dashboards"
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes("NextMovementBanner"));
 });
+
+
+test("Owner Licensing & Agreements is a dedicated navigation view", () => {
+  const creator = read("../../routes/creator.tsx");
+  assert.ok(creator.includes('"licensing"'));
+  assert.ok(creator.includes("Licensing & Agreements"));
+  assert.ok(creator.includes("OwnerLicensingList"));
+  assert.ok(creator.includes('search={{ stage: "Business" }}'));
+});
+
+test("Owner dashboard and notifications consume the same next-step engine", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  const inbox = read("../../lib/bridge/notifications.ts");
+  assert.ok(card.includes("deriveOwnerNextStep"));
+  assert.ok(inbox.includes("deriveOwnerNextStep"));
+  assert.ok(inbox.includes("recipient_user_id"));
+  assert.ok(inbox.includes("owner_user_id"));
+  assert.ok(inbox.includes("ownerLicenseStatus") || inbox.includes("owner_license_status"));
+});
