@@ -676,7 +676,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       )) as chain_of_title_owner_action_required
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${title.ownerUserId}
-      order by l.created_at desc limit 20`;
+      order by l.updated_at desc,l.created_at desc limit 20`;
     return { licenses: rows.map((row) => ({
       ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at),
       owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null,
