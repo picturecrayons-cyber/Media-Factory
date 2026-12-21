@@ -141,7 +141,7 @@ function signHeaders(opts: {
 
 async function signedFetch(opts: {
   cfg: OciConfig;
-  method: "GET" | "HEAD" | "POST" | "DELETE";
+  method: "GET" | "HEAD" | "POST" | "PUT" | "DELETE";
   path: string;
   body?: unknown;
   timeoutMs?: number;
