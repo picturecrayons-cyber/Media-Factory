@@ -142,6 +142,24 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
   `;
 }
 
+
+/**
+ * Super Admin-only, read-only OCI Production verification.
+ * This endpoint verifies key parsing/fingerprint and authenticated bucket HEAD.
+ * It intentionally does not mutate OCI objects or film/DIT records.
+ */
+export const diagnoseProductionOciStorage = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!actor.internalRole || !["admin", "super_admin"].includes(String(actor.internalRole).toLowerCase())) {
+      throw new Error("Super Admin access is required for Production OCI diagnostics");
+    }
+    const { diagnoseOciStorageAccess } = await loadDitOciStorage();
+    return diagnoseOciStorageAccess();
+  });
+
 export const getDitWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
