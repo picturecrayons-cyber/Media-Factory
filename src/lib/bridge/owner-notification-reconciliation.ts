@@ -46,7 +46,8 @@ export function reconcileOwnerNotifications(
     if (workflow.licenseStatus === "PENDING_OWNER_ACCEPTANCE") {
       // Signing is the sole agreement next step. Older upload/document
       // reminders must not compete with the current agreement request.
-      const text = row.title + " " + row.message;\n      return !isOwnerAction(row) || (/sign|accept|agreement ready/i.test(text) && !/upload|chain[- ]of[- ]title|missing document/i.test(text));
+      const text = row.title + " " + row.message;
+      return !isOwnerAction(row) || (/sign|accept|agreement ready/i.test(text) && !/upload|chain[- ]of[- ]title|missing document/i.test(text));
     }
 
     if (["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(workflow.licenseStatus)) {
