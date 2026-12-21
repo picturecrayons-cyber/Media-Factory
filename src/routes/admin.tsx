@@ -12,17 +12,11 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminControlPlane() {
-  // /admin is the parent layout for every desk below it: child desks must
-  // render through the Outlet, only the exact /admin path shows Do next.
   const pathname = useLocation({ select: (location) => location.pathname });
   if (pathname.replace(/\/$/, "") !== "/admin") return <Outlet />;
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
 
-/**
- * Super Admin home = Do next only. Every desk lives on its own page below,
- * so nothing is buried in one long page and sent/waiting/returned is clear.
- */
 function AdminBody({ actor }: { actor: any }) {
   const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
   return (
@@ -50,6 +44,7 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
             <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
             <Command href="/admin/mastering" title="Mastering" detail="Free internal tool · streaming copy for smooth Loop playback" />
+            <Command href="/admin/downloader" title="StreamVista Downloader" detail="Authorized media retrieval · file size · SHA-256 verification" />
             <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
             <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
             <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
