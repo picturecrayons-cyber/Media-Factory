@@ -70,7 +70,7 @@ test("STAGING Preview rejects a database binding for a different Supabase projec
       DATABASE_URL: otherProjectUrl,
       SUPABASE_URL: stagingApi,
     }),
-    /does not match the configured STAGING Supabase project/,
+    /identify different projects/,
   );
 });
 
