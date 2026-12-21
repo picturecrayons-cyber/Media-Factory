@@ -22,6 +22,51 @@ export type OwnerTitleWorkflow = {
 
 const OWNER_ACTION_TEXT = /action needed|action required|upload|missing document|provide (?:the )?(?:document|agreement)|sign(?: the)? agreement|review and sign|accept (?:the )?(?:agreement|licen[cs]e)|chain[- ]of[- ]title/i;
 
+export type OwnerAgreementNextStep = {
+  kind: "SIGN" | "BRIDGE_LEGAL" | "CHAIN_OF_TITLE" | "BRIDGE_NEXT" | "NONE";
+  ownerActionRequired: boolean;
+  workspaceLabel: string;
+  nextActorLabel: string;
+  message: string;
+  ctaLabel: string;
+};
+
+export function getOwnerAgreementNextStep(
+  status: string,
+  chainOfTitleOwnerActionRequired = false,
+): OwnerAgreementNextStep {
+  if (status === "PENDING_OWNER_ACCEPTANCE") return {
+    kind: "SIGN", ownerActionRequired: true,
+    workspaceLabel: "Waiting for your review", nextActorLabel: "Owner",
+    message: "Review the agreement and sign it if authorised to bind the rights owner.",
+    ctaLabel: "Review & sign",
+  };
+  if (status === "OWNER_ACCEPTED" && chainOfTitleOwnerActionRequired) return {
+    kind: "CHAIN_OF_TITLE", ownerActionRequired: true,
+    workspaceLabel: "Accepted · Signed by owner", nextActorLabel: "Owner — chain-of-title document",
+    message: "Your agreement is signed. Please upload or replace the chain-of-title document requested by Bridge. Once received, Bridge Legal will continue its review.",
+    ctaLabel: "Upload document",
+  };
+  if (status === "OWNER_ACCEPTED") return {
+    kind: "BRIDGE_LEGAL", ownerActionRequired: false,
+    workspaceLabel: "Accepted · Signed by owner", nextActorLabel: "Bridge Legal",
+    message: "You signed. Nothing to do — Bridge Legal approval is pending.",
+    ctaLabel: "View updates",
+  };
+  if (["APPROVED", "AUTHORIZED"].includes(status)) return {
+    kind: "BRIDGE_NEXT", ownerActionRequired: false,
+    workspaceLabel: "Approved by Bridge", nextActorLabel: "Bridge",
+    message: "Bridge approval is complete. Bridge will notify you when another owner action is required.",
+    ctaLabel: "View updates",
+  };
+  return {
+    kind: "NONE", ownerActionRequired: false,
+    workspaceLabel: "With Bridge for review", nextActorLabel: "Bridge",
+    message: "Bridge will notify you when an action is required.",
+    ctaLabel: "View updates",
+  };
+}
+
 function isOwnerAction(notification: OwnerInboxNotification): boolean {
   return OWNER_ACTION_TEXT.test(`${notification.title} ${notification.message}`);
 }
@@ -61,17 +106,31 @@ export function reconcileOwnerNotifications(
 
   const existingIds = new Set(visible.map((row) => row.id));
   for (const workflow of workflows) {
-    if (
-      workflow.licenseStatus !== "OWNER_ACCEPTED" ||
-      !workflow.chainOfTitleOwnerActionRequired
-    ) continue;
-    const id = `owner-chain-of-title:${workflow.titleId}`;
+    const nextStep = getOwnerAgreementNextStep(
+      workflow.licenseStatus,
+      workflow.chainOfTitleOwnerActionRequired,
+    );
+    if (!nextStep.ownerActionRequired) continue;
+    const isSignStep = nextStep.kind === "SIGN";
+    const id = isSignStep
+      ? `owner-agreement-sign:${workflow.titleId}`
+      : `owner-chain-of-title:${workflow.titleId}`;
     if (existingIds.has(id)) continue;
+    const hasEquivalent = visible.some((row) =>
+      row.source_type === "bridge_title" &&
+      row.source_id === workflow.titleId &&
+      (isSignStep
+        ? /sign|accept|agreement ready/i.test(row.title + " " + row.message)
+        : /chain[- ]of[- ]title|ownership document/i.test(row.title + " " + row.message)),
+    );
+    if (hasEquivalent) continue;
     visible.push({
       id,
-      category: "LEGAL DOCUMENT",
-      title: `Chain-of-title document needed: ${workflow.titleName}`,
-      message: "Your agreement is signed. Please upload or replace the chain-of-title document requested by Bridge. Once received, Bridge Legal will continue its review.",
+      category: isSignStep ? "LICENSING" : "LEGAL DOCUMENT",
+      title: isSignStep
+        ? `Agreement ready to sign: ${workflow.titleName}`
+        : `Chain-of-title document needed: ${workflow.titleName}`,
+      message: nextStep.message,
       target_path: `/title/${workflow.titleId}?stage=Business`,
       read_at: null,
       created_at: new Date().toISOString(),
@@ -79,7 +138,7 @@ export function reconcileOwnerNotifications(
       source_id: workflow.titleId,
       markable: false,
       actionNeeded: true,
-      ctaLabel: "Upload document",
+      ctaLabel: nextStep.ctaLabel,
     });
   }
   return visible;
