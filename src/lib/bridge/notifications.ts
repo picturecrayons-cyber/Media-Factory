@@ -65,9 +65,22 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           (select l.status from bridge_title_licenses l where l.title_id=t.id
             order by l.created_at desc limit 1) as owner_license_status
         from bridge_titles t
-        where t.owner_user_id=${actor.userId}
-          or (${actor.accountType}='studio' and t.owner_account_type='studio'
-            and t.owner_organization_id=${actor.organizationId ?? null})
+        where t.archived_at is null
+          and t.merged_into_title_id is null
+          and (
+            t.owner_user_id=${actor.userId}
+            or (
+              ${actor.accountType}='studio'
+              and t.owner_account_type='studio'
+              and t.owner_organization_id=${actor.organizationId ?? null}
+              and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id=${actor.organizationId ?? null}
+                  and m.user_id=${actor.userId}
+                  and m.status='active'
+              )
+            )
+          )
         order by t.updated_at desc limit 200`;
       const taskNotifications: RoleNotification[] = ownedTitles
         .filter((title) => !isObviousTestTitle(title.name))
