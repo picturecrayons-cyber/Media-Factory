@@ -4,6 +4,7 @@ import {
   calculateServiceLine,
   calculateRefundSplit,
   calculateNetProfit,
+  isVerifiedApplicableTaxRate,
 } from "./commercial-math.ts";
 
 test("service line respects quantity and minimum", () => {
