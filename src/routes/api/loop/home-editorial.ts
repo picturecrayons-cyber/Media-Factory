@@ -29,9 +29,21 @@ export const Route = createFileRoute("/api/loop/home-editorial")({
             status: 200,
             headers: { "Cache-Control": "private, no-store", "Vary": "x-loop-signature" },
           });
-        } catch {
-          return Response.json({ error: "Editorial configuration unavailable" }, {
-            status: 503, headers: { "Cache-Control": "no-store" },
+        } catch (error) {
+          const errorName = error instanceof Error ? error.name : "UnknownError";
+          const rawMessage = error instanceof Error ? error.message : "Unknown failure";
+          const safeMessage = rawMessage
+            .replace(/(postgres(?:ql)?:\\/\\/[^:\\s]+:)[^@\\s]+@/gi, "$1[redacted]@")
+            .replace(/(?:password|secret|token|authorization)=?[^\\s&]+/gi, "[redacted]")
+            .slice(0, 240);
+          const requestId = crypto.randomUUID();
+          console.error("[loop-home-editorial] request failed", {
+            requestId,
+            errorName,
+            message: safeMessage,
+          });
+          return Response.json({ error: "Editorial configuration unavailable", requestId }, {
+            status: 503, headers: { "Cache-Control": "no-store", "x-request-id": requestId },
           });
         }
       },
