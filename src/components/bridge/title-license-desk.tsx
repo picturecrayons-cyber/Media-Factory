@@ -106,7 +106,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
                 {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
               </button>
             ) : null}
-            {lic.status === "OWNER_ACCEPTED" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p>\n            <p className="text-xs text-muted">Next: {getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).nextActorLabel}</p> : null}
+            {lic.status === "OWNER_ACCEPTED" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p>
+            <p className="text-xs text-muted">Next: {getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).nextActorLabel}</p> : null}
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p> : null}
             {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p> : null}
           </article>
