@@ -27,11 +27,27 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
-    const service = await sql.query<{ code: string }>(
-      "select code from public.bridge_service_catalog where code=$1 and active=true limit 1",
+    const service = await sql.query<{
+      code: string;
+      fulfillment_status: string;
+      fulfillment_note: string | null;
+      availability_verified_at: string | null;
+    }>(
+      "select code,fulfillment_status,fulfillment_note,availability_verified_at from public.bridge_service_catalog where code=$1 and active=true limit 1",
       [data.serviceCode],
     );
     if (!service[0]) throw new Error("SERVICE_NOT_ACTIVE");
+    if (data.activate && (
+      service[0].fulfillment_status === "UNVERIFIED" ||
+      !service[0].availability_verified_at ||
+      (service[0].fulfillment_note ?? "").trim().length < 10 ||
+      data.costBasisPaise == null ||
+      data.costBasisPaise <= 0 ||
+      data.targetMarginPercent == null ||
+      data.sourceNote.trim().length < 10
+    )) {
+      throw new Error("RATE_ACTIVATION_REQUIRES_VERIFIED_FULFILMENT_COST_AND_SOURCE_EVIDENCE");
+    }
 
     const current = await sql.query<{ version: number }>(
       "select coalesce(max(version),0) as version from public.bridge_service_rates where service_code=$1",
