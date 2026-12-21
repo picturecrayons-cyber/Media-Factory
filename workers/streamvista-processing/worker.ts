@@ -145,7 +145,7 @@ async function processJob(cfg:Config,sql:ReturnType<typeof postgres>,client:obje
     if(!preset) throw new Error("UNSUPPORTED_RENDITION_PROFILE");
     dir=await mkdtemp(join(cfg.workRoot,"sv-processing-"));
     const input=join(dir,"source-media");const output=join(dir,"streaming-copy.mp4");
-    const outputKey=`${OUTPUT_PREFIX}/${job.owner_user_id}/${job.project_id}/${job.job_id}/${preset.id}.mp4`;
+    const outputKey=`${OUTPUT_PREFIX}/${job.owner_user_id}/${job.project_id}/${job.job_id}/${job.attempt_count}-${preset.id}.mp4`;
     await download(client,cfg,job.input_storage_path,input,abort.signal);
     if(abort.signal.aborted) throw new Error("WORKER_LEASE_LOST");
     const source=await hashFile(input);
