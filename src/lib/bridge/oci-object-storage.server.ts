@@ -448,7 +448,7 @@ type DiagnosticObjectVersion = {
 
 /** Delete only the exact version created by this diagnostic, never a delete marker. */
 async function deleteDiagnosticVersion(key: string, bucket: string, versionId: string) {
-  if (!versionId || /[\\r\\n]/.test(versionId)) throw new Error("OCI diagnostic version ID is missing or invalid");
+  if (!versionId || /[\r\n]/.test(versionId)) throw new Error("OCI diagnostic version ID is missing or invalid");
   const cfg = config();
   const namespace = await resolveNamespace(cfg);
   const query = new URLSearchParams({ versionId });
