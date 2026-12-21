@@ -3,6 +3,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
 import { NextMovementBanner, StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 /**
  * Film status on the dashboard landing itself (Abijith, 2026-12-19):
@@ -87,22 +88,22 @@ function stageOf(status: string): string {
   return STAGES.find((stage) => (stage.statuses as readonly string[]).includes(status))?.id ?? "under-review";
 }
 
-export function FilmStatusCards() {
+export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
     queryFn: () => listTitles(),
     staleTime: 30_000,
     retry: 1,
   });
   const channelQ = useQuery({
-    queryKey: ["own-channel-status"],
+    queryKey: ["own-channel-status", actor.userId, actor.organizationId ?? null],
     queryFn: () => listOwnChannelStatus(),
     retry: 1,
   });
 
   if (titlesQ.isPending) {
     return (
-      <section aria-label="Your film status" className="mb-5 rounded-3xl border border-line bg-surface p-5">
+      <section aria-label="Your film status" className="mb-4 rounded-xl border border-line bg-surface p-4">
         <p className={hierarchy.label}>Your film status</p>
         <p className={`mt-1 ${hierarchy.caption}`}>Checking your films…</p>
       </section>
@@ -166,7 +167,7 @@ export function FilmStatusCards() {
         const stageBody = (
           <>
             <p className={hierarchy.caption}>{stage.caption}</p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
         {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
@@ -181,7 +182,7 @@ export function FilmStatusCards() {
                 ? "Being shown to the right audience"
                 : "Not listed yet — after review and agreement";
           return (
-            <article key={title.id} className="flex flex-col rounded-3xl border border-line bg-surface p-5">
+            <article key={title.id} className="flex flex-col rounded-xl border border-line bg-surface p-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <h3 className="truncate font-display text-lg font-semibold">{title.name}</h3>
