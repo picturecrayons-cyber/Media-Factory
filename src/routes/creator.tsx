@@ -54,9 +54,6 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     enabled: view === "services",
   });
   const titles = (titlesQ.data?.titles ?? []).filter((title) => !title.archivedAt);
-  const actionCount = titles.filter((title) =>
-    ["DRAFT", "UPLOADING", "PREPARING", "REJECTED", "CHANGES_REQUESTED"].includes(title.status),
-  ).length;
 
   const go = (next: CreatorView) => void navigate({ to: "/creator", search: { view: next } });
   const pageTitle = view === "titles" ? "My Films" : view === "submissions" ? "My Submissions" : view === "services" ? "Services & submissions" : "";
@@ -83,7 +80,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
             </button>
             <button type="button" onClick={() => go("titles")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
               <span className="text-xs text-muted">Action required</span>
-              <strong className="mt-1 block font-display text-2xl">{titlesQ.isPending ? "…" : actionCount}</strong>
+              <strong className="mt-1 block font-display text-2xl">{titlesQ.isPending ? "…" : "Check"}</strong>
               <span className="mt-1 block text-xs text-muted">Check your next steps →</span>
             </button>
             <button type="button" onClick={() => go("submissions")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
