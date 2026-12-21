@@ -16,6 +16,7 @@ import {
 import { INVITE_ROLES, inviteRoleLabel, titleOptionLabel, type InviteRole } from "@/lib/bridge/invite-mapping-logic";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { StatusBadge } from "./ia-clarity";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 /**
  * Super Admin one-click desk (Abijith, 2026-12-19): invite people,
@@ -318,8 +319,8 @@ export function InvitationsDesk() {
 }
 
 /** Private titles mapped to the signed-in buyer/investor/owner. */
-export function MappedTitlesForMe({ heading }: { heading: string }) {
-  const q = useQuery({ queryKey: ["my-mapped-titles"], queryFn: () => listMyMappedTitles(), retry: 1 });
+export function MappedTitlesForMe({ heading, actor }: { heading: string; actor: BridgeActor }) {
+  const q = useQuery({ queryKey: ["my-mapped-titles", actor.userId], queryFn: () => listMyMappedTitles(), retry: 1 });
   if (q.isPending || q.isError || !q.data?.available || !q.data.titles.length) return null;
   return (
     <section aria-label={heading} className="mt-6 space-y-3">
