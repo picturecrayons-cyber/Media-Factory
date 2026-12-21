@@ -83,45 +83,42 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         source_type: row.source_type,
         source_id: row.source_id,
       }));
-      const titleIds = [...new Set(mapped
-        .filter((row) => row.source_type === "bridge_title" && row.source_id)
-        .map((row) => row.source_id as string))];
-      const workflows = titleIds.length
-        ? await sql<OwnerTitleWorkflow>`
-            select t.id as "titleId", t.name as "titleName", l.status as "licenseStatus",
-              (
-                l.status = 'OWNER_ACCEPTED' and not exists (
-                  select 1
-                  from bridge_title_document_links dl
-                  join bridge_creator_documents d on d.id = dl.document_id
-                  left join lateral (
-                    select r.decision
-                    from bridge_legal_evidence_reviews r
-                    where r.title_id = t.id and r.source_kind = 'creator_document'
-                      and r.document_id = d.id
-                    order by r.reviewed_at desc, r.id desc
-                    limit 1
-                  ) latest_review on true
-                  where dl.title_id = t.id
-                    and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
-                    and d.document_type = 'OWNERSHIP_CHAIN_OF_TITLE'
-                    and d.status = 'VERIFIED' and d.revoked_at is null
-                    and coalesce(latest_review.decision, 'PENDING')
-                      not in ('REQUEST_CHANGES','REJECTED_AS_EVIDENCE')
-                )
-              ) as "chainOfTitleOwnerActionRequired"
-            from bridge_titles t
-            join lateral (
-              select license.status
-              from bridge_title_licenses license
-              where license.title_id = t.id and license.owner_user_id = t.owner_user_id
-              order by license.updated_at desc, license.created_at desc
-              limit 1
-            ) l on true
-            where t.id = any(${titleIds}::text[])
-              and t.owner_user_id = ${actor.userId}
-          `
-        : [];
+      const workflows = await sql<OwnerTitleWorkflow>`
+        select t.id as "titleId", t.name as "titleName", l.status as "licenseStatus",
+          (
+            l.status = 'OWNER_ACCEPTED' and not exists (
+              select 1
+              from bridge_title_document_links dl
+              join bridge_creator_documents d on d.id = dl.document_id
+              left join lateral (
+                select r.decision
+                from bridge_legal_evidence_reviews r
+                where r.title_id = t.id and r.source_kind = 'creator_document'
+                  and r.document_id = d.id
+                order by r.reviewed_at desc, r.id desc
+                limit 1
+              ) latest_review on true
+              where dl.title_id = t.id
+                and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+                and d.document_type = 'OWNERSHIP_CHAIN_OF_TITLE'
+                and d.status = 'VERIFIED' and d.revoked_at is null
+                and coalesce(latest_review.decision, 'PENDING')
+                  not in ('REQUEST_CHANGES','REJECTED_AS_EVIDENCE')
+            )
+          ) as "chainOfTitleOwnerActionRequired"
+        from bridge_titles t
+        join lateral (
+          select license.status
+          from bridge_title_licenses license
+          where license.title_id = t.id and license.owner_user_id = t.owner_user_id
+          order by license.updated_at desc, license.created_at desc
+          limit 1
+        ) l on true
+        where t.owner_user_id = ${actor.userId}
+          and l.status in ('PENDING_OWNER_ACCEPTANCE','OWNER_ACCEPTED','APPROVED','AUTHORIZED')
+        order by t.updated_at desc
+        limit 100
+      `;
       return {
         notifications: reconcileOwnerNotifications(mapped, workflows).map((row): RoleNotification => ({
           ...row,
