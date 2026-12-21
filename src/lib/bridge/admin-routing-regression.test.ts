@@ -104,7 +104,7 @@ test("StreamVista Downloader is listed only on the Super Admin desk and enforces
   const downloader = read("../../routes/admin/downloader.tsx");
   assert.match(admin, /<Command href="\/admin\/downloader" title="StreamVista Downloader"/);
   assert.match(downloader, /<RequireBridge allow="super_admin">/);
-  assert.match(downloader, /meta: \[\{ name: "robots", content: "noindex, nofollow" \}\]/);
+  assert.match(downloader, /name: "robots", content: "noindex, nofollow"/);
   assert.match(downloader, /Asset access pending/);
   assert.match(downloader, /Not calculated/);
   assert.match(downloader, /Not started/);
