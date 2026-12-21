@@ -3,6 +3,7 @@ import {
   createPrivateKey,
   createPublicKey,
   createSign,
+  randomUUID,
 } from "node:crypto";
 import { bridgeEnv } from "./env.ts";
 import { toLatin1 } from "./latin1.ts";
@@ -141,7 +142,7 @@ function signHeaders(opts: {
 
 async function signedFetch(opts: {
   cfg: OciConfig;
-  method: "GET" | "HEAD" | "POST" | "DELETE";
+  method: "GET" | "HEAD" | "POST" | "PUT" | "DELETE";
   path: string;
   body?: unknown;
   timeoutMs?: number;
@@ -285,14 +286,19 @@ export async function verifyObject(key: string, expectedContentType?: string | n
     byteSize: contentLength,
     contentType,
     etag: res.headers.get("etag")?.replaceAll('"', "") ?? null,
+    versionId: res.headers.get("version-id") ?? null,
   };
 }
 
 export class OciCopyInProgressError extends Error {
   readonly code = "OCI_COPY_IN_PROGRESS";
-  constructor(lastStatus: string) {
+  readonly workRequestId: string;
+  readonly lastStatus: string;
+  constructor(workRequestId: string, lastStatus: string) {
     super(`OCI copy still in progress (last status: ${lastStatus})`);
     this.name = "OciCopyInProgressError";
+    this.workRequestId = workRequestId;
+    this.lastStatus = lastStatus;
   }
 }
 
@@ -352,7 +358,7 @@ async function pollWorkRequest(
   // Large files (multi-GB trailers/masters) legitimately copy for longer than
   // one request window. Report pending, not failure: the caller retries the
   // idempotent confirmation until the sealed copy is verified.
-  throw new OciCopyInProgressError(lastStatus);
+  throw new OciCopyInProgressError(workRequestId, lastStatus);
 }
 
 /** Copy a verified upload into an immutable destination key. */
@@ -360,7 +366,7 @@ export async function sealVerifiedObject(
   sourceKey: string,
   destinationKey: string,
   expectedEtag: string,
-  pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number; timeoutMs?: number },
+  pollOpts?: { propagationGracePeriodMs?: number; pollIntervalMs?: number; timeoutMs?: number; onWorkRequestId?: (id: string) => void },
   destinationBucket?: string,
 ) {
   const cfg = config();
@@ -382,7 +388,10 @@ export async function sealVerifiedObject(
   });
   if (res.status !== 202 && !res.ok) throw new Error(`OCI object copy failed (${res.status})`);
   const workRequestId = res.headers.get("opc-work-request-id");
-  if (workRequestId) await pollWorkRequest(cfg, workRequestId, pollOpts);
+  if (workRequestId) {
+    pollOpts?.onWorkRequestId?.(workRequestId);
+    await pollWorkRequest(cfg, workRequestId, pollOpts);
+  }
   return verifyObject(destinationKey, undefined, targetBucket);
 }
 
@@ -434,6 +443,143 @@ export async function verifyObjectSha256(
   return { key, bucket: targetBucket, byteSize, sha256, etag: res.headers.get("etag")?.replaceAll('"', "") ?? null, verified: true as const };
 }
 
+
+/** OCI versioned-object metadata for a single diagnostic write. */
+type DiagnosticObjectVersion = {
+  versionId: string;
+  etag: string | null;
+};
+
+/** Delete only the exact version created by this diagnostic, never a delete marker. */
+async function deleteDiagnosticVersion(key: string, bucket: string, versionId: string) {
+  if (!versionId || /[\r\n]/.test(versionId)) throw new Error("OCI diagnostic version ID is missing or invalid");
+  const cfg = config();
+  const namespace = await resolveNamespace(cfg);
+  const query = new URLSearchParams({ versionId });
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o/${encodedObjectName(key)}?${query.toString()}`;
+  const deletion = await signedFetch({ cfg, method: "DELETE", path });
+  if (!deletion.ok && deletion.status !== 404) {
+    throw new Error(`OCI version-specific cleanup failed (${deletion.status})`);
+  }
+  const check = await signedFetch({ cfg, method: "HEAD", path });
+  if (check.status === 404) return { deleted: deletion.status !== 404, absentAfterCleanup: true as const };
+  if (check.ok) return { deleted: deletion.status !== 404, absentAfterCleanup: false as const, error: "Exact diagnostic object version still exists" };
+  return { deleted: deletion.status !== 404, absentAfterCleanup: false as const, error: `Version cleanup verification failed (${check.status})` };
+}
+
+/** Run a bounded Primary -> Recovery smoke test with exact version-aware cleanup. */
+export async function runOciStorageSmokeTest(opts?: { copyTimeoutMs?: number; cleanupTimeoutMs?: number; pollIntervalMs?: number }) {
+  const cfg = config();
+  const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+  if (!recoveryBucket || recoveryBucket === cfg.bucket) {
+    throw new Error("Distinct OCI Primary and Recovery buckets are required");
+  }
+  const access = await diagnoseOciStorageAccess();
+  const nonce = randomUUID();
+  const sourceKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
+  const recoveryKey = sourceKey;
+  const payload = `StreamVista OCI storage verification\\nNonce: ${nonce}\\n`;
+  const expectedSha256 = createHash("sha256").update(payload, "utf8").digest("hex");
+  const expectedByteSize = Buffer.byteLength(payload, "utf8");
+  const namespace = await resolveNamespace(cfg);
+  const putObject = async (bucket: string): Promise<DiagnosticObjectVersion> => {
+    const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o/${encodedObjectName(sourceKey)}`;
+    const url = new URL(path, endpoint(cfg.region));
+    const headers = signHeaders({ cfg, method: "PUT", url, body: payload, contentType: "text/plain; charset=utf-8" });
+    const response = await fetch(url, {
+      method: "PUT", headers, body: payload, signal: AbortSignal.timeout(30_000), redirect: "error",
+    });
+    if (!response.ok) throw new Error(`OCI smoke-test upload failed (${response.status})`);
+    const versionId = response.headers.get("version-id");
+    if (!versionId) throw new Error("OCI Primary upload returned no version ID; cleanup cannot be verified safely");
+    return { versionId, etag: response.headers.get("etag")?.replaceAll('"', "") ?? null };
+  };
+  const cleanupOne = async (key: string, bucket: string, version: DiagnosticObjectVersion | null) => {
+    if (!version?.versionId) {
+      return { attempted: false, deleted: false, absentAfterCleanup: false as const, error: "Exact OCI object version ID was not captured; cleanup is unverified" };
+    }
+    try {
+      return { attempted: true, ...(await deleteDiagnosticVersion(key, bucket, version.versionId)), error: null };
+    } catch (error) {
+      return { attempted: true, deleted: false, absentAfterCleanup: false, error: error instanceof Error ? error.message : "Unknown cleanup error" };
+    }
+  };
+
+  let primaryVersion: DiagnosticObjectVersion | null = null;
+  let recoveryVersion: DiagnosticObjectVersion | null = null;
+  let recoveryWorkRequestId: string | null = null;
+  let primary: { byteSize: number; sha256: string } | null = null;
+  let recovery: { byteSize: number; sha256: string } | null = null;
+  let operationError: string | null = null;
+  try {
+    primaryVersion = await putObject(cfg.bucket);
+    primary = await verifyObjectSha256(sourceKey, expectedSha256, expectedByteSize, cfg.bucket);
+    if (!primaryVersion.etag) throw new Error("OCI Primary upload returned no ETag");
+    const copied = await sealVerifiedObject(
+      sourceKey,
+      recoveryKey,
+      primaryVersion.etag,
+      {
+        onWorkRequestId: (id) => { recoveryWorkRequestId = id; },
+        timeoutMs: opts?.copyTimeoutMs ?? 45_000,
+        pollIntervalMs: opts?.pollIntervalMs ?? 1_000,
+      },
+      recoveryBucket,
+    );
+    // The destination key is a fresh UUID. Its current HEAD version therefore
+    // identifies the version produced by this copy; require that identity.
+    recoveryVersion = {
+      versionId: copied.versionId ?? "",
+      etag: copied.etag,
+    };
+    if (!recoveryVersion.versionId) throw new Error("OCI Recovery copy returned no version ID; cleanup is unverified");
+    recovery = await verifyObjectSha256(recoveryKey, expectedSha256, expectedByteSize, recoveryBucket);
+    if (primary.sha256 !== recovery.sha256 || primary.byteSize !== recovery.byteSize) {
+      throw new Error("OCI Primary and Recovery smoke-test checksums differ");
+    }
+  } catch (error) {
+    operationError = error instanceof Error ? error.message : "Unknown OCI diagnostic failure";
+  }
+
+  // If the asynchronous copy exceeded its first poll window, keep checking its
+  // work request before cleanup. A timeout is not proof that the copy stopped.
+  let recoveryResolutionError: string | null = null;
+  if (!recoveryVersion && recoveryWorkRequestId) {
+    try {
+      await pollWorkRequest(cfg, recoveryWorkRequestId, {
+        timeoutMs: opts?.cleanupTimeoutMs ?? 60_000,
+        pollIntervalMs: opts?.pollIntervalMs ?? 1_000,
+        propagationGracePeriodMs: 10_000,
+      });
+      const copied = await verifyObject(recoveryKey, undefined, recoveryBucket);
+      if (copied.versionId) recoveryVersion = { versionId: copied.versionId, etag: copied.etag };
+      else recoveryResolutionError = "Recovery copy completed but OCI did not return its version ID";
+    } catch (error) {
+      recoveryResolutionError = error instanceof Error ? error.message : "Recovery copy completion remains unresolved";
+    }
+  }
+
+  const recoveryCleanup = await cleanupOne(recoveryKey, recoveryBucket, recoveryVersion);
+  const primaryCleanup = await cleanupOne(sourceKey, cfg.bucket, primaryVersion);
+  const cleanupVerified = recoveryCleanup.absentAfterCleanup && primaryCleanup.absentAfterCleanup
+    && !recoveryCleanup.error && !primaryCleanup.error && !recoveryResolutionError;
+  const passed = !operationError && Boolean(primary && recovery) && cleanupVerified;
+
+  return {
+    passed,
+    authenticated: access.authenticated,
+    privateKeyValid: access.privateKeyValid,
+    fingerprintMatches: access.fingerprintMatches,
+    region: cfg.region,
+    namespace,
+    primary: { uploaded: Boolean(primary), sha256Verified: Boolean(primary), byteSize: primary?.byteSize ?? null, sha256: primary?.sha256 ?? null, bucket: cfg.bucket },
+    recovery: { copied: Boolean(recovery), sha256Verified: Boolean(recovery), byteSize: recovery?.byteSize ?? null, sha256: recovery?.sha256 ?? null, bucket: recoveryBucket },
+    operationError,
+    cleanup: { verified: cleanupVerified, primary: primaryCleanup, recovery: recoveryCleanup, recoveryResolutionError },
+    executedAt: new Date().toISOString(),
+  };
+}
+
 export async function deleteObject(key: string, bucket?: string) {
   const cfg = config();
   const namespace = await resolveNamespace(cfg);
@@ -442,6 +588,48 @@ export async function deleteObject(key: string, bucket?: string) {
   const res = await signedFetch({ cfg, method: "DELETE", path });
   if (!res.ok && res.status !== 404) throw new Error(`OCI object deletion failed (${res.status})`);
   return { deleted: res.status !== 404, key };
+}
+
+
+/**
+ * Production OCI access diagnostic. The companion smoke test performs a bounded
+ * nonce-scoped upload, checksum read-back, Recovery copy, checksum verification,
+ * and exact-key cleanup. Credentials are never returned. This is not read-only.
+ */
+export async function diagnoseOciStorageAccess() {
+  const cfg = config();
+  const derived = derivedFingerprint(cfg.privateKey);
+  const configured = cfg.fingerprint.toLowerCase();
+  if (configured !== derived.toLowerCase()) {
+    throw new Error("OCI fingerprint does not match the public key derived from the configured private key");
+  }
+  const namespace = await resolveNamespace(cfg);
+  const buckets = [
+    { role: "PRIMARY" as const, name: cfg.bucket },
+    { role: "RECOVERY" as const, name: bridgeEnv.ociRecoveryBucket() },
+  ];
+  if (!buckets[1].name || buckets[1].name === buckets[0].name) {
+    throw new Error("OCI Primary and Recovery buckets must both be configured and distinct");
+  }
+  const results = [];
+  for (const bucket of buckets) {
+    const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket.name!)}/`;
+    const response = await signedFetch({ cfg, method: "GET", path, timeoutMs: 15_000 });
+    if (!response.ok) {
+      throw new Error(`OCI ${bucket.role} bucket access check failed (${response.status})`);
+    }
+    results.push({ role: bucket.role, bucket: bucket.name, accessible: true });
+  }
+  return {
+    authenticated: true as const,
+    privateKeyValid: true as const,
+    fingerprintMatches: true as const,
+    region: cfg.region,
+    namespace,
+    buckets: results,
+    writePermissionVerified: false as const,
+    executedAt: new Date().toISOString(),
+  };
 }
 
 export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind: string; filename: string }) {

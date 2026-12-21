@@ -433,3 +433,219 @@ test("OCI SHA-256 read-back rejects a byte-for-byte mismatch", async () => {
     }
   }
 });
+
+
+test("OCI diagnostic deletes only the exact version IDs created in each versioned bucket", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const { createHash } = await import("node:crypto");
+  const publicDer = publicKey.export({ type: "spki", format: "der" });
+  const fingerprint = createHash("md5").update(publicDer).digest("hex").match(/.{1,2}/g)!.join(":");
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy", OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: fingerprint, OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace", OCI_BUCKET_NAME: "primary-vault",
+    OCI_RECOVERY_BUCKET_NAME: "recovery-vault",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  const deleted: Array<{ bucket: string; versionId: string }> = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method || "GET";
+      if (url.pathname === "/n/test-namespace/") return new Response('"test-namespace"', { status: 200 });
+      if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
+      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "version-id": "primary-version-new" } });
+      if (method === "POST") return new Response(null, { status: 202, headers: { "opc-work-request-id": "copy-123" } });
+      if (url.pathname === "/workRequests/copy-123") return Response.json({ status: "COMPLETED" });
+      if (method === "DELETE") {
+        const versionId = url.searchParams.get("versionId");
+        assert.ok(versionId === "primary-version-new" || versionId === "recovery-version-new");
+        deleted.push({ bucket: url.pathname.includes("/b/primary-vault/") ? "primary-vault" : "recovery-vault", versionId });
+        return new Response(null, { status: 204 });
+      }
+      if (method === "HEAD" && url.searchParams.has("versionId")) return new Response(null, { status: 404 });
+      if (method === "HEAD") {
+        const recovery = url.pathname.includes("/b/recovery-vault/");
+        return new Response(null, { status: 200, headers: {
+          "content-length": String(Buffer.byteLength(String(init?.body ?? ""))),
+          etag: recovery ? '"r-etag"' : '"p-etag"',
+          "version-id": recovery ? "recovery-version-new" : "primary-version-new",
+        } });
+      }
+      if (method === "GET" && url.pathname.includes("/o/")) {
+        const match = url.pathname.match(/oci-smoke-([0-9a-f-]+)\.txt$/);
+        assert.ok(match, "diagnostic object key should contain the generated nonce");
+        const sourcePayload = `StreamVista OCI storage verification\\nNonce: ${match[1]}\\n`;
+        return new Response(sourcePayload, { status: 200, headers: { "content-length": String(Buffer.byteLength(sourcePayload)) } });
+      }
+      return new Response(null, { status: 200 });
+    };
+    const { runOciStorageSmokeTest } = await import("./oci-object-storage.server.ts");
+    const result = await runOciStorageSmokeTest();
+    assert.equal(result.passed, true);
+    assert.deepEqual(deleted, [
+      { bucket: "recovery-vault", versionId: "recovery-version-new" },
+      { bucket: "primary-vault", versionId: "primary-version-new" },
+    ]);
+    assert.ok(!deleted.some((entry) => entry.versionId === "pre-existing-primary-version"));
+    assert.ok(!deleted.some((entry) => entry.versionId === "pre-existing-recovery-version"));
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+test("OCI diagnostic fails closed when a version ID is unavailable", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const { createHash } = await import("node:crypto");
+  const fingerprint = createHash("md5").update(publicKey.export({ type: "spki", format: "der" })).digest("hex").match(/.{1,2}/g)!.join(":");
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy", OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: fingerprint, OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace", OCI_BUCKET_NAME: "primary-vault",
+    OCI_RECOVERY_BUCKET_NAME: "recovery-vault",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
+      if (init?.method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"' } });
+      return new Response(null, { status: 404 });
+    };
+    const { runOciStorageSmokeTest } = await import("./oci-object-storage.server.ts");
+    const result = await runOciStorageSmokeTest();
+    assert.equal(result.passed, false);
+    assert.equal(result.cleanup.primary.absentAfterCleanup, false);
+    assert.match(result.cleanup.primary.error ?? "", /version ID was not captured/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+
+test("OCI diagnostic resolves a delayed Recovery copy before deleting its exact version", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const { createHash } = await import("node:crypto");
+  const fingerprint = createHash("md5").update(publicKey.export({ type: "spki", format: "der" })).digest("hex").match(/.{1,2}/g)!.join(":");
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy", OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: fingerprint, OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace", OCI_BUCKET_NAME: "primary-vault",
+    OCI_RECOVERY_BUCKET_NAME: "recovery-vault",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  let copyPolls = 0;
+  const deleted: string[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method || "GET";
+      if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
+      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "version-id": "primary-version-created" } });
+      if (method === "POST") return new Response(null, { status: 202, headers: { "opc-work-request-id": "late-copy-1" } });
+      if (url.pathname === "/workRequests/late-copy-1") {
+        copyPolls += 1;
+        // The first bounded polling window expires while OCI reports the copy pending.
+        // The cleanup window then sees completion and must identify the destination version.
+        return Response.json({ status: copyPolls === 1 ? "IN_PROGRESS" : "COMPLETED" });
+      }
+      if (method === "GET" && url.pathname.includes("/o/")) {
+        const nonce = url.pathname.match(/oci-smoke-([0-9a-f-]+)\.txt$/)?.[1];
+        const payload = `StreamVista OCI storage verification\\nNonce: ${nonce}\\n`;
+        return new Response(payload, { status: 200, headers: { "content-length": String(Buffer.byteLength(payload)) } });
+      }
+      if (method === "HEAD" && url.searchParams.has("versionId")) return new Response(null, { status: 404 });
+      if (method === "HEAD") return new Response(null, { status: 200, headers: {
+        "content-length": "64", etag: '"r-etag"', "version-id": "recovery-version-created",
+      }});
+      if (method === "DELETE") {
+        const id = url.searchParams.get("versionId");
+        assert.ok(id === "primary-version-created" || id === "recovery-version-created");
+        deleted.push(id);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 200 });
+    };
+    const { runOciStorageSmokeTest } = await import("./oci-object-storage.server.ts");
+    const result = await runOciStorageSmokeTest({ copyTimeoutMs: 2, cleanupTimeoutMs: 100, pollIntervalMs: 5 });
+    assert.equal(result.passed, false, "the original copy timed out, so the diagnostic must not pass");
+    assert.equal(result.cleanup.recovery.absentAfterCleanup, true);
+    assert.equal(result.cleanup.primary.absentAfterCleanup, true);
+    assert.ok(copyPolls >= 2, "cleanup must continue polling the outstanding work request");
+    assert.deepEqual(deleted.sort(), ["primary-version-created", "recovery-version-created"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
+
+test("OCI diagnostic fails closed when Recovery copy stays pending beyond both bounded windows", async () => {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const { createHash } = await import("node:crypto");
+  const fingerprint = createHash("md5").update(publicKey.export({ type: "spki", format: "der" })).digest("hex").match(/.{1,2}/g)!.join(":");
+  const values = {
+    OCI_TENANCY_OCID: "test-tenancy", OCI_USER_OCID: "test-user",
+    OCI_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    OCI_FINGERPRINT: fingerprint, OCI_REGION: "ap-mumbai-1",
+    OCI_NAMESPACE: "test-namespace", OCI_BUCKET_NAME: "primary-vault",
+    OCI_RECOVERY_BUCKET_NAME: "recovery-vault",
+  };
+  const saved = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  Object.assign(process.env, values);
+  const deleted: string[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input));
+      const method = init?.method || "GET";
+      if (url.pathname.endsWith("/b/primary-vault/") || url.pathname.endsWith("/b/recovery-vault/")) return new Response(null, { status: 200 });
+      if (method === "PUT") return new Response(null, { status: 200, headers: { etag: '"p-etag"', "version-id": "primary-version-safe" } });
+      if (method === "POST") return new Response(null, { status: 202, headers: { "opc-work-request-id": "never-finishes" } });
+      if (url.pathname === "/workRequests/never-finishes") return Response.json({ status: "IN_PROGRESS" });
+      if (method === "GET" && url.pathname.includes("/o/")) {
+        const nonce = url.pathname.match(/oci-smoke-([0-9a-f-]+)\.txt$/)?.[1];
+        const payload = `StreamVista OCI storage verification\\nNonce: ${nonce}\\n`;
+        return new Response(payload, { status: 200, headers: { "content-length": String(Buffer.byteLength(payload)) } });
+      }
+      if (method === "HEAD" && url.searchParams.has("versionId")) return new Response(null, { status: 404 });
+      if (method === "HEAD") return new Response(null, { status: 200, headers: { "content-length": "64", etag: '"p-etag"', "version-id": "recovery-version-unknown" } });
+      if (method === "DELETE") {
+        const id = url.searchParams.get("versionId");
+        assert.equal(id, "primary-version-safe", "only the known Primary version can be deleted");
+        deleted.push(id);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 200 });
+    };
+    const { runOciStorageSmokeTest } = await import("./oci-object-storage.server.ts");
+    const result = await runOciStorageSmokeTest({ copyTimeoutMs: 10, cleanupTimeoutMs: 20, pollIntervalMs: 5 });
+    assert.equal(result.passed, false);
+    assert.equal(result.cleanup.verified, false);
+    assert.equal(result.cleanup.recovery.absentAfterCleanup, false);
+    assert.match(result.cleanup.recoveryResolutionError ?? "", /still in progress/);
+    assert.deepEqual(deleted, ["primary-version-safe"]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});

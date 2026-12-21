@@ -142,6 +142,24 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
   `;
 }
 
+
+/**
+ * Super Admin-only OCI Production smoke test. Performs a bounded nonce-scoped
+ * Primary upload, SHA-256 read-back, Recovery copy/read-back, and exact-key cleanup.
+ * It does not modify film, title, DIT, rights, or publication records.
+ */
+export const diagnoseProductionOciStorage = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (String(actor.internalRole).toLowerCase() !== "super_admin") {
+      throw new Error("Super Admin access is required for Production OCI diagnostics");
+    }
+    const { runOciStorageSmokeTest } = await loadDitOciStorage();
+    return runOciStorageSmokeTest();
+  });
+
 export const getDitWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {

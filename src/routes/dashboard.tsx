@@ -4,6 +4,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
 import { useProductionFilms } from "@/components/bridge/admin-desks";
+import { ProductionOciDiagnosticPanel } from "@/components/bridge/production-oci-diagnostic-panel";
 
 export const Route = createFileRoute("/dashboard")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -17,6 +18,7 @@ function Dashboard() {
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin dashboard">
           <div className="mx-auto max-w-6xl space-y-5">
+            <ProductionOciDiagnosticPanel />
             <IntelligentAutomationPanel titles={titles} publications={publications} />
             <NotificationsPanel actor={actor} />
             <details>
