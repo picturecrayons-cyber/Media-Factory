@@ -2,8 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { REVENUE_PRODUCTS, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
-test("products do not claim a fixed public price without a server rate", () => {
-  for (const p of REVENUE_PRODUCTS) assert.ok(p.priceStatus !== "server_rate");
+test("no product claims a hardcoded public rate when the server rate is authoritative", () => {
+  for (const p of REVENUE_PRODUCTS) assert.notEqual(p.priceStatus, "server_rate");
+  assert.equal(revenueProductByCode("finished_film_submission")?.priceStatus, "free_submission");
+  assert.equal(revenueProductByCode("finished_film_submission")?.freeSubmission, true);
   assert.equal(revenueProductByCode("buyer_access_plus")?.priceStatus, "review_required");
   assert.equal(revenueProductByCode("investor_access")?.priceStatus, "review_required");
   assert.equal(revenueProductByCode("storage_plan")?.priceStatus, "quote_on_enquiry");
@@ -11,6 +13,7 @@ test("products do not claim a fixed public price without a server rate", () => {
 
 test("audiences see only their products", () => {
   assert.ok(revenueProductsFor("creator").some((p) => p.code === "priority_review"));
+  assert.ok(revenueProductsFor("creator").some((p) => p.code === "finished_film_submission"));
   assert.ok(!revenueProductsFor("creator").some((p) => p.code === "buyer_access_plus"));
   assert.ok(revenueProductsFor("buyer").some((p) => p.code === "buyer_access_plus"));
   assert.ok(revenueProductsFor("investor").some((p) => p.code === "investor_access"));
@@ -25,8 +28,8 @@ test("audiences see only their products", () => {
   assert.deepEqual(revenueProductByCode("post_production")?.stages?.slice(-2), ["QC", "Delivery"]);
 });
 
-test("priority, QC and featured listing never bypass independent gates", () => {
-  for (const code of ["priority_review", "qc_report", "delivery_package", "featured_listing"]) {
+test("priority, QC, delivery and featured listing cannot bypass independent gates", () => {
+  for (const code of ["priority_review", "qc_report", "delivery_package", "featured_listing", "finished_film_submission"]) {
     assert.equal(revenueProductByCode(code)?.independentReviewRequired, true, code);
   }
   assert.match(revenueProductByCode("priority_review")?.benefit ?? "", /never changes QC or Legal/i);
