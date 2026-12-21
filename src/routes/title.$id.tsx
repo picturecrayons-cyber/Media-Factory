@@ -49,6 +49,8 @@ import {
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
 import { NextMovementBanner, StatusBadge, type NextTurn } from "@/components/bridge/ia-clarity";
 import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
+import { getOwnTitleLicenses } from "@/lib/bridge/title-licensing";
+import { getOwnerAgreementNextStep } from "@/lib/bridge/owner-notification-reconciliation";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -213,6 +215,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     queryFn: () => getTitleGateSummary({ data: { titleId: id } }),
     enabled: !buyerView,
   });
+  const ownerLicensesQ = useQuery({
+    queryKey: ["bridge-owner-licenses", id, actor.userId],
+    queryFn: () => getOwnTitleLicenses({ data: { titleId: id } }),
+    enabled: !buyerView && (!actor.internalRole || actor.userId === titleQ.data?.title?.ownerUserId),
+    staleTime: 30_000,
+  });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
@@ -265,6 +273,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   // Next movement: whose move is next, clear for Super Admin and owner
   // alike (Abijith, 2026-12-19). One banner at the very top of the title.
   const agreementStatus = agreementQ.data?.drafts?.[0]?.status;
+  const ownerLicense = ownerLicensesQ.data?.licenses[0];
+  const ownerAgreementStep = ownerLicense
+    ? getOwnerAgreementNextStep(ownerLicense.status, ownerLicense.chain_of_title_owner_action_required)
+    : null;
   // Solo operator: Super Admin may also be the registered owner — owner
   // actions are then still "Your turn", never "nothing to do".
   const ownerTurn = ownerView || title.ownerUserId === actor.userId;
@@ -280,9 +292,15 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Nothing to do — Bridge will notify you when it is resent." }
             : { turn: "super_admin", action: "Fix the agreement and resend", detail: "Owner asked for changes. Open Business, fix, and send again." }
           : (agreementStatus === "SIGNED" || legalReady) && !rightsReady
-            ? !internalView
-              ? { turn: "bridge", action: "Bridge legal approval", detail: "You signed. Nothing to do — Bridge will notify you." }
-              : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner accepted/signed. Check documents, legal-approve in Business, then Publish to Loop." }
+            ? ownerTurn && ownerLicensesQ.isPending
+              ? { turn: "bridge", action: "Checking required documents", detail: "Checking the signed agreement and chain-of-title status before showing the next step." }
+              : ownerTurn && ownerLicensesQ.isError
+                ? { turn: "bridge", action: "Unable to verify the next step", detail: "Refresh this workspace to check the current agreement and required documents." }
+                : ownerTurn && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
+                  ? { turn: "you", action: "Upload the chain-of-title document", detail: ownerAgreementStep.message }
+                  : !internalView
+                    ? { turn: "bridge", action: "Bridge legal approval", detail: ownerAgreementStep?.message ?? "You signed. Nothing to do — Bridge will notify you." }
+                    : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner accepted/signed. Check documents, legal-approve in Business, then Publish to Loop." }
             : gates?.licenceProposed && !legalReady
               ? ownerTurn
                 ? { turn: "you", action: "Accept the licence proposal", detail: "Bridge sent a proposal — open 2 · Agreement below and accept it. That is the only next step." }
@@ -309,13 +327,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       {ownerView ? (
         <section aria-label="Your next step" className="rounded-2xl border-2 border-accent/50 bg-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
-            {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : !legalReady ? "2 · Agreement" : "3 · Status"}
+            {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : ownerAgreementStep?.ownerActionRequired ? "2 · Required document" : !legalReady ? "2 · Agreement" : "3 · Status"}
           </p>
           <p className="mt-1 font-display text-xl font-semibold">
-            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
+            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : ownerAgreementStep?.ownerActionRequired ? "Upload the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
           </p>
           <p className="mt-1 text-sm leading-6 text-muted">
-            {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : "Nothing to do right now. Bridge will notify you."}
+            {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : ownerAgreementStep?.ownerActionRequired ? ownerAgreementStep.message : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : ownerAgreementStep?.message ?? "Nothing to do right now. Bridge will notify you."}
           </p>
           <nav aria-label="Film sections" className="mt-3 grid grid-cols-3 gap-2">
             {([["1 · Upload", "Prepare"], ["2 · Agreement", "Business"], ["3 · Status", "Distribution"]] as const).map(([label, s]) => (
