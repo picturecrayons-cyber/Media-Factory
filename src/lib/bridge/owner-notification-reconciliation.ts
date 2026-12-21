@@ -120,8 +120,8 @@ export function reconcileOwnerNotifications(
       row.source_type === "bridge_title" &&
       row.source_id === workflow.titleId &&
       (isSignStep
-        ? /sign|accept|agreement ready/i.test(row.title + " " + row.message)
-        : /chain[- ]of[- ]title|ownership document/i.test(row.title + " " + row.message)),
+        ? /agreement ready to sign|review and sign|accept [&] sign|accept and sign/i.test(row.title + " " + row.message)
+        : isOwnerAction(row) && /chain[- ]of[- ]title|ownership document/i.test(row.title + " " + row.message)),
     );
     if (hasEquivalent) continue;
     visible.push({
