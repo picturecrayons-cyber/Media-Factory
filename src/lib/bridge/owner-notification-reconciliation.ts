@@ -45,8 +45,8 @@ export function getOwnerAgreementNextStep(
   if (status === "OWNER_ACCEPTED" && chainOfTitleOwnerActionRequired) return {
     kind: "CHAIN_OF_TITLE", ownerActionRequired: true,
     workspaceLabel: "Accepted · Signed by owner", nextActorLabel: "Owner — chain-of-title document",
-    message: "Your agreement is signed. Please upload or replace the chain-of-title document requested by Bridge. Once received, Bridge Legal will continue its review.",
-    ctaLabel: "Upload document",
+    message: "Your agreement is signed. Bridge still needs a verified chain-of-title document. Please provide it to Bridge Legal through the private document handoff. Once it is recorded, Bridge Legal will continue its review.",
+    ctaLabel: "View request",
   };
   if (status === "OWNER_ACCEPTED") return {
     kind: "BRIDGE_LEGAL", ownerActionRequired: false,
