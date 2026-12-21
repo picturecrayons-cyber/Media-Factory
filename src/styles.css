@@ -297,3 +297,25 @@ div[class~="fixed"][class~="top-0"] {
 @media (prefers-reduced-motion: reduce) {
   .bridge-brandmark .bridge-logo, .bridge-brandmark__sheen::after, .bridge-launch-badge::before { animation:none !important; }
 }
+
+/* Minimal light dashboard system: quiet surfaces, clear hierarchy, no decorative lift. */
+@layer components {
+  .bridge-nav-item { border-radius: 8px; font-size: .84rem; font-weight: 600; }
+  .bridge-nav-active { background: #f1f7fa; color: #075d76; }
+  .bridge-nav-active::after { display: none; }
+  .bridge-card { box-shadow: none; }
+  .bridge-dashboard .bridge-card:hover,
+  .bridge-dashboard article:hover,
+  .bridge-dashboard .bridge-panel:hover,
+  .bridge-dashboard .bridge-stat:hover { transform: none; box-shadow: none; }
+  .bridge-dashboard .rounded-3xl { border-radius: 14px; }
+  .bridge-dashboard .shadow-sm { box-shadow: none; }
+  .bridge-dashboard .min-h-28 { min-height: 5rem; }
+  .bridge-dashboard .min-h-44 { min-height: 0; }
+  .bridge-dashboard .grid { gap: .625rem; }
+  .bridge-dashboard h2 { letter-spacing: -.015em; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bridge-dashboard .bridge-card,
+  .bridge-dashboard article { transition: border-color .15s ease; }
+}
