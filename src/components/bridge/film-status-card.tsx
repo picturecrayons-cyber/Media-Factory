@@ -3,6 +3,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
 import { NextMovementBanner, StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
+import { deriveOwnerNextStep } from "@/lib/bridge/owner-next-step";
 
 /**
  * Film status on the dashboard landing itself (Abijith, 2026-12-19):
@@ -40,34 +41,7 @@ function plainStatus(status: string): string {
   }
 }
 
-function nextStep(
-  status: string,
-  missing: string[],
-  ownerLicenseStatus: string | null,
-): { text: string; yours: boolean; heading: string } {
-  if (status === "DRAFT") return { heading: "Your turn", text: "Next: start uploading your film files.", yours: true };
-  if (status === "UPLOADING" || status === "PREPARING")
-    return {
-      text: missing.length
-        ? `Next: add ${missing.slice(0, 2).join(" and ")}.`
-        : "Next: finish uploading, then submit for review.",
-      yours: true,
-      heading: "Your turn",
-    };
-  if (status === "REJECTED" || status === "CHANGES_REQUESTED")
-    return { heading: "Your turn", text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
-  if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
-    return { heading: "Nothing to do", text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
-  // In review, ownership is determined by the explicit licence state.
-  // Legal approval being pending does not mean the owner still needs to sign.
-  if (missing.length)
-    return { text: `Next: add ${missing.slice(0, 2).join(" and ")}.`, yours: true };
-  if (ownerLicenseStatus === "PENDING_OWNER_ACCEPTANCE")
-    return { heading: "Your turn", text: "Next: review and accept the licence agreement.", yours: true };
-  if (ownerLicenseStatus === "OWNER_ACCEPTED")
-    return { heading: "Bridge Legal Approval", text: "Agreement signed. Bridge Legal team is reviewing the ownership documents.", yours: false };
-  return { heading: "Bridge's turn", text: "Bridge is reviewing and will notify you of the next step.", yours: false };
-}
+
 
 /**
  * Stage separations (Abijith, 2026-12-19): draft ethokke, submission
@@ -169,7 +143,7 @@ export function FilmStatusCards() {
         {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
-          const step = nextStep(title.status, missing, channel?.ownerLicenseStatus ?? null);
+          const step = deriveOwnerNextStep({ status: title.status, missing, ownerLicenseStatus: channel?.ownerLicenseStatus ?? null });
           // Channel status pending/unavailable is unknown, not "not listed":
           // a published film must never be shown as unlisted.
           const listed = !channel
@@ -219,14 +193,14 @@ export function FilmStatusCards() {
 
               <div className="mt-3 flex-1">
                 <NextMovementBanner
-                  turn={step.yours ? "you" : "bridge"}
-                  action={step.text.replace(/^Next:\s*/, "")}
-                  detail={step.yours ? "You do this next — open the film below." : "Nothing to do — Bridge will notify you."}
+                  turn={step.owner === "owner" ? "you" : "bridge"}
+                  action={step.action}
+                  detail={step.detail}
                   compact
                 />
               </div>
 
-              {step.yours && step.heading === "Your turn" && title.id === titles.find((t) => rank(t) === 0)?.id ? (
+              {step.owner === "owner" && title.id === titles.find((t) => rank(t) === 0)?.id ? (
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.primary}`}>
                   Check agreement →
                 </a>
