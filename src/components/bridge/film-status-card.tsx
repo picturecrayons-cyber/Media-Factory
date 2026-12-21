@@ -43,30 +43,30 @@ function plainStatus(status: string): string {
 function nextStep(
   status: string,
   missing: string[],
-  agreementPending: boolean,
-): { text: string; yours: boolean } {
-  if (status === "DRAFT") return { text: "Next: start uploading your film files.", yours: true };
+  ownerLicenseStatus: string | null,
+): { text: string; yours: boolean; heading: string } {
+  if (status === "DRAFT") return { heading: "Your turn", text: "Next: start uploading your film files.", yours: true };
   if (status === "UPLOADING" || status === "PREPARING")
     return {
       text: missing.length
         ? `Next: add ${missing.slice(0, 2).join(" and ")}.`
         : "Next: finish uploading, then submit for review.",
       yours: true,
+      heading: "Your turn",
     };
   if (status === "REJECTED" || status === "CHANGES_REQUESTED")
-    return { text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
+    return { heading: "Your turn", text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
   if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
-    return { text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
+    return { heading: "Nothing to do", text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
   // In review, the owner may be the one holding things up: an agreement
   // Bridge sent still needs their signature. Never tell them to just wait.
   if (missing.length)
     return { text: `Next: add ${missing.slice(0, 2).join(" and ")}.`, yours: true };
-  if (agreementPending)
-    return {
-      text: "Next: open the film and check your agreement — sign it if Bridge has sent it.",
-      yours: true,
-    };
-  return { text: "Bridge is reviewing and will notify you of the next step.", yours: false };
+  if (ownerLicenseStatus === "PENDING_OWNER_ACCEPTANCE")
+    return { heading: "Your turn", text: "Next: review and accept the licence agreement.", yours: true };
+  if (ownerLicenseStatus === "OWNER_ACCEPTED")
+    return { heading: "Bridge Legal Approval", text: "Agreement signed. Bridge Legal team is reviewing the ownership documents.", yours: false };
+  return { heading: "Bridge's turn", text: "Bridge is reviewing and will notify you of the next step.", yours: false };
 }
 
 /**
@@ -170,7 +170,7 @@ export function FilmStatusCards() {
         {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
-          const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
+          const step = nextStep(title.status, missing, channel?.ownerLicenseStatus ?? null);
           // Channel status pending/unavailable is unknown, not "not listed":
           // a published film must never be shown as unlisted.
           const listed = !channel
@@ -227,10 +227,7 @@ export function FilmStatusCards() {
                 />
               </div>
 
-              {title.id === titles.find((t) => rank(t) === 0)?.id ? (
-                // Channel data cannot tell "sent, awaiting signature" from
-                // "signed, awaiting legal approval", so never promise a
-                // signing action here — the agreement page shows the truth.
+              {step.yours && step.heading === "Your turn" && title.id === titles.find((t) => rank(t) === 0)?.id ? (
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.primary}`}>
                   Check agreement →
                 </a>
