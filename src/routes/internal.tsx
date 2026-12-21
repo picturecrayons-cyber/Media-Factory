@@ -28,6 +28,7 @@ function Internal() {
     <RequireBridge allow="internal">
       {(actor) => (
         <BridgeShell actor={actor} title="Distribution & Operations Desk">
+          <div className="bridge-dashboard">
           {actor.internalRole === "legal_reviewer" ? (
             <LegalHome actor={actor} />
           ) : (
@@ -37,6 +38,7 @@ function Internal() {
               </p>
               <NotificationsPanel actor={actor} />
               <InternalBody
+                userId={actor.userId}
                 canDeleteDrafts={actor.internalRole === "super_admin"}
                 canInvite={hasPermission(actor, "users.invite_internal")}
                 canPublish={hasPermission(actor, "loop.publish")}
@@ -44,6 +46,7 @@ function Internal() {
               />
             </>
           )}
+          </div>
         </BridgeShell>
       )}
     </RequireBridge>
@@ -74,18 +77,20 @@ function LegalHome({ actor }: { actor: BridgeActor }) {
 }
 
 function InternalBody({
+  userId,
   canDeleteDrafts,
   canInvite,
   canPublish,
   canRevoke,
 }: {
+  userId: string;
   canDeleteDrafts: boolean;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
 }) {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
-  const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", userId], queryFn: () => listTitles() });
+  const logsQ = useQuery({ queryKey: ["bridge-audit", userId], queryFn: () => listAuditLogs() });
   const titles = titlesQ.data?.titles ?? [];
   if (titlesQ.isError || logsQ.isError)
     return <p role="alert">Operations data could not be loaded. Refresh to retry.</p>;
