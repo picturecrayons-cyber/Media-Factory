@@ -11,7 +11,7 @@ export const BRIDGE_PRODUCTION_SUPABASE_URL = `https://${BRIDGE_PRODUCTION_SUPAB
 function normalize(values: Array<string | undefined>): string | undefined {
   const normalized = values
     .map((value) => value?.trim().replace(/\\/+$/, ""))
-    .map((value) => value?.trim().replaceAll("/", "").replace(/\s+$/, ""))
+    .map((value) => value?.trim().replace(/\/+$/, ""))
   const unique = [...new Set(normalized)];
   if (unique.length > 1) {
     throw new Error("CONFIG_MISSING: Supabase URL aliases resolve to different projects.");
