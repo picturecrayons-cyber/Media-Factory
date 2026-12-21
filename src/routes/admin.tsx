@@ -12,11 +12,17 @@ export const Route = createFileRoute("/admin")({
 });
 
 function AdminControlPlane() {
+  // /admin is the parent layout for every desk below it: child desks must
+  // render through the Outlet, only the exact /admin path shows Do next.
   const pathname = useLocation({ select: (location) => location.pathname });
   if (pathname.replace(/\/$/, "") !== "/admin") return <Outlet />;
   return <RequireBridge allow="super_admin">{(actor) => <AdminBody actor={actor} />}</RequireBridge>;
 }
 
+/**
+ * Super Admin home = Do next only. Every desk lives on its own page below,
+ * so nothing is buried in one long page and sent/waiting/returned is clear.
+ */
 function AdminBody({ actor }: { actor: any }) {
   const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
   return (
