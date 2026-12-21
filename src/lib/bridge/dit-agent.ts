@@ -148,7 +148,7 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
  * Primary upload, SHA-256 read-back, Recovery copy/read-back, and exact-key cleanup.
  * It does not modify film, title, DIT, rights, or publication records.
  */
-export const diagnoseProductionOciStorage = createServerFn({ method: "GET" })
+export const diagnoseProductionOciStorage = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
