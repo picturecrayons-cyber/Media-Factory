@@ -24,5 +24,5 @@ The worker refuses a non-Testing marker, a DB URL that does not match the Testin
 ## Start
 `npm install` in this directory, then `npm start`. Install FFmpeg and ffprobe in the worker image. No secrets are stored in the repository.
 
-## Explicit integration gate
+Source master assets are capped at 10 GiB in the Testing schema; generated output assets retain the existing 1 GiB cap. The worker streams OCI objects and uses a disk-backed temporary workspace rather than loading the whole source into memory.\n\n## Explicit integration gate
 Bridge DIT ingest does not automatically create a customer processing entitlement. DIT-origin media must be explicitly linked to the paid service order and matching asset before it can be processed. This worker never grants DIT access or entitlements.
