@@ -97,6 +97,15 @@ begin
      and j.attempt_count >= j.max_attempts
      and (j.status in ('queued','retry_wait') or j.lease_expires_at < now());
 
+  update public.streamvista_service_orders o
+     set processing_status='failed',updated_at=now()
+   where o.payment_status='paid'
+     and o.id in (
+       select j.service_order_id from public.streamvista_processing_jobs j
+        where j.status='failed' and j.last_error_code='MAX_ATTEMPTS_EXHAUSTED'
+     )
+     and o.processing_status not in ('approved','delivered');
+
   select j.* into v_job
     from public.streamvista_processing_jobs j
     join public.streamvista_processing_entitlements e
@@ -273,8 +282,8 @@ begin
   if not found then return false; end if;
 
   if p_output_storage_path is distinct from format(
-       'streamvista-testing/%s/%s/%s/%s.mp4',
-       v_job.owner_user_id::text,v_job.project_id::text,v_job.id::text,p_rendition_profile
+       'streamvista-testing/%s/%s/%s/%s-%s.mp4',
+       v_job.owner_user_id::text,v_job.project_id::text,v_job.id::text,v_job.attempt_count::text,p_rendition_profile
      ) then
     raise exception 'output key does not match claimed job' using errcode='22023';
   end if;
