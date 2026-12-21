@@ -55,7 +55,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   const items = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items);
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
-  const badge = actor.internalRole ? actionCount : unread;
+  const liveOwnerActions = items.filter((item) => item.markable === false && isActionNeeded(item)).length;\n  const badge = actor.internalRole ? actionCount : unread + liveOwnerActions;
   // Completed/read notifications leave the front (Abijith, 2026-12-19):
   // only action-needed and unread stay prominent; the rest collapse
   // into one muted line, tap to open. Nothing is deleted.
@@ -75,7 +75,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
           Notifications
           {badge > 0 ? (
             <span className="bridge-badge-pop rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
-              {actor.internalRole ? `${badge} need action` : `${badge} new`}
+              {actor.internalRole || actionCount > 0 ? `${badge} need action` : `${badge} new`}
             </span>
           ) : (
             <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">
