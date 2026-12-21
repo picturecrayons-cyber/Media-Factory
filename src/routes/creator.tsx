@@ -1,23 +1,30 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
+import { PrimaryNextStep, hierarchy } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
-import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
+import { SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { MyChannelStatus } from "@/components/bridge/my-channel-status";
+import { listTitles } from "@/lib/bridge/titles";
 import type { BridgeActor } from "@/lib/bridge/session";
 
-export const Route = createFileRoute("/creator")({ component: Creator });
+type CreatorView = "home" | "titles" | "submissions" | "services";
 
-type CreatorSection = "titles" | "submissions" | null;
+export const Route = createFileRoute("/creator")({
+  validateSearch: (search: Record<string, unknown>): { view?: CreatorView } => ({
+    view: (["home", "titles", "submissions", "services"] as const).includes(search.view as CreatorView)
+      ? (search.view as CreatorView)
+      : "home",
+  }),
+  component: Creator,
+});
 
 function Creator() {
   return (
@@ -32,55 +39,126 @@ function Creator() {
 }
 
 function CreatorHome({ actor }: { actor: BridgeActor }) {
-  const [section, setSection] = useState<CreatorSection>(null);
-  const [showMore, setShowMore] = useState(false);
+  const navigate = useNavigate();
+  const { view = "home" } = Route.useSearch();
+  const titlesQ = useQuery({
+    queryKey: ["bridge-titles"],
+    queryFn: () => listTitles(),
+    staleTime: 30_000,
+    retry: 1,
+  });
   const storyAccessQ = useQuery({
     queryKey: ["story-concept-access"],
     queryFn: () => getStoryConceptAccess(),
     retry: 1,
-    enabled: showMore,
+    enabled: view === "services",
   });
+  const titles = (titlesQ.data?.titles ?? []).filter((title) => !title.archivedAt);
+  const actionCount = titles.filter((title) =>
+    ["DRAFT", "UPLOADING", "PREPARING", "REJECTED", "CHANGES_REQUESTED"].includes(title.status),
+  ).length;
+
+  const go = (next: CreatorView) => void navigate({ to: "/creator", search: { view: next } });
+  const pageTitle = view === "titles" ? "My Films" : view === "submissions" ? "My Submissions" : view === "services" ? "Services & submissions" : "";
+
   return (
-    <div className="mx-auto max-w-6xl">
-      <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
-      {section ? null : (<>
-      {/* One next action only. Everything else stays hidden until asked. */}
-      <PrimaryNextStep title="Open your film" waitingOn="user"
-        detail="Your film workspace shows exactly what Bridge needs next — or clearly says nothing is needed from you."
-        actionLabel="My Titles" onAction={() => setSection("titles")} />
-      <NotificationsPanel actor={actor} />
-      <FilmStatusCards />
-      <div className="mt-6">
-        <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
-          className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
-          {showMore ? "Hide services & account ↑" : "Services, submissions & account ↓"}
-        </button>
-      </div>
-      {showMore ? (<>
-        <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-        <MappedTitlesForMe heading="Mapped for you" />
-        <RevenueCatalogue audience="creator" />
-        <ManageList
-          label="Manage your work"
-          items={[
-            { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
-            { title: "My Submissions", description: "Review titles and story concepts submitted by your account.", action: () => setSection("submissions") },
-            { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
-            { title: "Account & Organisation", description: "Profile, organisation, GST, invoice and payout details.", to: "/account" },
-          ]}
-        />
-      </>) : null}
-      </>)}
-      {section ? (
+    <div className="mx-auto max-w-6xl space-y-5">
+      <p className="text-sm text-muted">Welcome, {actor.displayName}</p>
+
+      {view === "home" ? (
+        <>
+          <PrimaryNextStep
+            title="Open your film"
+            waitingOn="user"
+            detail="Your film workspace shows what Bridge needs next. If Bridge is reviewing it, we will tell you when you need to act."
+            actionLabel="My Films"
+            onAction={() => go("titles")}
+          />
+
+          <section aria-label="Your workspace" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <button type="button" onClick={() => go("titles")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+              <span className="text-xs text-muted">My Films</span>
+              <strong className="mt-1 block font-display text-2xl">{titlesQ.isPending ? "…" : titles.length}</strong>
+              <span className="mt-1 block text-xs text-muted">Open film workspaces →</span>
+            </button>
+            <button type="button" onClick={() => go("titles")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+              <span className="text-xs text-muted">Action required</span>
+              <strong className="mt-1 block font-display text-2xl">{titlesQ.isPending ? "…" : actionCount}</strong>
+              <span className="mt-1 block text-xs text-muted">Check your next steps →</span>
+            </button>
+            <button type="button" onClick={() => go("submissions")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+              <span className="text-xs text-muted">Submissions</span>
+              <strong className="mt-1 block font-display text-2xl">View</strong>
+              <span className="mt-1 block text-xs text-muted">Films and concepts →</span>
+            </button>
+            <Link to="/deliveries" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent">
+              <span className="text-xs text-muted">Deliveries</span>
+              <strong className="mt-1 block font-display text-2xl">View</strong>
+              <span className="mt-1 block text-xs text-muted">Delivery updates →</span>
+            </Link>
+          </section>
+
+          {titlesQ.isError ? <p role="alert" className="text-sm text-red-600">Film summary could not be loaded. Open My Films to retry.</p> : null}
+          <NotificationsPanel actor={actor} />
+          <FilmStatusCards />
+
+          <section aria-label="Main navigation" className="space-y-3">
+            <h2 className="font-display text-lg font-semibold">Your workspace</h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <NavCard title="My Films" description="Open each film, upload files and follow its review." onClick={() => go("titles")} />
+              <NavCard title="My Submissions" description="Review submitted films and story concepts." onClick={() => go("submissions")} />
+              <NavCard title="Story / Concept & Services" description="Start a submission or explore production services." onClick={() => go("services")} />
+              <Link to="/account" className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+                <strong className="block text-sm">Account & Organisation</strong>
+                <span className="mt-1 block text-xs text-muted">Profile, organisation and account details.</span>
+              </Link>
+            </div>
+          </section>
+          <MappedTitlesForMe heading="Titles mapped to your account" />
+        </>
+      ) : (
         <section className="space-y-4" aria-live="polite">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Titles" : "My Submissions"}</h2>
-            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className={hierarchy.label}>Your workspace</p>
+              <h1 className="font-display text-2xl font-semibold">{pageTitle}</h1>
+            </div>
+            <button type="button" onClick={() => go("home")} className={hierarchy.secondary}>← Dashboard</button>
           </div>
-          <TitleList empty="No title records are currently available for this account." />
-          {section === "submissions" ? <><MyChannelStatus /><MyStoryConcepts /></> : null}
+
+          {view === "titles" ? (
+            <>
+              <p className={hierarchy.caption}>Choose a film to open its dedicated workspace. The film page will show your next action.</p>
+              <TitleList empty="No title records are currently available for this account." />
+            </>
+          ) : null}
+
+          {view === "submissions" ? (
+            <>
+              <p className={hierarchy.caption}>Your submitted films and story concepts, with their current status.</p>
+              <TitleList empty="No film submissions are currently available for this account." />
+              <MyChannelStatus />
+              <MyStoryConcepts />
+            </>
+          ) : null}
+
+          {view === "services" ? (
+            <>
+              <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
+              <RevenueCatalogue audience="creator" />
+            </>
+          ) : null}
         </section>
-      ) : null}
+      )}
     </div>
+  );
+}
+
+function NavCard({ title, description, onClick }: { title: string; description: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+      <strong className="block text-sm">{title}</strong>
+      <span className="mt-1 block text-xs leading-5 text-muted">{description}</span>
+    </button>
   );
 }
