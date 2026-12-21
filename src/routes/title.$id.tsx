@@ -344,8 +344,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
               <div>
                 <h2 className="font-display text-lg font-semibold">Your agreement</h2>
                 <p className="text-sm text-muted">
-                  Review and sign your agreement here when Bridge sends it. We will notify
-                  you when it is ready — nothing else is needed from you right now.
+                  Review and sign your agreement here when Bridge sends it. After signing, this workspace will show any remaining owner document requirement or the next Bridge Legal step.
                 </p>
               </div>
               <AgreementDesk key={title.id} title={title} actor={actor} />
