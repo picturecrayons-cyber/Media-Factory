@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { loadPublicLoopHomeEditorial } from "@/lib/bridge/loop-home-editorial";
 
@@ -33,10 +33,10 @@ export const Route = createFileRoute("/api/loop/home-editorial")({
           const errorName = error instanceof Error ? error.name : "UnknownError";
           const rawMessage = error instanceof Error ? error.message : "Unknown failure";
           const safeMessage = rawMessage
-            .replace(/(postgres(?:ql)?:\\/\\/[^:\\s]+:)[^@\\s]+@/gi, "$1[redacted]@")
+            .replace(/(postgres(?:ql)?:\/\/[^:\s]+:)[^@\s]+@/gi, "$1[redacted]@")
             .replace(/(?:password|secret|token|authorization)=?[^\\s&]+/gi, "[redacted]")
             .slice(0, 240);
-          const requestId = crypto.randomUUID();
+          const requestId = randomUUID();
           console.error("[loop-home-editorial] request failed", {
             requestId,
             errorName,
