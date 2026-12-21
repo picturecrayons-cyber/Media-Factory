@@ -286,7 +286,7 @@ export async function verifyObject(key: string, expectedContentType?: string | n
     byteSize: contentLength,
     contentType,
     etag: res.headers.get("etag")?.replaceAll('"', "") ?? null,
-    versionId: res.headers.get("opc-version-id") ?? null,
+    versionId: res.headers.get("version-id") ?? null,
   };
 }
 
@@ -486,7 +486,7 @@ export async function runOciStorageSmokeTest(opts?: { copyTimeoutMs?: number; cl
       method: "PUT", headers, body: payload, signal: AbortSignal.timeout(30_000), redirect: "error",
     });
     if (!response.ok) throw new Error(`OCI smoke-test upload failed (${response.status})`);
-    const versionId = response.headers.get("opc-version-id");
+    const versionId = response.headers.get("version-id");
     if (!versionId) throw new Error("OCI Primary upload returned no version ID; cleanup cannot be verified safely");
     return { versionId, etag: response.headers.get("etag")?.replaceAll('"', "") ?? null };
   };
