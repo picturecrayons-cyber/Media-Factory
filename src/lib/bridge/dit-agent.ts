@@ -153,7 +153,7 @@ export const diagnoseProductionOciStorage = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    if (!actor.internalRole || !["admin", "super_admin"].includes(String(actor.internalRole).toLowerCase())) {
+    if (String(actor.internalRole).toLowerCase() !== "super_admin") {
       throw new Error("Super Admin access is required for Production OCI diagnostics");
     }
     const { runOciStorageSmokeTest } = await loadDitOciStorage();
