@@ -476,7 +476,7 @@ test("OCI diagnostic deletes only the exact version IDs created in each versione
         } });
       }
       if (method === "GET" && url.pathname.includes("/o/")) {
-        const match = url.pathname.match(/oci-smoke-([0-9a-f-]+)\\.txt$/);
+        const match = url.pathname.match(/oci-smoke-([0-9a-f-]+)\.txt$/);
         assert.ok(match, "diagnostic object key should contain the generated nonce");
         const sourcePayload = `StreamVista OCI storage verification\\nNonce: ${match[1]}\\n`;
         return new Response(sourcePayload, { status: 200, headers: { "content-length": String(Buffer.byteLength(sourcePayload)) } });
@@ -563,7 +563,7 @@ test("OCI diagnostic resolves a delayed Recovery copy before deleting its exact 
         return Response.json({ status: copyPolls <= 2 ? "IN_PROGRESS" : "COMPLETED" });
       }
       if (method === "GET" && url.pathname.includes("/o/")) {
-        const nonce = url.pathname.match(/oci-smoke-([0-9a-f-]+)\\.txt$/)?.[1];
+        const nonce = url.pathname.match(/oci-smoke-([0-9a-f-]+)\.txt$/)?.[1];
         const payload = `StreamVista OCI storage verification\\nNonce: ${nonce}\\n`;
         return new Response(payload, { status: 200, headers: { "content-length": String(Buffer.byteLength(payload)) } });
       }
