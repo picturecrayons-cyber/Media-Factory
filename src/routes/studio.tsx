@@ -71,7 +71,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 
-          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyChannelStatus /><MyStoryConcepts /></> : null}
+          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." actor={actor} /><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
 
           {section === "productions" ? (
             <div className="space-y-5">
