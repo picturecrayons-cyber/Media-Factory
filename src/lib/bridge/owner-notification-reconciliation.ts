@@ -20,7 +20,7 @@ export type OwnerTitleWorkflow = {
   chainOfTitleOwnerActionRequired: boolean;
 };
 
-const OWNER_ACTION_TEXT = /action needed|action required|upload|missing document|provide (?:the )?(?:document|agreement)|sign(?: the)? agreement|review and sign|accept (?:the )?(?:agreement|licen[cs]e)|chain[- ]of[- ]title/i;
+const OWNER_ACTION_TEXT = /proposed|action needed|action required|upload|missing document|provide (?:the )?(?:document|agreement)|sign(?: the)? agreement|review and sign|accept (?:the )?(?:agreement|licen[cs]e)|chain[- ]of[- ]title/i;
 
 export type OwnerAgreementNextStep = {
   kind: "SIGN" | "BRIDGE_LEGAL" | "CHAIN_OF_TITLE" | "BRIDGE_NEXT" | "NONE";
