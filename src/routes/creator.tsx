@@ -63,7 +63,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         onAction={() => ownerNotificationsQ.isError ? void ownerNotificationsQ.refetch() : setSection("titles")}
       />
       <NotificationsPanel actor={actor} />
-      <FilmStatusCards />
+      <FilmStatusCards actor={actor} />
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
