@@ -21,7 +21,6 @@ export type OwnerTitleWorkflow = {
 };
 
 const OWNER_ACTION_TEXT = /action needed|action required|upload|missing document|provide (?:the )?(?:document|agreement)|sign(?: the)? agreement|review and sign|accept (?:the )?(?:agreement|licen[cs]e)|chain[- ]of[- ]title/i;
-const CHAIN_OF_TITLE_TEXT = /chain[- ]of[- ]title|ownership document/i;
 
 function isOwnerAction(notification: OwnerInboxNotification): boolean {
   return OWNER_ACTION_TEXT.test(`${notification.title} ${notification.message}`);
