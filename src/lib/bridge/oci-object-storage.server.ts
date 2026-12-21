@@ -292,9 +292,13 @@ export async function verifyObject(key: string, expectedContentType?: string | n
 
 export class OciCopyInProgressError extends Error {
   readonly code = "OCI_COPY_IN_PROGRESS";
-  constructor(readonly workRequestId: string, readonly lastStatus: string) {
+  readonly workRequestId: string;
+  readonly lastStatus: string;
+  constructor(workRequestId: string, lastStatus: string) {
     super(`OCI copy still in progress (last status: ${lastStatus})`);
     this.name = "OciCopyInProgressError";
+    this.workRequestId = workRequestId;
+    this.lastStatus = lastStatus;
   }
 }
 
