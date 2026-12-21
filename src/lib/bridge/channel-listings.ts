@@ -162,6 +162,7 @@ type BoardRow = {
   enquiry_count: number | string;
   buyer_channels: unknown;
   archived_at: string | null;
+  owner_license_status: string | null;
 };
 
 const boardSelect = (sql: Sql) => sql<BoardRow>`
@@ -192,7 +193,8 @@ const boardSelect = (sql: Sql) => sql<BoardRow>`
     il.ask_amount_paise as investor_ask_paise,
     (select count(*) from bridge_channel_enquiries e where e.title_id = b.id) as enquiry_count,
     intake.buyer_channels as buyer_channels,
-    (to_jsonb(b)->>'archived_at') as archived_at
+    (to_jsonb(b)->>'archived_at') as archived_at,
+    (select l.status from bridge_title_licenses l where l.title_id = b.id order by l.created_at desc limit 1) as owner_license_status
   from bridge_titles b
   left join bridge_profiles p on p.user_id = b.owner_user_id
   left join bridge_channel_listings bl on bl.title_id = b.id and bl.channel = 'buyer'
@@ -237,6 +239,7 @@ function mapBoardRow(row: BoardRow) {
     requestedChannels: (Array.isArray(row.buyer_channels) ? row.buyer_channels : [])
       .filter((c): c is string => typeof c === "string" && c.startsWith("channel:"))
       .map((c) => ({ "channel:loop": "Crayons Loop", "channel:buyers": "Private buyers", "channel:investors": "Private investors" })[c] ?? c),
+    ownerLicenseStatus: row.owner_license_status,
     updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
   };
 }
@@ -768,7 +771,8 @@ export const listOwnChannelStatus = createServerFn({ method: "GET" })
           il.ask_amount_paise as investor_ask_paise,
           (select count(*) from bridge_channel_enquiries e where e.title_id = b.id) as enquiry_count,
           intake.buyer_channels as buyer_channels,
-          (to_jsonb(b)->>'archived_at') as archived_at
+          (to_jsonb(b)->>'archived_at') as archived_at,
+          (select l.status from bridge_title_licenses l where l.title_id = b.id order by l.created_at desc limit 1) as owner_license_status
         from bridge_titles b
         left join bridge_channel_listings bl on bl.title_id = b.id and bl.channel = 'buyer'
         left join bridge_channel_listings il on il.title_id = b.id and il.channel = 'investor'

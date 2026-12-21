@@ -5,6 +5,8 @@ import { assertNotDevUser } from "./guards";
 import { hasPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { isObviousTestTitle } from "./test-title";
+import { deriveOwnerNextStep } from "./owner-next-step";
+import { missingSubmissionItems } from "./channel-listings-logic";
 
 export type RoleNotification = {
   id: string;
@@ -53,6 +55,62 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
     const sql = await getSql();
 
     if (!actor.internalRole) {
+      const ownedTitles = await sql<{
+        id: string; name: string; status: string; synopsis: string | null;
+        language: string | null; year: number | null; runtime_minutes: number | null;
+        poster_key: string | null; master_key: string | null;
+        owner_license_status: string | null; updated_at: string | Date;
+      }>`select t.id,t.name,t.status,t.synopsis,t.language,t.year,t.runtime_minutes,
+          t.poster_key,t.master_key,t.updated_at,
+          (select l.status from bridge_title_licenses l where l.title_id=t.id
+            order by l.created_at desc limit 1) as owner_license_status
+        from bridge_titles t
+        where t.archived_at is null
+          and t.merged_into_title_id is null
+          and (
+            t.owner_user_id=${actor.userId}
+            or (
+              ${actor.accountType}='studio'
+              and t.owner_account_type='studio'
+              and t.owner_organization_id=${actor.organizationId ?? null}
+              and exists (
+                select 1 from bridge_organization_memberships m
+                where m.organization_id=${actor.organizationId ?? null}
+                  and m.user_id=${actor.userId}
+                  and m.status='active'
+              )
+            )
+          )
+        order by t.updated_at desc limit 200`;
+      const taskNotifications: RoleNotification[] = ownedTitles
+        .filter((title) => !isObviousTestTitle(title.name))
+        .map((title) => {
+          const missing = missingSubmissionItems({
+            name: title.name, status: title.status, archivedAt: null,
+            synopsis: title.synopsis, language: title.language, year: title.year,
+            runtimeMinutes: title.runtime_minutes, posterKey: title.poster_key, masterKey: title.master_key,
+          });
+          const step = deriveOwnerNextStep({
+            status: title.status, missing, ownerLicenseStatus: title.owner_license_status,
+          });
+          return { title, step };
+        })
+        .filter(({ step }) => step.owner === "owner" || step.owner === "bridge_legal")
+        .map(({ title, step }): RoleNotification => ({
+          id: `owner-next-step:${title.id}`,
+          category: step.owner === "bridge_legal" ? "BRIDGE LEGAL APPROVAL" : "ACTION REQUIRED",
+          title: `${step.heading}: ${title.name}`,
+          message: step.action + " " + step.detail,
+          target_path: step.target === "agreement"
+            ? `/title/${title.id}?stage=Business`
+            : step.target === "upload" ? `/title/${title.id}?stage=Prepare`
+            : `/title/${title.id}`,
+          read_at: null,
+          created_at: iso(title.updated_at),
+          markable: false,
+          actionNeeded: step.owner === "owner",
+          ctaLabel: step.target === "agreement" ? "Review agreement" : step.owner === "owner" ? "Continue" : "View updates",
+        }));
       const rows = await sql<{
         id: string; category: string; title: string; message: string;
         target_path: string; read_at: string | Date | null; created_at: string | Date;
@@ -66,7 +124,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           ))
         order by created_at desc`;
       return {
-        notifications: rows.map((row): RoleNotification => ({
+        notifications: [...taskNotifications, ...rows.map((row): RoleNotification => ({
           id: row.id,
           category: row.category,
           title: row.title,
@@ -77,7 +135,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
           markable: true,
           actionNeeded: false,
           ctaLabel: inboxCta(row.category, row.title, row.target_path),
-        })),
+        }))],
       };
     }
 

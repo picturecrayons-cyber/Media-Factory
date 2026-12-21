@@ -3,6 +3,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
 import { NextMovementBanner, StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
+import { deriveOwnerNextStep } from "@/lib/bridge/owner-next-step";
 
 /**
  * Film status on the dashboard landing itself (Abijith, 2026-12-19):
@@ -40,34 +41,7 @@ function plainStatus(status: string): string {
   }
 }
 
-function nextStep(
-  status: string,
-  missing: string[],
-  agreementPending: boolean,
-): { text: string; yours: boolean } {
-  if (status === "DRAFT") return { text: "Next: start uploading your film files.", yours: true };
-  if (status === "UPLOADING" || status === "PREPARING")
-    return {
-      text: missing.length
-        ? `Next: add ${missing.slice(0, 2).join(" and ")}.`
-        : "Next: finish uploading, then submit for review.",
-      yours: true,
-    };
-  if (status === "REJECTED" || status === "CHANGES_REQUESTED")
-    return { text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
-  if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
-    return { text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
-  // In review, the owner may be the one holding things up: an agreement
-  // Bridge sent still needs their signature. Never tell them to just wait.
-  if (missing.length)
-    return { text: `Next: add ${missing.slice(0, 2).join(" and ")}.`, yours: true };
-  if (agreementPending)
-    return {
-      text: "Next: open the film and check your agreement — sign it if Bridge has sent it.",
-      yours: true,
-    };
-  return { text: "Bridge is reviewing and will notify you of the next step.", yours: false };
-}
+
 
 /**
  * Stage separations (Abijith, 2026-12-19): draft ethokke, submission
@@ -121,8 +95,7 @@ export function FilmStatusCards() {
     const channel = channelById.get(t.id);
     const agreementWaiting =
       (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") &&
-      channel !== undefined &&
-      !channel.gates.legalApproved &&
+      channel?.ownerLicenseStatus === "PENDING_OWNER_ACCEPTANCE" &&
       channel.missing.length === 0;
     if (agreementWaiting) return 0;
     if (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") return 1;
@@ -170,7 +143,7 @@ export function FilmStatusCards() {
         {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
-          const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
+          const step = deriveOwnerNextStep({ status: title.status, missing, ownerLicenseStatus: channel?.ownerLicenseStatus ?? null });
           // Channel status pending/unavailable is unknown, not "not listed":
           // a published film must never be shown as unlisted.
           const listed = !channel
@@ -220,17 +193,14 @@ export function FilmStatusCards() {
 
               <div className="mt-3 flex-1">
                 <NextMovementBanner
-                  turn={step.yours ? "you" : "bridge"}
-                  action={step.text.replace(/^Next:\s*/, "")}
-                  detail={step.yours ? "You do this next — open the film below." : "Nothing to do — Bridge will notify you."}
+                  turn={step.owner === "owner" ? "you" : "bridge"}
+                  action={step.action}
+                  detail={step.detail}
                   compact
                 />
               </div>
 
-              {title.id === titles.find((t) => rank(t) === 0)?.id ? (
-                // Channel data cannot tell "sent, awaiting signature" from
-                // "signed, awaiting legal approval", so never promise a
-                // signing action here — the agreement page shows the truth.
+              {step.owner === "owner" && title.id === titles.find((t) => rank(t) === 0)?.id ? (
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.primary}`}>
                   Check agreement →
                 </a>
