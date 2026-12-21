@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { PrimaryNextStep, hierarchy } from "@/components/bridge/ia-clarity";
+import { hierarchy } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
@@ -64,13 +64,17 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
 
       {view === "home" ? (
         <>
-          <PrimaryNextStep
-            title="Open your film"
-            waitingOn="user"
-            detail="Your film workspace shows what Bridge needs next. If Bridge is reviewing it, we will tell you when you need to act."
-            actionLabel="My Films"
-            onAction={() => go("titles")}
-          />
+          <section aria-label="Your next step" className="rounded-2xl border border-line bg-surface p-4">
+            <p className={hierarchy.label}>Your next step</p>
+            <p className="mt-1 text-sm text-muted">
+              Open My Films to see each film’s current status and any action assigned to you.
+              If Bridge or Legal is reviewing a film, no action is required from you unless its
+              workspace or a notification explicitly asks you to act.
+            </p>
+            <button type="button" onClick={() => go("titles")} className={`mt-3 ${hierarchy.primary}`}>
+              Open My Films →
+            </button>
+          </section>
 
           <section aria-label="Your workspace" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <button type="button" onClick={() => go("titles")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
