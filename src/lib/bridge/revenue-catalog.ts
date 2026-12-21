@@ -11,6 +11,8 @@ export type RevenueProduct = {
   audiences: RevenueAudience[];
   enquiryType: "MEDIA_SERVICES" | "MEDIA_STORAGE" | "BUYER_ACCESS" | "FILM_LICENSING" | "OTHER";
   priceStatus: "server_rate" | "quote_on_enquiry" | "review_required" | "free_submission";
+  /** True only for products that are explicitly free to submit. */
+  freeSubmission?: boolean;
   /** Honest workflow stages shown before a quote is accepted. */
   stages?: string[];
   /** This offer never bypasses independent legal or QC gates. */
@@ -18,6 +20,7 @@ export type RevenueProduct = {
 };
 
 export const REVENUE_PRODUCTS: RevenueProduct[] = [
+  { code: "finished_film_submission", name: "Finished Film submission", benefit: "Submit a finished film for independent review. Submission has no fee; QC, Legal, rights and publication decisions remain separate.", audiences: ["creator", "studio"], enquiryType: "FILM_LICENSING", priceStatus: "free_submission", freeSubmission: true, independentReviewRequired: true },
   { code: "priority_review", name: "Priority administrative handling", benefit: "A dated administrative status update. Payment never changes QC or Legal review priority, decision or outcome.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "quote_on_enquiry", independentReviewRequired: true },
   { code: "poster_artwork", name: "Poster & artwork help", benefit: "Vertical poster, horizontal artwork and thumbnail prepared for Loop and buyers.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "quote_on_enquiry" },
   { code: "qc_report", name: "Technical QC report", benefit: "Master audio/video/subtitle check against delivery requirements, written report. A paid report does not guarantee QC approval.", audiences: ["creator", "studio"], enquiryType: "MEDIA_SERVICES", priceStatus: "quote_on_enquiry", independentReviewRequired: true },
