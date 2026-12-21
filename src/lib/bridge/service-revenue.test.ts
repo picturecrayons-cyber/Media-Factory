@@ -51,3 +51,23 @@ test("net profit follows Bridge commercial formula", () => {
     37000,
   );
 });
+
+
+test("unclassified tax percentage is not applicable to service quotes", () => {
+  assert.equal(isVerifiedApplicableTaxRate({}), false);
+  assert.equal(isVerifiedApplicableTaxRate({
+    taxCategory: "GST",
+    supplyType: "INTER_STATE",
+    jurisdiction: "IN",
+    verificationStatus: "PENDING",
+  }), false);
+});
+
+test("Finance-verified tax classification is eligible for quote calculation", () => {
+  assert.equal(isVerifiedApplicableTaxRate({
+    taxCategory: "GST",
+    supplyType: "INTER_STATE",
+    jurisdiction: "IN",
+    verificationStatus: "VERIFIED",
+  }), true);
+});
