@@ -30,7 +30,20 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
   });
   const inbox = useQuery({
     queryKey: ["bridge-owner-notifications", actor.userId],
-    queryFn: () => actor.internalRole ? listOwnTitleNotifications() : getRoleNotifications(),
+    queryFn: async () => {
+      if (!actor.internalRole) return getRoleNotifications();
+      const result = await listOwnTitleNotifications();
+      return {
+        notifications: result.notifications.map((item) => ({
+          ...item,
+          read_at: item.read_at ? new Date(item.read_at).toISOString() : null,
+          created_at: new Date(item.created_at).toISOString(),
+          markable: true,
+          actionNeeded: false,
+          ctaLabel: "Open",
+        })),
+      };
+    },
     enabled: enabled && section !== "distribution",
     staleTime: 30_000,
   });
