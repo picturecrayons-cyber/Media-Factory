@@ -9,7 +9,7 @@ import { configureServiceRate, configureSettlementRule, getFinanceConfiguration 
 import { getCommercialFinancialSummary } from "@/lib/bridge/service-revenue";
 import type { BridgeActor } from "@/lib/bridge/session";
 
-export const Route = createFileRoute("/finance" as any)({ component: FinanceRoute });
+export const Route = createFileRoute("/finance")({ component: FinanceRoute });
 
 function FinanceRoute() {
   return (
