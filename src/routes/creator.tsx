@@ -50,7 +50,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   const nextOwnerAction = sortNotifications(ownerNotificationsQ.data?.notifications ?? [])
     .find((item) => isActionNeeded(item));
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       {section ? null : (<>
       {/* One next action only. Everything else stays hidden until asked. */}
