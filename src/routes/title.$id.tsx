@@ -327,13 +327,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       {ownerView ? (
         <section aria-label="Your next step" className="rounded-2xl border-2 border-accent/50 bg-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
-            {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : ownerAgreementStep?.ownerActionRequired ? "2 · Required document" : !legalReady ? "2 · Agreement" : "3 · Status"}
+            {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "2 · Required document" : !legalReady ? "2 · Agreement" : "3 · Status"}
           </p>
           <p className="mt-1 font-display text-xl font-semibold">
-            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : ownerAgreementStep?.ownerActionRequired ? "Upload the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
+            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "Upload the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
           </p>
           <p className="mt-1 text-sm leading-6 text-muted">
-            {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : ownerAgreementStep?.ownerActionRequired ? ownerAgreementStep.message : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : ownerAgreementStep?.message ?? "Nothing to do right now. Bridge will notify you."}
+            {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? ownerAgreementStep.message : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : ownerAgreementStep?.message ?? "Nothing to do right now. Bridge will notify you."}
           </p>
           <nav aria-label="Film sections" className="mt-3 grid grid-cols-3 gap-2">
             {([["1 · Upload", "Prepare"], ["2 · Agreement", "Business"], ["3 · Status", "Distribution"]] as const).map(([label, s]) => (
