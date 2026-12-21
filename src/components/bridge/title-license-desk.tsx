@@ -91,7 +91,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
           <article key={lic.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold">Loop licence</p>
-              <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status === "SUSPENDED" ? "Paused" : lic.status === "EXPIRED" ? "Expired" : lic.status === "REVOKED" ? "Withdrawn" : lic.status === "REJECTED" ? "Not approved" : getOwnerAgreementNextStep(lic.status).workspaceLabel}</span>
+              <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status === "SUSPENDED" ? "Paused" : lic.status === "EXPIRED" ? "Expired" : lic.status === "REVOKED" ? "Withdrawn" : lic.status === "REJECTED" ? "Not approved" : getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).workspaceLabel}</span>
             </div>
             <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / 20% Loop</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
@@ -106,8 +106,8 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
                 {accept.isPending ? "Recording acceptance…" : "Accept this title licence"}
               </button>
             ) : null}
-            {lic.status === "OWNER_ACCEPTED" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status).message}</p> : null}
-            {lic.status === "PENDING_OWNER_ACCEPTANCE" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status).message}</p> : null}
+            {lic.status === "OWNER_ACCEPTED" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p> : null}
+            {lic.status === "PENDING_OWNER_ACCEPTANCE" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p> : null}
             {lic.owner_accepted_at ? <p className="text-xs text-muted">Accepted: {lic.owner_accepted_at}</p> : null}
           </article>
         ))}
