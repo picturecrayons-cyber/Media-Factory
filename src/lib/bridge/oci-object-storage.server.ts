@@ -434,6 +434,74 @@ export async function verifyObjectSha256(
   return { key, bucket: targetBucket, byteSize, sha256, etag: res.headers.get("etag")?.replaceAll('"', "") ?? null, verified: true as const };
 }
 
+
+/** Run a bounded Primary -> Recovery smoke test using two dedicated test objects.
+ *  Only objects generated under bridge-private/diagnostics are ever deleted.
+ */
+export async function runOciStorageSmokeTest() {
+  const cfg = config();
+  const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+  if (!recoveryBucket || recoveryBucket === cfg.bucket) {
+    throw new Error("Distinct OCI Primary and Recovery buckets are required");
+  }
+  // Validate both authentication and bucket-level access before creating objects.
+  const access = await diagnoseOciStorageAccess();
+  const nonce = crypto.randomUUID();
+  const sourceKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
+  const recoveryKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
+  const payload = `StreamVista OCI storage verification\nNonce: ${nonce}\n`;
+  const expectedSha256 = createHash("sha256").update(payload, "utf8").digest("hex");
+  const expectedByteSize = Buffer.byteLength(payload, "utf8");
+  const namespace = await resolveNamespace(cfg);
+  const putObject = async (bucket: string) => {
+    const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket)}/o/${encodedObjectName(sourceKey)}`;
+    const url = new URL(path, endpoint(cfg.region));
+    const headers = signHeaders({
+      cfg,
+      method: "PUT",
+      url,
+      body: payload,
+      contentType: "text/plain; charset=utf-8",
+    });
+    const response = await fetch(url, {
+      method: "PUT",
+      headers,
+      body: payload,
+      signal: AbortSignal.timeout(30_000),
+      redirect: "error",
+    });
+    if (!response.ok) throw new Error(`OCI smoke-test upload failed (${response.status})`);
+    return response.headers.get("etag")?.replaceAll('"', "") ?? null;
+  };
+  let primaryCreated = false;
+  let recoveryCreated = false;
+  try {
+    const primaryEtag = await putObject(cfg.bucket);
+    primaryCreated = true;
+    const primary = await verifyObjectSha256(sourceKey, expectedSha256, expectedByteSize, cfg.bucket);
+    if (!primaryEtag) throw new Error("OCI Primary upload returned no ETag");
+    await sealVerifiedObject(sourceKey, recoveryKey, primaryEtag, undefined, recoveryBucket);
+    recoveryCreated = true;
+    const recovery = await verifyObjectSha256(recoveryKey, expectedSha256, expectedByteSize, recoveryBucket);
+    if (primary.sha256 !== recovery.sha256 || primary.byteSize !== recovery.byteSize) {
+      throw new Error("OCI Primary and Recovery smoke-test checksums differ");
+    }
+    return {
+      authenticated: access.authenticated,
+      privateKeyValid: access.privateKeyValid,
+      fingerprintMatches: access.fingerprintMatches,
+      primary: { uploaded: true, sha256Verified: true, byteSize: primary.byteSize, bucket: cfg.bucket },
+      recovery: { copied: true, sha256Verified: true, byteSize: recovery.byteSize, bucket: recoveryBucket },
+      cleanup: "completed",
+      executedAt: new Date().toISOString(),
+    };
+  } finally {
+    // Delete only the exact nonce-scoped smoke-test keys created by this invocation.
+    if (recoveryCreated) await deleteObject(recoveryKey, recoveryBucket);
+    if (primaryCreated) await deleteObject(sourceKey, cfg.bucket);
+  }
+}
+
 export async function deleteObject(key: string, bucket?: string) {
   const cfg = config();
   const namespace = await resolveNamespace(cfg);
@@ -469,13 +537,7 @@ export async function diagnoseOciStorageAccess() {
   const results = [];
   for (const bucket of buckets) {
     const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket.name!)}/`;
-    const url = new URL(path, endpoint(cfg.region));
-    const headers = signHeaders({ cfg, method: "HEAD", url });
-    const response = await fetch(url, {
-      method: "HEAD",
-      headers,
-      signal: AbortSignal.timeout(15_000),
-    });
+    const response = await signedFetch({ cfg, method: "GET", path, timeoutMs: 15_000 });
     if (!response.ok) {
       throw new Error(`OCI ${bucket.role} bucket access check failed (${response.status})`);
     }
