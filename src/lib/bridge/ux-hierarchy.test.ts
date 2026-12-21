@@ -34,7 +34,9 @@ test("title workspace: next step matches the primary, plain Agreement only", () 
 test("film status lives on the dashboard landing, not in pages", () => {
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes("Your film status"));
-  assert.ok(card.includes("Your turn"));
+  assert.ok(card.includes("Bridge Legal Approval"));
+  assert.ok(card.includes("ownerLicenseStatus"));
+  assert.ok(!card.includes("!channel?.gates.legalApproved"), "legal approval is not treated as owner signature");
   assert.ok(!card.includes("RIGHTS_REVIEW") || card.includes("With Bridge for review"));
   for (const route of ["../../routes/creator.tsx", "../../routes/studio.tsx"]) {
     assert.ok(read(route).includes("<FilmStatusCards />"), route);
@@ -45,8 +47,9 @@ test("studio dashboard cleanup: test titles hidden, agreement action first", () 
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes("isObviousTestTitle"), "test titles hidden from landing");
   assert.ok(card.includes("hiddenTestCount"), "hidden count is honest, nothing silently lost");
-  assert.ok(card.includes("Check agreement"), "agreement is the primary click");
-  assert.ok(!card.includes("Check & sign agreement"), "never promise signing when it may already be signed");
+  assert.ok(card.includes("PENDING_OWNER_ACCEPTANCE"), "only a pending owner acceptance creates an owner action");
+  assert.ok(card.includes("OWNER_ACCEPTED"), "owner acceptance hands work to Bridge Legal");
+  assert.ok(card.includes("Owner action: None"), "signed agreement does not ask the owner to act");
   const studio = read("../../routes/studio.tsx");
   assert.ok(
     studio.indexOf("<NotificationsPanel") < studio.indexOf("<FilmStatusCards"),
