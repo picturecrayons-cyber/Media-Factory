@@ -27,7 +27,7 @@ function AdminBody({ actor }: { actor: any }) {
   const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
   return (
     <BridgeShell actor={actor} title="Super Admin">
-      <div className="space-y-6">
+      <div className="bridge-dashboard space-y-6">
         <IntelligentAutomationPanel titles={titles} publications={publications} />
         <NextActionsPanel
           titles={publications.map((item) => ({
