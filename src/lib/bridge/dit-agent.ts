@@ -144,9 +144,9 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
 
 
 /**
- * Super Admin-only, read-only OCI Production verification.
- * This endpoint verifies key parsing/fingerprint and authenticated bucket HEAD.
- * It intentionally does not mutate OCI objects or film/DIT records.
+ * Super Admin-only OCI Production smoke test. Performs a bounded nonce-scoped
+ * Primary upload, SHA-256 read-back, Recovery copy/read-back, and exact-key cleanup.
+ * It does not modify film, title, DIT, rights, or publication records.
  */
 export const diagnoseProductionOciStorage = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
