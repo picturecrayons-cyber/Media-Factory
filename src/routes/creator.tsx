@@ -12,6 +12,7 @@ import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { MyChannelStatus } from "@/components/bridge/my-channel-status";
+import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
 import { listTitles } from "@/lib/bridge/titles";
 import type { BridgeActor } from "@/lib/bridge/session";
 
@@ -143,6 +144,8 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
               <MyStoryConcepts />
             </>
           ) : null}
+
+          {view === "licensing" ? <OwnerLicensingList /> : null}
 
           {view === "services" ? (
             <>
