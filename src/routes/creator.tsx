@@ -15,11 +15,11 @@ import { MyChannelStatus } from "@/components/bridge/my-channel-status";
 import { listTitles } from "@/lib/bridge/titles";
 import type { BridgeActor } from "@/lib/bridge/session";
 
-type CreatorView = "home" | "titles" | "submissions" | "services";
+type CreatorView = "home" | "titles" | "submissions" | "services" | "licensing";
 
 export const Route = createFileRoute("/creator")({
   validateSearch: (search: Record<string, unknown>): { view?: CreatorView } => ({
-    view: (["home", "titles", "submissions", "services"] as const).includes(search.view as CreatorView)
+    view: (["home", "titles", "submissions", "services", "licensing"] as const).includes(search.view as CreatorView)
       ? (search.view as CreatorView)
       : "home",
   }),
@@ -56,7 +56,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   const titles = (titlesQ.data?.titles ?? []).filter((title) => !title.archivedAt);
 
   const go = (next: CreatorView) => void navigate({ to: "/creator", search: { view: next } });
-  const pageTitle = view === "titles" ? "My Films" : view === "submissions" ? "My Submissions" : view === "services" ? "Services & submissions" : "";
+  const pageTitle = view === "titles" ? "My Films" : view === "submissions" ? "My Submissions" : view === "services" ? "Services & submissions" : view === "licensing" ? "Licensing & Agreements" : "";
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
@@ -109,6 +109,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
               <NavCard title="My Films" description="Open each film, upload files and follow its review." onClick={() => go("titles")} />
               <NavCard title="My Submissions" description="Review submitted films and story concepts." onClick={() => go("submissions")} />
               <NavCard title="Story / Concept & Services" description="Start a submission or explore production services." onClick={() => go("services")} />
+              <NavCard title="Licensing & Agreements" description="Review your film agreements and see whether Owner or Bridge Legal must act." onClick={() => go("licensing")} />
               <Link to="/account" className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
                 <strong className="block text-sm">Account & Organisation</strong>
                 <span className="mt-1 block text-xs text-muted">Profile, organisation and account details.</span>
@@ -161,5 +162,38 @@ function NavCard({ title, description, onClick }: { title: string; description: 
       <strong className="block text-sm">{title}</strong>
       <span className="mt-1 block text-xs leading-5 text-muted">{description}</span>
     </button>
+  );
+}
+
+function OwnerLicensingList() {
+  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles(), staleTime: 30_000, retry: 1 });
+  const channelQ = useQuery({ queryKey: ["own-channel-status"], queryFn: () => listOwnChannelStatus(), retry: 1 });
+  const channelById = new Map((channelQ.data?.available ? channelQ.data.titles : []).map((title) => [title.titleId, title]));
+  const titles = (titlesQ.data?.titles ?? []).filter((title) => !title.archivedAt);
+  if (titlesQ.isPending || channelQ.isPending) return <p className={hierarchy.caption}>Loading agreements…</p>;
+  if (titlesQ.isError || channelQ.isError) return <p role="alert" className="text-sm text-red-600">Licensing status could not be loaded. Retry from My Films.</p>;
+  if (!titles.length) return <p className={hierarchy.caption}>No films are currently available for licensing review.</p>;
+  return (
+    <div className="divide-y divide-line rounded-xl border border-line">
+      {titles.map((title) => {
+        const status = channelById.get(title.id)?.ownerLicenseStatus ?? null;
+        const label = status === "PENDING_OWNER_ACCEPTANCE" ? "Waiting for your acceptance"
+          : status === "OWNER_ACCEPTED" ? "Bridge Legal review"
+          : status === "APPROVED" || status === "AUTHORIZED" ? "Approved"
+          : status === "SUSPENDED" ? "Suspended"
+          : "No active agreement status";
+        return (
+          <div key={title.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="min-w-0">
+              <p className="font-semibold">{title.name}</p>
+              <p className="text-xs text-muted">{label}</p>
+            </div>
+            <Link to="/title/$id" params={{ id: title.id }} search={{ stage: "Business" }} className={hierarchy.secondary}>
+              View agreement →
+            </Link>
+          </div>
+        );
+      })}
+    </div>
   );
 }
