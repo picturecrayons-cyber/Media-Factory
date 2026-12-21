@@ -9,6 +9,7 @@ import {
 import { getOwnLoopPublishReadiness, requestLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { getOwnerAgreementNextStep } from "@/lib/bridge/owner-notification-reconciliation";
+import { getRoleNotifications } from "@/lib/bridge/notifications";
 
 export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "all" }: {
   actor: BridgeActor;
@@ -29,7 +30,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
   });
   const inbox = useQuery({
     queryKey: ["bridge-owner-notifications", actor.userId],
-    queryFn: () => listOwnTitleNotifications(),
+    queryFn: () => getRoleNotifications(),
     enabled: enabled && section !== "distribution",
     staleTime: 30_000,
   });
@@ -42,6 +43,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId, actor.userId] }),
         qc.invalidateQueries({ queryKey: ["bridge-owner-notifications", actor.userId] }),
+        qc.invalidateQueries({ queryKey: ["bridge-role-notifications", actor.userId] }),
         qc.invalidateQueries({ queryKey: ["title-workflow", titleId] }),
         qc.invalidateQueries({ queryKey: ["title-gate-summary", titleId] }),
       ]);
@@ -135,7 +137,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
                 <p className="text-sm font-semibold">{item.title}</p>
                 <p className="mt-1 text-sm text-muted">{item.message}</p>
               </div>
-              {!item.read_at ? <button type="button" className="text-xs underline" onClick={() => markRead.mutate(item.id)}>Mark read</button> : null}
+              {!item.read_at && item.markable !== false ? <button type="button" className="text-xs underline" onClick={() => markRead.mutate(item.id)}>Mark read</button> : null}
             </div>
           </article>
         ))}
