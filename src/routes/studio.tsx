@@ -38,7 +38,7 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const storyAccessQ = useQuery({ queryKey: ["story-concept-access"], queryFn: () => getStoryConceptAccess(), retry: 1 });
+  const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1 });
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
