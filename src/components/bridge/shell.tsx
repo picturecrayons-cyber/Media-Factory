@@ -10,21 +10,44 @@ import { cn } from "@/lib/cn";
 type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
-  const home = actor.internalRole
-    ? actor.internalRole === "super_admin" ? "/dashboard" : "/internal"
-    : actor.accountType === "independent_creator" ? "/creator"
-    : actor.accountType === "studio" ? "/studio"
-    : actor.accountType === "buyer" ? "/buyer" : "/investor";
+  if (actor.internalRole === "super_admin") return [
+    { to: "/dashboard", label: "Overview" },
+    { to: "/admin", label: "Action queue" },
+    { to: "/admin/licensing", label: "Licensing" },
+    { to: "/admin/publishing", label: "Publishing" },
+    { to: "/admin/channels", label: "Channels" },
+  ];
+  if (actor.internalRole) return [
+    { to: "/internal", label: "Desk" },
+    { to: "/deliveries", label: "Deliveries" },
+    { to: "/account", label: "Account" },
+  ];
+  if (actor.accountType === "studio") return [
+    { to: "/studio", label: "Overview" },
+    { to: "/submit-film", label: "Submit film" },
+    { to: "/submit-concept", label: "Story / concept" },
+    { to: "/deliveries", label: "Deliveries" },
+    { to: "/account", label: "Account" },
+  ];
+  if (actor.accountType === "independent_creator") return [
+    { to: "/creator", label: "Overview" },
+    { to: "/submit-film", label: "Submit film" },
+    { to: "/submit-concept", label: "Story / concept" },
+    { to: "/deliveries", label: "Deliveries" },
+    { to: "/account", label: "Account" },
+  ];
+  const home = actor.accountType === "buyer" ? "/buyer" : "/investor";
   return [
-    { to: home, label: "Home" },
+    { to: home, label: "Overview" },
+    { to: "/deliveries", label: "Deliveries" },
     { to: "/account", label: "Account" },
   ];
 }
 
 function NavLink({ item }: { item: NavItem }) {
   return (
-    <Link to={item.to} className="bridge-nav-item whitespace-nowrap"
-      activeProps={{ className: "bridge-nav-item bridge-nav-active whitespace-nowrap" }}>
+    <Link to={item.to} className="bridge-nav-item whitespace-nowrap rounded-md px-3 py-2 text-sm"
+      activeProps={{ className: "bridge-nav-item bridge-nav-active whitespace-nowrap rounded-md px-3 py-2 text-sm" }}>
       {item.label}
     </Link>
   );
@@ -85,7 +108,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
   return (
     <div className="min-h-screen bg-bg text-fg">
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-4 py-3 sm:gap-6 sm:px-6 sm:py-3.5 sm:px-6 lg:px-8">
+        <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-4 py-2.5 sm:gap-5 sm:px-6 lg:px-8">
           <BrandMark />
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 md:flex">
             {navigation.map((item) => <NavLink key={item.to} item={item} />)}
@@ -101,7 +124,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           {navigation.map((item) => <NavLink key={item.to} item={item} />)}
         </nav>
       </header>
-      <main className="bridge-page mx-auto w-full min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+      <main className="bridge-page mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
           <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
