@@ -1,12 +1,16 @@
 import { resolveBridgeConfiguredOrigin } from "./origin.ts";
-import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
+import { resolveBridgeSupabaseUrl } from "../supabase-url.ts";
 function read(key: string): string | undefined {
   const v = typeof process === "undefined" ? undefined : process.env[key]?.trim();
   return v || undefined;
 }
 
 export const bridgeEnv = {
-  supabaseUrl: () => resolveCanonicalSupabaseUrl(read("VITE_SUPABASE_URL"), read("NEXT_PUBLIC_SUPABASE_URL")),
+  supabaseUrl: () => resolveBridgeSupabaseUrl(
+    [read("VITE_SUPABASE_URL"), read("NEXT_PUBLIC_SUPABASE_URL")],
+    read("VERCEL_ENV"),
+    read("BRIDGE_DATABASE_TARGET"),
+  ),
   supabaseAnon: () => read("VITE_SUPABASE_PUBLISHABLE_KEY") || read("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") || read("SUPABASE_PUBLISHABLE_KEY") || read("VITE_SUPABASE_ANON_KEY"),
   supabaseService: () => read("SUPABASE_SECRET_KEY") || read("SUPABASE_SERVICE_ROLE_KEY"),
   razorpayKeyId: () => read("RAZORPAY_KEY_ID"),
@@ -19,9 +23,7 @@ export const bridgeEnv = {
   ociRegion: () => read("OCI_REGION"),
   ociNamespace: () => read("OCI_NAMESPACE"),
   ociBucket: () => read("OCI_BUCKET_NAME"),
-  // DIT Recovery Vault is a separately controlled OCI bucket; never reuse Primary.
   ociRecoveryBucket: () => read("OCI_RECOVERY_BUCKET_NAME"),
-  // Legacy AWS/S3 compatibility adapter only; never used by production readiness.
   awsRegion: () => read("AWS_REGION"),
   awsBucket: () => read("AWS_S3_MEDIA_BUCKET") || read("S3_MEDIA_BUCKET") || read("AWS_S3_BUCKET"),
   awsAccessKeyId: () => read("AWS_ACCESS_KEY_ID"),
@@ -44,19 +46,8 @@ export function integrationStatus() {
     supabase: Boolean(bridgeEnv.supabaseUrl() && (bridgeEnv.supabaseAnon() || bridgeEnv.supabaseService())),
     razorpay: Boolean(bridgeEnv.razorpayKeyId() && bridgeEnv.razorpayKeySecret()),
     razorpayWebhook: Boolean(bridgeEnv.razorpayWebhookSecret()),
-    // OCI namespace is optional: the storage adapter resolves it through OCI when omitted.
-    oci: Boolean(
-      bridgeEnv.ociTenancyOcid() &&
-        bridgeEnv.ociUserOcid() &&
-        bridgeEnv.ociPrivateKey() &&
-        bridgeEnv.ociRegion() &&
-        bridgeEnv.ociBucket(),
-    ),
-    ociRecovery: Boolean(
-      bridgeEnv.ociBucket() &&
-        bridgeEnv.ociRecoveryBucket() &&
-        bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket(),
-    ),
+    oci: Boolean(bridgeEnv.ociTenancyOcid() && bridgeEnv.ociUserOcid() && bridgeEnv.ociPrivateKey() && bridgeEnv.ociRegion() && bridgeEnv.ociBucket()),
+    ociRecovery: Boolean(bridgeEnv.ociBucket() && bridgeEnv.ociRecoveryBucket() && bridgeEnv.ociBucket() !== bridgeEnv.ociRecoveryBucket()),
     mail: Boolean(bridgeEnv.smtpHost() && bridgeEnv.smtpUser() && bridgeEnv.smtpPass()),
     hostingerIncomingWebhook: Boolean(bridgeEnv.hostingerIncomingWebhookSecret()),
   };
