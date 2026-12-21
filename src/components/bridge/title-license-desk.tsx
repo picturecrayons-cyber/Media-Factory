@@ -29,7 +29,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
   });
   const inbox = useQuery({
     queryKey: ["bridge-owner-notifications", actor.userId],
-    queryFn: () => getRoleNotifications(),
+    queryFn: () => actor.internalRole ? listOwnTitleNotifications() : getRoleNotifications(),
     enabled: enabled && section !== "distribution",
     staleTime: 30_000,
   });
