@@ -101,6 +101,6 @@ test("STAGING Preview rejects conflicting Supabase URL aliases before selecting 
       SUPABASE_URL: stagingApi,
       VITE_SUPABASE_URL: "https://mlmgugivsyoxzdgwkbpu.supabase.co",
     }),
-    /does not match the configured STAGING Supabase project/,
+    /identify different projects/,
   );
 });
