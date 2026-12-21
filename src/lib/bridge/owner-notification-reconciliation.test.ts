@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  reconcileOwnerNotifications,
+  type OwnerInboxNotification,
+  type OwnerTitleWorkflow,
+} from "./owner-notification-reconciliation.ts";
+
+const base: OwnerInboxNotification = {
+  id: "n1",
+  category: "LICENSING",
+  title: "Action needed: Malayalakkara Residency",
+  message: "Upload missing documents and sign the agreement.",
+  target_path: "/title/title-1?stage=Business",
+  read_at: null,
+  created_at: "2026-12-21T00:00:00.000Z",
+  source_type: "bridge_title",
+  source_id: "title-1",
+  markable: true,
+  actionNeeded: true,
+  ctaLabel: "Review",
+};
+
+const accepted: OwnerTitleWorkflow = {
+  titleId: "title-1",
+  titleName: "Malayalakkara Residency",
+  licenseStatus: "OWNER_ACCEPTED",
+  chainOfTitleOwnerActionRequired: false,
+};
+
+test("owner-accepted licence resolves stale upload and sign notifications", () => {
+  const rows = reconcileOwnerNotifications([base], [accepted]);
+  assert.equal(rows.length, 0);
+});
+
+test("owner-accepted licence creates one precise task only when chain of title is genuinely pending", () => {
+  const rows = reconcileOwnerNotifications([base], [
+    { ...accepted, chainOfTitleOwnerActionRequired: true },
+  ]);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, "owner-chain-of-title:title-1");
+  assert.match(rows[0].title, /Chain-of-title document needed/);
+  assert.equal(rows[0].actionNeeded, true);
+  assert.equal(rows[0].markable, false);
+});
+
+test("pending owner acceptance keeps the current sign request and hides old upload reminders", () => {
+  const sign = { ...base, id: "sign", title: "Loop licence agreement ready to sign", message: "Review and sign the agreement." };
+  const upload = { ...base, id: "upload", title: "Action needed: Malayalakkara Residency", message: "Upload missing documents." };
+  const rows = reconcileOwnerNotifications([upload, sign], [
+    { ...accepted, licenseStatus: "PENDING_OWNER_ACCEPTANCE" },
+  ]);
+  assert.deepEqual(rows.map((row) => row.id), ["sign"]);
+});
+
+test("unrelated inbox items and titles without a current licence remain visible", () => {
+  const unrelated = { ...base, id: "other", source_type: "story_concept", source_id: "story-1" };
+  const unknownTitle = { ...base, id: "unknown", source_id: "title-2" };
+  const rows = reconcileOwnerNotifications([unrelated, unknownTitle], [accepted]);
+  assert.deepEqual(rows.map((row) => row.id), ["other", "unknown"]);
+});
+
+test("approved licences do not replay old owner action reminders", () => {
+  const rows = reconcileOwnerNotifications([base], [
+    { ...accepted, licenseStatus: "APPROVED", chainOfTitleOwnerActionRequired: true },
+  ]);
+  assert.equal(rows.length, 0);
+});
