@@ -20,7 +20,9 @@ export const Route = createFileRoute("/api/loop/home-editorial")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        if (!validRequest(request)) {
+        const authFailure = requestAuthFailure(request);
+        if (authFailure) {
+          console.warn("[loop-home-editorial] signed request rejected", { reason: authFailure });
           return Response.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
         }
         try {
