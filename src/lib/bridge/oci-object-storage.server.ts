@@ -444,6 +444,55 @@ export async function deleteObject(key: string, bucket?: string) {
   return { deleted: res.status !== 404, key };
 }
 
+
+/**
+ * Production-safe OCI control-plane diagnostic. It proves PEM parsing and
+ * private/public fingerprint consistency locally, then makes signed read-only
+ * namespace and bucket HEAD requests. It never uploads, copies, deletes, or
+ * exposes credentials. This does not prove write IAM permissions.
+ */
+export async function diagnoseOciStorageAccess() {
+  const cfg = config();
+  const derived = derivedFingerprint(cfg.privateKey);
+  const configured = cfg.fingerprint.toLowerCase();
+  if (configured !== derived.toLowerCase()) {
+    throw new Error("OCI fingerprint does not match the public key derived from the configured private key");
+  }
+  const namespace = await resolveNamespace(cfg);
+  const buckets = [
+    { role: "PRIMARY" as const, name: cfg.bucket },
+    { role: "RECOVERY" as const, name: bridgeEnv.ociRecoveryBucket() },
+  ];
+  if (!buckets[1].name || buckets[1].name === buckets[0].name) {
+    throw new Error("OCI Primary and Recovery buckets must both be configured and distinct");
+  }
+  const results = [];
+  for (const bucket of buckets) {
+    const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(bucket.name!)}/`;
+    const url = new URL(path, endpoint(cfg.region));
+    const headers = signHeaders({ cfg, method: "HEAD", url });
+    const response = await fetch(url, {
+      method: "HEAD",
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      throw new Error(`OCI ${bucket.role} bucket access check failed (${response.status})`);
+    }
+    results.push({ role: bucket.role, bucket: bucket.name, accessible: true });
+  }
+  return {
+    authenticated: true as const,
+    privateKeyValid: true as const,
+    fingerprintMatches: true as const,
+    region: cfg.region,
+    namespace,
+    buckets: results,
+    writePermissionVerified: false as const,
+    executedAt: new Date().toISOString(),
+  };
+}
+
 export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind: string; filename: string }) {
   const safe = opts.filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80);
   return `bridge/${opts.ownerUserId}/${opts.titleId}/${opts.kind}/${Date.now()}-${safe}`;
