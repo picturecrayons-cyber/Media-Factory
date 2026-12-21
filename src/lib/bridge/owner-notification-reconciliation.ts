@@ -69,7 +69,12 @@ export function getOwnerAgreementNextStep(
 }
 
 function isOwnerAction(notification: OwnerInboxNotification): boolean {
-  return OWNER_ACTION_TEXT.test(`${notification.title} ${notification.message}`);
+  const text = `${notification.title} ${notification.message}`;
+  if (NON_LICENCE_ASSET_REQUEST.test(text)) return false;
+  const workflowContext =
+    /licen[cs]e|agreement|rights|chain[- ]of[- ]title|ownership/i.test(text) ||
+    /licen|legal|rights|document/i.test(notification.category);
+  return workflowContext && OWNER_ACTION_TEXT.test(text);
 }
 
 /**
