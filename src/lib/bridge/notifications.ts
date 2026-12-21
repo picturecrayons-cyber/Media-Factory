@@ -107,18 +107,7 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
                     and d.document_type = 'OWNERSHIP_CHAIN_OF_TITLE'
                     and d.status = 'VERIFIED' and d.revoked_at is null
                     and coalesce(latest_review.decision, 'PENDING')
-                      in ('REQUEST_CHANGES','REJECTED_AS_EVIDENCE')
-                )
-                or (
-                  l.status = 'OWNER_ACCEPTED' and not exists (
-                    select 1
-                    from bridge_title_document_links dl
-                    join bridge_creator_documents d on d.id = dl.document_id
-                    where dl.title_id = t.id
-                      and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
-                      and d.document_type = 'OWNERSHIP_CHAIN_OF_TITLE'
-                      and d.status = 'VERIFIED' and d.revoked_at is null
-                  )
+                      not in ('REQUEST_CHANGES','REJECTED_AS_EVIDENCE')
                 )
               ) as "chainOfTitleOwnerActionRequired"
             from bridge_titles t
