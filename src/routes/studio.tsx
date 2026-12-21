@@ -50,7 +50,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           signature waiting on the owner is the first thing seen. */}
       <NotificationsPanel actor={actor} />
       <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-      <FilmStatusCards />
+      <FilmStatusCards actor={actor} />
       <RevenueCatalogue audience="studio" />
       <ManageList
         label="Manage your studio"
