@@ -66,7 +66,7 @@ export function ServiceGroups() {
             {REVENUE_PRODUCTS.filter((p) => p.audiences.includes(group.audience)).map((p) => (
               <article key={p.code} className="flex flex-col rounded-3xl border border-line bg-surface p-6">
                 <p className="text-xs font-semibold uppercase tracking-wide text-accent">
-                  {p.priceStatus === "review_required" ? "Access review required" : p.priceStatus === "free_submission" ? "Free submission" : "Quote on enquiry"}
+                  {p.priceStatus === "review_required" ? "Access review required" : p.priceStatus === "free_submission" ? "Free submission · review-based" : "Quote on enquiry"}
                 </p>
                 <h3 className="mt-2 font-display text-xl font-semibold">{p.name}</h3>
                 <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>
@@ -76,7 +76,7 @@ export function ServiceGroups() {
                   search={{ product: p.code }}
                   className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent"
                 >
-                  {p.priceStatus === "review_required" ? "Request access review" : "Request quote"}
+                  {p.priceStatus === "review_required" ? "Request access review" : p.priceStatus === "free_submission" ? "Read submission requirements" : "Request quote"}
                 </Link>
               </article>
             ))}
