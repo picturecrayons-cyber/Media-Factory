@@ -464,7 +464,7 @@ async function deleteDiagnosticVersion(key: string, bucket: string, versionId: s
 }
 
 /** Run a bounded Primary -> Recovery smoke test with exact version-aware cleanup. */
-export async function runOciStorageSmokeTest() {
+export async function runOciStorageSmokeTest(opts?: { copyTimeoutMs?: number; cleanupTimeoutMs?: number; pollIntervalMs?: number }) {
   const cfg = config();
   const recoveryBucket = bridgeEnv.ociRecoveryBucket();
   if (!recoveryBucket || recoveryBucket === cfg.bucket) {
@@ -517,7 +517,8 @@ export async function runOciStorageSmokeTest() {
       primaryVersion.etag,
       {
         onWorkRequestId: (id) => { recoveryWorkRequestId = id; },
-        timeoutMs: 45_000,
+        timeoutMs: opts?.copyTimeoutMs ?? 45_000,
+        pollIntervalMs: opts?.pollIntervalMs ?? 1_000,
       },
       recoveryBucket,
     );
@@ -541,7 +542,11 @@ export async function runOciStorageSmokeTest() {
   let recoveryResolutionError: string | null = null;
   if (!recoveryVersion && recoveryWorkRequestId) {
     try {
-      await pollWorkRequest(cfg, recoveryWorkRequestId, { timeoutMs: 60_000, pollIntervalMs: 1_000, propagationGracePeriodMs: 10_000 });
+      await pollWorkRequest(cfg, recoveryWorkRequestId, {
+        timeoutMs: opts?.cleanupTimeoutMs ?? 60_000,
+        pollIntervalMs: opts?.pollIntervalMs ?? 1_000,
+        propagationGracePeriodMs: 10_000,
+      });
       const copied = await verifyObject(recoveryKey, undefined, recoveryBucket);
       if (copied.versionId) recoveryVersion = { versionId: copied.versionId, etag: copied.etag };
       else recoveryResolutionError = "Recovery copy completed but OCI did not return its version ID";
