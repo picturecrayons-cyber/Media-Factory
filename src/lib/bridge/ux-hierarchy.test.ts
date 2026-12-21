@@ -80,3 +80,15 @@ test("next movement banner: whose turn is clear on title, agreement, dashboards"
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes("NextMovementBanner"));
 });
+
+test("dashboard title caches are isolated by authenticated account", () => {
+  const film = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(film.includes('["bridge-titles", actor.userId, actor.organizationId ?? null]'));
+  assert.ok(film.includes('["own-channel-status", actor.userId, actor.organizationId ?? null]'));
+  const internal = read("../../routes/internal.tsx");
+  assert.ok(internal.includes('["bridge-titles", userId]'));
+  assert.ok(internal.includes('["bridge-audit", userId]'));
+  const deliveries = read("../../routes/deliveries.tsx");
+  assert.ok(deliveries.includes('["bridge-titles", actor.userId]'));
+  assert.ok(deliveries.includes('["bridge-delivery-jobs", actor.userId]'));
+});
