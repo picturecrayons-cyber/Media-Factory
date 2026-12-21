@@ -41,6 +41,27 @@ test("owner-accepted licence resolves stale upload and sign notifications", () =
   assert.equal(rows.length, 0);
 });
 
+test("owner-accepted licence suppresses the stale agreement-ready-to-sign notice", () => {
+  const signReminder = {
+    ...base,
+    id: "sign-reminder",
+    title: "Loop licence agreement ready to sign",
+    message: "Bridge sent the agreement. Review and Accept & sign.",
+  };
+  assert.equal(reconcileOwnerNotifications([signReminder], [accepted]).length, 0);
+});
+
+test("licence reconciliation does not hide an independent trailer replacement request", () => {
+  const trailer = {
+    ...base,
+    id: "trailer",
+    title: "Trailer replacement requested: Malayalakkara Residency",
+    message: "Please upload a replacement trailer for the title.",
+  };
+  const rows = reconcileOwnerNotifications([trailer], [accepted]);
+  assert.deepEqual(rows.map((row) => row.id), ["trailer"]);
+});
+
 test("owner-accepted licence creates one precise task only when chain of title is genuinely pending", () => {
   const rows = reconcileOwnerNotifications([base], [
     { ...accepted, chainOfTitleOwnerActionRequired: true },
