@@ -13,8 +13,7 @@ export const Route = createFileRoute("/admin/downloader")({
 
 function Page() {
   const [titleUrl, setTitleUrl] = useState(TITLE_URL);
-  const [assetUrl, setAssetUrl] = useState("");
-  const [message, setMessage] = useState("");
+
 
   const validTitleUrl = (() => {
     try {
@@ -25,18 +24,7 @@ function Page() {
     }
   })();
 
-  // Disabled until approved delivery hosts and server-side authorization are configured.
-  // Do not accept arbitrary URLs in the browser or build an arbitrary-fetch path.
-  const validAssetUrl = false;
 
-  function openAuthorizedAsset() {
-    if (!validAssetUrl) {
-      setMessage("Enter a valid HTTPS download URL supplied by your authorized Filmhub account.");
-      return;
-    }
-    window.open(assetUrl, "_blank", "noopener,noreferrer");
-    setMessage("Opened the supplied asset link in a new tab. The browser will download it only if Filmhub's response permits downloading.");
-  }
 
   return (
     <RequireBridge allow="super_admin">
@@ -81,27 +69,9 @@ function Page() {
             <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6">
               <h2 className="font-display text-lg font-semibold">Authorized file access</h2>
               <p className="mt-1 text-sm text-muted">Secure download is disabled until the approved Filmhub delivery host, authorization method, and asset metadata are configured server-side. Do not paste account passwords or API secrets here.</p>
-              <label className="mt-5 block text-sm font-medium" htmlFor="authorized-asset-url">Authorized download URL</label>
-              <input
-                id="authorized-asset-url"
-                value={assetUrl}
-                onChange={(event) => { setAssetUrl(event.target.value); setMessage(""); }}
-                placeholder="Awaiting approved delivery handoff"
-                className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm"
-                spellCheck={false}
-              />
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={openAuthorizedAsset}
-                  disabled={!validAssetUrl}
-                  className="inline-flex h-10 items-center rounded-full bg-fg px-5 text-sm font-semibold text-bg disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Download unavailable
-                </button>
-                <span className="text-xs text-muted">No file is downloaded by this placeholder interface. The authorized connector is not yet configured.</span>
+              <div className="mt-4 rounded-xl border border-dashed border-line p-4 text-sm text-muted">
+                Download connection is not configured. This interface does not accept arbitrary URLs until the approved Filmhub delivery host and server-side authorization flow are established.
               </div>
-              {message ? <p role="status" className="mt-3 text-sm text-muted">{message}</p> : null}
             </section>
 
             <section className="rounded-2xl border border-line bg-elevated/50 p-5 sm:p-6">
