@@ -1,0 +1,42 @@
+name: StreamVista Processing Worker
+
+on:
+  pull_request:
+    paths:
+      - "workers/streamvista-processing/**"
+      - "supabase/migrations/20261221130000_streamvista_processing_worker.sql"
+      - "supabase/migrations/20261221140000_streamvista_processing_source_asset_size.sql"
+  push:
+    branches:
+      - main
+    paths:
+      - "workers/streamvista-processing/**"
+      - "supabase/migrations/20261221130000_streamvista_processing_worker.sql"
+      - "supabase/migrations/20261221140000_streamvista_processing_source_asset_size.sql"
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    name: Typecheck, unit tests and dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install worker dependencies
+        working-directory: workers/streamvista-processing
+        run: npm install
+      - name: TypeScript
+        working-directory: workers/streamvista-processing
+        run: npm run typecheck
+      - name: Unit tests
+        working-directory: workers/streamvista-processing
+        run: npm test
+      - name: Production dependency audit
+        working-directory: workers/streamvista-processing
+        run: npm audit --omit=dev
