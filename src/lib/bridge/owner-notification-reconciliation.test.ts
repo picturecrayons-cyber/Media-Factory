@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  reconcileOwnerNotifications,
+  getOwnerAgreementNextStep,\n  reconcileOwnerNotifications,
   type OwnerInboxNotification,
   type OwnerTitleWorkflow,
 } from "./owner-notification-reconciliation.ts";
@@ -27,6 +27,13 @@ const accepted: OwnerTitleWorkflow = {
   licenseStatus: "OWNER_ACCEPTED",
   chainOfTitleOwnerActionRequired: false,
 };
+
+test("the shared agreement step assigns the next action to the correct party", () => {
+  assert.equal(getOwnerAgreementNextStep("PENDING_OWNER_ACCEPTANCE").nextActorLabel, "Owner");
+  assert.equal(getOwnerAgreementNextStep("OWNER_ACCEPTED", false).nextActorLabel, "Bridge Legal");
+  assert.equal(getOwnerAgreementNextStep("OWNER_ACCEPTED", true).nextActorLabel, "Owner — chain-of-title document");
+  assert.equal(getOwnerAgreementNextStep("APPROVED").ownerActionRequired, false);
+});
 
 test("owner-accepted licence resolves stale upload and sign notifications", () => {
   const rows = reconcileOwnerNotifications([base], [accepted]);
