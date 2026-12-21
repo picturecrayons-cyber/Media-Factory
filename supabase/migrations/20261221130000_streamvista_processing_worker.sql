@@ -99,10 +99,12 @@ begin
 
   select j.* into v_job
     from public.streamvista_processing_jobs j
-    join public.streamvista_processing_entitlements e on e.id=j.entitlement_id
-    join public.streamvista_service_orders o on o.id=j.service_order_id
-   where e.status='active' and e.revoked_at is null and o.payment_status='paid'
-     and j.service_id in ('post_production','ott_delivery')
+    join public.streamvista_processing_entitlements e
+      on e.id=j.entitlement_id and e.owner_user_id=j.owner_user_id and e.project_id=j.project_id
+    join public.streamvista_service_orders o
+      on o.id=j.service_order_id and o.owner_user_id=j.owner_user_id and o.project_id=j.project_id
+   where e.status='active' and e.revoked_at is null
+     and o.payment_status='paid' and o.order_status='confirmed'
      and (
        (j.status in ('queued','retry_wait') and j.next_attempt_at <= now())
        or (j.status in ('processing','verifying') and j.lease_expires_at < now())
@@ -135,7 +137,18 @@ begin
       v_job.id,v_job.attempt_count+1,trim(p_worker_id),'failed','permanent_failure',now(),
       'VERIFIED_SOURCE_NOT_FOUND','No verified video source linked to paid order.'
     );
+    update public.streamvista_service_orders
+       set processing_status='failed',updated_at=now()
+     where id=v_job.service_order_id and payment_status='paid';
     return;
+  end if;
+
+  if v_job.status in ('processing','verifying') then
+    update public.streamvista_processing_attempts
+       set phase='retry',outcome='retryable_failure',finished_at=now(),
+           error_code='WORKER_LEASE_EXPIRED',error_message='Worker lease expired; job reclaimed.',
+           duration_ms=(extract(epoch from (now()-started_at))*1000)::bigint
+     where job_id=v_job.id and attempt_number=v_job.attempt_count and phase='claimed';
   end if;
 
   update public.streamvista_processing_jobs j
@@ -149,6 +162,10 @@ begin
 
   insert into public.streamvista_processing_attempts(job_id,attempt_number,worker_id,phase,outcome)
   values(v_job.id,v_job.attempt_count,trim(p_worker_id),'claimed','running');
+
+  update public.streamvista_service_orders
+     set processing_status='processing',updated_at=now()
+   where id=v_job.service_order_id and payment_status='paid' and order_status='confirmed';
 
   return query
   select v_job.id,v_job.lease_token,v_job.attempt_count,v_job.service_order_id,
@@ -164,22 +181,48 @@ create or replace function public.heartbeat_streamvista_processing_job(
 ) returns boolean
 language plpgsql security definer set search_path to 'pg_catalog','public'
 as $$
-declare v_count integer;
+declare v_job public.streamvista_processing_jobs%rowtype; v_count integer;
 begin
   if (p_progress_percent is not null and p_progress_percent not between 0 and 99)
      or p_lease_seconds not between 60 and 1800 then
     raise exception 'invalid heartbeat values' using errcode='22023';
   end if;
+
+  select j.* into v_job
+    from public.streamvista_processing_jobs j
+   where j.id=p_job_id and j.lease_token=p_lease_token
+     and j.status in ('processing','verifying')
+   for update;
+  if not found then return false; end if;
+
+  if not exists(
+    select 1
+      from public.streamvista_processing_entitlements e
+      join public.streamvista_service_orders o
+        on o.id=e.service_order_id and o.owner_user_id=e.owner_user_id and o.project_id=e.project_id
+     where e.id=v_job.entitlement_id and e.owner_user_id=v_job.owner_user_id
+       and e.project_id=v_job.project_id and e.status='active'
+       and e.revoked_at is null and o.payment_status='paid' and o.order_status='confirmed'
+  ) then
+    update public.streamvista_processing_jobs
+       set status='cancelled',lease_token=null,lease_expires_at=null,worker_id=null,
+           last_error_code='ENTITLEMENT_REVOKED',last_error_message='Payment or processing entitlement is no longer active.',
+           updated_at=now()
+     where id=p_job_id and lease_token=p_lease_token;
+    update public.streamvista_processing_attempts
+       set phase='cancelled',outcome='cancelled',finished_at=now(),
+           error_code='ENTITLEMENT_REVOKED',error_message='Payment or processing entitlement is no longer active.'
+     where job_id=p_job_id and attempt_number=v_job.attempt_count and phase='claimed';
+    update public.streamvista_service_orders
+       set processing_status='failed',updated_at=now()
+     where id=v_job.service_order_id and processing_status not in ('approved','delivered');
+    return false;
+  end if;
+
   update public.streamvista_processing_jobs j
      set heartbeat_at=now(),lease_expires_at=now()+make_interval(secs=>p_lease_seconds),
          progress_percent=coalesce(p_progress_percent,j.progress_percent),updated_at=now()
-   where j.id=p_job_id and j.lease_token=p_lease_token and j.status in ('processing','verifying')
-     and exists(
-       select 1 from public.streamvista_processing_entitlements e
-       join public.streamvista_service_orders o on o.id=e.service_order_id
-       where e.id=j.entitlement_id and e.status='active' and e.revoked_at is null
-         and o.payment_status='paid'
-     );
+   where j.id=p_job_id and j.lease_token=p_lease_token;
   get diagnostics v_count=row_count;
   return v_count=1;
 end;
@@ -198,8 +241,10 @@ begin
      and exists(
        select 1 from public.streamvista_processing_entitlements e
        join public.streamvista_service_orders o on o.id=e.service_order_id
-       where e.id=j.entitlement_id and e.status='active' and e.revoked_at is null
-         and o.payment_status='paid'
+       where e.id=j.entitlement_id and e.owner_user_id=j.owner_user_id and e.project_id=j.project_id
+         and e.status='active' and e.revoked_at is null
+         and o.owner_user_id=j.owner_user_id and o.project_id=j.project_id
+         and o.payment_status='paid' and o.order_status='confirmed'
      );
   get diagnostics v_count=row_count;
   return v_count=1;
@@ -229,11 +274,20 @@ begin
    for update;
   if not found then return false; end if;
 
+  if p_output_storage_path is distinct from format(
+       'streamvista-testing/%s/%s/%s/%s.mp4',
+       v_job.owner_user_id::text,v_job.project_id::text,v_job.id::text,p_rendition_profile
+     ) then
+    raise exception 'output key does not match claimed job' using errcode='22023';
+  end if;
+
   if not exists(
     select 1 from public.streamvista_processing_entitlements e
     join public.streamvista_service_orders o on o.id=e.service_order_id
-    where e.id=v_job.entitlement_id and e.status='active'
-      and e.revoked_at is null and o.payment_status='paid'
+    where e.id=v_job.entitlement_id and e.owner_user_id=v_job.owner_user_id
+      and e.project_id=v_job.project_id and e.status='active'
+      and e.revoked_at is null and o.owner_user_id=v_job.owner_user_id
+      and o.project_id=v_job.project_id and o.payment_status='paid' and o.order_status='confirmed'
   ) then
     update public.streamvista_processing_jobs
        set status='cancelled',lease_token=null,lease_expires_at=null,worker_id=null,
@@ -251,6 +305,9 @@ begin
    where id=p_job_id and lease_token=p_lease_token;
   get diagnostics v_count=row_count;
   if v_count=1 then
+    update public.streamvista_service_orders
+       set processing_status='human_review',updated_at=now()
+     where id=v_job.service_order_id and payment_status='paid' and order_status='confirmed';
     update public.streamvista_processing_attempts
        set phase='completed',outcome='succeeded',finished_at=now(),
            duration_ms=(extract(epoch from (now()-started_at))*1000)::bigint
@@ -276,8 +333,10 @@ begin
   if not exists(
     select 1 from public.streamvista_processing_entitlements e
     join public.streamvista_service_orders o on o.id=e.service_order_id
-    where e.id=v_job.entitlement_id and e.status='active'
-      and e.revoked_at is null and o.payment_status='paid'
+    where e.id=v_job.entitlement_id and e.owner_user_id=v_job.owner_user_id
+      and e.project_id=v_job.project_id and e.status='active'
+      and e.revoked_at is null and o.owner_user_id=v_job.owner_user_id
+      and o.project_id=v_job.project_id and o.payment_status='paid' and o.order_status='confirmed'
   ) then
     update public.streamvista_processing_jobs
        set status='cancelled',lease_token=null,lease_expires_at=null,worker_id=null,
@@ -295,6 +354,10 @@ begin
          lease_token=null,lease_expires_at=null,worker_id=null,updated_at=now()
    where id=p_job_id and lease_token=p_lease_token;
   get diagnostics v_count=row_count;
+  update public.streamvista_service_orders
+     set processing_status=case when v_job.attempt_count>=v_job.max_attempts then 'failed' else 'processing' end,
+         updated_at=now()
+   where id=v_job.service_order_id and payment_status='paid';
   update public.streamvista_processing_attempts
      set phase='retry',outcome=case when v_job.attempt_count>=v_job.max_attempts
                                    then 'permanent_failure' else 'retryable_failure' end,
