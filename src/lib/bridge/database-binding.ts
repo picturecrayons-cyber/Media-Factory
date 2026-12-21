@@ -3,7 +3,8 @@ type DatabaseBindingEnv = {
   BRIDGE_DATABASE_TARGET?: string;
   DATABASE_URL?: string;
   POSTGRES_URL?: string;
-  SUPABASE_DB_URL?: string;\n  SUPABASE_DATABASE_URL?: string;
+  SUPABASE_DB_URL?: string;
+  SUPABASE_DATABASE_URL?: string;
   SUPABASE_DATABASE_URL?: string;
   SUPABASE_URL?: string;
   VITE_SUPABASE_URL?: string;
