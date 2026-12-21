@@ -55,9 +55,22 @@ export function resolveBridgeDatabaseUrl(env: DatabaseBindingEnv): string | unde
     );
   }
 
-  const expectedRef = projectRefFromSupabaseUrl(
-    firstConfigured(env.SUPABASE_URL, env.VITE_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_URL),
-  );
+  const configuredRefs = [
+    env.SUPABASE_URL,
+    env.VITE_SUPABASE_URL,
+    env.NEXT_PUBLIC_SUPABASE_URL,
+  ]
+    .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
+    .map(projectRefFromSupabaseUrl);
+
+  if (configuredRefs.some((ref) => ref === null)) {
+    throw new Error("A valid STAGING Supabase URL is required to verify the Preview database binding.");
+  }
+  const distinctRefs = [...new Set(configuredRefs)];
+  if (distinctRefs.length > 1) {
+    throw new Error("Preview Supabase URL aliases identify different projects; refusing the database connection.");
+  }
+  const expectedRef = distinctRefs[0] ?? null;
   if (!expectedRef) {
     throw new Error("A valid STAGING Supabase URL is required to verify the Preview database binding.");
   }
