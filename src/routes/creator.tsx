@@ -37,7 +37,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
   const [showMore, setShowMore] = useState(false);
   const storyAccessQ = useQuery({
-    queryKey: ["story-concept-access"],
+    queryKey: ["story-concept-access", actor.userId],
     queryFn: () => getStoryConceptAccess(),
     retry: 1,
     enabled: showMore,
@@ -72,7 +72,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       </div>
       {showMore ? (<>
         <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-        <MappedTitlesForMe heading="Mapped for you" />
+        <MappedTitlesForMe heading="Mapped for you" actor={actor} />
         <RevenueCatalogue audience="creator" />
         <ManageList
           label="Manage your work"
