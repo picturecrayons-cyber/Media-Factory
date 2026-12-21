@@ -37,7 +37,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
     { title: "Documents", description: "Investor document workspace is not connected yet.", active: false },
   ];
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="bridge-dashboard mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Review opportunities mapped for you below. When you express interest it goes to Bridge; replies return in Notifications above."
