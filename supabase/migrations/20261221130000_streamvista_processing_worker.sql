@@ -111,8 +111,8 @@ begin
      )
      and j.attempt_count < j.max_attempts
    order by j.next_attempt_at, j.created_at
-   for update of j skip locked
-   limit 1;
+   limit 1
+   for update of j skip locked;
 
   if not found then return; end if;
 
@@ -120,7 +120,7 @@ begin
     from public.streamvista_project_assets a
    where a.project_id=v_job.project_id and a.order_id=v_job.service_order_id
      and a.owner_user_id=v_job.owner_user_id and a.upload_status='verified'
-     and a.asset_role='source' and a.byte_size>0
+     and a.asset_role='source' and a.upload_status='available' and a.byte_size>0
      and a.sha256 ~ '^[a-fA-F0-9]{64}$'
      and a.content_type like 'video/%'
    order by a.created_at desc limit 1;
@@ -259,8 +259,132 @@ language plpgsql security definer set search_path to 'pg_catalog','public'
 as $$
 declare v_job public.streamvista_processing_jobs%rowtype; v_count integer;
 begin
-  if p_output_storage_path is null or p_output_byte_size<=0
-     or p_output_sha256 !~ '^[a-f0-9]{64}$'
+  if p_output_storage_path is null or p_output_byte_size is null or p_output_byte_size<=0
+     or p_output_sha256 is null or p_output_sha256 !~ '^[a-f0-9]{64}
+     or p_output_storage_path !~ '^streamvista-testing/[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}/[^/]+\.mp4$'
+     or not coalesce((p_output_probe->'streams') @> '[{"codec_type":"video"}]'::jsonb,false) then
+    raise exception 'invalid verified processing output' using errcode='22023';
+  end if;
+
+  select j.* into v_job
+    from public.streamvista_processing_jobs j
+   where j.id=p_job_id and j.lease_token=p_lease_token and j.status='verifying'
+   for update;
+  if not found then return false; end if;
+
+  if p_output_storage_path is distinct from format(
+       'streamvista-testing/%s/%s/%s/%s.mp4',
+       v_job.owner_user_id::text,v_job.project_id::text,v_job.id::text,p_rendition_profile
+     ) then
+    raise exception 'output key does not match claimed job' using errcode='22023';
+  end if;
+
+  if not exists(
+    select 1 from public.streamvista_processing_entitlements e
+    join public.streamvista_service_orders o on o.id=e.service_order_id
+    where e.id=v_job.entitlement_id and e.owner_user_id=v_job.owner_user_id
+      and e.project_id=v_job.project_id and e.status='active'
+      and e.revoked_at is null and o.owner_user_id=v_job.owner_user_id
+      and o.project_id=v_job.project_id and o.payment_status='paid' and o.order_status='confirmed'
+  ) then
+    update public.streamvista_processing_jobs
+       set status='cancelled',lease_token=null,lease_expires_at=null,worker_id=null,
+           last_error_code='ENTITLEMENT_REVOKED',updated_at=now()
+     where id=p_job_id;
+    update public.streamvista_service_orders
+       set processing_status='failed',updated_at=now()
+     where id=v_job.service_order_id and processing_status not in ('approved','delivered');
+    return false;
+  end if;
+
+  update public.streamvista_processing_jobs
+     set status='completed',output_storage_path=p_output_storage_path,
+         output_byte_size=p_output_byte_size,output_sha256=lower(p_output_sha256),
+         output_content_type=p_output_content_type,output_probe=p_output_probe,
+         rendition_profile=p_rendition_profile,progress_percent=100,completed_at=now(),
+         lease_token=null,lease_expires_at=null,worker_id=null,updated_at=now()
+   where id=p_job_id and lease_token=p_lease_token;
+  get diagnostics v_count=row_count;
+  if v_count=1 then
+    update public.streamvista_service_orders
+       set processing_status='human_review',updated_at=now()
+     where id=v_job.service_order_id and payment_status='paid' and order_status='confirmed';
+    update public.streamvista_processing_attempts
+       set phase='completed',outcome='succeeded',finished_at=now(),
+           duration_ms=(extract(epoch from (now()-started_at))*1000)::bigint
+     where job_id=p_job_id and attempt_number=v_job.attempt_count and phase='claimed';
+  end if;
+  return v_count=1;
+end;
+$$;
+
+create or replace function public.retry_streamvista_processing_job(
+  p_job_id uuid,p_lease_token uuid,p_error_code text,p_error_message text
+) returns boolean
+language plpgsql security definer set search_path to 'pg_catalog','public'
+as $$
+declare v_job public.streamvista_processing_jobs%rowtype; v_count integer; v_delay integer;
+begin
+  select * into v_job
+    from public.streamvista_processing_jobs
+   where id=p_job_id and lease_token=p_lease_token and status in ('processing','verifying')
+   for update;
+  if not found then return false; end if;
+
+  if not exists(
+    select 1 from public.streamvista_processing_entitlements e
+    join public.streamvista_service_orders o on o.id=e.service_order_id
+    where e.id=v_job.entitlement_id and e.owner_user_id=v_job.owner_user_id
+      and e.project_id=v_job.project_id and e.status='active'
+      and e.revoked_at is null and o.owner_user_id=v_job.owner_user_id
+      and o.project_id=v_job.project_id and o.payment_status='paid' and o.order_status='confirmed'
+  ) then
+    update public.streamvista_processing_jobs
+       set status='cancelled',lease_token=null,lease_expires_at=null,worker_id=null,
+           last_error_code='ENTITLEMENT_REVOKED',updated_at=now()
+     where id=p_job_id;
+    update public.streamvista_service_orders
+       set processing_status='failed',updated_at=now()
+     where id=v_job.service_order_id and processing_status not in ('approved','delivered');
+    return false;
+  end if;
+
+  v_delay := least(3600,(30 * power(2,greatest(0,v_job.attempt_count-1)))::integer);
+  update public.streamvista_processing_jobs
+     set status=case when attempt_count>=max_attempts then 'failed' else 'retry_wait' end,
+         next_attempt_at=now()+make_interval(secs=>v_delay),
+         last_error_code=left(coalesce(p_error_code,'WORKER_ERROR'),120),
+         last_error_message=left(coalesce(p_error_message,'Processing attempt failed'),500),
+         lease_token=null,lease_expires_at=null,worker_id=null,updated_at=now()
+   where id=p_job_id and lease_token=p_lease_token;
+  get diagnostics v_count=row_count;
+  update public.streamvista_service_orders
+     set processing_status=case when v_job.attempt_count>=v_job.max_attempts then 'failed' else 'processing' end,
+         updated_at=now()
+   where id=v_job.service_order_id and payment_status='paid';
+  update public.streamvista_processing_attempts
+     set phase='retry',outcome=case when v_job.attempt_count>=v_job.max_attempts
+                                   then 'permanent_failure' else 'retryable_failure' end,
+         finished_at=now(),error_code=left(coalesce(p_error_code,'WORKER_ERROR'),120),
+         error_message=left(coalesce(p_error_message,'Processing attempt failed'),500),
+         duration_ms=(extract(epoch from (now()-started_at))*1000)::bigint
+   where job_id=p_job_id and attempt_number=v_job.attempt_count and phase='claimed';
+  return v_count=1;
+end;
+$$;
+
+revoke all on function public.claim_streamvista_processing_job(text,integer) from public,anon,authenticated;
+revoke all on function public.heartbeat_streamvista_processing_job(uuid,uuid,integer,integer) from public,anon,authenticated;
+revoke all on function public.set_streamvista_processing_verifying(uuid,uuid) from public,anon,authenticated;
+revoke all on function public.complete_streamvista_processing_job(uuid,uuid,text,bigint,text,text,jsonb,text) from public,anon,authenticated;
+revoke all on function public.retry_streamvista_processing_job(uuid,uuid,text,text) from public,anon,authenticated;
+
+grant execute on function public.claim_streamvista_processing_job(text,integer) to service_role;
+grant execute on function public.heartbeat_streamvista_processing_job(uuid,uuid,integer,integer) to service_role;
+grant execute on function public.set_streamvista_processing_verifying(uuid,uuid) to service_role;
+grant execute on function public.complete_streamvista_processing_job(uuid,uuid,text,bigint,text,text,jsonb,text) to service_role;
+grant execute on function public.retry_streamvista_processing_job(uuid,uuid,text,text) to service_role;
+
      or p_output_content_type is distinct from 'video/mp4'
      or p_output_probe is null
      or p_output_storage_path !~ '^streamvista-testing/[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9a-f-]{36}/[^/]+\.mp4$'
