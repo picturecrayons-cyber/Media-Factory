@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import type { BridgeActor } from "@/lib/bridge/session";
 import { expressConceptInterest, listMappedConceptsForBuyer } from "@/lib/bridge/story-buyer-mapping";
 import { FORMAT_LABEL, type ConceptFormat } from "@/lib/bridge/story-buyer-mapping-logic";
 
 /** Buyer-private original concepts mapped by Super Admin. Never public. */
-export function OriginalConceptsForBuyer() {
+export function OriginalConceptsForBuyer({ actor }: { actor: BridgeActor }) {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ["mapped-concepts"], queryFn: () => listMappedConceptsForBuyer() });
+  const query = useQuery({ queryKey: ["mapped-concepts", actor.userId], queryFn: () => listMappedConceptsForBuyer() });
   const interest = useMutation({
     mutationFn: (id: string) => expressConceptInterest({ data: { id } }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["mapped-concepts"] }),
