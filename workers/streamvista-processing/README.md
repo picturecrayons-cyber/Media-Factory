@@ -25,4 +25,4 @@ The worker refuses a non-Testing marker, a DB URL that does not match the Testin
 `npm install` in this directory, then `npm start`. Install FFmpeg and ffprobe in the worker image. No secrets are stored in the repository.
 
 ## Explicit integration gate
-Bridge DIT ingest does not a...[truncated]
+Bridge DIT ingest does not automatically create a customer processing entitlement. DIT-origin media must be explicitly linked to the paid service order and matching asset before it can be processed. This worker never grants DIT access or entitlements.
