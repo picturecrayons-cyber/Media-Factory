@@ -137,7 +137,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
                 <p className="text-sm font-semibold">{item.title}</p>
                 <p className="mt-1 text-sm text-muted">{item.message}</p>
               </div>
-              {!item.read_at && item.markable !== false ? <button type="button" className="text-xs underline" onClick={() => markRead.mutate(item.id)}>Mark read</button> : null}
+              {!item.read_at && !("markable" in item && item.markable === false) ? <button type="button" className="text-xs underline" onClick={() => markRead.mutate(item.id)}>Mark read</button> : null}
             </div>
           </article>
         ))}
