@@ -90,33 +90,14 @@ const taxInput = z.object({
 export const configureTaxRate = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(taxInput)
-  .handler(async ({ context, data }) => {
+  .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "finance.configure");
-
-    const sql = await getSql();
-    if (data.activate) {
-      await sql.query(
-        "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and active=true",
-        [],
-      );
-    }
-
-    const rows = await sql.query<{ id: string }>(
-      "insert into public.bridge_tax_rates(currency,rate_percent,active,created_by) values('INR',$1,$2,$3) returning id",
-      [data.ratePercent, data.activate, actor.userId],
-    );
-
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "finance.tax_rate_configured",
-      entityType: "bridge_tax_rate",
-      entityId: rows[0].id,
-      metadata: { ratePercent: data.ratePercent, activated: data.activate },
-    });
-
-    return { taxRateId: rows[0].id, active: data.activate };
+    // The current Testing schema has no tax category, supply type,
+    // jurisdiction or verification status. Never create or activate a
+    // percentage-only tax record: it could be applied to the wrong supply.
+    throw new Error("TAX_CLASSIFICATION_SCHEMA_REQUIRED: add verified tax applicability fields before configuring a rate");
   });
 
 
@@ -197,4 +178,30 @@ export const configureSettlementRule = createServerFn({ method: "POST" })
     });
 
     return { ruleId: rows[0].id, active: data.activate, version };
+  });
+
+
+export const getFinanceConfiguration = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+
+    const sql = await getSql();
+    const [services, taxRates, settlementRules] = await Promise.all([
+      sql.query(
+        "select c.code,c.name,c.category,c.classification,c.pricing_method,c.unit_label,c.fulfillment_status,r.id as rate_id,r.version,r.currency,r.base_price_paise,r.minimum_price_paise,r.cost_basis_paise,r.target_margin_percent,r.source_note,r.active,r.effective_from,r.effective_to from public.bridge_service_catalog c left join lateral (select * from public.bridge_service_rates r where r.service_code=c.code and r.active=true and r.effective_from<=now() and (r.effective_to is null or r.effective_to>now()) order by r.effective_from desc,r.version desc limit 1) r on true where c.active=true and c.customer_visible=true order by c.category,c.name",
+        [],
+      ),
+      sql.query(
+        "select t.id,t.currency,t.rate_percent,t.active,t.effective_from,t.effective_to,to_jsonb(t)->>'tax_category' as tax_category,to_jsonb(t)->>'supply_type' as supply_type,to_jsonb(t)->>'jurisdiction' as jurisdiction,to_jsonb(t)->>'verification_status' as verification_status from public.bridge_tax_rates t order by t.effective_from desc",
+        [],
+      ),
+      sql.query(
+        "select id,title_id,beneficiary_type,beneficiary_user_id,basis,percentage_bps,fixed_amount_paise,active,version,effective_from,effective_to from public.bridge_service_settlement_rules order by created_at desc limit 200",
+        [],
+      ),
+    ]);
+    return JSON.parse(JSON.stringify({ services, taxRates, settlementRules }));
   });
