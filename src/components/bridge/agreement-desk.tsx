@@ -208,7 +208,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
                 : isOwner && ownerLicensesQ.isError
                   ? { turn: "bridge", action: "Unable to verify the next step", detail: "Refresh this page to check the current agreement and document status." }
                   : isOwner && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
-                    ? { turn: "you", action: "Upload the chain-of-title document", detail: ownerAgreementStep.message }
+                    ? { turn: "you", action: "Provide the chain-of-title document", detail: ownerAgreementStep.message }
                     : gatesQ.data?.legalApproved && gatesQ.data?.validGrant
                       ? isSuperAdmin
                         ? { turn: "super_admin", action: "Publish to Loop", detail: "Legal approval done. Finish any remaining gates in Distribution, then publish." }
