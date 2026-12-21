@@ -2,8 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { REVENUE_PRODUCTS, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
-test("every product is founder-to-confirm, no final price claimed", () => {
-  for (const p of REVENUE_PRODUCTS) assert.equal(p.priceStatus, "founder_to_confirm");
+test("products do not claim a fixed public price without a server rate", () => {
+  for (const p of REVENUE_PRODUCTS) assert.ok(p.priceStatus !== "server_rate");
+  assert.equal(revenueProductByCode("buyer_access_plus")?.priceStatus, "review_required");
+  assert.equal(revenueProductByCode("investor_access")?.priceStatus, "review_required");
+  assert.equal(revenueProductByCode("storage_plan")?.priceStatus, "quote_on_enquiry");
 });
 
 test("audiences see only their products", () => {
@@ -22,7 +25,15 @@ test("audiences see only their products", () => {
   assert.deepEqual(revenueProductByCode("post_production")?.stages?.slice(-2), ["QC", "Delivery"]);
 });
 
-test("codes unique and lookup works", () => {
+test("priority, QC and featured listing never bypass independent gates", () => {
+  for (const code of ["priority_review", "qc_report", "delivery_package", "featured_listing"]) {
+    assert.equal(revenueProductByCode(code)?.independentReviewRequired, true, code);
+  }
+  assert.match(revenueProductByCode("priority_review")?.benefit ?? "", /never changes QC or Legal/i);
+  assert.match(revenueProductByCode("featured_listing")?.benefit ?? "", /rights and publication gates/i);
+});
+
+test("codes are unique and lookup works", () => {
   assert.equal(new Set(REVENUE_PRODUCTS.map((p) => p.code)).size, REVENUE_PRODUCTS.length);
   assert.equal(revenueProductByCode("storage_plan")?.enquiryType, "MEDIA_STORAGE");
   assert.equal(revenueProductByCode("nope"), undefined);
