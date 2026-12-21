@@ -656,9 +656,24 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
       effective_at: string | Date; expires_at: string | Date;
       owner_accepted_at: string | Date | null; agreement_version: string;
       rights_grant_id: string; territories: string[]; languages: string[];
+      chain_of_title_owner_action_required: boolean;
     }>`select l.id,l.status,l.scope,l.exclusivity,l.revenue_share_percent,l.term_years,
       l.effective_at,l.expires_at,l.owner_accepted_at,l.agreement_version,l.rights_grant_id,
-      g.territories,g.languages
+      g.territories,g.languages,
+      (l.status='OWNER_ACCEPTED' and not exists (
+        select 1 from bridge_title_document_links dl
+        join bridge_creator_documents d on d.id=dl.document_id
+        left join lateral (
+          select r.decision from bridge_legal_evidence_reviews r
+          where r.title_id=l.title_id and r.source_kind='creator_document' and r.document_id=d.id
+          order by r.reviewed_at desc,r.id desc limit 1
+        ) latest_review on true
+        where dl.title_id=l.title_id
+          and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+          and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
+          and d.status='VERIFIED' and d.revoked_at is null
+          and coalesce(latest_review.decision,'PENDING') not in ('REQUEST_CHANGES','REJECTED_AS_EVIDENCE')
+      )) as chain_of_title_owner_action_required
       from bridge_title_licenses l join bridge_rights_grants g on g.id=l.rights_grant_id
       where l.title_id=${data.titleId} and l.owner_user_id=${title.ownerUserId}
       order by l.created_at desc limit 20`;
