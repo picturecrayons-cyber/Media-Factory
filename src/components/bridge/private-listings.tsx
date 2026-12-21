@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import type { BridgeActor } from "@/lib/bridge/session";
 import {
   listPrivateListings,
   requestChannelAccess,
@@ -12,10 +13,10 @@ import {
  * Private B2B catalogue for approved buyer / investor accounts.
  * Unapproved accounts see only the access request — never the listings.
  */
-export function PrivateListings({ channel }: { channel: "buyer" | "investor" }) {
+export function PrivateListings({ channel, actor }: { channel: "buyer" | "investor"; actor: BridgeActor }) {
   const queryClient = useQueryClient();
   const listingsQ = useQuery({
-    queryKey: ["private-listings", channel],
+    queryKey: ["private-listings", channel, actor.userId],
     queryFn: () => listPrivateListings({ data: { channel } }),
     retry: 1,
   });
