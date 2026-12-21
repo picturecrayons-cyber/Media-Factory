@@ -3,6 +3,7 @@ import {
   createPrivateKey,
   createPublicKey,
   createSign,
+  randomUUID,
 } from "node:crypto";
 import { bridgeEnv } from "./env.ts";
 import { toLatin1 } from "./latin1.ts";
@@ -446,7 +447,7 @@ export async function runOciStorageSmokeTest() {
   }
   // Validate both authentication and bucket-level access before creating objects.
   const access = await diagnoseOciStorageAccess();
-  const nonce = crypto.randomUUID();
+  const nonce = randomUUID();
   const sourceKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
   const recoveryKey = `bridge-private/diagnostics/oci-smoke-${nonce}.txt`;
   const payload = `StreamVista OCI storage verification\nNonce: ${nonce}\n`;
@@ -476,12 +477,14 @@ export async function runOciStorageSmokeTest() {
   let primaryCreated = false;
   let recoveryCreated = false;
   try {
-    const primaryEtag = await putObject(cfg.bucket);
+    // Mark before the request: a network failure can occur after OCI accepted the PUT.
     primaryCreated = true;
+    const primaryEtag = await putObject(cfg.bucket);
     const primary = await verifyObjectSha256(sourceKey, expectedSha256, expectedByteSize, cfg.bucket);
     if (!primaryEtag) throw new Error("OCI Primary upload returned no ETag");
-    await sealVerifiedObject(sourceKey, recoveryKey, primaryEtag, undefined, recoveryBucket);
+    // Mark before copy: OCI may create the destination even if polling/verification fails.
     recoveryCreated = true;
+    await sealVerifiedObject(sourceKey, recoveryKey, primaryEtag, undefined, recoveryBucket);
     const recovery = await verifyObjectSha256(recoveryKey, expectedSha256, expectedByteSize, recoveryBucket);
     if (primary.sha256 !== recovery.sha256 || primary.byteSize !== recovery.byteSize) {
       throw new Error("OCI Primary and Recovery smoke-test checksums differ");
@@ -496,9 +499,12 @@ export async function runOciStorageSmokeTest() {
       executedAt: new Date().toISOString(),
     };
   } finally {
-    // Delete only the exact nonce-scoped smoke-test keys created by this invocation.
-    if (recoveryCreated) await deleteObject(recoveryKey, recoveryBucket);
-    if (primaryCreated) await deleteObject(sourceKey, cfg.bucket);
+    // Attempt both exact nonce-scoped cleanup operations, even if the first fails.
+    try {
+      if (recoveryCreated) await deleteObject(recoveryKey, recoveryBucket);
+    } finally {
+      if (primaryCreated) await deleteObject(sourceKey, cfg.bucket);
+    }
   }
 }
 
@@ -514,10 +520,9 @@ export async function deleteObject(key: string, bucket?: string) {
 
 
 /**
- * Production-safe OCI control-plane diagnostic. It proves PEM parsing and
- * private/public fingerprint consistency locally, then makes signed read-only
- * namespace and bucket HEAD requests. It never uploads, copies, deletes, or
- * exposes credentials. This does not prove write IAM permissions.
+ * Production OCI access diagnostic. The companion smoke test performs a bounded
+ * nonce-scoped upload, checksum read-back, Recovery copy, checksum verification,
+ * and exact-key cleanup. Credentials are never returned. This is not read-only.
  */
 export async function diagnoseOciStorageAccess() {
   const cfg = config();
