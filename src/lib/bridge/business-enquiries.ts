@@ -169,11 +169,11 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
         c.unit_label, c.customer_visible, c.active, c.fulfillment_status,
         c.fulfillment_note, c.availability_verified_at, c.availability_verified_by,
         r.currency, r.base_price_paise, r.minimum_price_paise,
-        r.cost_basis_paise, r.target_margin_percent, r.effective_from, r.effective_to, r.source_note
+        r.effective_from, r.effective_to, r.source_note
       from bridge_service_catalog c
       left join lateral (
         select currency, base_price_paise, minimum_price_paise,
-          cost_basis_paise, target_margin_percent, effective_from, effective_to, source_note
+          effective_from, effective_to, source_note
         from bridge_service_rates
         where service_code = c.code and active = true
           and effective_from <= now() and (effective_to is null or effective_to > now())
