@@ -152,12 +152,18 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
         source_note: string | null;
         version: number | null;
         rate_active: boolean | null;
+        active_version: number | null;
         effective_from: string | null;
       }>(
         `select c.code,c.name,c.category,c.classification,c.pricing_method,c.unit_label,
           c.customer_visible,c.fulfillment_status,
           r.currency,r.base_price_paise,r.minimum_price_paise,r.cost_basis_paise,
           r.target_margin_percent,r.source_note,r.version,r.active as rate_active,
+          (select active_rate.version from public.bridge_service_rates active_rate
+            where active_rate.service_code=c.code and active_rate.active=true
+              and active_rate.effective_from<=now()
+              and (active_rate.effective_to is null or active_rate.effective_to>now())
+            order by active_rate.effective_from desc,active_rate.version desc limit 1) as active_version,
           r.effective_from
         from public.bridge_service_catalog c
         left join lateral (
@@ -215,6 +221,7 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
         cost_basis_paise: row.cost_basis_paise === null ? null : Number(row.cost_basis_paise),
         target_margin_percent: row.target_margin_percent === null ? null : Number(row.target_margin_percent),
         version: row.version === null ? null : Number(row.version),
+        active_version: row.active_version === null ? null : Number(row.active_version),
       })),
       rateHistory: rateHistoryRows.map((row) => ({
         serviceCode: row.service_code,
