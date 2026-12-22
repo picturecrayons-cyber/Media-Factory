@@ -136,7 +136,7 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
         `select c.code,c.name,c.category,c.classification,c.pricing_method,c.unit_label,
           c.customer_visible,c.fulfillment_status,
           r.currency,r.base_price_paise,r.minimum_price_paise,r.cost_basis_paise,
-          r.target_margin_percent,r.pricing_config,r.source_note,r.version,r.active as rate_active,
+          r.target_margin_percent,r.source_note,r.version,r.active as rate_active,
           r.effective_from
         from public.bridge_service_catalog c
         left join lateral (
