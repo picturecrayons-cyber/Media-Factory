@@ -1242,6 +1242,8 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
       const paymentFeesPaise = Number(row.payment_fees_paise);
       const operatingCostsPaise = Number(row.internal_costs_paise);
       const passThroughCostsPaise = Number(row.pass_through_costs_paise);
+      const chargebacksPaise = Math.max(0, Number(row.chargebacks_paise) - Number(row.chargeback_reversals_paise));
+      const grossProfitPaise = revenuePaise - refundsPaise - chargebacksPaise - paymentFeesPaise - operatingCostsPaise - passThroughCostsPaise;
       return {
         serviceCode: row.service_code,
         serviceName: row.service_name ?? row.service_code,
@@ -1251,9 +1253,9 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
         paymentFeesPaise,
         operatingCostsPaise,
         passThroughCostsPaise,
-        chargebacksPaise: Number(row.chargebacks_paise),
-        chargebackReversalsPaise: Number(row.chargeback_reversals_paise),
-        grossProfitPaise: revenuePaise - refundsPaise - paymentFeesPaise - operatingCostsPaise - passThroughCostsPaise,
+        chargebacksPaise,
+        grossProfitPaise,
+        grossMarginPercent: revenuePaise > 0 ? Number(((grossProfitPaise / revenuePaise) * 100).toFixed(2)) : null,
       };
     });
     const storyConceptPayments = await sql.query<{
