@@ -1030,6 +1030,9 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
       title_name: string;
       order_status: string;
       amount_paise: number;
+      subtotal_paise: number;
+      tax_paise: number;
+      quote_total_paise: number;
       currency: string;
       created_at: string;
       refunds_paise: number;
@@ -1040,7 +1043,7 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
       cost_line_count: number;
     }>(
       `select o.id as order_id,q.quote_number,t.name as title_name,o.status as order_status,
-        o.amount_paise,o.currency,o.created_at,
+        o.amount_paise,q.subtotal_paise,q.tax_paise,q.total_paise as quote_total_paise,o.currency,o.created_at,
         greatest(coalesce(o.refunded_amount_paise,0),coalesce(pay.refunded_amount_paise,0)) as refunds_paise,
         greatest(0,greatest(coalesce(pay.chargeback_amount_paise,0),coalesce(ledger.chargebacks_paise,0))-coalesce(ledger.chargeback_reversals_paise,0)) as chargebacks_paise,
         coalesce(costs.internal_cost_paise,0) as internal_cost_paise,
@@ -1073,18 +1076,37 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
     );
     return rows.map((row) => {
       const amountPaise = Number(row.amount_paise);
-      const refundsPaise = Number(row.refunds_paise);
-      const chargebacksPaise = Number(row.chargebacks_paise);
+      const revenueBasisPaise = Number(row.subtotal_paise);
+      const taxPaise = Number(row.tax_paise);
+      const invoiceTotalPaise = Number(row.quote_total_paise);
+      const refundsGrossPaise = Number(row.refunds_paise);
+      const chargebacksGrossPaise = Number(row.chargebacks_paise);
+      const refundSplit = calculateRefundSplit({
+        refundTotalPaise: refundsGrossPaise,
+        invoiceSubtotalPaise: revenueBasisPaise,
+        invoiceTaxPaise: taxPaise,
+        invoiceTotalPaise,
+      });
+      const chargebackSplit = calculateRefundSplit({
+        refundTotalPaise: chargebacksGrossPaise,
+        invoiceSubtotalPaise: revenueBasisPaise,
+        invoiceTaxPaise: taxPaise,
+        invoiceTotalPaise,
+      });
+      const refundsPaise = refundSplit.refundRevenuePaise;
+      const chargebacksPaise = chargebackSplit.refundRevenuePaise;
       const internalCostPaise = Number(row.internal_cost_paise);
       const passThroughCostPaise = Number(row.pass_through_cost_paise);
       const paymentFeePaise = Number(row.payment_fee_paise);
-      const grossProfitPaise = amountPaise - refundsPaise - chargebacksPaise - internalCostPaise - passThroughCostPaise - paymentFeePaise;
+      const grossProfitPaise = revenueBasisPaise - refundsPaise - chargebacksPaise - internalCostPaise - passThroughCostPaise - paymentFeePaise;
       return {
         orderId: row.order_id,
         quoteNumber: row.quote_number,
         titleName: row.title_name,
         status: row.order_status,
         amountPaise,
+        revenueBasisPaise,
+        taxPaise,
         currency: row.currency,
         createdAt: row.created_at,
         refundsPaise,
@@ -1094,7 +1116,7 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
         paymentFeePaise,
         actualCostPaise: internalCostPaise + passThroughCostPaise + paymentFeePaise,
         grossProfitPaise,
-        grossMarginPercent: amountPaise > 0 ? Number(((grossProfitPaise / amountPaise) * 100).toFixed(2)) : null,
+        grossMarginPercent: revenueBasisPaise > 0 ? Number(((grossProfitPaise / revenueBasisPaise) * 100).toFixed(2)) : null,
         costLineCount: Number(row.cost_line_count),
       };
     });
