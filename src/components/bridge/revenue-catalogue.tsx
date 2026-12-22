@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { revenueProductsFor, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
-import { requestRevenueQuote } from "@/lib/bridge/revenue-requests";
+import { listMyRevenueRequests, requestRevenueQuote } from "@/lib/bridge/revenue-requests";
 import { getCustomerRevenueRates } from "@/lib/bridge/revenue-pricing";
 import { getMyCommercialActivity } from "@/lib/bridge/service-revenue";
 import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
@@ -14,11 +14,18 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   const [sent, setSent] = useState<Record<string, boolean>>({});
   const [showAll, setShowAll] = useState(false);
   const [error, setError] = useState("");
+  const queryClient = useQueryClient();
   const ratesQ = useQuery({
     queryKey: ["bridge-customer-revenue-rates", audience],
     queryFn: () => getCustomerRevenueRates(),
     retry: 1,
     staleTime: 60_000,
+  });
+  const requestsQ = useQuery({
+    queryKey: ["bridge-my-revenue-requests"],
+    queryFn: () => listMyRevenueRequests(),
+    enabled: audience === "creator" || audience === "studio" || audience === "buyer",
+    retry: 1,
   });
   const activityQ = useQuery({
     queryKey: ["bridge-my-commercial-activity"],
@@ -32,9 +39,10 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   );
   const mutation = useMutation({
     mutationFn: (productCode: string) => requestRevenueQuote({ data: { productCode, note: "" } }),
-    onSuccess: (_data, productCode) => {
+    onSuccess: async (_data, productCode) => {
       setSent((current) => ({ ...current, [productCode]: true }));
       setError("");
+      await queryClient.invalidateQueries({ queryKey: ["bridge-my-revenue-requests"] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Request failed. Please retry."),
   });
@@ -132,6 +140,27 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
           className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-line px-4 text-sm font-semibold text-muted transition hover:border-accent hover:text-fg">
           {showAll ? "Show fewer services" : `Show all ${products.length} services`}
         </button>
+      ) : null}
+      {(audience === "creator" || audience === "studio" || audience === "buyer") ? (
+        <section className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Your service requests">
+          <h3 className="font-display text-lg font-semibold">Your service &amp; quotation requests</h3>
+          <p className="mt-1 text-xs text-muted">Only requests submitted from this account are shown. Internal Admin notes and vendor costs are not visible.</p>
+          {requestsQ.isPending ? <p className="mt-3 text-sm text-muted">Loading requests…</p> : requestsQ.isError ? (
+            <p role="status" className="mt-3 text-sm text-muted">Your request history could not be loaded.</p>
+          ) : requestsQ.data?.length ? (
+            <div className="mt-3 space-y-2">
+              {requestsQ.data.map((request) => (
+                <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-white p-3">
+                  <div>
+                    <strong className="text-sm">{request.productName}</strong>
+                    <p className="mt-1 text-xs text-muted">Submitted {new Date(request.createdAt).toLocaleDateString("en-IN")}</p>
+                  </div>
+                  <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status === "NEW" ? "Received" : request.status === "IN_REVIEW" ? "Under review" : request.status === "QUALIFIED" ? "Qualified" : "Closed"}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="mt-3 text-sm text-muted">No service or quotation requests yet.</p>}
+        </section>
       ) : null}
       {(audience === "creator" || audience === "studio") ? (
         <section className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Your commercial quotes and orders">
