@@ -102,6 +102,7 @@ export const configureServiceRate = createServerFn({ method: "POST" })
   });
 
 const taxInput = z.object({
+  serviceCode: z.string().trim().min(2).max(80),
   ratePercent: z.number().min(0).max(100),
   taxTreatmentReference: z.string().trim().min(8).max(500),
   activate: z.boolean().default(false),
@@ -121,19 +122,26 @@ export const configureTaxRate = createServerFn({ method: "POST" })
       [],
     );
     if (!schema[0]?.ready) throw new Error("TAX_EVIDENCE_SCHEMA_NOT_READY");
+    const service = await sql.query<{ code: string; classification: string; customer_visible: boolean }>(
+      "select code,classification,customer_visible from public.bridge_service_catalog where code=$1 and active=true limit 1",
+      [data.serviceCode],
+    );
+    if (!service[0] || !service[0].customer_visible || !["BILLABLE", "PASS_THROUGH"].includes(service[0].classification)) {
+      throw new Error("TAX_SERVICE_NOT_CUSTOMER_BILLABLE");
+    }
     if (data.activate && data.taxTreatmentReference.trim().length < 8) {
       throw new Error("TAX_TREATMENT_EVIDENCE_REQUIRED");
     }
     const rows = await sql.transaction(async (tx) => {
       if (data.activate) {
         await tx.query(
-          "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and active=true",
-          [],
+          "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and service_code=$1 and active=true",
+          [data.serviceCode],
         );
       }
       return tx.query<{ id: string }>(
-        "insert into public.bridge_tax_rates(currency,rate_percent,tax_treatment_reference,active,created_by) values('INR',$1,$2,$3,$4) returning id",
-        [data.ratePercent, data.taxTreatmentReference, data.activate, actor.userId],
+        "insert into public.bridge_tax_rates(service_code,currency,rate_percent,tax_treatment_reference,active,created_by) values($1,'INR',$2,$3,$4,$5) returning id",
+        [data.serviceCode, data.ratePercent, data.taxTreatmentReference, data.activate, actor.userId],
       );
     });
 
