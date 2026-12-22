@@ -15,6 +15,7 @@ export type CustomerServiceRate = {
   minimumPricePaise: number | null;
   effectiveFrom: string | null;
   version: number | null;
+  fulfillmentStatus: "UNVERIFIED" | "AVAILABLE" | "LIMITED" | "PAUSED";
 };
 
 function revenueAudience(accountType: string): RevenueAudience | null {
@@ -56,9 +57,10 @@ export const getCustomerRevenueRates = createServerFn({ method: "GET" })
       minimum_price_paise: number | null;
       effective_from: string | null;
       version: number | null;
+      fulfillment_status: "UNVERIFIED" | "AVAILABLE" | "LIMITED" | "PAUSED";
     }>(
       `select c.code as service_code,c.name,c.pricing_method,c.unit_label,
-        r.currency,r.base_price_paise,r.minimum_price_paise,r.effective_from,r.version
+        r.currency,r.base_price_paise,r.minimum_price_paise,r.effective_from,r.version,c.fulfillment_status
       from public.bridge_service_catalog c
       left join lateral (
         select currency,base_price_paise,minimum_price_paise,effective_from,version
@@ -84,6 +86,7 @@ export const getCustomerRevenueRates = createServerFn({ method: "GET" })
         minimumPricePaise: row.minimum_price_paise === null ? null : Number(row.minimum_price_paise),
         effectiveFrom: row.effective_from,
         version: row.version === null ? null : Number(row.version),
+        fulfillmentStatus: row.fulfillment_status,
       })),
     };
   });
