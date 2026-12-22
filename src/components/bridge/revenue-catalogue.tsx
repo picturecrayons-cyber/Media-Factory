@@ -85,6 +85,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
                     <div key={rate.serviceCode} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
                       <span className="text-muted">{rate.name} · {rate.unitLabel}</span>
                       <strong className="tabular-nums">{formatMoney(rate.basePricePaise!, rate.currency!)}</strong>
+                      <span className="w-full text-right text-[10px] text-muted">{rate.fulfillmentStatus === "AVAILABLE" ? "Available" : rate.fulfillmentStatus === "LIMITED" ? "Limited availability" : rate.fulfillmentStatus === "PAUSED" ? "Temporarily paused" : "Availability not yet verified"}</span>
                     </div>
                   ))}
                   {missingCodes.length ? <p className="pt-1 text-xs text-muted">Other components require a scoped quote. Component rates are not added into a package total.</p> : null}
