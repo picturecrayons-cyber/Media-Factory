@@ -38,11 +38,14 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     }
 
     const sql = await getSql();
-    const service = await sql.query<{ code: string; classification: string }>(
-      "select code,classification from public.bridge_service_catalog where code=$1 and active=true limit 1",
+    const service = await sql.query<{ code: string; classification: string; customer_visible: boolean }>(
+      "select code,classification,customer_visible from public.bridge_service_catalog where code=$1 and active=true limit 1",
       [data.serviceCode],
     );
     if (!service[0]) throw new Error("SERVICE_NOT_ACTIVE");
+    if (data.activate && !service[0].customer_visible) {
+      throw new Error("CUSTOMER_HIDDEN_SERVICE_CANNOT_HAVE_CUSTOMER_RATE");
+    }
     if (data.activate && service[0].classification === "INTERNAL") {
       throw new Error("INTERNAL_SERVICE_CANNOT_HAVE_CUSTOMER_RATE");
     }
@@ -146,6 +149,9 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
           limit 1
         ) r on true
         where c.active=true
+          and c.customer_visible=true
+          and c.classification in ('BILLABLE','PASS_THROUGH')
+          and c.category<>'COMMERCIAL'
         order by c.category,c.name`,
         [],
       ),
