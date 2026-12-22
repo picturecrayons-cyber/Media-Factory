@@ -40,6 +40,7 @@ type RateService = {
   source_note: string | null;
   version: number | null;
   rate_active: boolean | null;
+  active_version: number | null;
 };
 
 function money(paise: number | null | undefined) {
@@ -86,7 +87,7 @@ export function CommercialPricingDesk() {
   if (rateCard.isError || !rateCard.data) return <p role="alert" className="rounded-xl border border-line p-4 text-sm">Finance rate card is unavailable. Confirm the Testing database migration and Preview binding.</p>;
 
   const services = rateCard.data.services as RateService[];
-  const configured = services.filter((service) => service.base_price_paise !== null && service.rate_active === true).length;
+  const configured = services.filter((service) => service.active_version !== null).length;
   const activeTax = rateCard.data.activeTaxRate;
 
   return (
@@ -314,8 +315,11 @@ function RateEditor({ service, history, saving, onSave }: {
           <h4 className="font-semibold">{service.name}</h4>
           <p className="mt-1 text-xs text-muted">{service.code} · {service.category} · {service.pricing_method} / {service.unit_label} · {service.classification}</p>
         </div>
-        <span className="rounded-full border border-line px-3 py-1 text-xs">{service.rate_active ? `Active v${service.version ?? "?"}` : service.version ? `Draft / inactive v${service.version}` : "No rate"}</span>
+        <span className="rounded-full border border-line px-3 py-1 text-xs">{service.rate_active ? `Active v${service.version ?? "?"}` : service.version ? service.active_version !== null ? `Draft v${service.version} · Active v${service.active_version}` : `Draft / inactive v${service.version}` : "No rate"}</span>
       </div>
+      {service.active_version !== null ? (
+        <p className="mt-2 text-xs text-muted">Currently customer-visible: version {service.active_version} · {money(history.find((entry) => entry.active)?.basePricePaise)} per {service.unit_label}. Any newer inactive version is only a draft.</p>
+      ) : null}
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MoneyInput label="Customer selling price / unit (₹)" value={basePrice} onChange={setBasePrice} />
         <MoneyInput label="Minimum quote total (₹)" value={minimumPrice} onChange={setMinimumPrice} />
