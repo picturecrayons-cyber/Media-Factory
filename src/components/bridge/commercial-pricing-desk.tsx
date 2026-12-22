@@ -173,16 +173,28 @@ export function CommercialPricingDesk() {
               <h4 className="font-semibold">Revenue and cost by service line</h4>
               {(financials.data.serviceBreakdown ?? []).length ? (
                 <div className="mt-2 overflow-x-auto rounded-xl border border-line">
-                  <table className="w-full min-w-[520px] text-left text-sm">
+                  <table className="w-full min-w-[880px] text-left text-sm">
                     <thead className="bg-white text-xs text-muted">
-                      <tr><th className="px-3 py-2">Service</th><th className="px-3 py-2">Ledger category</th><th className="px-3 py-2 text-right">Amount</th></tr>
+                      <tr>
+                        <th className="px-3 py-2">Service</th>
+                        <th className="px-3 py-2 text-right">Revenue</th>
+                        <th className="px-3 py-2 text-right">Refunds</th>
+                        <th className="px-3 py-2 text-right">Payment fees</th>
+                        <th className="px-3 py-2 text-right">Direct costs</th>
+                        <th className="px-3 py-2 text-right">Pass-through</th>
+                        <th className="px-3 py-2 text-right">Gross profit</th>
+                      </tr>
                     </thead>
                     <tbody>
-                      {financials.data.serviceBreakdown.map((row: {serviceCode:string;serviceName:string;entryType:string;amountPaise:number}, index:number) => (
-                        <tr key={`${row.serviceCode}:${row.entryType}:${index}`} className="border-t border-line">
-                          <td className="px-3 py-2">{row.serviceName}</td>
-                          <td className="px-3 py-2 text-muted">{row.entryType.replaceAll("_"," ")}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{money(row.amountPaise)}</td>
+                      {financials.data.serviceBreakdown.map((row) => (
+                        <tr key={row.serviceCode} className="border-t border-line">
+                          <td className="px-3 py-2 font-medium">{row.serviceName}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.revenuePaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.refundsPaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.paymentFeesPaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.operatingCostsPaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.passThroughCostsPaise)}</td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums">{money(row.grossProfitPaise)}</td>
                         </tr>
                       ))}
                     </tbody>
