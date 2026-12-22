@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware, optionalAuthMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { loadActor, requireVerifiedActor } from "./session";
-import { canAccessAdminWorkstations } from "./rbac";
+import { canAccessAdminWorkstations, hasPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
