@@ -57,7 +57,7 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/admin/users" title="Users & Access" detail="Internal users, roles, organisation verification" />
             <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
             <Command href="/admin/database" title="Database Updates" detail="Apply registered production updates" />
-            <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
+            <Command href="/admin/services" title="Service Readiness" detail="Configure versioned rates and tax evidence; verify fulfilment availability" />
             <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
             <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
           </div>
