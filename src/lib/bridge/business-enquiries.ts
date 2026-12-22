@@ -24,6 +24,15 @@ const enquirySchema = z.object({
 
 const enquiryStatus = z.enum(["NEW", "IN_REVIEW", "QUALIFIED", "CLOSED"]);
 
+async function requireServiceReadinessViewer(userId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  if (!canAccessAdminWorkstations(actor) && !hasPermission(actor, "finance.read")) {
+    throw new Error("Finance or Admin access required");
+  }
+  return actor;
+}
+
 async function requireEnquiryAdmin(userId: string) {
   assertNotDevUser(userId);
   const actor = await requireVerifiedActor(userId);
@@ -153,7 +162,7 @@ export const updateBusinessEnquiry = createServerFn({ method: "POST" })
 export const listServiceReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    await requireEnquiryAdmin(context.userId);
+    await requireServiceReadinessViewer(context.userId);
     const sql = await getSql();
     const services = await sql`
       select c.code, c.name, c.category, c.classification, c.pricing_method,
