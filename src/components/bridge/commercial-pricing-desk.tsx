@@ -190,7 +190,7 @@ export function CommercialPricingDesk() {
                 </div>
               ) : <p className="mt-2 text-sm text-muted">No service-coded ledger entries have been recorded yet.</p>}
             </div>
-            <p className="mt-3 text-xs text-muted">Story / Concept payments are shown separately because their existing credit workflow is not part of the service-order ledger. Do not add the separate Story / Concept net figure into the service-order ledger total twice. Ledger figures may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
+            <p className="mt-3 text-xs text-muted">Story / Concept payments are shown separately because their existing credit workflow is not part of the service-order ledger. The displayed service-order net-profit figures exclude Story / Concept receipts and any related direct costs; do not combine them until those costs are separately recorded. Ledger figures may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
           </>
         )}
       </section>
