@@ -122,7 +122,7 @@ export function CommercialPricingDesk() {
           <div className="mt-3 space-y-3">
             {costingQueue.data.map((order) => (
               <ActualCostOrder key={order.orderId} order={order} services={services} saving={costMutation.isPending}
-                onSave={(data) => costMutation.mutate(data)} />
+                onSave={(data) => costMutation.mutateAsync(data)} />
             ))}
           </div>
         ) : <p className="mt-3 text-sm text-muted">No service orders have been issued yet. Actual costs can be entered here after a customer quote becomes an order.</p>}
@@ -261,7 +261,7 @@ function ActualCostOrder({ order, services, saving, onSave }: {
   order: { orderId: string; quoteNumber: string; titleName: string; status: string; amountPaise: number; currency: string; createdAt: string; actualCostPaise: number; costLineCount: number };
   services: RateService[];
   saving: boolean;
-  onSave: (data: { orderId: string; serviceCode: string | null; costType: "INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING"; amountPaise: number; vendorReference: string | null; evidence: Record<string, unknown>; idempotencyKey: string }) => void;
+  onSave: (data: { orderId: string; serviceCode: string | null; costType: "INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING"; amountPaise: number; vendorReference: string | null; evidence: Record<string, unknown>; idempotencyKey: string }) => Promise<unknown>;
 }) {
   const [serviceCode, setServiceCode] = useState("");
   const [costType, setCostType] = useState<"INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING">("INTERNAL_COST");
@@ -271,22 +271,26 @@ function ActualCostOrder({ order, services, saving, onSave }: {
   const [description, setDescription] = useState("");
   const [notice, setNotice] = useState("");
 
-  const submit = () => {
+  const submit = async () => {
     const rupees = Number(amount);
     if (!amount.trim() || !Number.isFinite(rupees) || rupees <= 0) return;
-    onSave({
+    try {
+      await onSave({
       orderId: order.orderId,
       serviceCode: serviceCode || null,
       costType,
       amountPaise: Math.round(rupees * 100),
       vendorReference: vendorReference.trim() || null,
       evidence: { sourceCategory, description: description.trim() },
-      idempotencyKey: crypto.randomUUID(),
-    });
-    setNotice("Cost entry submitted. It will appear in the totals after the server confirms it.");
-    setAmount("");
-    setVendorReference("");
-    setDescription("");
+        idempotencyKey: crypto.randomUUID(),
+      });
+      setNotice("Cost entry recorded in the Bridge financial ledger.");
+      setAmount("");
+      setVendorReference("");
+      setDescription("");
+    } catch {
+      setNotice("The cost was not recorded. Correct the error above and retry.");
+    }
   };
 
   return (
