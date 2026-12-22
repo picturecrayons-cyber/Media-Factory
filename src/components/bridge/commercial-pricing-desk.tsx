@@ -307,10 +307,14 @@ function ActualCostOrder({ order, services, saving, onSave }: {
     titleName: string;
     status: string;
     amountPaise: number;
+    revenueBasisPaise: number;
+    taxPaise: number;
     currency: string;
     createdAt: string;
     refundsPaise: number;
+    refundRevenueImpactPaise: number;
     chargebacksPaise: number;
+    chargebackRevenueImpactPaise: number;
     internalCostPaise: number;
     passThroughCostPaise: number;
     paymentFeePaise: number;
@@ -358,16 +362,18 @@ function ActualCostOrder({ order, services, saving, onSave }: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <strong className="text-sm">{order.quoteNumber} · {order.titleName}</strong>
-          <p className="mt-1 text-xs text-muted">Order {order.status.replaceAll("_"," ")} · Total {money(order.amountPaise)} · {order.costLineCount} cost entries recorded</p>
+          <p className="mt-1 text-xs text-muted">Order {order.status.replaceAll("_"," ")} · Customer total {money(order.amountPaise)} · Revenue before tax {money(order.revenueBasisPaise)} · Tax {money(order.taxPaise)} · {order.costLineCount} cost entries recorded</p>
         </div>
         <div className="text-right">
-          <span className="block text-sm font-semibold tabular-nums">Gross profit (recorded costs): {money(order.grossProfitPaise)}</span>
+          <span className="block text-sm font-semibold tabular-nums">Gross profit before tax (recorded costs): {money(order.grossProfitPaise)}</span>
           <span className="mt-1 block text-xs text-muted">Margin {order.grossMarginPercent === null ? "—" : `${order.grossMarginPercent}%`}</span>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-        <Metric label="Refunds" value={money(order.refundsPaise)} />
-        <Metric label="Chargebacks" value={money(order.chargebacksPaise)} />
+        <Metric label="Refunds (gross)" value={money(order.refundsPaise)} />
+        <Metric label="Refund revenue impact" value={money(order.refundRevenueImpactPaise)} />
+        <Metric label="Chargebacks (gross)" value={money(order.chargebacksPaise)} />
+        <Metric label="Chargeback revenue impact" value={money(order.chargebackRevenueImpactPaise)} />
         <Metric label="Direct costs" value={money(order.internalCostPaise)} />
         <Metric label="Pass-through" value={money(order.passThroughCostPaise)} />
         <Metric label="Payment fees" value={money(order.paymentFeePaise)} />
