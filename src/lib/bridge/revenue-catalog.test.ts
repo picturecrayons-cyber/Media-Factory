@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { calculateMinimumSellingPricePaise } from "./commercial-math.ts";
 import { REVENUE_PRODUCTS, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
 test("no product claims a hardcoded public rate when the server rate is authoritative", () => {
@@ -40,4 +42,39 @@ test("codes are unique and lookup works", () => {
   assert.equal(new Set(REVENUE_PRODUCTS.map((p) => p.code)).size, REVENUE_PRODUCTS.length);
   assert.equal(revenueProductByCode("storage_plan")?.enquiryType, "MEDIA_STORAGE");
   assert.equal(revenueProductByCode("nope"), undefined);
+});
+
+
+test("every customer-facing price component exists in the canonical commercial service catalogue", () => {
+  const migrationFiles = [
+    new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url),
+    new URL("../../../supabase/migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
+  ];
+  const sql = migrationFiles.map((url) => readFileSync(url, "utf8")).join("\\n");
+  const seededCodes = new Set([...sql.matchAll(/\\('([A-Z0-9_]+)'/g)].map((match) => match[1]));
+  for (const product of REVENUE_PRODUCTS) {
+    for (const serviceCode of product.serviceCodes ?? []) {
+      assert.ok(seededCodes.has(serviceCode), `${product.code} maps to seeded service code ${serviceCode}`);
+    }
+  }
+});
+
+test("licensing and account access remain agreement/review based, not arbitrary access-fee products", () => {
+  const buyerAccess = revenueProductByCode("buyer_access_plus");
+  const investorAccess = revenueProductByCode("investor_access");
+  const titleLicence = revenueProductByCode("title_licensing");
+  assert.equal(buyerAccess?.priceStatus, "review_required");
+  assert.equal(investorAccess?.priceStatus, "review_required");
+  assert.deepEqual(buyerAccess?.serviceCodes ?? [], []);
+  assert.deepEqual(investorAccess?.serviceCodes ?? [], []);
+  assert.equal(titleLicence?.priceStatus, "quote_on_enquiry");
+  assert.match(titleLicence?.benefit ?? "", /executed agreement/i);
+});
+
+test("cost-backed minimum selling-price formula rejects impossible target margins", () => {
+  assert.equal(calculateMinimumSellingPricePaise(6000, 40), 10000);
+  assert.equal(calculateMinimumSellingPricePaise(10000, 0), 10000);
+  assert.equal(calculateMinimumSellingPricePaise(1, 33.333), 2);
+  assert.throws(() => calculateMinimumSellingPricePaise(10000, 100), /below 100/);
+  assert.throws(() => calculateMinimumSellingPricePaise(-1, 20), /cost basis/);
 });
