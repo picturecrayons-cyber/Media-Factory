@@ -8,6 +8,21 @@ import {
 import { getCommercialFinancialSummary, getFinanceServiceOrdersForCosting, recordServiceActualCost } from "@/lib/bridge/service-revenue";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 
+type RateHistoryRow = {
+  serviceCode: string;
+  version: number;
+  currency: string;
+  basePricePaise: number | null;
+  minimumPricePaise: number | null;
+  costBasisPaise: number | null;
+  targetMarginPercent: number | null;
+  sourceNote: string | null;
+  active: boolean;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  createdAt: string;
+};
+
 type RateService = {
   code: string;
   name: string;
@@ -102,6 +117,19 @@ export function CommercialPricingDesk() {
           <button type="submit" disabled={!taxPercent.trim() || taxMutation.isPending} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">{taxMutation.isPending ? "Saving…" : "Save & activate tax rate"}</button>
         </form>
         {taxMutation.isError ? <p role="alert" className="mt-2 text-sm text-accent">{taxMutation.error instanceof Error ? taxMutation.error.message : "Tax configuration failed."}</p> : null}
+        {rateCard.data.taxRateHistory.length ? (
+          <details className="mt-4 rounded-xl border border-line bg-white p-3">
+            <summary className="cursor-pointer text-sm font-semibold">Tax rate history ({rateCard.data.taxRateHistory.length})</summary>
+            <div className="mt-3 space-y-2">
+              {rateCard.data.taxRateHistory.map((rate) => (
+                <div key={rate.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 text-sm">
+                  <span>{rate.ratePercent}% · {rate.active ? "Active" : "Inactive"}</span>
+                  <span className="text-xs text-muted">Effective {new Date(rate.effectiveFrom).toLocaleDateString("en-IN")} · Created {new Date(rate.createdAt).toLocaleDateString("en-IN")}</span>
+                </div>
+              ))}
+            </div>
+          </details>
+        ) : null}
       </section>
 
       <section className="rounded-2xl border border-line bg-surface p-5">
@@ -127,7 +155,13 @@ export function CommercialPricingDesk() {
           <p className="mt-1 text-sm text-muted">Enter verified delivery cost per unit and target margin. The server calculates the minimum selling-price floor and rejects activation below that floor. Saving a draft does not publish a customer price.</p>
         </div>
         {services.map((service) => (
-          <RateEditor key={service.code} service={service} saving={rateMutation.isPending} onSave={(input) => rateMutation.mutate(input)} />
+          <RateEditor
+            key={service.code}
+            service={service}
+            history={rateCard.data.rateHistory.filter((entry) => entry.serviceCode === service.code)}
+            saving={rateMutation.isPending}
+            onSave={(input) => rateMutation.mutate(input)}
+          />
         ))}
         {rateMutation.isError ? <p role="alert" className="rounded-xl border border-line p-3 text-sm text-accent">{rateMutation.error instanceof Error ? rateMutation.error.message : "Rate save failed."}</p> : null}
       </section>
@@ -224,8 +258,9 @@ function MoneyMetric({ label, value }: { label: string; value: number }) {
   return <Metric label={label} value={money(value)} />;
 }
 
-function RateEditor({ service, saving, onSave }: {
+function RateEditor({ service, history, saving, onSave }: {
   service: RateService;
+  history: RateHistoryRow[];
   saving: boolean;
   onSave: (input: { serviceCode: string; basePricePaise: number; minimumPricePaise?: number; costBasisPaise?: number; targetMarginPercent?: number; sourceNote: string; activate: boolean }) => void;
 }) {
@@ -289,6 +324,21 @@ function RateEditor({ service, saving, onSave }: {
       <label className="mt-3 block text-xs font-semibold text-muted">Cost / supplier evidence note
         <input value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} maxLength={500} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Vendor quotation, labour estimate or cost source" />
       </label>
+      {history.length ? (
+        <details className="mt-3 rounded-xl border border-line bg-white p-3">
+          <summary className="cursor-pointer text-sm font-semibold">Rate history ({history.length} versions)</summary>
+          <div className="mt-3 space-y-2">
+            {history.map((entry) => (
+              <div key={`${entry.serviceCode}:${entry.version}`} className="grid gap-1 border-t border-line pt-2 text-xs sm:grid-cols-[1fr_auto]">
+                <span className="font-semibold">v{entry.version} · {money(entry.basePricePaise)} / unit · {entry.active ? "Active" : "Inactive"}</span>
+                <span className="text-muted">Cost {money(entry.costBasisPaise)} · Margin {entry.targetMarginPercent === null ? "—" : `${entry.targetMarginPercent}%`}</span>
+                <span className="text-muted">Effective {new Date(entry.effectiveFrom).toLocaleDateString("en-IN")}{entry.effectiveTo ? ` → ${new Date(entry.effectiveTo).toLocaleDateString("en-IN")}` : ""}</span>
+                {entry.sourceNote ? <span className="text-muted">Evidence: {entry.sourceNote}</span> : null}
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-muted">Minimum selling price for the target margin: <strong>{floorLabel}</strong> · {sourceNote.trim().length < 8 ? "Add a cost evidence/reference note to activate." : `Service availability: ${service.fulfillment_status}`}</p>
         <div className="flex gap-2">
