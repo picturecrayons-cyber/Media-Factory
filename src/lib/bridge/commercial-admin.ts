@@ -30,6 +30,9 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     if (data.activate && (data.costBasisPaise === undefined || data.targetMarginPercent === undefined)) {
       throw new Error("ACTIVATION_REQUIRES_VERIFIED_COST_AND_TARGET_MARGIN");
     }
+    if (data.activate && data.sourceNote.trim().length < 8) {
+      throw new Error("ACTIVATION_REQUIRES_COST_EVIDENCE_REFERENCE");
+    }
     const minimumCostBackedPrice = data.costBasisPaise !== undefined && data.targetMarginPercent !== undefined
       ? calculateMinimumSellingPricePaise(data.costBasisPaise, data.targetMarginPercent)
       : null;
