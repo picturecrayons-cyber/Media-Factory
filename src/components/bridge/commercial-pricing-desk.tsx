@@ -283,7 +283,7 @@ function RateEditor({ service, history, saving, onSave }: {
   const parsedMargin = Number(targetMargin);
   const canActivate = basePrice.trim() !== "" && costBasis.trim() !== "" && targetMargin.trim() !== "" &&
     sourceNote.trim().length >= 8 &&
-    Number.isFinite(parsedBase) && parsedBase >= 0 && Number.isFinite(parsedCost) && parsedCost >= 0 &&
+    Number.isFinite(parsedBase) && parsedBase > 0 && Number.isFinite(parsedCost) && parsedCost >= 0 &&
     Number.isFinite(parsedMargin) && parsedMargin >= 0 && parsedMargin < 100;
 
   const save = (activate: boolean) => {
@@ -316,13 +316,13 @@ function RateEditor({ service, history, saving, onSave }: {
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MoneyInput label="Customer selling price / unit (₹)" value={basePrice} onChange={setBasePrice} />
         <MoneyInput label="Minimum quote total (₹)" value={minimumPrice} onChange={setMinimumPrice} />
-        <MoneyInput label="Verified delivery cost / unit (₹)" value={costBasis} onChange={setCostBasis} />
+        <MoneyInput label="Documented delivery cost / unit (₹)" value={costBasis} onChange={setCostBasis} />
         <label className="text-xs font-semibold text-muted">Target gross margin (%)
           <input type="number" min="0" max="99.99" step="0.01" value={targetMargin} onChange={(event) => setTargetMargin(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Required to activate" />
         </label>
       </div>
       <label className="mt-3 block text-xs font-semibold text-muted">Cost / supplier evidence note
-        <input value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} maxLength={500} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Vendor quotation, labour estimate or cost source" />
+        <input value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} maxLength={500} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Reference to vendor quote, labour estimate or cost evidence" />
       </label>
       {history.length ? (
         <details className="mt-3 rounded-xl border border-line bg-white p-3">
