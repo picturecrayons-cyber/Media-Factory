@@ -128,7 +128,6 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
         minimum_price_paise: number | null;
         cost_basis_paise: number | null;
         target_margin_percent: number | null;
-        pricing_config: Record<string, unknown> | null;
         source_note: string | null;
         version: number | null;
         rate_active: boolean | null;
@@ -142,7 +141,7 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
         from public.bridge_service_catalog c
         left join lateral (
           select currency,base_price_paise,minimum_price_paise,cost_basis_paise,
-            target_margin_percent,pricing_config,source_note,version,active,effective_from
+            target_margin_percent,source_note,version,active,effective_from
           from public.bridge_service_rates
           where service_code=c.code
           order by version desc,effective_from desc
