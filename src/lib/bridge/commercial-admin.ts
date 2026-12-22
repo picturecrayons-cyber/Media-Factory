@@ -6,13 +6,14 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
+import { calculateMinimumSellingPricePaise } from "./commercial-math";
 
 const rateInput = z.object({
   serviceCode: z.string().min(2).max(80),
   basePricePaise: z.number().int().nonnegative(),
   minimumPricePaise: z.number().int().nonnegative().optional(),
   costBasisPaise: z.number().int().nonnegative().optional(),
-  targetMarginPercent: z.number().min(0).max(100).optional(),
+  targetMarginPercent: z.number().min(0).max(99.99).optional(),
   pricingConfig: z.record(z.string(), z.unknown()).default({}),
   sourceNote: z.string().max(500).default(""),
   activate: z.boolean().default(false),
@@ -26,59 +27,148 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "finance.configure");
 
+    if (data.activate && (data.costBasisPaise === undefined || data.targetMarginPercent === undefined)) {
+      throw new Error("ACTIVATION_REQUIRES_VERIFIED_COST_AND_TARGET_MARGIN");
+    }
+    const minimumCostBackedPrice = data.costBasisPaise !== undefined && data.targetMarginPercent !== undefined
+      ? calculateMinimumSellingPricePaise(data.costBasisPaise, data.targetMarginPercent)
+      : null;
+    if (data.activate && minimumCostBackedPrice !== null && data.basePricePaise < minimumCostBackedPrice) {
+      throw new Error("RATE_BELOW_COST_BACKED_MARGIN_FLOOR");
+    }
+
     const sql = await getSql();
-    const service = await sql.query<{ code: string }>(
-      "select code from public.bridge_service_catalog where code=$1 and active=true limit 1",
+    const service = await sql.query<{ code: string; classification: string }>(
+      "select code,classification from public.bridge_service_catalog where code=$1 and active=true limit 1",
       [data.serviceCode],
     );
     if (!service[0]) throw new Error("SERVICE_NOT_ACTIVE");
-
-    const current = await sql.query<{ version: number }>(
-      "select coalesce(max(version),0) as version from public.bridge_service_rates where service_code=$1",
-      [data.serviceCode],
-    );
-    const version = Number(current[0]?.version ?? 0) + 1;
-
-    if (data.activate) {
-      await sql.query(
-        "update public.bridge_service_rates set active=false,effective_to=coalesce(effective_to,now()) where service_code=$1 and active=true",
-        [data.serviceCode],
-      );
+    if (data.activate && service[0].classification === "INTERNAL") {
+      throw new Error("INTERNAL_SERVICE_CANNOT_HAVE_CUSTOMER_RATE");
     }
 
-    const rows = await sql.query<{ id: string }>(
-      "insert into public.bridge_service_rates(service_code,version,currency,base_price_paise,minimum_price_paise,cost_basis_paise,target_margin_percent,pricing_config,source_note,active,source,created_by) values($1,$2,'INR',$3,$4,$5,$6,$7::jsonb,$8,$9,'ADMIN_CONFIG',$10) returning id",
-      [
-        data.serviceCode,
-        version,
-        data.basePricePaise,
-        data.minimumPricePaise ?? 0,
-        data.costBasisPaise ?? 0,
-        data.targetMarginPercent ?? null,
-        JSON.stringify(data.pricingConfig),
-        data.sourceNote,
-        data.activate,
-        actor.userId,
-      ],
-    );
+    return sql.transaction(async (tx) => {
+      await tx.query("select pg_advisory_xact_lock(hashtext($1))", ["bridge-service-rate:" + data.serviceCode]);
+      const current = await tx.query<{ version: number }>(
+        "select coalesce(max(version),0) as version from public.bridge_service_rates where service_code=$1",
+        [data.serviceCode],
+      );
+      const version = Number(current[0]?.version ?? 0) + 1;
 
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "finance.service_rate_configured",
-      entityType: "bridge_service_rate",
-      entityId: rows[0].id,
-      metadata: {
+      if (data.activate) {
+        await tx.query(
+          "update public.bridge_service_rates set active=false,effective_to=coalesce(effective_to,now()) where service_code=$1 and active=true",
+          [data.serviceCode],
+        );
+      }
+
+      const rows = await tx.query<{ id: string }>(
+        "insert into public.bridge_service_rates(service_code,version,currency,base_price_paise,minimum_price_paise,cost_basis_paise,target_margin_percent,pricing_config,source_note,active,source,created_by) values($1,$2,'INR',$3,$4,$5,$6,$7::jsonb,$8,$9,'ADMIN_CONFIG',$10) returning id",
+        [
+          data.serviceCode,
+          version,
+          data.basePricePaise,
+          data.minimumPricePaise ?? 0,
+          data.costBasisPaise ?? null,
+          data.targetMarginPercent ?? null,
+          JSON.stringify(data.pricingConfig),
+          data.sourceNote,
+          data.activate,
+          actor.userId,
+        ],
+      );
+
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "finance.service_rate_configured",
+        entityType: "bridge_service_rate",
+        entityId: rows[0].id,
+        metadata: {
+          serviceCode: data.serviceCode,
+          version,
+          activated: data.activate,
+          minimumCostBackedPricePaise: minimumCostBackedPrice,
+        },
+      }, tx);
+
+      return {
+        rateId: rows[0].id,
         serviceCode: data.serviceCode,
         version,
-        activated: data.activate,
-      },
+        active: data.activate,
+        minimumCostBackedPricePaise: minimumCostBackedPrice,
+      };
     });
+  });
+
+/** Finance/Super Admin only: private rate card including internal cost and margin data. */
+export const listCommercialRateCard = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+
+    const sql = await getSql();
+    const [services, taxRates] = await Promise.all([
+      sql.query<{
+        code: string;
+        name: string;
+        category: string;
+        classification: string;
+        pricing_method: string;
+        unit_label: string;
+        customer_visible: boolean;
+        fulfillment_status: string;
+        currency: string | null;
+        base_price_paise: number | null;
+        minimum_price_paise: number | null;
+        cost_basis_paise: number | null;
+        target_margin_percent: number | null;
+        pricing_config: Record<string, unknown> | null;
+        source_note: string | null;
+        version: number | null;
+        rate_active: boolean | null;
+        effective_from: string | null;
+      }>(
+        `select c.code,c.name,c.category,c.classification,c.pricing_method,c.unit_label,
+          c.customer_visible,c.fulfillment_status,
+          r.currency,r.base_price_paise,r.minimum_price_paise,r.cost_basis_paise,
+          r.target_margin_percent,r.pricing_config,r.source_note,r.version,r.active as rate_active,
+          r.effective_from
+        from public.bridge_service_catalog c
+        left join lateral (
+          select currency,base_price_paise,minimum_price_paise,cost_basis_paise,
+            target_margin_percent,pricing_config,source_note,version,active,effective_from
+          from public.bridge_service_rates
+          where service_code=c.code
+          order by version desc,effective_from desc
+          limit 1
+        ) r on true
+        where c.active=true
+        order by c.category,c.name`,
+        [],
+      ),
+      sql.query<{ id: string; rate_percent: number; effective_from: string }>(
+        "select id,rate_percent,effective_from from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+        [],
+      ),
+    ]);
 
     return {
-      rateId: rows[0].id,
-      serviceCode: data.serviceCode,
-      version,
-      active: data.activate,
+      services: services.map((row) => ({
+        ...row,
+        base_price_paise: row.base_price_paise === null ? null : Number(row.base_price_paise),
+        minimum_price_paise: row.minimum_price_paise === null ? null : Number(row.minimum_price_paise),
+        cost_basis_paise: row.cost_basis_paise === null ? null : Number(row.cost_basis_paise),
+        target_margin_percent: row.target_margin_percent === null ? null : Number(row.target_margin_percent),
+        version: row.version === null ? null : Number(row.version),
+      })),
+      activeTaxRate: taxRates[0] ? {
+        id: taxRates[0].id,
+        ratePercent: Number(taxRates[0].rate_percent),
+        effectiveFrom: taxRates[0].effective_from,
+      } : null,
     };
   });
 
