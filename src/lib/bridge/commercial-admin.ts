@@ -14,7 +14,7 @@ const rateInput = z.object({
   costBasisPaise: z.number().int().nonnegative().optional(),
   targetMarginPercent: z.number().min(0).max(100).optional(),
   pricingConfig: z.record(z.string(), z.unknown()).default({}),
-  sourceNote: z.string().max(500).default(""),
+  sourceNote: z.string().trim().min(10, "Add the source of the vendor quote or cost evidence.").max(500),
   activate: z.boolean().default(false),
 });
 
@@ -27,11 +27,27 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
-    const service = await sql.query<{ code: string }>(
-      "select code from public.bridge_service_catalog where code=$1 and active=true limit 1",
+    const service = await sql.query<{ code: string; classification: string; customer_visible: boolean }>(
+      "select code,classification,customer_visible from public.bridge_service_catalog where code=$1 and active=true limit 1",
       [data.serviceCode],
     );
     if (!service[0]) throw new Error("SERVICE_NOT_ACTIVE");
+    if (!service[0].customer_visible || !["BILLABLE", "PASS_THROUGH"].includes(service[0].classification)) {
+      throw new Error("SERVICE_NOT_CUSTOMER_BILLABLE");
+    }
+    if (data.minimumPricePaise != null && data.minimumPricePaise > data.basePricePaise) {
+      throw new Error("MINIMUM_PRICE_EXCEEDS_BASE_PRICE");
+    }
+    if (data.activate) {
+      if (data.costBasisPaise == null || data.costBasisPaise <= 0) throw new Error("COST_EVIDENCE_REQUIRED");
+      if (data.targetMarginPercent == null || data.targetMarginPercent <= 0 || data.targetMarginPercent >= 100) {
+        throw new Error("VALID_TARGET_MARGIN_REQUIRED");
+      }
+      const minimumFloor = Math.ceil(data.costBasisPaise / (1 - data.targetMarginPercent / 100));
+      if (data.basePricePaise < minimumFloor || (data.minimumPricePaise ?? 0) < minimumFloor) {
+        throw new Error("PRICE_BELOW_COST_MARGIN_FLOOR");
+      }
+    }
 
     const current = await sql.query<{ version: number }>(
       "select coalesce(max(version),0) as version from public.bridge_service_rates where service_code=$1",
@@ -84,6 +100,7 @@ export const configureServiceRate = createServerFn({ method: "POST" })
 
 const taxInput = z.object({
   ratePercent: z.number().min(0).max(100),
+  taxTreatmentReference: z.string().trim().min(8).max(500),
   activate: z.boolean().default(false),
 });
 
@@ -96,17 +113,21 @@ export const configureTaxRate = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
-    if (data.activate) {
-      await sql.query(
-        "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and active=true",
-        [],
-      );
+    if (data.activate && data.taxTreatmentReference.trim().length < 8) {
+      throw new Error("TAX_TREATMENT_EVIDENCE_REQUIRED");
     }
-
-    const rows = await sql.query<{ id: string }>(
-      "insert into public.bridge_tax_rates(currency,rate_percent,active,created_by) values('INR',$1,$2,$3) returning id",
-      [data.ratePercent, data.activate, actor.userId],
-    );
+    const rows = await sql.transaction(async (tx) => {
+      if (data.activate) {
+        await tx.query(
+          "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and active=true",
+          [],
+        );
+      }
+      return tx.query<{ id: string }>(
+        "insert into public.bridge_tax_rates(currency,rate_percent,tax_treatment_reference,active,created_by) values('INR',$1,$2,$3,$4) returning id",
+        [data.ratePercent, data.taxTreatmentReference, data.activate, actor.userId],
+      );
+    });
 
     await writeAudit({
       actorUserId: actor.userId,
