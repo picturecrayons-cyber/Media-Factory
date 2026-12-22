@@ -34,7 +34,7 @@ test("bundle and service catalogue codes are unique and lookup works", () => {
 
 test("every displayed service code exists in the canonical SQL service catalogue", () => {
   const migration = readFileSync(new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url), "utf8");
-  const knownCodes = new Set([...migration.matchAll(/\\('([A-Z][A-Z0-9_]+)'/g)].map((match) => match[1]));
+  const knownCodes = new Set([...migration.matchAll(/\('([A-Z][A-Z0-9_]+)'/g)].map((match) => match[1]));
   for (const product of REVENUE_PRODUCTS) {
     for (const serviceCode of product.serviceCodes) {
       assert.ok(knownCodes.has(serviceCode), `${product.code} references unknown service code ${serviceCode}`);
