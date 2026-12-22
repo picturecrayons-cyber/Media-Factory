@@ -185,14 +185,26 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
         and c.code not in ('RIGHTS_VERIFY','RIGHTS_COT','RIGHTS_TERRITORY','RIGHTS_WINDOW','RIGHTS_EXCLUSIVITY','RIGHTS_REREVIEW')
       order by c.category, c.name
     `;
-    const taxRates = await sql`
-      select id, currency, rate_percent, tax_treatment_reference, effective_from, effective_to
-      from bridge_tax_rates
-      where active = true and effective_from <= now()
-        and (effective_to is null or effective_to > now())
-      order by effective_from desc
-    `;
-    return JSON.parse(JSON.stringify({ services, taxRates }));
+    const [taxRates, taxEvidenceSchema] = await Promise.all([
+      sql`
+        select id, currency, rate_percent,
+          to_jsonb(bridge_tax_rates)->>'tax_treatment_reference' as tax_treatment_reference,
+          effective_from, effective_to
+        from bridge_tax_rates
+        where active = true and effective_from <= now()
+          and (effective_to is null or effective_to > now())
+        order by effective_from desc
+      `,
+      sql`
+        select exists(
+          select 1 from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'bridge_tax_rates'
+            and column_name = 'tax_treatment_reference'
+        ) as ready
+      `,
+    ]);
+    return JSON.parse(JSON.stringify({ services, taxRates, taxEvidenceSchemaReady: Boolean(taxEvidenceSchema[0]?.ready) }));
   });
 
 const availabilitySchema = z.object({
