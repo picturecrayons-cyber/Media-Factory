@@ -27,10 +27,12 @@ function Internal() {
   return (
     <RequireBridge allow="internal">
       {(actor) => (
-        <BridgeShell actor={actor} title="Distribution & Operations Desk">
+        <BridgeShell actor={actor} title={actor.internalRole === "finance" ? "Finance & Commercial Desk" : "Distribution & Operations Desk"}>
           <div className="bridge-dashboard">
           {actor.internalRole === "legal_reviewer" ? (
             <LegalHome actor={actor} />
+          ) : actor.internalRole === "finance" ? (
+            <FinanceHome actor={actor} />
           ) : (
             <>
               <p className="mb-4 text-xs text-muted">
@@ -50,6 +52,28 @@ function Internal() {
         </BridgeShell>
       )}
     </RequireBridge>
+  );
+}
+
+function FinanceHome({ actor }: { actor: BridgeActor }) {
+  const cards = [
+    { title: "Commercial rate card", description: "Configure versioned customer prices, verified unit costs, minimum prices, target margins and tax rates.", to: "/admin/services" },
+    { title: "Financial ledger & profitability", description: "Review collections, refunds, payment fees, recorded costs, settlements and net profit.", to: "/admin/services" },
+    { title: "Invoices & service orders", description: "Review existing quotation, invoice, payment and fulfilment records through the commercial workflow.", to: "/admin/services" },
+    { title: "Account", description: "Manage your Finance account details.", to: "/account" },
+  ];
+  return (
+    <>
+      <p className="mb-4 text-sm text-muted">Finance · {actor.email}</p>
+      <NotificationsPanel actor={actor} />
+      <section aria-label="Finance navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {cards.map((card) => (
+          <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+          </Link>
+        ))}
+      </section>
+    </>
   );
 }
 
