@@ -113,6 +113,20 @@ describe("PRD authorization matrix", () => {
     assert.equal(hasPermission(a, "title.license"), true);
   });
 
+  it("Finance can configure commercial rates and tax but cannot administer titles or publish", () => {
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(finance, "finance.configure"), true);
+    assert.equal(hasPermission(finance, "finance.record_settlement"), true);
+    assert.equal(hasPermission(finance, "title.license"), false);
+    assert.equal(hasPermission(finance, "loop.publish"), false);
+    assert.equal(hasPermission(finance, "title.qc_review"), false);
+    assert.equal(hasPermission(finance, "title.rights_review"), false);
+    assert.equal(hasPermission(superAdmin(), "finance.configure"), true);
+    assert.equal(hasPermission(admin(), "finance.configure"), false);
+    assert.equal(hasPermission(creator(), "finance.configure"), false);
+    assert.equal(hasPermission(studio(), "finance.configure"), false);
+  });
+
   it("viewer, reviewer and finance roles cannot inherit creator mutation powers from account type", () => {
     for (const role of ["viewer", "qc_reviewer", "legal_reviewer", "finance"] as const) {
       const mixed = actor(`mixed-${role}`, "independent_creator", role);
