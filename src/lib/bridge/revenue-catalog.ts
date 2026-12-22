@@ -49,7 +49,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["MEDIA_INGEST"],
+    serviceCodes: ["INGEST_UPLOAD", "INGEST_TRANSFER"],
   },
   {
     code: "metadata_preparation",
@@ -58,7 +58,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["METADATA_PREPARATION"],
+    serviceCodes: ["PREP_METADATA"],
   },
   {
     code: "poster_artwork",
@@ -95,7 +95,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["LOC_SUBTITLE_QC"],
+    serviceCodes: ["QC_SUBTITLE", "LOC_DUB_QC"],
     independentReviewRequired: true,
   },
   {
@@ -142,7 +142,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["OTT_IMF_PACKAGE"],
+    serviceCodes: ["MASTER_IMF", "PKG_OTT"],
   },
   {
     code: "media_delivery",
@@ -151,7 +151,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["DELIVERY_OTT", "DELIVERY_APP", "DELIVERY_BUYER", "DELIVERY_BROADCAST", "DELIVERY_THEATRICAL", "DELIVERY_STORE", "ARCHIVE_TRANSFER"],
+    serviceCodes: ["DELIVERY_OTT", "DELIVERY_APP", "DELIVERY_BUYER", "DELIVERY_BROADCAST", "DELIVERY_THEATRICAL", "DELIVERY_STORE", "STORAGE_SUBTITLE"],
     independentReviewRequired: true,
   },
   {
@@ -161,7 +161,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_STORAGE",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["ARCHIVE_PRIMARY", "ARCHIVE_RECOVERY", "STORAGE_RETRIEVAL"],
+    serviceCodes: ["STORAGE_MASTER", "STORAGE_PROXY", "STORAGE_RETRIEVAL", "STORAGE_SUBTITLE"],
   },
   {
     code: "dit_ingest",
@@ -170,7 +170,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["DIT_INGEST_DAY", "MEDIA_INGEST"],
+    serviceCodes: ["DIT_INGEST_DAY", "INGEST_UPLOAD", "STORAGE_MASTER", "STORAGE_PROXY"],
   },
   {
     code: "post_production",
