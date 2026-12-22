@@ -53,6 +53,11 @@ export function PrivateListings({ channel, actor }: { channel: "buyer" | "invest
         <h3 className="font-display text-xl font-semibold">{label}</h3>
         <span className="text-[11px] uppercase tracking-wide text-muted">Private · approved accounts only</span>
       </div>
+      <p className="rounded-xl border border-line bg-surface p-3 text-sm text-muted">
+        {channel === "buyer"
+          ? "Buyer catalogue access is review-based and has no blanket access fee. Licensing price, territory, language, media, rights window and delivery terms are quoted for each title and confirmed in the executed agreement."
+          : "Investor workspace access is review-based and has no access fee. Any ask amount belongs to a specific approved opportunity; it is not a promise of investment return."}
+      </p>
       {notice ? <p className="text-sm text-emerald-500">{notice}</p> : null}
       {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
 
