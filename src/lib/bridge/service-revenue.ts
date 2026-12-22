@@ -1085,6 +1085,70 @@ export const recordServiceActualCost = createServerFn({ method: "POST" })
     return result;
   });
 
+/** Customer-scoped quote, order and invoice status. Never returns internal costs or margin. */
+export const getMyCommercialActivity = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "entitlement.read_own");
+
+    const sql = await getSql();
+    const rows = await sql.query<{
+      id: string;
+      quote_number: string;
+      title_name: string;
+      quote_status: string;
+      subtotal_paise: number;
+      tax_paise: number;
+      total_paise: number;
+      currency: string;
+      expires_at: string | null;
+      quote_created_at: string;
+      order_id: string | null;
+      order_status: string | null;
+      invoice_number: string | null;
+      invoice_status: string | null;
+      invoice_total_paise: number | null;
+      invoice_issued_at: string | null;
+      invoice_paid_at: string | null;
+    }>(
+      `select q.id,q.quote_number,t.name as title_name,q.status as quote_status,
+        q.subtotal_paise,q.tax_paise,q.total_paise,q.currency,q.expires_at,
+        q.created_at as quote_created_at,o.id as order_id,o.status as order_status,
+        i.invoice_number,i.status as invoice_status,i.total_paise as invoice_total_paise,
+        i.issued_at as invoice_issued_at,i.paid_at as invoice_paid_at
+      from public.bridge_service_quotes q
+      join public.bridge_titles t on t.id=q.title_id
+      left join public.bridge_service_orders o on o.quote_id=q.id and o.user_id=q.user_id
+      left join public.bridge_service_invoices i on i.order_id=o.id
+      where q.user_id=$1
+      order by q.created_at desc
+      limit 50`,
+      [actor.userId],
+    );
+
+    return rows.map((row) => ({
+      quoteId: row.id,
+      quoteNumber: row.quote_number,
+      titleName: row.title_name,
+      quoteStatus: row.quote_status,
+      subtotalPaise: Number(row.subtotal_paise),
+      taxPaise: Number(row.tax_paise),
+      totalPaise: Number(row.total_paise),
+      currency: row.currency,
+      expiresAt: row.expires_at,
+      createdAt: row.quote_created_at,
+      orderId: row.order_id,
+      orderStatus: row.order_status,
+      invoiceNumber: row.invoice_number,
+      invoiceStatus: row.invoice_status,
+      invoiceTotalPaise: row.invoice_total_paise === null ? null : Number(row.invoice_total_paise),
+      invoiceIssuedAt: row.invoice_issued_at,
+      invoicePaidAt: row.invoice_paid_at,
+    }));
+  });
+
 export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
