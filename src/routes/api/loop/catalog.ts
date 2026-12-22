@@ -23,6 +23,7 @@ type PublicCatalogRow = {
   featured: boolean;
   access_tier: string;
   tvod_rental_price: number | string | null;
+  included_with_plan: boolean;
   poster_available: boolean;
   backdrop_available: boolean;
   trailer_available: boolean;
@@ -60,8 +61,14 @@ export const Route = createFileRoute("/api/loop/catalog")({
         try {
           const sql = await getSql();
           // This existing Bridge-owned function is the sole publication authority.
-          // It returns only the public projection after authorization and active-window checks.
-          const titles = await sql<PublicCatalogRow>`select * from public.public_loop_catalog()`;
+          // Join only its already-authorized rows back to Bridge's title record to
+          // expose one safe boolean. Never return the full metadata/commercial JSON.
+          const titles = await sql<PublicCatalogRow>`
+            select catalog.*,
+                   coalesce((loop_title.metadata->>'included_with_plan')::boolean, false) as included_with_plan
+            from public.public_loop_catalog() as catalog
+            join public.loop_titles as loop_title on loop_title.id = catalog.id
+          `;
 
           return Response.json(
             {
