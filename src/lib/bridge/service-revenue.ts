@@ -1032,33 +1032,72 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
       amount_paise: number;
       currency: string;
       created_at: string;
-      actual_cost_paise: number;
+      refunds_paise: number;
+      chargebacks_paise: number;
+      internal_cost_paise: number;
+      pass_through_cost_paise: number;
+      payment_fee_paise: number;
       cost_line_count: number;
     }>(
       `select o.id as order_id,q.quote_number,t.name as title_name,o.status as order_status,
         o.amount_paise,o.currency,o.created_at,
-        coalesce(sum(c.amount_paise),0) as actual_cost_paise,
-        count(c.id)::integer as cost_line_count
+        greatest(coalesce(o.refunded_amount_paise,0),coalesce(pay.refunded_amount_paise,0)) as refunds_paise,
+        greatest(0,greatest(coalesce(pay.chargeback_amount_paise,0),coalesce(ledger.chargebacks_paise,0))-coalesce(ledger.chargeback_reversals_paise,0)) as chargebacks_paise,
+        coalesce(costs.internal_cost_paise,0) as internal_cost_paise,
+        coalesce(costs.pass_through_cost_paise,0) as pass_through_cost_paise,
+        greatest(coalesce(costs.payment_fee_paise,0),coalesce(pay.provider_fee_paise,0)) as payment_fee_paise,
+        coalesce(costs.cost_line_count,0)::integer as cost_line_count
       from public.bridge_service_orders o
       join public.bridge_service_quotes q on q.id=o.quote_id
       join public.bridge_titles t on t.id=o.title_id
-      left join public.bridge_service_costs c on c.order_id=o.id
-      group by o.id,q.quote_number,t.name
+      left join public.bridge_payments pay on pay.id=o.payment_id
+      left join lateral (
+        select
+          coalesce(sum(amount_paise) filter (where cost_type='INTERNAL_COST'),0) as internal_cost_paise,
+          coalesce(sum(amount_paise) filter (where cost_type='PASS_THROUGH'),0) as pass_through_cost_paise,
+          coalesce(sum(amount_paise) filter (where cost_type='PAYMENT_PROCESSING'),0) as payment_fee_paise,
+          count(*)::integer as cost_line_count
+        from public.bridge_service_costs
+        where order_id=o.id
+      ) costs on true
+      left join lateral (
+        select
+          coalesce(sum(amount_paise) filter (where entry_type='CHARGEBACK'),0) as chargebacks_paise,
+          coalesce(sum(amount_paise) filter (where entry_type='CHARGEBACK_REVERSAL'),0) as chargeback_reversals_paise
+        from public.bridge_financial_ledger
+        where order_id=o.id
+      ) ledger on true
       order by o.created_at desc
       limit 50`,
       [],
     );
-    return rows.map((row) => ({
-      orderId: row.order_id,
-      quoteNumber: row.quote_number,
-      titleName: row.title_name,
-      status: row.order_status,
-      amountPaise: Number(row.amount_paise),
-      currency: row.currency,
-      createdAt: row.created_at,
-      actualCostPaise: Number(row.actual_cost_paise),
-      costLineCount: Number(row.cost_line_count),
-    }));
+    return rows.map((row) => {
+      const amountPaise = Number(row.amount_paise);
+      const refundsPaise = Number(row.refunds_paise);
+      const chargebacksPaise = Number(row.chargebacks_paise);
+      const internalCostPaise = Number(row.internal_cost_paise);
+      const passThroughCostPaise = Number(row.pass_through_cost_paise);
+      const paymentFeePaise = Number(row.payment_fee_paise);
+      const grossProfitPaise = amountPaise - refundsPaise - chargebacksPaise - internalCostPaise - passThroughCostPaise - paymentFeePaise;
+      return {
+        orderId: row.order_id,
+        quoteNumber: row.quote_number,
+        titleName: row.title_name,
+        status: row.order_status,
+        amountPaise,
+        currency: row.currency,
+        createdAt: row.created_at,
+        refundsPaise,
+        chargebacksPaise,
+        internalCostPaise,
+        passThroughCostPaise,
+        paymentFeePaise,
+        actualCostPaise: internalCostPaise + passThroughCostPaise + paymentFeePaise,
+        grossProfitPaise,
+        grossMarginPercent: amountPaise > 0 ? Number(((grossProfitPaise / amountPaise) * 100).toFixed(2)) : null,
+        costLineCount: Number(row.cost_line_count),
+      };
+    });
   });
 
 export const recordServiceActualCost = createServerFn({ method: "POST" })
