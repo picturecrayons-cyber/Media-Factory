@@ -6,6 +6,7 @@ import {
   listCommercialRateCard,
 } from "@/lib/bridge/commercial-admin";
 import { getCommercialFinancialSummary, getFinanceServiceOrdersForCosting, recordServiceActualCost } from "@/lib/bridge/service-revenue";
+import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 
 type RateService = {
   code: string;
@@ -35,6 +36,7 @@ export function CommercialPricingDesk() {
   const queryClient = useQueryClient();
   const rateCard = useQuery({ queryKey: ["bridge-commercial-rate-card"], queryFn: () => listCommercialRateCard(), retry: 1 });
   const financials = useQuery({ queryKey: ["bridge-commercial-financial-summary"], queryFn: () => getCommercialFinancialSummary(), retry: 1 });
+  const storyConceptPricing = useQuery({ queryKey: ["bridge-story-concept-server-price"], queryFn: () => getStoryConceptAccess(), retry: 1 });
   const [taxPercent, setTaxPercent] = useState("");
   const costingQueue = useQuery({ queryKey: ["bridge-finance-service-orders-costing"], queryFn: () => getFinanceServiceOrdersForCosting(), retry: 1 });
   const costMutation = useMutation({
@@ -102,6 +104,23 @@ export function CommercialPricingDesk() {
         {taxMutation.isError ? <p role="alert" className="mt-2 text-sm text-accent">{taxMutation.error instanceof Error ? taxMutation.error.message : "Tax configuration failed."}</p> : null}
       </section>
 
+      <section className="rounded-2xl border border-line bg-surface p-5">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent">Existing separate pricing flow</p>
+        <h3 className="mt-2 font-display text-xl font-semibold">Story / Concept submission</h3>
+        {storyConceptPricing.isPending ? <p className="mt-2 text-sm text-muted">Loading server-controlled creator price…</p> : storyConceptPricing.isError || !storyConceptPricing.data ? (
+          <p role="status" className="mt-2 text-sm text-muted">The existing Story / Concept fee could not be read.</p>
+        ) : (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm text-muted">Independent Creator submission fee</p>
+              <p className="mt-1 text-2xl font-semibold tabular-nums">{storyConceptPricing.data.enabled ? storyConceptPricing.data.feeLabel : "Submissions disabled"}</p>
+              <p className="mt-1 text-xs text-muted">Studio submission remains free. This amount is read from the existing server-controlled fee configuration and is not duplicated in the service rate table.</p>
+            </div>
+            <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">Existing credit workflow</span>
+          </div>
+        )}
+      </section>
+
       <section className="space-y-3">
         <div>
           <h3 className="font-display text-xl font-semibold">Service rate card</h3>
@@ -144,6 +163,8 @@ export function CommercialPricingDesk() {
               <MoneyMetric label="Pass-through costs" value={financials.data.passThroughCostsPaise} />
               <MoneyMetric label="Net profit before Bridge share" value={financials.data.netProfitBeforeBridgeSharePaise} />
               <MoneyMetric label="Net profit after Bridge share" value={financials.data.netProfitAfterBridgeSharePaise} />
+              <MoneyMetric label="Story / Concept captured revenue (separate)" value={financials.data.storyConceptRevenuePaise} />
+              <Metric label="Story / Concept captured payments" value={financials.data.storyConceptCapturedPayments} />
             </div>
             <div className="mt-5">
               <h4 className="font-semibold">Revenue and cost by service line</h4>
@@ -166,7 +187,7 @@ export function CommercialPricingDesk() {
                 </div>
               ) : <p className="mt-2 text-sm text-muted">No service-coded ledger entries have been recorded yet.</p>}
             </div>
-            <p className="mt-3 text-xs text-muted">Figures reflect entries currently recorded in the existing financial ledger. They are not forecasts and may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
+            <p className="mt-3 text-xs text-muted">Story / Concept payments are shown separately because their existing credit workflow is not part of the service-order ledger. The two figures must not be added twice. Ledger figures may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
           </>
         )}
       </section>
