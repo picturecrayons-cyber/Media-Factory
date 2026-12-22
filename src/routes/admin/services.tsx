@@ -9,10 +9,10 @@ import { listServiceReadiness, updateServiceAvailability } from "@/lib/bridge/bu
 export const Route = createFileRoute("/admin/services")({ component: ServiceReadinessDesk });
 
 function ServiceReadinessDesk() {
-  return <RequireBridge allow="internal">{(actor) => <BridgeShell actor={actor} title="Service Readiness"><ServiceBody /></BridgeShell>}</RequireBridge>;
+  return <RequireBridge allow="internal">{(actor) => <BridgeShell actor={actor} title="Commercial Pricing & Service Readiness"><ServiceBody actor={actor} /></BridgeShell>}</RequireBridge>;
 }
 
-function ServiceBody() {
+function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
   const qc = useQueryClient();
   const query = useQuery({ queryKey: ["bridge-service-readiness"], queryFn: () => listServiceReadiness(), retry: 1 });
   const update = useMutation({ mutationFn: updateServiceAvailability, onSuccess: () => qc.invalidateQueries({queryKey:["bridge-service-readiness"]}) });
@@ -20,6 +20,7 @@ function ServiceBody() {
   if (query.isError || !query.data) return <p role="alert" className="rounded-xl border border-line p-5 text-sm">Service readiness data is unavailable. Confirm the Testing DB migration and Preview database binding.</p>;
 
   const services = query.data as any[];
+  const canEditAvailability = actor.internalRole === "admin" || actor.internalRole === "super_admin";
   const priced = services.filter((s) => s.base_price_paise !== null && s.base_price_paise !== undefined).length;
   const verified = services.filter((s) => s.fulfillment_status !== "UNVERIFIED").length;
   return (
@@ -27,6 +28,7 @@ function ServiceBody() {
       <section className="rounded-2xl border border-line bg-surface p-5">
         <p className="text-xs font-semibold uppercase tracking-wider text-accent">Commercial readiness</p>
         <h2 className="mt-2 font-display text-2xl font-semibold">Service rates & fulfilment status</h2>
+        <p className="mt-2 text-xs text-muted">Finance can view configured customer rates. Only Admin / Super Admin can update operational availability. No Legal or QC decision is purchasable.</p>
         <p className="mt-2 text-sm leading-7 text-muted">Prices below come from the active service-rate records. Operational availability is a separate Admin verification and remains unverified until a staff member records a decision and note.</p>
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
           <Metric label="Customer-visible services" value={services.length} />
@@ -35,7 +37,7 @@ function ServiceBody() {
         </div>
       </section>
       <div className="space-y-3">
-        {services.map((service) => <ServiceCard key={service.code} service={service} saving={update.isPending} onSave={async (data) => { await update.mutateAsync({data}); }} />)}
+        {services.map((service) => <ServiceCard key={service.code} service={service} saving={update.isPending} editable={canEditAvailability} onSave={async (data) => { await update.mutateAsync({data}); }} />)}
       </div>
       {update.isError ? <p role="alert" className="text-sm text-accent">Update failed: {update.error instanceof Error ? update.error.message : "Unknown error"}</p> : null}
     </div>
@@ -46,7 +48,7 @@ function Metric({label,value}:{label:string;value:number}) {
   return <div className="rounded-xl bg-white p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>;
 }
 
-function ServiceCard({service,saving,onSave}:{service:any;saving:boolean;onSave:(data:{serviceCode:string;status:"UNVERIFIED"|"AVAILABLE"|"LIMITED"|"PAUSED";note:string})=>Promise<void>}) {
+function ServiceCard({service,saving,editable,onSave}:{service:any;saving:boolean;editable:boolean;onSave:(data:{serviceCode:string;status:"UNVERIFIED"|"AVAILABLE"|"LIMITED"|"PAUSED";note:string})=>Promise<void>}) {
   const [status,setStatus] = useState(service.fulfillment_status as "UNVERIFIED"|"AVAILABLE"|"LIMITED"|"PAUSED");
   const [note,setNote] = useState(service.fulfillment_note ?? "");
   const [editing,setEditing] = useState(false);
@@ -64,7 +66,7 @@ function ServiceCard({service,saving,onSave}:{service:any;saving:boolean;onSave:
         {service.source_note ? <p className="mt-1 text-xs text-muted">{service.source_note}</p> : null}
         {service.effective_from ? <p className="mt-1 text-[11px] text-muted">Effective from {new Date(service.effective_from).toLocaleDateString("en-IN")}</p> : null}
       </div>
-      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end">
+      {editable ? <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto] sm:items-end">
         <label className="text-xs font-semibold text-muted">Fulfilment status
           <select disabled={!editing} value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
             <option value="UNVERIFIED">Not verified</option><option value="AVAILABLE">Available</option><option value="LIMITED">Limited</option><option value="PAUSED">Paused</option>
@@ -75,6 +77,7 @@ function ServiceCard({service,saving,onSave}:{service:any;saving:boolean;onSave:
         </label>
         <SaveEditActions size="sm" editing={editing} saving={saving} saveLabel="Save status" disabled={status !== "UNVERIFIED" && note.trim().length < 10} onEdit={() => setEditing(true)} onSave={() => void onSave({serviceCode:service.code,status,note}).then(() => setEditing(false)).catch(() => {})} />
       </div>
+      </div> : <p className="mt-3 text-xs text-muted">Operational availability changes are restricted to Admin / Super Admin.</p>}
       {service.availability_verified_at ? <p className="mt-2 text-[11px] text-muted">Last verified {new Date(service.availability_verified_at).toLocaleString("en-IN")}</p> : null}
     </article>
   );
