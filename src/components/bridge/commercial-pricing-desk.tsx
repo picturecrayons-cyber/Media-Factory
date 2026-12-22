@@ -163,7 +163,10 @@ export function CommercialPricingDesk() {
               <MoneyMetric label="Pass-through costs" value={financials.data.passThroughCostsPaise} />
               <MoneyMetric label="Net profit before Bridge share" value={financials.data.netProfitBeforeBridgeSharePaise} />
               <MoneyMetric label="Net profit after Bridge share" value={financials.data.netProfitAfterBridgeSharePaise} />
-              <MoneyMetric label="Story / Concept captured revenue (separate)" value={financials.data.storyConceptRevenuePaise} />
+              <MoneyMetric label="Story / Concept gross captured (separate)" value={financials.data.storyConceptGrossCapturedPaise} />
+              <MoneyMetric label="Story / Concept refunds" value={financials.data.storyConceptRefundsPaise} />
+              <MoneyMetric label="Story / Concept chargebacks" value={financials.data.storyConceptChargebacksPaise} />
+              <MoneyMetric label="Story / Concept net captured" value={financials.data.storyConceptRevenuePaise} />
               <Metric label="Story / Concept captured payments" value={financials.data.storyConceptCapturedPayments} />
             </div>
             <div className="mt-5">
@@ -187,7 +190,7 @@ export function CommercialPricingDesk() {
                 </div>
               ) : <p className="mt-2 text-sm text-muted">No service-coded ledger entries have been recorded yet.</p>}
             </div>
-            <p className="mt-3 text-xs text-muted">Story / Concept payments are shown separately because their existing credit workflow is not part of the service-order ledger. The two figures must not be added twice. Ledger figures may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
+            <p className="mt-3 text-xs text-muted">Story / Concept payments are shown separately because their existing credit workflow is not part of the service-order ledger. Do not add the separate Story / Concept net figure into the service-order ledger total twice. Ledger figures may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
           </>
         )}
       </section>
