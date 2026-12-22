@@ -48,7 +48,7 @@ test("codes are unique and lookup works", () => {
 test("every customer-facing price component exists in the canonical commercial service catalogue", () => {
   const migrationFiles = [
     new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url),
-    new URL("../../../supabase/migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
+    new URL("../../../supabase/pending-migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
   ];
   const sql = migrationFiles.map((url) => readFileSync(url, "utf8")).join("\n");
   const seededCodes = new Set([...sql.matchAll(/\('([A-Z0-9_]+)'/g)].map((match) => match[1]));
@@ -83,7 +83,7 @@ test("cost-backed minimum selling-price formula rejects impossible target margin
 test("all customer-visible billable service rows are mapped or intentionally excluded", () => {
   const migrationFiles = [
     new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url),
-    new URL("../../../supabase/migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
+    new URL("../../../supabase/pending-migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
   ];
   const migrations = migrationFiles.map((url) => readFileSync(url, "utf8"));
   const sql = migrations.join("\\n");
