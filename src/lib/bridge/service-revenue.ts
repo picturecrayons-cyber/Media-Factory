@@ -1065,7 +1065,7 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
           coalesce(sum(amount_paise) filter (where entry_type='CHARGEBACK'),0) as chargebacks_paise,
           coalesce(sum(amount_paise) filter (where entry_type='CHARGEBACK_REVERSAL'),0) as chargeback_reversals_paise
         from public.bridge_financial_ledger
-        where order_id=o.id
+        where service_order_id=o.id
       ) ledger on true
       order by o.created_at desc
       limit 50`,
