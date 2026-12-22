@@ -78,3 +78,44 @@ test("cost-backed minimum selling-price formula rejects impossible target margin
   assert.throws(() => calculateMinimumSellingPricePaise(10000, 100), /below 100/);
   assert.throws(() => calculateMinimumSellingPricePaise(-1, 20), /cost basis/);
 });
+
+
+test("all customer-visible billable service rows are mapped or intentionally excluded", () => {
+  const migrationFiles = [
+    new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url),
+    new URL("../../../supabase/migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
+  ];
+  const migrations = migrationFiles.map((url) => readFileSync(url, "utf8"));
+  const sql = migrations.join("\\n");
+  const seededRows = [...sql.matchAll(
+    /\\('([A-Z0-9_]+)','([^']+)','([^']*)','[^']*','[^']*','(BILLABLE|PASS_THROUGH|INTERNAL|INCLUDED)','[^']+','[^']+',(true|false),/g,
+  )];
+  const allProductCodes = new Set(
+    REVENUE_PRODUCTS.flatMap((product) => product.serviceCodes ?? []),
+  );
+  const intentionallyExcluded = new Set([
+    "RIGHTS_VERIFY",
+    "RIGHTS_COT",
+    "RIGHTS_TERRITORY",
+    "RIGHTS_WINDOW",
+    "RIGHTS_EXCLUSIVITY",
+    "RIGHTS_DOCS",
+    "RIGHTS_REREVIEW",
+    "COMM_SERVICE",
+    "COMM_PACKAGING",
+  ]);
+
+  const customerSellableCodes = new Set(
+    seededRows
+      .filter((row) => row[5] === "true" && (row[4] === "BILLABLE" || row[4] === "PASS_THROUGH") && row[2] !== "COMMERCIAL")
+      .map((row) => row[1]),
+  );
+
+  for (const code of customerSellableCodes) {
+    assert.ok(allProductCodes.has(code) || intentionallyExcluded.has(code), `customer-visible service ${code} must be displayed or explicitly excluded`);
+  }
+  for (const code of intentionallyExcluded) {
+    assert.ok(sql.includes(code), `${code} exclusion must be documented in the canonical migration`);
+  }
+  assert.match(migrations[1], /set customer_visible=false/i);
+});
