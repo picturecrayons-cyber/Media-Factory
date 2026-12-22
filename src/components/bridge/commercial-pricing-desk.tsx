@@ -5,7 +5,7 @@ import {
   configureTaxRate,
   listCommercialRateCard,
 } from "@/lib/bridge/commercial-admin";
-import { getCommercialFinancialSummary } from "@/lib/bridge/service-revenue";
+import { getCommercialFinancialSummary, getFinanceServiceOrdersForCosting, recordServiceActualCost } from "@/lib/bridge/service-revenue";
 
 type RateService = {
   code: string;
@@ -36,6 +36,17 @@ export function CommercialPricingDesk() {
   const rateCard = useQuery({ queryKey: ["bridge-commercial-rate-card"], queryFn: () => listCommercialRateCard(), retry: 1 });
   const financials = useQuery({ queryKey: ["bridge-commercial-financial-summary"], queryFn: () => getCommercialFinancialSummary(), retry: 1 });
   const [taxPercent, setTaxPercent] = useState("");
+  const costingQueue = useQuery({ queryKey: ["bridge-finance-service-orders-costing"], queryFn: () => getFinanceServiceOrdersForCosting(), retry: 1 });
+  const costMutation = useMutation({
+    mutationFn: (data: { orderId: string; serviceCode: string | null; costType: "INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING"; amountPaise: number; vendorReference: string | null; evidence: Record<string, unknown>; idempotencyKey: string }) =>
+      recordServiceActualCost({ data }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bridge-finance-service-orders-costing"] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-commercial-financial-summary"] }),
+      ]);
+    },
+  });
   const rateMutation = useMutation({
     mutationFn: (input: { serviceCode: string; basePricePaise: number; minimumPricePaise?: number; costBasisPaise?: number; targetMarginPercent?: number; sourceNote: string; activate: boolean }) =>
       configureServiceRate({ data: { ...input, pricingConfig: {} } }),
@@ -100,6 +111,22 @@ export function CommercialPricingDesk() {
           <RateEditor key={service.code} service={service} saving={rateMutation.isPending} onSave={(input) => rateMutation.mutate(input)} />
         ))}
         {rateMutation.isError ? <p role="alert" className="rounded-xl border border-line p-3 text-sm text-accent">{rateMutation.error instanceof Error ? rateMutation.error.message : "Rate save failed."}</p> : null}
+      </section>
+
+      <section className="rounded-2xl border border-line bg-surface p-5">
+        <h3 className="font-display text-xl font-semibold">Actual delivery costs</h3>
+        <p className="mt-1 text-sm text-muted">Record verified vendor, staff/labour, storage, transfer and payment costs against an existing order. Each cost entry is idempotent and appears in the central financial ledger.</p>
+        {costingQueue.isPending ? <p className="mt-3 text-sm text-muted">Loading service orders…</p> : costingQueue.isError ? (
+          <p role="alert" className="mt-3 text-sm text-muted">Service orders could not be loaded.</p>
+        ) : costingQueue.data?.length ? (
+          <div className="mt-3 space-y-3">
+            {costingQueue.data.map((order) => (
+              <ActualCostOrder key={order.orderId} order={order} services={services} saving={costMutation.isPending}
+                onSave={(data) => costMutation.mutate(data)} />
+            ))}
+          </div>
+        ) : <p className="mt-3 text-sm text-muted">No service orders have been issued yet. Actual costs can be entered here after a customer quote becomes an order.</p>}
+        {costMutation.isError ? <p role="alert" className="mt-3 text-sm text-accent">{costMutation.error instanceof Error ? costMutation.error.message : "Actual cost could not be recorded."}</p> : null}
       </section>
 
       <section className="rounded-2xl border border-line bg-surface p-5">
@@ -225,6 +252,87 @@ function RateEditor({ service, saving, onSave }: {
           <button type="button" disabled={saving || !basePrice.trim() || !Number.isFinite(parsedBase) || parsedBase < 0} onClick={() => save(false)} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">Save draft</button>
           <button type="button" disabled={saving || !canActivate} onClick={() => save(true)} className="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-white disabled:opacity-50">Activate rate</button>
         </div>
+      </div>
+    </article>
+  );
+}
+
+function ActualCostOrder({ order, services, saving, onSave }: {
+  order: { orderId: string; quoteNumber: string; titleName: string; status: string; amountPaise: number; currency: string; createdAt: string; actualCostPaise: number; costLineCount: number };
+  services: RateService[];
+  saving: boolean;
+  onSave: (data: { orderId: string; serviceCode: string | null; costType: "INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING"; amountPaise: number; vendorReference: string | null; evidence: Record<string, unknown>; idempotencyKey: string }) => void;
+}) {
+  const [serviceCode, setServiceCode] = useState("");
+  const [costType, setCostType] = useState<"INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING">("INTERNAL_COST");
+  const [sourceCategory, setSourceCategory] = useState("VENDOR");
+  const [amount, setAmount] = useState("");
+  const [vendorReference, setVendorReference] = useState("");
+  const [description, setDescription] = useState("");
+  const [notice, setNotice] = useState("");
+
+  const submit = () => {
+    const rupees = Number(amount);
+    if (!amount.trim() || !Number.isFinite(rupees) || rupees <= 0) return;
+    onSave({
+      orderId: order.orderId,
+      serviceCode: serviceCode || null,
+      costType,
+      amountPaise: Math.round(rupees * 100),
+      vendorReference: vendorReference.trim() || null,
+      evidence: { sourceCategory, description: description.trim() },
+      idempotencyKey: crypto.randomUUID(),
+    });
+    setNotice("Cost entry submitted. It will appear in the totals after the server confirms it.");
+    setAmount("");
+    setVendorReference("");
+    setDescription("");
+  };
+
+  return (
+    <article className="rounded-xl border border-line p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <strong className="text-sm">{order.quoteNumber} · {order.titleName}</strong>
+          <p className="mt-1 text-xs text-muted">Order {order.status.replaceAll("_"," ")} · Total {money(order.amountPaise)} · {order.costLineCount} cost entries</p>
+        </div>
+        <span className="text-sm font-semibold tabular-nums">Actual cost: {money(order.actualCostPaise)}</span>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <label className="text-xs font-semibold text-muted">Service line
+          <select value={serviceCode} onChange={(event) => setServiceCode(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
+            <option value="">Unallocated / order-level</option>
+            {services.map((service) => <option key={service.code} value={service.code}>{service.name} ({service.code})</option>)}
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-muted">Ledger cost type
+          <select value={costType} onChange={(event) => setCostType(event.target.value as typeof costType)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
+            <option value="INTERNAL_COST">Direct cost (staff / vendor)</option>
+            <option value="PASS_THROUGH">Pass-through cost</option>
+            <option value="PAYMENT_PROCESSING">Payment processing fee</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-muted">Cost source
+          <select value={sourceCategory} onChange={(event) => setSourceCategory(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">
+            <option value="VENDOR">Vendor / supplier</option>
+            <option value="STAFF_LABOUR">Staff / labour</option>
+            <option value="STORAGE">Storage / recovery</option>
+            <option value="TRANSFER">Transfer / retrieval</option>
+            <option value="PAYMENT_FEE">Payment fee</option>
+            <option value="OTHER">Other direct cost</option>
+          </select>
+        </label>
+        <MoneyInput label="Actual cost (₹)" value={amount} onChange={setAmount} />
+        <label className="text-xs font-semibold text-muted">Vendor / receipt reference
+          <input value={vendorReference} onChange={(event) => setVendorReference(event.target.value)} maxLength={200} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Invoice or internal reference" />
+        </label>
+        <label className="text-xs font-semibold text-muted">Cost evidence note
+          <input value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Verified supplier/labour/storage evidence" />
+        </label>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted">{notice || "Use one entry per actual cost line. Internal cost evidence stays private to Finance / Super Admin."}</p>
+        <button type="button" disabled={saving || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0} onClick={submit} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">Record actual cost</button>
       </div>
     </article>
   );
