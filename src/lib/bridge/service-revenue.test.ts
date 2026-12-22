@@ -5,6 +5,7 @@ import {
   calculateRefundSplit,
   calculateNetProfit,
   calculateMinimumSellingPricePaise,
+  calculateServiceTaxPaise,
 } from "./commercial-math.ts";
 
 test("service line respects quantity and minimum", () => {
@@ -62,4 +63,31 @@ test("minimum selling price rejects missing cost or invalid margin", () => {
   assert.throws(() => calculateMinimumSellingPricePaise(0, 20), /Cost evidence/);
   assert.throws(() => calculateMinimumSellingPricePaise(1000, 0), /Target margin/);
   assert.throws(() => calculateMinimumSellingPricePaise(1000, 100), /Target margin/);
+});
+
+test("tax is calculated separately for each billable service", () => {
+  assert.equal(
+    calculateServiceTaxPaise(
+      [
+        { serviceCode: "SUBTITLE", lineTotalPaise: 10000, classification: "BILLABLE" },
+        { serviceCode: "STORAGE", lineTotalPaise: 20000, classification: "PASS_THROUGH" },
+        { serviceCode: "INTERNAL_QC", lineTotalPaise: 5000, classification: "INTERNAL" },
+      ],
+      [
+        { serviceCode: "SUBTITLE", ratePercent: 18 },
+        { serviceCode: "STORAGE", ratePercent: 5 },
+      ],
+    ),
+    2800,
+  );
+});
+
+test("tax calculation fails closed when a billable service has no tax treatment", () => {
+  assert.throws(
+    () => calculateServiceTaxPaise(
+      [{ serviceCode: "DUBBING", lineTotalPaise: 10000, classification: "BILLABLE" }],
+      [],
+    ),
+    /TAX_CONFIGURATION_REQUIRED:DUBBING/,
+  );
 });
