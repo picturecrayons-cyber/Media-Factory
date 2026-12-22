@@ -152,7 +152,7 @@ export function CommercialPricingDesk() {
       <section className="space-y-3">
         <div>
           <h3 className="font-display text-xl font-semibold">Service rate card</h3>
-          <p className="mt-1 text-sm text-muted">Enter verified delivery cost per unit and target margin. The server calculates the minimum selling-price floor and rejects activation below that floor. Saving a draft does not publish a customer price.</p>
+          <p className="mt-1 text-sm text-muted">Enter the documented delivery-cost basis per unit and target margin. The server calculates the minimum selling-price floor and rejects activation below that floor. Finance must check the supporting evidence before activation; the reference note is not an independent verification. Saving a draft does not publish a customer price.</p>
         </div>
         {services.map((service) => (
           <RateEditor
@@ -168,7 +168,7 @@ export function CommercialPricingDesk() {
 
       <section className="rounded-2xl border border-line bg-surface p-5">
         <h3 className="font-display text-xl font-semibold">Actual delivery costs</h3>
-        <p className="mt-1 text-sm text-muted">Record verified vendor, staff/labour, storage, transfer and payment costs against an existing order. Each cost entry is idempotent and appears in the central financial ledger.</p>
+        <p className="mt-1 text-sm text-muted">Record vendor, staff/labour, storage, transfer and payment costs against an existing order, with a supporting evidence reference. Each cost entry is idempotent and appears in the central financial ledger.</p>
         {costingQueue.isPending ? <p className="mt-3 text-sm text-muted">Loading service orders…</p> : costingQueue.isError ? (
           <p role="alert" className="mt-3 text-sm text-muted">Service orders could not be loaded.</p>
         ) : costingQueue.data?.length ? (
