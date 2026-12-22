@@ -150,17 +150,15 @@ export const configureTaxRate = createServerFn({ method: "POST" })
       );
       return { id: rows[0].id, version };
     });
-    const rows = [{ id: configured.id }];
-
     await writeAudit({
       actorUserId: actor.userId,
       action: "finance.tax_rate_configured",
       entityType: "bridge_tax_rate",
-      entityId: rows[0].id,
-      metadata: { ratePercent: data.ratePercent, activated: data.activate },
+      entityId: configured.id,
+      metadata: { serviceCode: data.serviceCode, version: configured.version, ratePercent: data.ratePercent, activated: data.activate },
     });
 
-    return { taxRateId: rows[0].id, serviceCode: data.serviceCode, version: configured.version, active: data.activate };
+    return { taxRateId: configured.id, serviceCode: data.serviceCode, version: configured.version, active: data.activate };
   });
 
 
