@@ -1098,6 +1098,27 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
       [],
     );
     const totals = new Map(rows.map((r) => [r.entry_type, Number(r.amount_paise)]));
+    const serviceRows = await sql.query<{
+      service_code: string;
+      service_name: string | null;
+      entry_type: string;
+      amount_paise: number;
+    }>(
+      `select l.service_code,c.name as service_name,l.entry_type,
+        coalesce(sum(l.amount_paise),0) as amount_paise
+      from public.bridge_financial_ledger l
+      left join public.bridge_service_catalog c on c.code=l.service_code
+      where l.service_code is not null
+      group by l.service_code,c.name,l.entry_type
+      order by c.name,l.entry_type`,
+      [],
+    );
+    const serviceBreakdown = serviceRows.map((row) => ({
+      serviceCode: row.service_code,
+      serviceName: row.service_name ?? row.service_code,
+      entryType: row.entry_type,
+      amountPaise: Number(row.amount_paise),
+    }));
     const revenue = totals.get("REVENUE") ?? 0;
     const refunds = totals.get("REFUND") ?? 0;
     const tax = totals.get("TAX") ?? 0;
@@ -1115,6 +1136,7 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
 
     return {
       currency: "INR",
+      serviceBreakdown,
       revenuePaise: revenue,
       refundsPaise: refunds,
       taxPaise: tax,
