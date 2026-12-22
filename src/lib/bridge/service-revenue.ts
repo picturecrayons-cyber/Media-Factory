@@ -1229,6 +1229,15 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
       entryType: row.entry_type,
       amountPaise: Number(row.amount_paise),
     }));
+    const storyConceptPayments = await sql.query<{ amount_paise: number; payment_count: number }>(
+      `select coalesce(sum(amount_paise),0) as amount_paise,count(*)::integer as payment_count
+      from public.bridge_payments
+      where purpose='story_concept_submission' and status='captured' and currency='INR'`,
+      [],
+    );
+    const storyConceptRevenuePaise = Number(storyConceptPayments[0]?.amount_paise ?? 0);
+    const storyConceptCapturedPayments = Number(storyConceptPayments[0]?.payment_count ?? 0);
+
     const revenue = totals.get("REVENUE") ?? 0;
     const refunds = totals.get("REFUND") ?? 0;
     const tax = totals.get("TAX") ?? 0;
@@ -1247,6 +1256,8 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     return {
       currency: "INR",
       serviceBreakdown,
+      storyConceptRevenuePaise,
+      storyConceptCapturedPayments,
       revenuePaise: revenue,
       refundsPaise: refunds,
       taxPaise: tax,
