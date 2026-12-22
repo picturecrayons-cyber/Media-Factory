@@ -51,7 +51,7 @@ test("every customer-facing price component exists in the canonical commercial s
     new URL("../../../supabase/migrations/20261222110000_bridge_revenue_catalogue_seed_20261222.sql", import.meta.url),
   ];
   const sql = migrationFiles.map((url) => readFileSync(url, "utf8")).join("\n");
-  const seededCodes = new Set([...sql.matchAll(/\\('([A-Z0-9_]+)'/g)].map((match) => match[1]));
+  const seededCodes = new Set([...sql.matchAll(/\('([A-Z0-9_]+)'/g)].map((match) => match[1]));
   for (const product of REVENUE_PRODUCTS) {
     for (const serviceCode of product.serviceCodes ?? []) {
       assert.ok(seededCodes.has(serviceCode), `${product.code} maps to seeded service code ${serviceCode}`);
