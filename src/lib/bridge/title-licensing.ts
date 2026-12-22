@@ -496,8 +496,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   )) throw new Error("The active executed master-agreement schedule must match the accepted title-specific licence");
   if (legacyAcceptedAgreement && schedule)
     throw new Error("Legacy agreement compatibility cannot be mixed with a master-agreement schedule");
-  if (lic.title_status !== "RIGHTS_REVIEW")
-    throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
+  if (lic.title_status !== "RIGHTS_REVIEW" &&
+      !(legacyAcceptedAgreement && lic.title_status === "LICENSING_READY"))
+    throw new Error("The title must remain in RIGHTS_REVIEW, or retain its existing LICENSING_READY state for a legacy accepted agreement, until independent legal approval");
   if (lic.created_by === actor.userId)
     throw new Error("The licence author cannot approve their own licence");
   if (!lic.effective_at || new Date(lic.effective_at) > new Date()) throw new Error("Licence effective date has not started");
@@ -577,9 +578,11 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
     values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
-  await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
-  await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
-    values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
+  if (lic.title_status === "RIGHTS_REVIEW") {
+    await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
+    await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
+      values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
+  }
   await notifyTitleOwner(tx, {
     titleId: lic.title_id,
     eventKey: `title-license:${lic.id}:approved`,
