@@ -11,7 +11,7 @@ import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { destinationSchema, detectRequiredWork, type DetectedAsset, type RequiredWork } from "./service-pricing";
-import { calculateServiceLine, calculateRefundSplit, calculateNetProfit } from "./commercial-math";
+import { calculateServiceLine, calculateRefundSplit, calculateNetProfit, calculateServiceTaxPaise } from "./commercial-math";
 
 const quoteInputSchema = z.object({
   titleId: z.string().min(8),
@@ -318,10 +318,10 @@ export const createServiceQuote = createServerFn({ method: "POST" })
       ...(await getTaxRate(line.serviceCode)),
     })));
     const taxByService = new Map(taxRates.map((rate) => [rate.serviceCode, rate]));
-    const taxPaise = taxableLines.reduce((sum, line) => {
-      const rate = taxByService.get(line.serviceCode)!;
-      return sum + Math.round(line.lineTotalPaise * Number(rate.rate_percent) / 100);
-    }, 0);
+    const taxPaise = calculateServiceTaxPaise(
+      lines,
+      taxRates.map((rate) => ({ serviceCode: rate.serviceCode, ratePercent: Number(rate.rate_percent) })),
+    );
     const total = subtotal + taxPaise;
 
     const sql = await getSql();
