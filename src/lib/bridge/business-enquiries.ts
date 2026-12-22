@@ -165,7 +165,7 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
     await requireServiceReadinessViewer(context.userId);
     const sql = await getSql();
     const services = await sql`
-      select c.code, c.name, c.category, c.classification, c.pricing_method,
+      select c.code, case when c.code='RIGHTS_DOCS' then 'Rights Document Administration' else c.name end as name, c.category, c.classification, c.pricing_method,
         c.unit_label, c.customer_visible, c.active, c.fulfillment_status,
         c.fulfillment_note, c.availability_verified_at, c.availability_verified_by,
         r.currency, r.base_price_paise, r.minimum_price_paise,
@@ -180,6 +180,7 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
         order by effective_from desc, version desc limit 1
       ) r on true
       where c.active = true and c.customer_visible = true
+        and c.code not in ('RIGHTS_VERIFY','RIGHTS_COT','RIGHTS_TERRITORY','RIGHTS_WINDOW','RIGHTS_EXCLUSIVITY','RIGHTS_REREVIEW')
       order by c.category, c.name
     `;
     const taxRates = await sql`
