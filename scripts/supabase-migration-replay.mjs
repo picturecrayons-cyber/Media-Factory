@@ -863,7 +863,9 @@ try {
         select 1 from pg_indexes
         where schemaname = 'public' and tablename = 'bridge_paid_plans'
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
-      ) as paid_plan_reference_unique_index
+      ) as paid_plan_reference_unique_index,
+      (select count(*) = 6 from public.bridge_service_catalog where code in ('RIGHTS_VERIFY','RIGHTS_COT','RIGHTS_TERRITORY','RIGHTS_WINDOW','RIGHTS_EXCLUSIVITY','RIGHTS_REREVIEW') and classification='INTERNAL' and customer_visible=false) as rights_governance_internal,
+      (select count(*) = 1 from public.bridge_service_catalog where code='RIGHTS_DOCS' and classification='BILLABLE' and customer_visible=true and name='Rights Document Administration') as rights_document_admin_only
   `);
   const candidateState = candidateChecks.rows[0];
   if (
