@@ -12,7 +12,7 @@ import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
 export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
   const products = revenueProductsFor(audience);
   const [sent, setSent] = useState<Record<string, boolean>>({});
-  const [showAll, setShowAll] = useState(false);
+  const [showAll, setShowAll] = useState(true);
   const [error, setError] = useState("");
   const queryClient = useQueryClient();
   const ratesQ = useQuery({
