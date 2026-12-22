@@ -39,7 +39,7 @@ function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
   const canEditAvailability = actor.internalRole === "admin" || actor.internalRole === "super_admin";
   const priced = services.filter((s) => s.base_price_paise !== null && s.base_price_paise !== undefined).length;
   const verified = services.filter((s) => s.fulfillment_status !== "UNVERIFIED").length;
-  const activeTax = taxRates.length;
+  const activeTax = taxRates.filter((rate: any) => Boolean(rate.service_code)).length;
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-line bg-surface p-5">
@@ -50,7 +50,7 @@ function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
           <Metric label="Customer-visible services" value={services.length} />
           <Metric label="With active rate" value={priced} />
           <Metric label="Availability verified" value={verified} />
-          <Metric label="Active tax rates" value={activeTax} />
+          <Metric label="Active service tax rates" value={activeTax} />
         </div>
       </section>
 
