@@ -188,6 +188,7 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
     const [taxRates, taxEvidenceSchema] = await Promise.all([
       sql`
         select id, currency, rate_percent,
+          to_jsonb(bridge_tax_rates)->>'service_code' as service_code,
           to_jsonb(bridge_tax_rates)->>'tax_treatment_reference' as tax_treatment_reference,
           effective_from, effective_to
         from bridge_tax_rates
@@ -200,7 +201,9 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
           select 1 from information_schema.columns
           where table_schema = 'public'
             and table_name = 'bridge_tax_rates'
-            and column_name = 'tax_treatment_reference'
+            and column_name in ('tax_treatment_reference', 'service_code')
+          group by table_name
+          having count(distinct column_name) = 2
         ) as ready
       `,
     ]);
