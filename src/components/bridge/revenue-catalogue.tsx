@@ -20,7 +20,11 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
     onSuccess: (_data, productCode) => { setSent((s) => ({ ...s, [productCode]: true })); setError(""); },
     onError: (e) => setError(e instanceof Error ? e.message : "Request failed. Please retry."),
   });
-  if (!products.length) return null;
+  if (!products.length) {
+    if (audience === "buyer") return <section aria-label="Buyer commercial access" className="mb-6 rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Buyer access</h2><p className="mt-1 text-sm text-muted">No access fee. Only titles and deal-room records explicitly mapped to your verified account appear here. Defined delivery services are quoted separately when requested.</p></section>;
+    if (audience === "investor") return <section aria-label="Investor commercial access" className="mb-6 rounded-xl border border-line bg-surface p-4"><h2 className="font-semibold">Investor access</h2><p className="mt-1 text-sm text-muted">No access fee and no paid priority. Only approved opportunities mapped to your verified account are shown; access does not promise investment returns.</p></section>;
+    return null;
+  }
   return (
     <section aria-label="Services and add-ons" className="mb-6">
       <MyPaidPlanBadge />
