@@ -128,3 +128,20 @@ test("extension cannot restore suspended revoked expired or pending publications
   assert.doesNotThrow(() => assertPublicationCanExtend("live", null));
   assert.doesNotThrow(() => assertPublicationCanExtend("authorized", null));
 });
+
+test("a Malayalam rights grant can never authorize a Telugu title, even with matching territory and TVOD scope", () => {
+  const malayalamGrant = {
+    ...baseGrant,
+    status: "VALID",
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    media: ["DIGITAL", "CRAYONS_LOOP", "TVOD"],
+  };
+  const teluguTitleRequest = {
+    ...request,
+    territories: ["IN"],
+    languages: ["Telugu"],
+    exploitationModels: ["TVOD"],
+  };
+  assert.equal(findCoveringRightsGrant([malayalamGrant], teluguTitleRequest), null);
+});
