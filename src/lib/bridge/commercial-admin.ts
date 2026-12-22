@@ -8,13 +8,23 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { calculateMinimumSellingPricePaise } from "./commercial-math";
 
+const costComponentsSchema = z.object({
+  vendorPaise: z.number().int().nonnegative(),
+  labourPaise: z.number().int().nonnegative(),
+  storageBackupPaise: z.number().int().nonnegative(),
+  transferEgressPaise: z.number().int().nonnegative(),
+  paymentGatewayPaise: z.number().int().nonnegative(),
+  supportOverheadPaise: z.number().int().nonnegative(),
+  refundExposurePaise: z.number().int().nonnegative(),
+});
+
 const rateInput = z.object({
   serviceCode: z.string().min(2).max(80),
   basePricePaise: z.number().int().nonnegative(),
-  minimumPricePaise: z.number().int().nonnegative().optional(),
-  costBasisPaise: z.number().int().nonnegative().optional(),
-  targetMarginPercent: z.number().min(0).max(100).optional(),
-  pricingConfig: z.record(z.string(), z.unknown()).default({}),
+  minimumPricePaise: z.number().int().nonnegative(),
+  costBasisPaise: z.number().int().positive(),
+  targetMarginPercent: z.number().min(0.01).max(99.99),
+  pricingConfig: z.record(z.string(), z.unknown()),
   sourceNote: z.string().trim().min(10, "Add the source of the vendor quote or cost evidence.").max(500),
   activate: z.boolean().default(false),
 });
@@ -36,18 +46,16 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     if (!service[0].customer_visible || !["BILLABLE", "PASS_THROUGH"].includes(service[0].classification)) {
       throw new Error("SERVICE_NOT_CUSTOMER_BILLABLE");
     }
-    if (data.minimumPricePaise != null && data.minimumPricePaise > data.basePricePaise) {
+    if (data.minimumPricePaise > data.basePricePaise) {
       throw new Error("MINIMUM_PRICE_EXCEEDS_BASE_PRICE");
     }
-    if (data.activate) {
-      if (data.costBasisPaise == null || data.costBasisPaise <= 0) throw new Error("COST_EVIDENCE_REQUIRED");
-      if (data.targetMarginPercent == null || data.targetMarginPercent <= 0 || data.targetMarginPercent >= 100) {
-        throw new Error("VALID_TARGET_MARGIN_REQUIRED");
-      }
-      const minimumFloor = calculateMinimumSellingPricePaise(data.costBasisPaise, data.targetMarginPercent);
-      if (data.basePricePaise < minimumFloor || (data.minimumPricePaise ?? 0) < minimumFloor) {
-        throw new Error("PRICE_BELOW_COST_MARGIN_FLOOR");
-      }
+    const components = costComponentsSchema.safeParse(data.pricingConfig.costComponents);
+    if (!components.success) throw new Error("COST_COMPONENT_BREAKDOWN_REQUIRED");
+    const componentTotal = Object.values(components.data).reduce((sum, amount) => sum + amount, 0);
+    if (componentTotal !== data.costBasisPaise) throw new Error("COST_COMPONENT_TOTAL_MISMATCH");
+    const minimumFloor = calculateMinimumSellingPricePaise(data.costBasisPaise, data.targetMarginPercent);
+    if (data.activate && (data.basePricePaise < minimumFloor || data.minimumPricePaise < minimumFloor)) {
+      throw new Error("PRICE_BELOW_COST_MARGIN_FLOOR");
     }
 
     return sql.transaction(async (tx) => {
@@ -70,9 +78,9 @@ export const configureServiceRate = createServerFn({ method: "POST" })
           data.serviceCode,
           version,
           data.basePricePaise,
-          data.minimumPricePaise ?? 0,
-          data.costBasisPaise ?? 0,
-          data.targetMarginPercent ?? null,
+          data.minimumPricePaise,
+          data.costBasisPaise,
+          data.targetMarginPercent,
           JSON.stringify(data.pricingConfig),
           data.sourceNote,
           data.activate,
