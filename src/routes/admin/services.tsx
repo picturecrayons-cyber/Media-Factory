@@ -140,17 +140,34 @@ function ServiceCard({
   const [editing, setEditing] = useState(false);
   const [base, setBase] = useState(service.base_price_paise == null ? "" : String(Number(service.base_price_paise) / 100));
   const [minimum, setMinimum] = useState(service.minimum_price_paise == null ? "" : String(Number(service.minimum_price_paise) / 100));
-  const [cost, setCost] = useState(service.cost_basis_paise == null ? "" : String(Number(service.cost_basis_paise) / 100));
+  const [vendorCost, setVendorCost] = useState("");
+  const [labourCost, setLabourCost] = useState("");
+  const [storageCost, setStorageCost] = useState("");
+  const [transferCost, setTransferCost] = useState("");
+  const [gatewayCost, setGatewayCost] = useState("");
+  const [supportCost, setSupportCost] = useState("");
+  const [refundCost, setRefundCost] = useState("");
   const [margin, setMargin] = useState(service.target_margin_percent == null ? "" : String(service.target_margin_percent));
   const [source, setSource] = useState("");
   const [activate, setActivate] = useState(false);
   const hasRate = service.base_price_paise !== null && service.base_price_paise !== undefined;
   const price = hasRate ? new Intl.NumberFormat("en-IN", { style: "currency", currency: service.currency || "INR", maximumFractionDigits: 2 }).format(Number(service.base_price_paise) / 100) : null;
+  const costComponents = useMemo(() => ({
+    vendorPaise: Math.round(Number(vendorCost || "0") * 100),
+    labourPaise: Math.round(Number(labourCost || "0") * 100),
+    storageBackupPaise: Math.round(Number(storageCost || "0") * 100),
+    transferEgressPaise: Math.round(Number(transferCost || "0") * 100),
+    paymentGatewayPaise: Math.round(Number(gatewayCost || "0") * 100),
+    supportOverheadPaise: Math.round(Number(supportCost || "0") * 100),
+    refundExposurePaise: Math.round(Number(refundCost || "0") * 100),
+  }), [vendorCost, labourCost, storageCost, transferCost, gatewayCost, supportCost, refundCost]);
+  const totalCostPaise = Object.values(costComponents).reduce((sum, amount) => sum + amount, 0);
+  const totalCostRupees = totalCostPaise / 100;
   const floor = useMemo(() => {
-    const c = Number(cost), m = Number(margin);
-    if (!cost || !margin || c <= 0 || m <= 0 || m >= 100) return null;
-    return Math.ceil(c * 100 / (100 - m));
-  }, [cost, margin]);
+    const m = Number(margin);
+    if (totalCostPaise <= 0 || !margin || m <= 0 || m >= 100) return null;
+    return totalCostRupees / (1 - m / 100);
+  }, [totalCostPaise, totalCostRupees, margin]);
   return (
     <article className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -173,9 +190,9 @@ function ServiceCard({
             serviceCode: service.code,
             basePricePaise: Math.round(Number(base) * 100),
             minimumPricePaise: Math.round(Number(minimum || "0") * 100),
-            costBasisPaise: Math.round(Number(cost || "0") * 100),
+            costBasisPaise: totalCostPaise,
             targetMarginPercent: Number(margin || "0"),
-            pricingConfig: { unitLabel: service.unit_label, pricingMethod: service.pricing_method },
+            pricingConfig: { unitLabel: service.unit_label, pricingMethod: service.pricing_method, costComponents },
             sourceNote: source.trim(),
             activate,
           });
@@ -183,12 +200,20 @@ function ServiceCard({
           <div className="sm:col-span-2"><h4 className="text-sm font-semibold">Configure rate version</h4><p className="mt-1 text-xs text-muted">All money values are INR per {service.unit_label}. Save as draft until costs are evidenced and the minimum price is checked.</p></div>
           <label className="text-xs font-semibold text-muted">Customer price (₹)<input required type="number" min="0" step="0.01" value={base} onChange={(e) => setBase(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
           <label className="text-xs font-semibold text-muted">Minimum selling price (₹)<input required type="number" min="0" step="0.01" value={minimum} onChange={(e) => setMinimum(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
-          <label className="text-xs font-semibold text-muted">Total delivery cost / unit (₹)<input required type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
-          <label className="text-xs font-semibold text-muted">Target gross margin (%)<input required type="number" min="0" max="99.99" step="0.01" value={margin} onChange={(e) => setMargin(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
-          <div className="sm:col-span-2 rounded-lg bg-white p-3 text-xs text-muted">Calculated minimum price floor: {floor == null ? "Enter a positive cost and margin below 100%." : `₹${floor.toFixed(2)} per ${service.unit_label}`}</div>
+          <div className="sm:col-span-2"><p className="text-xs font-semibold text-muted">Delivery cost breakdown per unit (₹)</p><div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="text-xs text-muted">Vendor / supplier<input required type="number" min="0" step="0.01" value={vendorCost} onChange={(e) => setVendorCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+            <label className="text-xs text-muted">Labour / operator<input required type="number" min="0" step="0.01" value={labourCost} onChange={(e) => setLabourCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+            <label className="text-xs text-muted">Storage + Primary/Recovery<input required type="number" min="0" step="0.01" value={storageCost} onChange={(e) => setStorageCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+            <label className="text-xs text-muted">Transfer / egress<input required type="number" min="0" step="0.01" value={transferCost} onChange={(e) => setTransferCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+            <label className="text-xs text-muted">Payment gateway<input required type="number" min="0" step="0.01" value={gatewayCost} onChange={(e) => setGatewayCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+            <label className="text-xs text-muted">Support + overhead<input required type="number" min="0" step="0.01" value={supportCost} onChange={(e) => setSupportCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+            <label className="text-xs text-muted">Refund / cancellation exposure<input required type="number" min="0" step="0.01" value={refundCost} onChange={(e) => setRefundCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+          </div></div>
+          <label className="text-xs font-semibold text-muted">Target gross margin (%)<input required type="number" min="0.01" max="99.99" step="0.01" value={margin} onChange={(e) => setMargin(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
+          <div className="sm:col-span-2 rounded-lg bg-white p-3 text-xs text-muted">Total evidenced delivery cost: ₹{totalCostRupees.toFixed(2)} per {service.unit_label}. Calculated minimum price floor: {floor == null ? "Enter a positive cost and margin below 100%." : `₹${floor.toFixed(2)} per ${service.unit_label}`}</div>
           <label className="sm:col-span-2 text-xs font-semibold text-muted">Cost / vendor quote evidence reference<input required minLength={10} maxLength={500} value={source} onChange={(e) => setSource(e.target.value)} placeholder="Vendor quote ID, invoice reference, staff-cost schedule, storage tariff…" className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
           <label className="sm:col-span-2 flex items-start gap-2 text-xs text-muted"><input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} className="mt-0.5" />Activate this version (server checks cost + margin floor; do not activate until evidence is verified)</label>
-          <div className="sm:col-span-2"><button disabled={saving || !base || !minimum || !cost || !margin || source.trim().length < 10} className="min-h-10 rounded-full border border-line px-4 text-sm font-semibold disabled:opacity-50">{saving ? "Saving…" : activate ? "Save & activate rate" : "Save rate draft"}</button></div>
+          <div className="sm:col-span-2"><button disabled={saving || !base || !minimum || totalCostPaise <= 0 || !margin || source.trim().length < 10} className="min-h-10 rounded-full border border-line px-4 text-sm font-semibold disabled:opacity-50">{saving ? "Saving…" : activate ? "Save & activate rate" : "Save rate draft"}</button></div>
         </form>
       ) : null}
 
