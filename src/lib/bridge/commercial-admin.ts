@@ -65,6 +65,9 @@ export const configureServiceRate = createServerFn({ method: "POST" })
     if (data.activate && !service[0].customer_visible) {
       throw new Error("CUSTOMER_HIDDEN_SERVICE_CANNOT_HAVE_CUSTOMER_RATE");
     }
+    if (data.activate && data.basePricePaise <= 0) {
+      throw new Error("ACTIVE_CUSTOMER_RATE_MUST_BE_POSITIVE");
+    }
     if (data.activate && service[0].classification === "INTERNAL") {
       throw new Error("INTERNAL_SERVICE_CANNOT_HAVE_CUSTOMER_RATE");
     }
