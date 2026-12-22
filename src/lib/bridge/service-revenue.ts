@@ -1015,6 +1015,52 @@ export const verifyServicePayment = createServerFn({ method: "POST" })
     });
   });
 
+/** Finance-only list of existing service orders for recording actual delivery cost. */
+export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+
+    const sql = await getSql();
+    const rows = await sql.query<{
+      order_id: string;
+      quote_number: string;
+      title_name: string;
+      order_status: string;
+      amount_paise: number;
+      currency: string;
+      created_at: string;
+      actual_cost_paise: number;
+      cost_line_count: number;
+    }>(
+      `select o.id as order_id,q.quote_number,t.name as title_name,o.status as order_status,
+        o.amount_paise,o.currency,o.created_at,
+        coalesce(sum(c.amount_paise),0) as actual_cost_paise,
+        count(c.id)::integer as cost_line_count
+      from public.bridge_service_orders o
+      join public.bridge_service_quotes q on q.id=o.quote_id
+      join public.bridge_titles t on t.id=o.title_id
+      left join public.bridge_service_costs c on c.order_id=o.id
+      group by o.id,q.quote_number,t.name
+      order by o.created_at desc
+      limit 50`,
+      [],
+    );
+    return rows.map((row) => ({
+      orderId: row.order_id,
+      quoteNumber: row.quote_number,
+      titleName: row.title_name,
+      status: row.order_status,
+      amountPaise: Number(row.amount_paise),
+      currency: row.currency,
+      createdAt: row.created_at,
+      actualCostPaise: Number(row.actual_cost_paise),
+      costLineCount: Number(row.cost_line_count),
+    }));
+  });
+
 export const recordServiceActualCost = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
