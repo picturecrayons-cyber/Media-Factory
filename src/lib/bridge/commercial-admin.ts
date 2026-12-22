@@ -50,53 +50,55 @@ export const configureServiceRate = createServerFn({ method: "POST" })
       }
     }
 
-    const current = await sql.query<{ version: number }>(
-      "select coalesce(max(version),0) as version from public.bridge_service_rates where service_code=$1",
-      [data.serviceCode],
-    );
-    const version = Number(current[0]?.version ?? 0) + 1;
-
-    if (data.activate) {
-      await sql.query(
-        "update public.bridge_service_rates set active=false,effective_to=coalesce(effective_to,now()) where service_code=$1 and active=true",
+    return sql.transaction(async (tx) => {
+      const current = await tx.query<{ version: number }>(
+        "select coalesce(max(version),0) as version from public.bridge_service_rates where service_code=$1",
         [data.serviceCode],
       );
-    }
+      const version = Number(current[0]?.version ?? 0) + 1;
 
-    const rows = await sql.query<{ id: string }>(
-      "insert into public.bridge_service_rates(service_code,version,currency,base_price_paise,minimum_price_paise,cost_basis_paise,target_margin_percent,pricing_config,source_note,active,source,created_by) values($1,$2,'INR',$3,$4,$5,$6,$7::jsonb,$8,$9,'ADMIN_CONFIG',$10) returning id",
-      [
-        data.serviceCode,
-        version,
-        data.basePricePaise,
-        data.minimumPricePaise ?? 0,
-        data.costBasisPaise ?? 0,
-        data.targetMarginPercent ?? null,
-        JSON.stringify(data.pricingConfig),
-        data.sourceNote,
-        data.activate,
-        actor.userId,
-      ],
-    );
+      if (data.activate) {
+        await tx.query(
+          "update public.bridge_service_rates set active=false,effective_to=coalesce(effective_to,now()) where service_code=$1 and active=true",
+          [data.serviceCode],
+        );
+      }
 
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: "finance.service_rate_configured",
-      entityType: "bridge_service_rate",
-      entityId: rows[0].id,
-      metadata: {
+      const rows = await tx.query<{ id: string }>(
+        "insert into public.bridge_service_rates(service_code,version,currency,base_price_paise,minimum_price_paise,cost_basis_paise,target_margin_percent,pricing_config,source_note,active,source,created_by) values($1,$2,'INR',$3,$4,$5,$6,$7::jsonb,$8,$9,'ADMIN_CONFIG',$10) returning id",
+        [
+          data.serviceCode,
+          version,
+          data.basePricePaise,
+          data.minimumPricePaise ?? 0,
+          data.costBasisPaise ?? 0,
+          data.targetMarginPercent ?? null,
+          JSON.stringify(data.pricingConfig),
+          data.sourceNote,
+          data.activate,
+          actor.userId,
+        ],
+      );
+
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "finance.service_rate_configured",
+        entityType: "bridge_service_rate",
+        entityId: rows[0].id,
+        metadata: {
+          serviceCode: data.serviceCode,
+          version,
+          activated: data.activate,
+        },
+      }, tx);
+
+      return {
+        rateId: rows[0].id,
         serviceCode: data.serviceCode,
         version,
-        activated: data.activate,
-      },
+        active: data.activate,
+      };
     });
-
-    return {
-      rateId: rows[0].id,
-      serviceCode: data.serviceCode,
-      version,
-      active: data.activate,
-    };
   });
 
 const taxInput = z.object({
