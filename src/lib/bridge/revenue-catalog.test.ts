@@ -119,3 +119,8 @@ test("all customer-visible billable service rows are mapped or intentionally exc
   }
   assert.match(migrations[1], /set customer_visible=false/i);
 });
+
+test("each service rate code is displayed only once across customer product groups", () => {
+  const codes = REVENUE_PRODUCTS.flatMap((product) => product.serviceCodes ?? []);
+  assert.equal(new Set(codes).size, codes.length, "a service code must not be repeated across bundles or product groups");
+});
