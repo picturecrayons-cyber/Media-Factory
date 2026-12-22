@@ -1093,12 +1093,14 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
         invoiceTaxPaise: taxPaise,
         invoiceTotalPaise,
       });
-      const refundsPaise = refundSplit.refundRevenuePaise;
-      const chargebacksPaise = chargebackSplit.refundRevenuePaise;
+      const refundsPaise = refundsGrossPaise;
+      const refundRevenueImpactPaise = refundSplit.refundRevenuePaise;
+      const chargebacksPaise = chargebacksGrossPaise;
+      const chargebackRevenueImpactPaise = chargebackSplit.refundRevenuePaise;
       const internalCostPaise = Number(row.internal_cost_paise);
       const passThroughCostPaise = Number(row.pass_through_cost_paise);
       const paymentFeePaise = Number(row.payment_fee_paise);
-      const grossProfitPaise = revenueBasisPaise - refundsPaise - chargebacksPaise - internalCostPaise - passThroughCostPaise - paymentFeePaise;
+      const grossProfitPaise = revenueBasisPaise - refundRevenueImpactPaise - chargebackRevenueImpactPaise - internalCostPaise - passThroughCostPaise - paymentFeePaise;
       return {
         orderId: row.order_id,
         quoteNumber: row.quote_number,
@@ -1110,7 +1112,9 @@ export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" 
         currency: row.currency,
         createdAt: row.created_at,
         refundsPaise,
+        refundRevenueImpactPaise,
         chargebacksPaise,
+        chargebackRevenueImpactPaise,
         internalCostPaise,
         passThroughCostPaise,
         paymentFeePaise,
