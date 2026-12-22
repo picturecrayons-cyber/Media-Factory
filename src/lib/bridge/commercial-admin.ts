@@ -118,7 +118,7 @@ export const configureTaxRate = createServerFn({ method: "POST" })
 
     const sql = await getSql();
     const schema = await sql.query<{ ready: boolean }>(
-      "select count(distinct column_name)=2 as ready from information_schema.columns where table_schema='public' and table_name='bridge_tax_rates' and column_name in ('tax_treatment_reference','service_code')",
+      "select count(distinct column_name)=3 as ready from information_schema.columns where table_schema='public' and table_name='bridge_tax_rates' and column_name in ('tax_treatment_reference','service_code','version')",
       [],
     );
     if (!schema[0]?.ready) throw new Error("TAX_EVIDENCE_SCHEMA_NOT_READY");
@@ -132,18 +132,25 @@ export const configureTaxRate = createServerFn({ method: "POST" })
     if (data.activate && data.taxTreatmentReference.trim().length < 8) {
       throw new Error("TAX_TREATMENT_EVIDENCE_REQUIRED");
     }
-    const rows = await sql.transaction(async (tx) => {
+    const configured = await sql.transaction(async (tx) => {
+      const current = await tx.query<{ version: number }>(
+        "select coalesce(max(version),0) as version from public.bridge_tax_rates where service_code=$1",
+        [data.serviceCode],
+      );
+      const version = Number(current[0]?.version ?? 0) + 1;
       if (data.activate) {
         await tx.query(
           "update public.bridge_tax_rates set active=false,effective_to=coalesce(effective_to,now()) where currency='INR' and service_code=$1 and active=true",
           [data.serviceCode],
         );
       }
-      return tx.query<{ id: string }>(
-        "insert into public.bridge_tax_rates(service_code,currency,rate_percent,tax_treatment_reference,active,created_by) values($1,'INR',$2,$3,$4,$5) returning id",
-        [data.serviceCode, data.ratePercent, data.taxTreatmentReference, data.activate, actor.userId],
+      const rows = await tx.query<{ id: string }>(
+        "insert into public.bridge_tax_rates(service_code,version,currency,rate_percent,tax_treatment_reference,active,created_by) values($1,$2,'INR',$3,$4,$5,$6) returning id",
+        [data.serviceCode, version, data.ratePercent, data.taxTreatmentReference, data.activate, actor.userId],
       );
+      return { id: rows[0].id, version };
     });
+    const rows = [{ id: configured.id }];
 
     await writeAudit({
       actorUserId: actor.userId,
@@ -153,7 +160,7 @@ export const configureTaxRate = createServerFn({ method: "POST" })
       metadata: { ratePercent: data.ratePercent, activated: data.activate },
     });
 
-    return { taxRateId: rows[0].id, active: data.activate };
+    return { taxRateId: rows[0].id, serviceCode: data.serviceCode, version: configured.version, active: data.activate };
   });
 
 
