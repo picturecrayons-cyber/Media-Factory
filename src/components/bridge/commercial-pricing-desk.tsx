@@ -301,7 +301,24 @@ function RateEditor({ service, saving, onSave }: {
 }
 
 function ActualCostOrder({ order, services, saving, onSave }: {
-  order: { orderId: string; quoteNumber: string; titleName: string; status: string; amountPaise: number; currency: string; createdAt: string; actualCostPaise: number; costLineCount: number };
+  order: {
+    orderId: string;
+    quoteNumber: string;
+    titleName: string;
+    status: string;
+    amountPaise: number;
+    currency: string;
+    createdAt: string;
+    refundsPaise: number;
+    chargebacksPaise: number;
+    internalCostPaise: number;
+    passThroughCostPaise: number;
+    paymentFeePaise: number;
+    actualCostPaise: number;
+    grossProfitPaise: number;
+    grossMarginPercent: number | null;
+    costLineCount: number;
+  };
   services: RateService[];
   saving: boolean;
   onSave: (data: { orderId: string; serviceCode: string | null; costType: "INTERNAL_COST" | "PASS_THROUGH" | "PAYMENT_PROCESSING"; amountPaise: number; vendorReference: string | null; evidence: Record<string, unknown>; idempotencyKey: string }) => Promise<unknown>;
@@ -341,9 +358,19 @@ function ActualCostOrder({ order, services, saving, onSave }: {
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <strong className="text-sm">{order.quoteNumber} · {order.titleName}</strong>
-          <p className="mt-1 text-xs text-muted">Order {order.status.replaceAll("_"," ")} · Total {money(order.amountPaise)} · {order.costLineCount} cost entries</p>
+          <p className="mt-1 text-xs text-muted">Order {order.status.replaceAll("_"," ")} · Total {money(order.amountPaise)} · {order.costLineCount} cost entries recorded</p>
         </div>
-        <span className="text-sm font-semibold tabular-nums">Actual cost: {money(order.actualCostPaise)}</span>
+        <div className="text-right">
+          <span className="block text-sm font-semibold tabular-nums">Gross profit (recorded costs): {money(order.grossProfitPaise)}</span>
+          <span className="mt-1 block text-xs text-muted">Margin {order.grossMarginPercent === null ? "—" : `${order.grossMarginPercent}%`}</span>
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        <Metric label="Refunds" value={money(order.refundsPaise)} />
+        <Metric label="Chargebacks" value={money(order.chargebacksPaise)} />
+        <Metric label="Direct costs" value={money(order.internalCostPaise)} />
+        <Metric label="Pass-through" value={money(order.passThroughCostPaise)} />
+        <Metric label="Payment fees" value={money(order.paymentFeePaise)} />
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <label className="text-xs font-semibold text-muted">Service line
@@ -378,7 +405,7 @@ function ActualCostOrder({ order, services, saving, onSave }: {
         </label>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">{notice || "Use one entry per actual cost line. Internal cost evidence stays private to Finance / Super Admin."}</p>
+        <p className="text-xs text-muted">{notice || "Gross profit uses only costs currently recorded against this order. Add every vendor, staff, storage, transfer and payment cost; missing cost entries are not assumed to be zero. Internal cost evidence stays private to Finance / Super Admin."}</p>
         <button type="button" disabled={saving || !amount.trim() || !Number.isFinite(Number(amount)) || Number(amount) <= 0} onClick={submit} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">Record actual cost</button>
       </div>
     </article>
