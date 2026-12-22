@@ -169,7 +169,7 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
         c.unit_label, c.customer_visible, c.active, c.fulfillment_status,
         c.fulfillment_note, c.availability_verified_at, c.availability_verified_by,
         r.currency, r.base_price_paise, r.minimum_price_paise,
-        r.effective_from, r.effective_to, r.source_note
+        r.cost_basis_paise, r.target_margin_percent, r.effective_from, r.effective_to, r.source_note
       from bridge_service_catalog c
       left join lateral (
         select currency, base_price_paise, minimum_price_paise,
@@ -182,7 +182,14 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
       where c.active = true and c.customer_visible = true
       order by c.category, c.name
     `;
-    return JSON.parse(JSON.stringify(services));
+    const taxRates = await sql`
+      select id, currency, rate_percent, effective_from, effective_to
+      from bridge_tax_rates
+      where active = true and effective_from <= now()
+        and (effective_to is null or effective_to > now())
+      order by effective_from desc
+    `;
+    return JSON.parse(JSON.stringify({ services, taxRates }));
   });
 
 const availabilitySchema = z.object({
