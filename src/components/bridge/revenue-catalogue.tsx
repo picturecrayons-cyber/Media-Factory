@@ -155,7 +155,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
                     <strong className="text-sm">{request.productName}</strong>
                     <p className="mt-1 text-xs text-muted">Submitted {new Date(request.createdAt).toLocaleDateString("en-IN")}</p>
                   </div>
-                  <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status === "NEW" ? "Received" : request.status === "IN_REVIEW" ? "Under review" : request.status === "QUALIFIED" ? "Qualified" : "Closed"}</span>
+                  <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{request.status.replaceAll("_", " ")}</span>
                 </div>
               ))}
             </div>
