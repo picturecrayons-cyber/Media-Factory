@@ -68,3 +68,19 @@ export function calculateMinimumSellingPricePaise(costBasisPaise: number, target
   if (!Number.isFinite(margin) || margin <= 0 || margin >= 100) throw new Error("Target margin must be greater than 0 and below 100");
   return Math.ceil(cost / (1 - margin / 100));
 }
+
+/** Apply the approved tax rate separately to each billable/pass-through service line. */
+export function calculateServiceTaxPaise(
+  lines: Array<{ serviceCode: string; lineTotalPaise: number; classification: string }>,
+  taxRates: Array<{ serviceCode: string; ratePercent: number }>,
+): number {
+  const byService = new Map(taxRates.map((rate) => [rate.serviceCode, rate.ratePercent]));
+  return lines.reduce((total, line) => {
+    if (line.classification !== "BILLABLE" && line.classification !== "PASS_THROUGH") return total;
+    const rate = byService.get(line.serviceCode);
+    if (rate == null) throw new Error("TAX_CONFIGURATION_REQUIRED:" + line.serviceCode);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new Error("Invalid tax rate");
+    if (!Number.isFinite(line.lineTotalPaise) || line.lineTotalPaise < 0) throw new Error("Invalid taxable line amount");
+    return total + Math.round(line.lineTotalPaise * rate / 100);
+  }, 0);
+}
