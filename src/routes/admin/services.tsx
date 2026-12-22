@@ -86,12 +86,12 @@ function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
         <h3 className="font-semibold">Tax configuration</h3>
         {taxRates.length ? taxRates.map((rate: any) => (
           <div key={rate.id} className="mt-2 rounded-lg bg-white p-3 text-sm">
-            <p className="font-semibold">{rate.currency} · {rate.rate_percent}% · {new Date(rate.effective_from).toLocaleDateString("en-IN")}</p>
+            <p className="font-semibold">{rate.service_code || "UNMAPPED LEGACY RATE"} · {rate.currency} · {rate.rate_percent}% · {new Date(rate.effective_from).toLocaleDateString("en-IN")}</p>
             <p className="mt-1 text-xs text-muted">Evidence: {rate.tax_treatment_reference || "NOT RECORDED"}</p>
           </div>
         )) : <p className="mt-2 text-sm text-muted">NOT CONFIGURED — no tax rate is active. Checkout remains blocked until Finance confirms service-specific tax treatment.</p>}
         {canConfigure && !taxEvidenceSchemaReady ? <p className="mt-3 rounded-lg border border-line p-3 text-xs text-muted">Tax configuration is temporarily disabled: the tax-evidence migration is not yet applied to this database. Apply it only through the approved migration process.</p> : null}
-        {canConfigure && taxEvidenceSchemaReady ? <TaxConfigForm saving={taxUpdate.isPending} onSave={async (data) => { await taxUpdate.mutateAsync({ data }); }} /> : null}
+        {canConfigure && taxEvidenceSchemaReady ? <TaxConfigForm services={services.filter((s) => ["BILLABLE", "PASS_THROUGH"].includes(s.classification))} saving={taxUpdate.isPending} onSave={async (data) => { await taxUpdate.mutateAsync({ data }); }} /> : null}
         {taxUpdate.isError ? <p role="alert" className="mt-2 text-sm text-accent">Tax update failed: {taxUpdate.error instanceof Error ? taxUpdate.error.message : "Unknown error"}</p> : null}
         <p className="mt-2 text-xs text-muted">Profitability certification: NOT VERIFIED. Reconcile collected/settled revenue, refunds, gateway fees, vendor costs and settlements before reporting profit.</p>
       </section>
@@ -105,16 +105,18 @@ function Metric({ label, value }: { label: string; value: number }) {
   return <div className="rounded-xl bg-white p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></div>;
 }
 
-function TaxConfigForm({ saving, onSave }: { saving: boolean; onSave: (data: { ratePercent: number; taxTreatmentReference: string; activate: boolean }) => Promise<void> }) {
+function TaxConfigForm({ services, saving, onSave }: { services: Array<{ code: string; name: string; unit_label: string }>; saving: boolean; onSave: (data: { serviceCode: string; ratePercent: number; taxTreatmentReference: string; activate: boolean }) => Promise<void> }) {
+  const [serviceCode, setServiceCode] = useState(services[0]?.code ?? "");
   const [rate, setRate] = useState("");
   const [reference, setReference] = useState("");
   const [activate, setActivate] = useState(false);
   return (
     <form className="mt-4 space-y-3 rounded-lg border border-line p-3" onSubmit={(event) => {
       event.preventDefault();
-      void onSave({ ratePercent: Number(rate), taxTreatmentReference: reference.trim(), activate });
+      void onSave({ serviceCode, ratePercent: Number(rate), taxTreatmentReference: reference.trim(), activate });
     }}>
-      <h4 className="text-sm font-semibold">Add tax-rate version</h4>
+      <h4 className="text-sm font-semibold">Add service-specific tax-rate version</h4>
+      <label className="block text-xs font-semibold text-muted">Service<select required value={serviceCode} onChange={(e) => setServiceCode(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg">{services.map((s) => <option key={s.code} value={s.code}>{s.name} · {s.unit_label}</option>)}</select></label>
       <label className="block text-xs font-semibold text-muted">Tax rate (%)<input required type="number" min="0" max="100" step="0.001" value={rate} onChange={(e) => setRate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
       <label className="block text-xs font-semibold text-muted">Finance / CA reference<input required minLength={8} maxLength={500} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="GST classification / written CA advice / source reference" className="mt-1 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" /></label>
       <label className="flex items-start gap-2 text-xs text-muted"><input type="checkbox" checked={activate} onChange={(e) => setActivate(e.target.checked)} className="mt-0.5" />Activate this tax version (only after CA/Finance confirmation)</label>
