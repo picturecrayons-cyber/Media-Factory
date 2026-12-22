@@ -4,6 +4,7 @@ import {
   calculateServiceLine,
   calculateRefundSplit,
   calculateNetProfit,
+  calculateMinimumSellingPricePaise,
 } from "./commercial-math.ts";
 
 test("service line respects quantity and minimum", () => {
@@ -50,4 +51,15 @@ test("net profit follows Bridge commercial formula", () => {
     }),
     37000,
   );
+});
+
+test("minimum selling price covers evidenced cost at target gross margin", () => {
+  assert.equal(calculateMinimumSellingPricePaise(8000, 20), 10000);
+  assert.equal(calculateMinimumSellingPricePaise(10001, 25), 13335);
+});
+
+test("minimum selling price rejects missing cost or invalid margin", () => {
+  assert.throws(() => calculateMinimumSellingPricePaise(0, 20), /Cost evidence/);
+  assert.throws(() => calculateMinimumSellingPricePaise(1000, 0), /Target margin/);
+  assert.throws(() => calculateMinimumSellingPricePaise(1000, 100), /Target margin/);
 });
