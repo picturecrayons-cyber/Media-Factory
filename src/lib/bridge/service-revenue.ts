@@ -1229,13 +1229,24 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
       entryType: row.entry_type,
       amountPaise: Number(row.amount_paise),
     }));
-    const storyConceptPayments = await sql.query<{ amount_paise: number; payment_count: number }>(
-      `select coalesce(sum(amount_paise),0) as amount_paise,count(*)::integer as payment_count
+    const storyConceptPayments = await sql.query<{
+      gross_captured_paise: number;
+      refunds_paise: number;
+      chargebacks_paise: number;
+      payment_count: number;
+    }>(
+      `select coalesce(sum(amount_paise),0) as gross_captured_paise,
+        coalesce(sum(refunded_amount_paise),0) as refunds_paise,
+        coalesce(sum(chargeback_amount_paise),0) as chargebacks_paise,
+        count(*)::integer as payment_count
       from public.bridge_payments
       where purpose='story_concept_submission' and status='captured' and currency='INR'`,
       [],
     );
-    const storyConceptRevenuePaise = Number(storyConceptPayments[0]?.amount_paise ?? 0);
+    const storyConceptGrossCapturedPaise = Number(storyConceptPayments[0]?.gross_captured_paise ?? 0);
+    const storyConceptRefundsPaise = Number(storyConceptPayments[0]?.refunds_paise ?? 0);
+    const storyConceptChargebacksPaise = Number(storyConceptPayments[0]?.chargebacks_paise ?? 0);
+    const storyConceptRevenuePaise = Math.max(0, storyConceptGrossCapturedPaise - storyConceptRefundsPaise - storyConceptChargebacksPaise);
     const storyConceptCapturedPayments = Number(storyConceptPayments[0]?.payment_count ?? 0);
 
     const revenue = totals.get("REVENUE") ?? 0;
@@ -1256,6 +1267,9 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     return {
       currency: "INR",
       serviceBreakdown,
+      storyConceptGrossCapturedPaise,
+      storyConceptRefundsPaise,
+      storyConceptChargebacksPaise,
       storyConceptRevenuePaise,
       storyConceptCapturedPayments,
       revenuePaise: revenue,
