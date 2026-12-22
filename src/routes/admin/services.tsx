@@ -86,7 +86,7 @@ function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
         <h3 className="font-semibold">Tax configuration</h3>
         {taxRates.length ? taxRates.map((rate: any) => (
           <div key={rate.id} className="mt-2 rounded-lg bg-white p-3 text-sm">
-            <p className="font-semibold">{rate.service_code || "UNMAPPED LEGACY RATE"} · {rate.currency} · {rate.rate_percent}% · {new Date(rate.effective_from).toLocaleDateString("en-IN")}</p>
+            <p className="font-semibold">{rate.service_code || "UNMAPPED LEGACY RATE"} · v{rate.version || "legacy"} · {rate.currency} · {rate.rate_percent}% · {new Date(rate.effective_from).toLocaleDateString("en-IN")}</p>
             <p className="mt-1 text-xs text-muted">Evidence: {rate.tax_treatment_reference || "NOT RECORDED"}</p>
           </div>
         )) : <p className="mt-2 text-sm text-muted">NOT CONFIGURED — no tax rate is active. Checkout remains blocked until Finance confirms service-specific tax treatment.</p>}
