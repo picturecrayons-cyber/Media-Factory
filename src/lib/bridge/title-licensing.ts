@@ -479,7 +479,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and exists (select 1 from bridge_creator_documents d where d.id=s.executed_document_id and d.status='VERIFIED' and d.revoked_at is null)
       and exists (select 1 from bridge_creator_documents d where d.id=s.ownership_evidence_document_id and d.status='VERIFIED' and d.revoked_at is null)
     limit 1 for update of s,ma`;
-  if (
+  const legacyAcceptedAgreement = !lic.master_agreement_id && !lic.agreement_schedule_id;
+  if (!legacyAcceptedAgreement && (
     !schedule ||
     schedule.executed_document_id !== lic.agreement_document_id ||
     schedule.schedule_version !== lic.agreement_version ||
@@ -492,7 +493,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     Number(schedule.rights_holder_share_percent) !== Number(lic.rights_owner_share_percent) ||
     Number(schedule.loop_share_percent) !== Number(lic.distributor_share_percent) ||
     !isStandardDigitalTvodSchedule(schedule, lic.title_language)
-  ) throw new Error("The active executed master-agreement schedule must still match the accepted 50:50 five-year original-language TVOD licence");
+  )) throw new Error("The active executed master-agreement schedule must match the accepted title-specific licence");
+  if (legacyAcceptedAgreement && schedule)
+    throw new Error("Legacy agreement compatibility cannot be mixed with a master-agreement schedule");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this independent legal approval");
   if (lic.created_by === actor.userId)
@@ -512,13 +515,39 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       !Number.isFinite(Number(lic.distributor_share_percent)) ||
       Number(lic.rights_owner_share_percent) + Number(lic.distributor_share_percent) !== 100)
     throw new Error("Approved rights model, title-specific revenue shares and distribution policy must be complete");
-  const [grant] = await tx<{ status: string; evidence: Array<{ documentId?: string; type?: string; commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }> }>`select status,evidence from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+  const [grant] = await tx<{
+    status: string;
+    evidence: Array<{ documentId?: string; type?: string; commercialTerms?: { rightsOwnerSharePct?: number; distributorSharePct?: number; exploitationModel?: string; agreementVersion?: string } }>;
+    territories: unknown; languages: unknown; media: unknown;
+    window_start: string | Date | null; window_end: string | Date | null;
+  }>`select status,evidence,territories,languages,media,window_start,window_end
+    from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   const terms = grant.evidence?.find((entry) => entry.commercialTerms)?.commercialTerms;
   if (!terms || Number(terms.rightsOwnerSharePct) !== Number(lic.rights_owner_share_percent) ||
       Number(terms.distributorSharePct) !== Number(lic.distributor_share_percent) ||
       terms.exploitationModel !== "TVOD" || terms.agreementVersion !== lic.agreement_version)
     throw new Error("The signed agreement terms must exactly match the owner-accepted licence snapshot");
+  if (legacyAcceptedAgreement) {
+    const grantLanguages = Array.isArray(grant.languages) ? grant.languages : [];
+    const grantTerritories = Array.isArray(grant.territories) ? grant.territories : [];
+    const grantMedia = Array.isArray(grant.media) ? grant.media : [];
+    const sameLanguage = grantLanguages.some((value) =>
+      typeof value === "string" && value.trim().toLocaleLowerCase() === lic.title_language.trim().toLocaleLowerCase()
+    );
+    const worldwide = grantTerritories.some((value) =>
+      typeof value === "string" && ["WORLDWIDE", "GLOBAL", "ALL", "*"].includes(value.trim().toUpperCase())
+    );
+    const loopTvod = ["CRAYONS_LOOP", "TVOD"].every((token) =>
+      grantMedia.some((value) => typeof value === "string" && value.trim().toUpperCase() === token)
+    );
+    if (!sameLanguage || !worldwide || !loopTvod ||
+        !lic.effective_at || !lic.expires_at ||
+        !grant.window_start || !grant.window_end ||
+        new Date(grant.window_start).getTime() !== new Date(lic.effective_at).getTime() ||
+        new Date(grant.window_end).getTime() !== new Date(lic.expires_at).getTime())
+      throw new Error("Legacy agreement grant must exactly match this title's language, territory, Loop TVOD scope and accepted rights window");
+  }
   const evidenceReviews = await tx<{ evidence_type: string; document_id: string; decision: string | null }>`select dl.evidence_type,dl.document_id,latest.decision
     from bridge_title_document_links dl
     join bridge_creator_documents d on d.id=dl.document_id
@@ -531,7 +560,11 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and (dl.document_id=${lic.agreement_document_id} or dl.evidence_type in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE'))
   `;
   const agreementReviewed = evidenceReviews.some((row) => row.document_id === lic.agreement_document_id && row.decision === "ACCEPTED_AS_EVIDENCE");
-  const ownershipReviewed = evidenceReviews.some((row) => row.document_id === schedule.ownership_evidence_document_id && ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(row.evidence_type) && row.decision === "ACCEPTED_AS_EVIDENCE");
+  const ownershipReviewed = evidenceReviews.some((row) =>
+    ["OWNERSHIP_CHAIN_OF_TITLE", "CHAIN_OF_TITLE"].includes(row.evidence_type) &&
+    row.decision === "ACCEPTED_AS_EVIDENCE" &&
+    (legacyAcceptedAgreement || row.document_id === schedule?.ownership_evidence_document_id)
+  );
   if (!agreementReviewed || !ownershipReviewed)
     throw new Error("Independent legal approval of both the executed agreement and ownership chain is required");
   await tx`update bridge_rights_grants set status='VALID' where id=${lic.rights_grant_id}`;
