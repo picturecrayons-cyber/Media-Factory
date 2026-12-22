@@ -233,7 +233,10 @@ export function CommercialPricingDesk() {
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.paymentFeesPaise)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.operatingCostsPaise)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.passThroughCostsPaise)}</td>
-                          <td className="px-3 py-2 text-right font-semibold tabular-nums">{money(row.grossProfitPaise)}</td>
+                          <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                            {money(row.grossProfitPaise)}
+                            {row.grossProfitPaise < 0 ? <span className="ml-2 rounded-full border border-red-300 px-2 py-0.5 text-[10px] font-bold text-red-700">LOSS</span> : null}
+                          </td>
                           <td className="px-3 py-2 text-right tabular-nums">{row.grossMarginPercent === null ? "—" : `${row.grossMarginPercent}%`}</td>
                         </tr>
                       ))}
@@ -416,6 +419,7 @@ function ActualCostOrder({ order, services, saving, onSave }: {
         </div>
         <div className="text-right">
           <span className="block text-sm font-semibold tabular-nums">Gross profit before tax (recorded costs): {money(order.grossProfitPaise)}</span>
+          {order.grossProfitPaise < 0 ? <span className="mt-1 inline-flex rounded-full border border-red-300 px-2 py-0.5 text-[10px] font-bold text-red-700">LOSS WARNING</span> : null}
           <span className="mt-1 block text-xs text-muted">Margin {order.grossMarginPercent === null ? "—" : `${order.grossMarginPercent}%`}</span>
         </div>
       </div>
