@@ -55,3 +55,25 @@ describe("Bridge HLS manifest resource mapping", () => {
     assert.throws(() => rewriteHlsManifestToResourceMarkers("#EXTM3U" + "x".repeat(2_000_001), "hls/a.m3u8", resources));
   });
 });
+
+
+describe("Bridge HLS package entrypoint resolution", () => {
+  it("resolves the stable master alias only to one registered entrypoint", async () => {
+    const { resolveHlsPackageResource } = await import("./hls-manifest.ts");
+    const packageResources = [
+      { resource_id: "manifest_main", is_entrypoint: true },
+      { resource_id: "variant_720", is_entrypoint: false },
+    ];
+    assert.equal(resolveHlsPackageResource("master", packageResources)?.resource_id, "manifest_main");
+    assert.equal(resolveHlsPackageResource("variant_720", packageResources)?.resource_id, "variant_720");
+  });
+
+  it("fails closed when the entrypoint is missing or ambiguous", async () => {
+    const { resolveHlsPackageResource } = await import("./hls-manifest.ts");
+    assert.equal(resolveHlsPackageResource("master", []), undefined);
+    assert.equal(resolveHlsPackageResource("master", [
+      { resource_id: "one", is_entrypoint: true },
+      { resource_id: "two", is_entrypoint: true },
+    ]), undefined);
+  });
+});
