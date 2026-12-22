@@ -91,7 +91,7 @@ export function CommercialPricingDesk() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-xl font-semibold">Tax configuration</h3>
-            <p className="mt-1 text-sm text-muted">Only activate a tax rate after Finance has verified the applicable treatment with its tax adviser.</p>
+            <p className="mt-1 text-sm text-muted">The existing quote engine supports one active INR tax percentage for all service quote lines, not per-service GST/HSN classes. Do not activate a blanket rate unless Finance has verified that the same treatment applies to every service currently quoted. Use separate legal/tax review before enabling different tax classes.</p>
           </div>
           <span className="rounded-full border border-line px-3 py-1 text-xs">{activeTax ? `Active ${activeTax.ratePercent}%` : "No active rate"}</span>
         </div>
