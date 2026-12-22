@@ -226,6 +226,7 @@ function RateEditor({ service, saving, onSave }: {
   const parsedCost = Number(costBasis);
   const parsedMargin = Number(targetMargin);
   const canActivate = basePrice.trim() !== "" && costBasis.trim() !== "" && targetMargin.trim() !== "" &&
+    sourceNote.trim().length >= 8 &&
     Number.isFinite(parsedBase) && parsedBase >= 0 && Number.isFinite(parsedCost) && parsedCost >= 0 &&
     Number.isFinite(parsedMargin) && parsedMargin >= 0 && parsedMargin < 100;
 
@@ -268,7 +269,7 @@ function RateEditor({ service, saving, onSave }: {
         <input value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} maxLength={500} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Vendor quotation, labour estimate or cost source" />
       </label>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs text-muted">Minimum selling price for the target margin: <strong>{floorLabel}</strong> · Service availability: {service.fulfillment_status}</p>
+        <p className="text-xs text-muted">Minimum selling price for the target margin: <strong>{floorLabel}</strong> · {sourceNote.trim().length < 8 ? "Add a cost evidence/reference note to activate." : `Service availability: ${service.fulfillment_status}`}</p>
         <div className="flex gap-2">
           <button type="button" disabled={saving || !basePrice.trim() || !Number.isFinite(parsedBase) || parsedBase < 0} onClick={() => save(false)} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">Save draft</button>
           <button type="button" disabled={saving || !canActivate} onClick={() => save(true)} className="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-white disabled:opacity-50">Activate rate</button>
