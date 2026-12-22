@@ -6,6 +6,7 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
+import { calculateMinimumSellingPricePaise } from "./commercial-math";
 
 const rateInput = z.object({
   serviceCode: z.string().min(2).max(80),
@@ -43,7 +44,7 @@ export const configureServiceRate = createServerFn({ method: "POST" })
       if (data.targetMarginPercent == null || data.targetMarginPercent <= 0 || data.targetMarginPercent >= 100) {
         throw new Error("VALID_TARGET_MARGIN_REQUIRED");
       }
-      const minimumFloor = Math.ceil(data.costBasisPaise / (1 - data.targetMarginPercent / 100));
+      const minimumFloor = calculateMinimumSellingPricePaise(data.costBasisPaise, data.targetMarginPercent);
       if (data.basePricePaise < minimumFloor || (data.minimumPricePaise ?? 0) < minimumFloor) {
         throw new Error("PRICE_BELOW_COST_MARGIN_FLOOR");
       }
