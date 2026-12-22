@@ -118,6 +118,27 @@ export function CommercialPricingDesk() {
               <MoneyMetric label="Net profit before Bridge share" value={financials.data.netProfitBeforeBridgeSharePaise} />
               <MoneyMetric label="Net profit after Bridge share" value={financials.data.netProfitAfterBridgeSharePaise} />
             </div>
+            <div className="mt-5">
+              <h4 className="font-semibold">Revenue and cost by service line</h4>
+              {(financials.data.serviceBreakdown ?? []).length ? (
+                <div className="mt-2 overflow-x-auto rounded-xl border border-line">
+                  <table className="w-full min-w-[520px] text-left text-sm">
+                    <thead className="bg-white text-xs text-muted">
+                      <tr><th className="px-3 py-2">Service</th><th className="px-3 py-2">Ledger category</th><th className="px-3 py-2 text-right">Amount</th></tr>
+                    </thead>
+                    <tbody>
+                      {financials.data.serviceBreakdown.map((row: {serviceCode:string;serviceName:string;entryType:string;amountPaise:number}, index:number) => (
+                        <tr key={`${row.serviceCode}:${row.entryType}:${index}`} className="border-t border-line">
+                          <td className="px-3 py-2">{row.serviceName}</td>
+                          <td className="px-3 py-2 text-muted">{row.entryType.replaceAll("_"," ")}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.amountPaise)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <p className="mt-2 text-sm text-muted">No service-coded ledger entries have been recorded yet.</p>}
+            </div>
             <p className="mt-3 text-xs text-muted">Figures reflect entries currently recorded in the existing financial ledger. They are not forecasts and may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
           </>
         )}
