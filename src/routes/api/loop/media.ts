@@ -5,7 +5,7 @@ import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { bridgeEnv } from "@/lib/bridge/env";
 import { createHash } from "node:crypto";
-import { rewriteHlsManifestToResourceMarkers } from "@/lib/bridge/hls-manifest";
+import { rewriteHlsManifestToResourceMarkers, resolveHlsPackageResource } from "@/lib/bridge/hls-manifest";
 
 type MediaRole = "MASTER" | "POSTER" | "TRAILER" | "HLS";
 
@@ -268,14 +268,14 @@ export const Route = createFileRoute("/api/loop/media")({
             }
 
             type HlsResourceRow = {
-              resource_id: string; title_id: string; resource_kind: string; relative_path: string;
+              resource_id: string; title_id: string; resource_kind: string; relative_path: string; is_entrypoint: boolean;
               content_type: string; byte_size: number | string; sha256: string; primary_bucket: string;
               primary_object_key: string; primary_verified_at: string | Date | null;
               recovery_bucket: string; recovery_object_key: string; recovery_verified_at: string | Date | null;
               status: string;
             };
             const resources = await sql.query<HlsResourceRow>(
-              "select resource_id, title_id, resource_kind, relative_path, content_type, byte_size, sha256, primary_bucket, primary_object_key, primary_verified_at, recovery_bucket, recovery_object_key, recovery_verified_at, status from bridge_hls_package_resources where package_id = $1 and title_id = $2 order by relative_path",
+              "select resource_id, title_id, resource_kind, relative_path, is_entrypoint, content_type, byte_size, sha256, primary_bucket, primary_object_key, primary_verified_at, recovery_bucket, recovery_object_key, recovery_verified_at, status from bridge_hls_package_resources where package_id = $1 and title_id = $2 order by relative_path",
               [hlsPackage.id, input.bridgeTitleId],
             );
             if (!resources.length || resources.length !== Number(hlsPackage.resource_count)) {
@@ -300,7 +300,7 @@ export const Route = createFileRoute("/api/loop/media")({
               return Response.json({ error: "HLS Primary/Recovery resource verification is incomplete" }, { status: 404 });
             }
 
-            const resource = resources.find((candidate) => candidate.resource_id === input.resourceId);
+            const resource = resolveHlsPackageResource(input.resourceId!, resources);
             if (!resource || resource.title_id !== input.bridgeTitleId) {
               return Response.json({ error: "HLS resource is not registered for this title" }, { status: 404 });
             }
