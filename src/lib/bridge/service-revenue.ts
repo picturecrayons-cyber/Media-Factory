@@ -1211,24 +1211,51 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
     const serviceRows = await sql.query<{
       service_code: string;
       service_name: string | null;
-      entry_type: string;
-      amount_paise: number;
+      revenue_paise: number;
+      refunds_paise: number;
+      tax_paise: number;
+      payment_fees_paise: number;
+      internal_costs_paise: number;
+      pass_through_costs_paise: number;
+      chargebacks_paise: number;
+      chargeback_reversals_paise: number;
     }>(
-      `select l.service_code,c.name as service_name,l.entry_type,
-        coalesce(sum(l.amount_paise),0) as amount_paise
+      `select l.service_code,c.name as service_name,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='REVENUE'),0) as revenue_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='REFUND'),0) as refunds_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='TAX'),0) as tax_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='PAYMENT_FEE'),0) as payment_fees_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='INTERNAL_COST'),0) as internal_costs_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='PASS_THROUGH'),0) as pass_through_costs_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='CHARGEBACK'),0) as chargebacks_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='CHARGEBACK_REVERSAL'),0) as chargeback_reversals_paise
       from public.bridge_financial_ledger l
       left join public.bridge_service_catalog c on c.code=l.service_code
       where l.service_code is not null
-      group by l.service_code,c.name,l.entry_type
-      order by c.name,l.entry_type`,
+      group by l.service_code,c.name
+      order by c.name`,
       [],
     );
-    const serviceBreakdown = serviceRows.map((row) => ({
-      serviceCode: row.service_code,
-      serviceName: row.service_name ?? row.service_code,
-      entryType: row.entry_type,
-      amountPaise: Number(row.amount_paise),
-    }));
+    const serviceBreakdown = serviceRows.map((row) => {
+      const revenuePaise = Number(row.revenue_paise);
+      const refundsPaise = Number(row.refunds_paise);
+      const paymentFeesPaise = Number(row.payment_fees_paise);
+      const operatingCostsPaise = Number(row.internal_costs_paise);
+      const passThroughCostsPaise = Number(row.pass_through_costs_paise);
+      return {
+        serviceCode: row.service_code,
+        serviceName: row.service_name ?? row.service_code,
+        revenuePaise,
+        refundsPaise,
+        taxPaise: Number(row.tax_paise),
+        paymentFeesPaise,
+        operatingCostsPaise,
+        passThroughCostsPaise,
+        chargebacksPaise: Number(row.chargebacks_paise),
+        chargebackReversalsPaise: Number(row.chargeback_reversals_paise),
+        grossProfitPaise: revenuePaise - refundsPaise - paymentFeesPaise - operatingCostsPaise - passThroughCostsPaise,
+      };
+    });
     const storyConceptPayments = await sql.query<{
       gross_captured_paise: number;
       refunds_paise: number;
