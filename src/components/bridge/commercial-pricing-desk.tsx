@@ -173,16 +173,19 @@ export function CommercialPricingDesk() {
               <h4 className="font-semibold">Revenue and cost by service line</h4>
               {(financials.data.serviceBreakdown ?? []).length ? (
                 <div className="mt-2 overflow-x-auto rounded-xl border border-line">
-                  <table className="w-full min-w-[880px] text-left text-sm">
+                  <table className="w-full min-w-[1080px] text-left text-sm">
                     <thead className="bg-white text-xs text-muted">
                       <tr>
                         <th className="px-3 py-2">Service</th>
                         <th className="px-3 py-2 text-right">Revenue</th>
                         <th className="px-3 py-2 text-right">Refunds</th>
+                        <th className="px-3 py-2 text-right">Chargebacks</th>
+                        <th className="px-3 py-2 text-right">Tax</th>
                         <th className="px-3 py-2 text-right">Payment fees</th>
                         <th className="px-3 py-2 text-right">Direct costs</th>
                         <th className="px-3 py-2 text-right">Pass-through</th>
                         <th className="px-3 py-2 text-right">Gross profit</th>
+                        <th className="px-3 py-2 text-right">Margin</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -191,10 +194,13 @@ export function CommercialPricingDesk() {
                           <td className="px-3 py-2 font-medium">{row.serviceName}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.revenuePaise)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.refundsPaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.chargebacksPaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{money(row.taxPaise)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.paymentFeesPaise)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.operatingCostsPaise)}</td>
                           <td className="px-3 py-2 text-right tabular-nums">{money(row.passThroughCostsPaise)}</td>
                           <td className="px-3 py-2 text-right font-semibold tabular-nums">{money(row.grossProfitPaise)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{row.grossMarginPercent === null ? "—" : `${row.grossMarginPercent}%`}</td>
                         </tr>
                       ))}
                     </tbody>
