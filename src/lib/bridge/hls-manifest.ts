@@ -62,10 +62,10 @@ export type HlsPackageResourceIdentity = {
 };
 
 /** Resolve the stable "master" alias only to the package's unique registered entrypoint. */
-export function resolveHlsPackageResource(
+export function resolveHlsPackageResource<T extends HlsPackageResourceIdentity>(
   requestedId: string,
-  resources: HlsPackageResourceIdentity[],
-): HlsPackageResourceIdentity | undefined {
+  resources: T[],
+): T | undefined {
   if (requestedId === "master") {
     const entrypoints = resources.filter((resource) => resource.is_entrypoint === true);
     return entrypoints.length === 1 ? entrypoints[0] : undefined;
