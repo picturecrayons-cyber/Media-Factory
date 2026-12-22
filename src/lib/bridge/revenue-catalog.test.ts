@@ -88,7 +88,7 @@ test("all customer-visible billable service rows are mapped or intentionally exc
   const migrations = migrationFiles.map((url) => readFileSync(url, "utf8"));
   const sql = migrations.join("\\n");
   const seededRows = [...sql.matchAll(
-    /\\('([A-Z0-9_]+)','([^']+)','([^']*)','[^']*','[^']*','(BILLABLE|PASS_THROUGH|INTERNAL|INCLUDED)','[^']+','[^']+',(true|false),/g,
+    /\('([A-Z0-9_]+','([^']+)','([^']*)','[^']*','[^']*','(BILLABLE|PASS_THROUGH|INTERNAL|INCLUDED)','[^']+','[^']+',(true|false),/g,
   )];
   const allProductCodes = new Set(
     REVENUE_PRODUCTS.flatMap((product) => product.serviceCodes ?? []),
@@ -107,7 +107,7 @@ test("all customer-visible billable service rows are mapped or intentionally exc
 
   const customerSellableCodes = new Set(
     seededRows
-      .filter((row) => row[5] === "true" && (row[4] === "BILLABLE" || row[4] === "PASS_THROUGH") && row[2] !== "COMMERCIAL")
+      .filter((row) => row[9] === "true" && (row[6] === "BILLABLE" || row[6] === "PASS_THROUGH") && row[2] !== "COMMERCIAL")
       .map((row) => row[1]),
   );
 
