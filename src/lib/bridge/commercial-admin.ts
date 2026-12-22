@@ -132,8 +132,7 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
     assertPermission(actor, "finance.read");
 
     const sql = await getSql();
-    const [services, taxRates] = await Promise.all([
-      sql.query<{
+    const services = await sql.query<{
         code: string;
         name: string;
         category: string;
@@ -173,12 +172,37 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
           and c.code <> all($1::text[])
         order by c.category,c.name`,
         [...NON_SELLABLE_LEGAL_SERVICE_CODES],
+    );
+    const [rateHistoryRows, taxRates] = await Promise.all([
+      sql.query<{
+        service_code: string;
+        version: number;
+        currency: string;
+        base_price_paise: number | null;
+        minimum_price_paise: number | null;
+        cost_basis_paise: number | null;
+        target_margin_percent: number | null;
+        source_note: string | null;
+        active: boolean;
+        effective_from: string;
+        effective_to: string | null;
+        created_at: string;
+      }>(
+        `select service_code,version,currency,base_price_paise,minimum_price_paise,
+          cost_basis_paise,target_margin_percent,source_note,active,effective_from,
+          effective_to,created_at
+        from public.bridge_service_rates
+        where service_code=any($1::text[])
+        order by service_code,version desc`,
+        services.map((row) => row.code),
       ),
-      sql.query<{ id: string; rate_percent: number; effective_from: string }>(
-        "select id,rate_percent,effective_from from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+      sql.query<{ id: string; rate_percent: number; active: boolean; effective_from: string; effective_to: string | null; created_at: string }>(
+        "select id,rate_percent,active,effective_from,effective_to,created_at from public.bridge_tax_rates where currency='INR' order by created_at desc",
         [],
       ),
     ]);
+
+
 
     return {
       services: services.map((row) => ({
@@ -189,10 +213,32 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
         target_margin_percent: row.target_margin_percent === null ? null : Number(row.target_margin_percent),
         version: row.version === null ? null : Number(row.version),
       })),
-      activeTaxRate: taxRates[0] ? {
-        id: taxRates[0].id,
-        ratePercent: Number(taxRates[0].rate_percent),
-        effectiveFrom: taxRates[0].effective_from,
+      rateHistory: rateHistoryRows.map((row) => ({
+        serviceCode: row.service_code,
+        version: Number(row.version),
+        currency: row.currency,
+        basePricePaise: row.base_price_paise === null ? null : Number(row.base_price_paise),
+        minimumPricePaise: row.minimum_price_paise === null ? null : Number(row.minimum_price_paise),
+        costBasisPaise: row.cost_basis_paise === null ? null : Number(row.cost_basis_paise),
+        targetMarginPercent: row.target_margin_percent === null ? null : Number(row.target_margin_percent),
+        sourceNote: row.source_note,
+        active: row.active,
+        effectiveFrom: row.effective_from,
+        effectiveTo: row.effective_to,
+        createdAt: row.created_at,
+      })),
+      taxRateHistory: taxRates.map((row) => ({
+        id: row.id,
+        ratePercent: Number(row.rate_percent),
+        active: row.active,
+        effectiveFrom: row.effective_from,
+        effectiveTo: row.effective_to,
+        createdAt: row.created_at,
+      })),
+      activeTaxRate: taxRates.find((row) => row.active) ? {
+        id: taxRates.find((row) => row.active)!.id,
+        ratePercent: Number(taxRates.find((row) => row.active)!.rate_percent),
+        effectiveFrom: taxRates.find((row) => row.active)!.effective_from,
       } : null,
     };
   });
