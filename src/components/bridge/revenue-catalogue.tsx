@@ -40,7 +40,7 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
               <strong className="font-display text-base">{p.name}</strong>
               <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">Quote</span>
             </span>
-            <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>
+            <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>\n            <p className="mt-2 text-xs font-medium text-muted">Quote unit: {p.quoteUnit}</p>
             {p.stages ? (
               <ol aria-label={`${p.name} stages`} className="mt-3 flex flex-wrap gap-1.5">
                 {p.stages.map((stage, i) => (
