@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { revenueProductsFor, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
 import { requestRevenueQuote } from "@/lib/bridge/revenue-requests";
 import { getCustomerRevenueRates } from "@/lib/bridge/revenue-pricing";
+import { getMyCommercialActivity } from "@/lib/bridge/service-revenue";
 import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
 
 // One catalogue, with role-filtered products and customer-safe rates from the
@@ -18,6 +19,12 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
     queryFn: () => getCustomerRevenueRates(),
     retry: 1,
     staleTime: 60_000,
+  });
+  const activityQ = useQuery({
+    queryKey: ["bridge-my-commercial-activity"],
+    queryFn: () => getMyCommercialActivity(),
+    enabled: audience === "creator" || audience === "studio",
+    retry: 1,
   });
   const rateByCode = useMemo(
     () => new Map((ratesQ.data?.rates ?? []).map((rate) => [rate.serviceCode, rate])),
@@ -124,6 +131,36 @@ export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
           className="mt-3 inline-flex min-h-11 items-center justify-center rounded-full border border-line px-4 text-sm font-semibold text-muted transition hover:border-accent hover:text-fg">
           {showAll ? "Show fewer services" : `Show all ${products.length} services`}
         </button>
+      ) : null}
+      {(audience === "creator" || audience === "studio") ? (
+        <section className="mt-6 rounded-2xl border border-line bg-surface p-4 sm:p-5" aria-label="Your commercial quotes and orders">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-display text-lg font-semibold">Your quotes, invoices &amp; orders</h3>
+              <p className="mt-1 text-xs text-muted">Only your account's records from the existing Bridge commercial engine are shown.</p>
+            </div>
+            <Link to="/deliveries" className="text-sm font-semibold text-accent hover:underline">Delivery status</Link>
+          </div>
+          {activityQ.isPending ? <p className="mt-3 text-sm text-muted">Loading your commercial activity…</p> : activityQ.isError ? (
+            <p role="status" className="mt-3 text-sm text-muted">Your quote and invoice history could not be loaded.</p>
+          ) : activityQ.data?.length ? (
+            <div className="mt-3 space-y-2">
+              {activityQ.data.map((item) => (
+                <article key={item.quoteId} className="rounded-xl border border-line bg-white p-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <strong className="text-sm">{item.quoteNumber} · {item.titleName}</strong>
+                      <p className="mt-1 text-xs text-muted">Quote: {item.quoteStatus.replaceAll("_"," ")}{item.orderStatus ? ` · Order: ${item.orderStatus.replaceAll("_"," ")}` : ""}</p>
+                      {item.invoiceNumber ? <p className="mt-1 text-xs text-muted">Invoice {item.invoiceNumber} · {item.invoiceStatus ?? "Issued"}</p> : null}
+                    </div>
+                    <strong className="text-sm tabular-nums">{formatMoney(item.totalPaise, item.currency)}</strong>
+                  </div>
+                  {item.expiresAt ? <p className="mt-2 text-[11px] text-muted">Quote expiry: {new Date(item.expiresAt).toLocaleDateString("en-IN")}</p> : null}
+                </article>
+              ))}
+            </div>
+          ) : <p className="mt-3 text-sm text-muted">No quotes or service orders have been issued to this account yet.</p>}
+        </section>
       ) : null}
       <p className="mt-3 text-xs text-muted">Final tax treatment, scope and payable total are stated in the approved quotation. Payment does not alter rights, Legal, QC or publication decisions.</p>
     </section>
