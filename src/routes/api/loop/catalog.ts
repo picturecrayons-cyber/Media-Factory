@@ -65,7 +65,7 @@ export const Route = createFileRoute("/api/loop/catalog")({
           // expose one safe boolean. Never return the full metadata/commercial JSON.
           const titles = await sql<PublicCatalogRow>`
             select catalog.*,
-                   coalesce((loop_title.metadata->>'included_with_plan')::boolean, false) as included_with_plan
+                   coalesce(lower(loop_title.metadata->>'included_with_plan') = 'true', false) as included_with_plan
             from public.public_loop_catalog() as catalog
             join public.loop_titles as loop_title on loop_title.id = catalog.id
           `;
