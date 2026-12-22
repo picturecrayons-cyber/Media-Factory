@@ -53,6 +53,7 @@ export const requestRevenueQuote = createServerFn({ method: "POST" })
       const message =
         `Dashboard revenue request: ${product.name} (${product.code}). ` +
         `Account: ${audience || "internal"}. ` +
+        `Service scope: ${product.serviceCodes.join(", ")}. Quote basis: ${product.unitLabel}. ` +
         (data.note ? `Note: ${data.note}` : "Please send a quote.");
       await tx`
         insert into bridge_business_enquiries (
