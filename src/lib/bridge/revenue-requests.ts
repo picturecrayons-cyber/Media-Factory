@@ -87,3 +87,40 @@ export const requestRevenueQuote = createServerFn({ method: "POST" })
       return { ok: true, id, product: product.name };
     });
   });
+
+
+/** Customer sees only their own submitted service/quotation requests; Admin notes remain private. */
+export const listMyRevenueRequests = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    const sql = await getSql();
+    const rows = await sql.query<{
+      id: string;
+      source: string;
+      enquiry_type: string;
+      status: string;
+      created_at: string;
+      updated_at: string;
+    }>(
+      `select id,source,enquiry_type,status,created_at,updated_at
+      from public.bridge_business_enquiries
+      where submitter_user_id=$1 and source like 'dashboard_revenue:%'
+      order by created_at desc
+      limit 50`,
+      [actor.userId],
+    );
+    return rows.map((row) => {
+      const productCode = row.source.slice("dashboard_revenue:".length);
+      return {
+        id: row.id,
+        productCode,
+        productName: revenueProductByCode(productCode)?.name ?? "Bridge service request",
+        enquiryType: row.enquiry_type,
+        status: row.status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      };
+    });
+  });
