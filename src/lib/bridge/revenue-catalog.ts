@@ -114,7 +114,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["MASTER_VIDEO", "MASTER_AUDIO", "MASTER_TRANSCODE"],
+    serviceCodes: ["MASTER_VIDEO", "MASTER_AUDIO"],
   },
   {
     code: "transcoding",
@@ -138,11 +138,11 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
   {
     code: "imf_packaging",
     name: "OTT / IMF packaging",
-    benefit: "IMF-specific mastering and packaging for the named destination and its acceptance specification.",
+    benefit: "IMF-specific master preparation for the named destination. The existing OTT packaging line is shown separately and is not repeated as another charge.",
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["MASTER_IMF", "PKG_OTT"],
+    serviceCodes: ["MASTER_IMF"],
   },
   {
     code: "media_delivery",
@@ -151,7 +151,7 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["DELIVERY_OTT", "DELIVERY_APP", "DELIVERY_BUYER", "DELIVERY_BROADCAST", "DELIVERY_THEATRICAL", "DELIVERY_STORE", "STORAGE_SUBTITLE"],
+    serviceCodes: ["DELIVERY_OTT", "DELIVERY_APP", "DELIVERY_BUYER", "DELIVERY_BROADCAST", "DELIVERY_THEATRICAL", "DELIVERY_STORE"],
     independentReviewRequired: true,
   },
   {
@@ -166,11 +166,11 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
   {
     code: "dit_ingest",
     name: "DIT Agent — on-set ingest",
-    benefit: "On-set camera-card ingest with manifest, checksum verification and separate Primary/Recovery verification. Crew and equipment are scoped per shoot day.",
+    benefit: "On-set camera-card ingest and DIT crew/equipment scoped per shoot day. Upload, Primary Vault and Recovery Vault storage remain separate line items and are not charged twice here.",
     audiences: ["creator", "studio"],
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
-    serviceCodes: ["DIT_INGEST_DAY", "INGEST_UPLOAD", "STORAGE_MASTER", "STORAGE_PROXY"],
+    serviceCodes: ["DIT_INGEST_DAY"],
   },
   {
     code: "post_production",
@@ -273,15 +273,6 @@ export const REVENUE_PRODUCTS: RevenueProduct[] = [
     enquiryType: "MEDIA_SERVICES",
     priceStatus: "quote_on_enquiry",
     serviceCodes: ["MASTER_OTT", "MASTER_BROADCAST"],
-  },
-  {
-    code: "platform_asset_preparation",
-    name: "Platform-specific asset preparation",
-    benefit: "Destination-specific metadata, artwork, audio, subtitle, trailer and delivery-package preparation. Each component is priced separately.",
-    audiences: ["creator", "studio"],
-    enquiryType: "MEDIA_SERVICES",
-    priceStatus: "quote_on_enquiry",
-    serviceCodes: ["PKG_METADATA", "PKG_ARTWORK", "PKG_AUDIO", "PKG_SUBTITLE", "PKG_TRAILER", "PKG_DELIVERY"],
   },
   {
     code: "localized_artwork_metadata",
