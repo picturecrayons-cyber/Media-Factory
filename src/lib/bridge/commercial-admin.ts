@@ -8,6 +8,18 @@ import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 import { calculateMinimumSellingPricePaise } from "./commercial-math";
 
+// Legal/rights adjudication is never a purchasable service. Keep this guard
+// in application code as well as the pending catalogue migration.
+const NON_SELLABLE_LEGAL_SERVICE_CODES = new Set([
+  "RIGHTS_VERIFY",
+  "RIGHTS_COT",
+  "RIGHTS_TERRITORY",
+  "RIGHTS_WINDOW",
+  "RIGHTS_EXCLUSIVITY",
+  "RIGHTS_DOCS",
+  "RIGHTS_REREVIEW",
+]);
+
 const rateInput = z.object({
   serviceCode: z.string().min(2).max(80),
   basePricePaise: z.number().int().nonnegative(),
@@ -38,6 +50,10 @@ export const configureServiceRate = createServerFn({ method: "POST" })
       : null;
     if (data.activate && minimumCostBackedPrice !== null && data.basePricePaise < minimumCostBackedPrice) {
       throw new Error("RATE_BELOW_COST_BACKED_MARGIN_FLOOR");
+    }
+
+    if (data.activate && NON_SELLABLE_LEGAL_SERVICE_CODES.has(data.serviceCode)) {
+      throw new Error("LEGAL_OR_RIGHTS_REVIEW_CANNOT_BE_SOLD");
     }
 
     const sql = await getSql();
@@ -154,8 +170,9 @@ export const listCommercialRateCard = createServerFn({ method: "GET" })
           and c.customer_visible=true
           and c.classification in ('BILLABLE','PASS_THROUGH')
           and c.category<>'COMMERCIAL'
+          and c.code <> all($1::text[])
         order by c.category,c.name`,
-        [],
+        [...NON_SELLABLE_LEGAL_SERVICE_CODES],
       ),
       sql.query<{ id: string; rate_percent: number; effective_from: string }>(
         "select id,rate_percent,effective_from from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
