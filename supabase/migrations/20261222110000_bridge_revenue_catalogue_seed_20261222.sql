@@ -34,3 +34,18 @@ on conflict (code) do nothing;
 
 comment on table public.bridge_service_catalog is
   'Canonical customer-facing service catalogue. Rates, availability and independent review decisions are controlled separately.';
+
+
+-- Legal/rights review decisions are independent controls, not customer-purchasable
+-- services. Only the separately scoped administrative document service is sellable.
+update public.bridge_service_catalog
+set customer_visible=false, updated_at=now()
+where code in (
+  'RIGHTS_VERIFY',
+  'RIGHTS_COT',
+  'RIGHTS_TERRITORY',
+  'RIGHTS_WINDOW',
+  'RIGHTS_EXCLUSIVITY',
+  'RIGHTS_DOCS',
+  'RIGHTS_REREVIEW'
+);
