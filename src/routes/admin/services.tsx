@@ -34,6 +34,7 @@ function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
 
   const services = (query.data as any).services as any[];
   const taxRates = (query.data as any).taxRates as any[];
+  const taxEvidenceSchemaReady = Boolean((query.data as any).taxEvidenceSchemaReady);
   const canConfigure = actor.internalRole === "finance" || actor.internalRole === "super_admin";
   const canEditAvailability = actor.internalRole === "admin" || actor.internalRole === "super_admin";
   const priced = services.filter((s) => s.base_price_paise !== null && s.base_price_paise !== undefined).length;
@@ -89,7 +90,8 @@ function ServiceBody({ actor }: { actor: { internalRole: string | null } }) {
             <p className="mt-1 text-xs text-muted">Evidence: {rate.tax_treatment_reference || "NOT RECORDED"}</p>
           </div>
         )) : <p className="mt-2 text-sm text-muted">NOT CONFIGURED — no tax rate is active. Checkout remains blocked until Finance confirms service-specific tax treatment.</p>}
-        {canConfigure ? <TaxConfigForm saving={taxUpdate.isPending} onSave={async (data) => { await taxUpdate.mutateAsync({ data }); }} /> : null}
+        {canConfigure && !taxEvidenceSchemaReady ? <p className="mt-3 rounded-lg border border-line p-3 text-xs text-muted">Tax configuration is temporarily disabled: the tax-evidence migration is not yet applied to this database. Apply it only through the approved migration process.</p> : null}
+        {canConfigure && taxEvidenceSchemaReady ? <TaxConfigForm saving={taxUpdate.isPending} onSave={async (data) => { await taxUpdate.mutateAsync({ data }); }} /> : null}
         {taxUpdate.isError ? <p role="alert" className="mt-2 text-sm text-accent">Tax update failed: {taxUpdate.error instanceof Error ? taxUpdate.error.message : "Unknown error"}</p> : null}
         <p className="mt-2 text-xs text-muted">Profitability certification: NOT VERIFIED. Reconcile collected/settled revenue, refunds, gateway fees, vendor costs and settlements before reporting profit.</p>
       </section>
