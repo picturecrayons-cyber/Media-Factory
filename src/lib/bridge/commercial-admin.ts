@@ -116,6 +116,11 @@ export const configureTaxRate = createServerFn({ method: "POST" })
     assertPermission(actor, "finance.configure");
 
     const sql = await getSql();
+    const schema = await sql.query<{ ready: boolean }>(
+      "select exists(select 1 from information_schema.columns where table_schema='public' and table_name='bridge_tax_rates' and column_name='tax_treatment_reference') as ready",
+      [],
+    );
+    if (!schema[0]?.ready) throw new Error("TAX_EVIDENCE_SCHEMA_NOT_READY");
     if (data.activate && data.taxTreatmentReference.trim().length < 8) {
       throw new Error("TAX_TREATMENT_EVIDENCE_REQUIRED");
     }
