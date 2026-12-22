@@ -55,3 +55,20 @@ export function rewriteHlsManifestToResourceMarkers(
     return rewriteUri(line);
   }).join("\n");
 }
+
+export type HlsPackageResourceIdentity = {
+  resource_id: string;
+  is_entrypoint?: boolean;
+};
+
+/** Resolve the stable "master" alias only to the package's unique registered entrypoint. */
+export function resolveHlsPackageResource(
+  requestedId: string,
+  resources: HlsPackageResourceIdentity[],
+): HlsPackageResourceIdentity | undefined {
+  if (requestedId === "master") {
+    const entrypoints = resources.filter((resource) => resource.is_entrypoint === true);
+    return entrypoints.length === 1 ? entrypoints[0] : undefined;
+  }
+  return resources.find((resource) => resource.resource_id === requestedId);
+}
