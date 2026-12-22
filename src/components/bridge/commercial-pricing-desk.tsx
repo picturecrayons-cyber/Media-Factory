@@ -1,0 +1,218 @@
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  configureServiceRate,
+  configureTaxRate,
+  listCommercialRateCard,
+} from "@/lib/bridge/commercial-admin";
+import { getCommercialFinancialSummary } from "@/lib/bridge/service-revenue";
+
+type RateService = {
+  code: string;
+  name: string;
+  category: string;
+  classification: string;
+  pricing_method: string;
+  unit_label: string;
+  customer_visible: boolean;
+  fulfillment_status: string;
+  currency: string | null;
+  base_price_paise: number | null;
+  minimum_price_paise: number | null;
+  cost_basis_paise: number | null;
+  target_margin_percent: number | null;
+  source_note: string | null;
+  version: number | null;
+  rate_active: boolean | null;
+};
+
+function money(paise: number | null | undefined) {
+  if (paise === null || paise === undefined) return "—";
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(Number(paise) / 100);
+}
+
+export function CommercialPricingDesk() {
+  const queryClient = useQueryClient();
+  const rateCard = useQuery({ queryKey: ["bridge-commercial-rate-card"], queryFn: () => listCommercialRateCard(), retry: 1 });
+  const financials = useQuery({ queryKey: ["bridge-commercial-financial-summary"], queryFn: () => getCommercialFinancialSummary(), retry: 1 });
+  const [taxPercent, setTaxPercent] = useState("");
+  const rateMutation = useMutation({
+    mutationFn: (input: { serviceCode: string; basePricePaise: number; minimumPricePaise?: number; costBasisPaise?: number; targetMarginPercent?: number; sourceNote: string; activate: boolean }) =>
+      configureServiceRate({ data: { ...input, pricingConfig: {} } }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bridge-commercial-rate-card"] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-customer-revenue-rates"] }),
+      ]);
+    },
+  });
+  const taxMutation = useMutation({
+    mutationFn: (ratePercent: number) => configureTaxRate({ data: { ratePercent, activate: true } }),
+    onSuccess: async () => {
+      setTaxPercent("");
+      await queryClient.invalidateQueries({ queryKey: ["bridge-commercial-rate-card"] });
+    },
+  });
+
+  if (rateCard.isPending) return <p className="text-sm text-muted">Loading Finance rate card…</p>;
+  if (rateCard.isError || !rateCard.data) return <p role="alert" className="rounded-xl border border-line p-4 text-sm">Finance rate card is unavailable. Confirm the Testing database migration and Preview binding.</p>;
+
+  const services = rateCard.data.services as RateService[];
+  const configured = services.filter((service) => service.base_price_paise !== null && service.rate_active === true).length;
+  const activeTax = rateCard.data.activeTaxRate;
+
+  return (
+    <div className="space-y-6">
+      <section className="rounded-2xl border border-line bg-surface p-5">
+        <p className="text-xs font-semibold uppercase tracking-wider text-accent">Finance · confidential</p>
+        <h2 className="mt-2 font-display text-2xl font-semibold">Central service pricing</h2>
+        <p className="mt-2 text-sm leading-7 text-muted">One rate card for all Bridge dashboards. Rates are versioned centrally. Customer-visible prices are returned separately; vendor costs, margin and pricing configuration stay on this Finance-only screen.</p>
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Metric label="Active catalogue services" value={services.length} />
+          <Metric label="With active customer rate" value={configured} />
+          <Metric label="Active tax rate" value={activeTax ? `${activeTax.ratePercent}%` : "Not configured"} />
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-xl font-semibold">Tax configuration</h3>
+            <p className="mt-1 text-sm text-muted">Only activate a tax rate after Finance has verified the applicable treatment with its tax adviser.</p>
+          </div>
+          <span className="rounded-full border border-line px-3 py-1 text-xs">{activeTax ? `Active ${activeTax.ratePercent}%` : "No active rate"}</span>
+        </div>
+        <form className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end" onSubmit={(event) => { event.preventDefault(); const value = Number(taxPercent); if (taxPercent.trim() && Number.isFinite(value) && value >= 0 && value <= 100) taxMutation.mutate(value); }}>
+          <label className="text-xs font-semibold text-muted">Verified tax rate (%)
+            <input type="number" min="0" max="100" step="0.001" value={taxPercent} onChange={(event) => setTaxPercent(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg sm:w-48" placeholder="Not pre-filled" />
+          </label>
+          <button type="submit" disabled={!taxPercent.trim() || taxMutation.isPending} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">{taxMutation.isPending ? "Saving…" : "Save & activate tax rate"}</button>
+        </form>
+        {taxMutation.isError ? <p role="alert" className="mt-2 text-sm text-accent">{taxMutation.error instanceof Error ? taxMutation.error.message : "Tax configuration failed."}</p> : null}
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <h3 className="font-display text-xl font-semibold">Service rate card</h3>
+          <p className="mt-1 text-sm text-muted">Enter verified delivery cost per unit and target margin. The server calculates the minimum selling-price floor and rejects activation below that floor. Saving a draft does not publish a customer price.</p>
+        </div>
+        {services.map((service) => (
+          <RateEditor key={service.code} service={service} saving={rateMutation.isPending} onSave={(input) => rateMutation.mutate(input)} />
+        ))}
+        {rateMutation.isError ? <p role="alert" className="rounded-xl border border-line p-3 text-sm text-accent">{rateMutation.error instanceof Error ? rateMutation.error.message : "Rate save failed."}</p> : null}
+      </section>
+
+      <section className="rounded-2xl border border-line bg-surface p-5">
+        <h3 className="font-display text-xl font-semibold">Commercial performance</h3>
+        {financials.isPending ? <p className="mt-2 text-sm text-muted">Loading financial ledger…</p> : financials.isError || !financials.data ? (
+          <p role="alert" className="mt-2 text-sm text-muted">Financial summary is not available.</p>
+        ) : (
+          <>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <MoneyMetric label="Collected revenue ledger" value={financials.data.revenuePaise} />
+              <MoneyMetric label="Refunds" value={financials.data.refundsPaise} />
+              <MoneyMetric label="Tax" value={financials.data.taxPaise} />
+              <MoneyMetric label="Payment fees" value={financials.data.paymentFeesPaise} />
+              <MoneyMetric label="Operating costs" value={financials.data.operatingCostsPaise} />
+              <MoneyMetric label="Pass-through costs" value={financials.data.passThroughCostsPaise} />
+              <MoneyMetric label="Net profit before Bridge share" value={financials.data.netProfitBeforeBridgeSharePaise} />
+              <MoneyMetric label="Net profit after Bridge share" value={financials.data.netProfitAfterBridgeSharePaise} />
+            </div>
+            <p className="mt-3 text-xs text-muted">Figures reflect entries currently recorded in the existing financial ledger. They are not forecasts and may be incomplete while vendor costs, settlements or payments remain unrecorded.</p>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number | string }) {
+  return <div className="rounded-xl bg-white p-3"><p className="text-xs text-muted">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{value}</p></div>;
+}
+
+function MoneyMetric({ label, value }: { label: string; value: number }) {
+  return <Metric label={label} value={money(value)} />;
+}
+
+function RateEditor({ service, saving, onSave }: {
+  service: RateService;
+  saving: boolean;
+  onSave: (input: { serviceCode: string; basePricePaise: number; minimumPricePaise?: number; costBasisPaise?: number; targetMarginPercent?: number; sourceNote: string; activate: boolean }) => void;
+}) {
+  const [basePrice, setBasePrice] = useState(service.base_price_paise === null ? "" : String(service.base_price_paise / 100));
+  const [minimumPrice, setMinimumPrice] = useState(service.minimum_price_paise === null ? "" : String(service.minimum_price_paise / 100));
+  const [costBasis, setCostBasis] = useState(service.cost_basis_paise === null ? "" : String(service.cost_basis_paise / 100));
+  const [targetMargin, setTargetMargin] = useState(service.target_margin_percent === null ? "" : String(service.target_margin_percent));
+  const [sourceNote, setSourceNote] = useState(service.source_note ?? "");
+
+  useEffect(() => {
+    setBasePrice(service.base_price_paise === null ? "" : String(service.base_price_paise / 100));
+    setMinimumPrice(service.minimum_price_paise === null ? "" : String(service.minimum_price_paise / 100));
+    setCostBasis(service.cost_basis_paise === null ? "" : String(service.cost_basis_paise / 100));
+    setTargetMargin(service.target_margin_percent === null ? "" : String(service.target_margin_percent));
+    setSourceNote(service.source_note ?? "");
+  }, [service.base_price_paise, service.minimum_price_paise, service.cost_basis_paise, service.target_margin_percent, service.source_note]);
+
+  const parsedBase = Number(basePrice);
+  const parsedCost = Number(costBasis);
+  const parsedMargin = Number(targetMargin);
+  const canActivate = basePrice.trim() !== "" && costBasis.trim() !== "" && targetMargin.trim() !== "" &&
+    Number.isFinite(parsedBase) && parsedBase >= 0 && Number.isFinite(parsedCost) && parsedCost >= 0 &&
+    Number.isFinite(parsedMargin) && parsedMargin >= 0 && parsedMargin < 100;
+
+  const save = (activate: boolean) => {
+    if (basePrice.trim() === "" || !Number.isFinite(parsedBase) || parsedBase < 0) return;
+    const minimum = minimumPrice.trim() === "" ? undefined : Number(minimumPrice);
+    const cost = costBasis.trim() === "" ? undefined : parsedCost;
+    const margin = targetMargin.trim() === "" ? undefined : parsedMargin;
+    if (minimum !== undefined && (!Number.isFinite(minimum) || minimum < 0)) return;
+    onSave({
+      serviceCode: service.code,
+      basePricePaise: Math.round(parsedBase * 100),
+      ...(minimum === undefined ? {} : { minimumPricePaise: Math.round(minimum * 100) }),
+      ...(cost === undefined ? {} : { costBasisPaise: Math.round(cost * 100) }),
+      ...(margin === undefined ? {} : { targetMarginPercent: margin }),
+      sourceNote,
+      activate,
+    });
+  };
+
+  const floorLabel = canActivate ? money(Math.ceil(parsedCost * 100 / (1 - parsedMargin / 100))) : "Enter cost + margin";
+  return (
+    <article className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 className="font-semibold">{service.name}</h4>
+          <p className="mt-1 text-xs text-muted">{service.code} · {service.category} · {service.pricing_method} / {service.unit_label} · {service.classification}</p>
+        </div>
+        <span className="rounded-full border border-line px-3 py-1 text-xs">{service.rate_active ? `Active v${service.version ?? "?"}` : service.version ? `Draft / inactive v${service.version}` : "No rate"}</span>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <MoneyInput label="Customer selling price / unit (₹)" value={basePrice} onChange={setBasePrice} />
+        <MoneyInput label="Minimum quote total (₹)" value={minimumPrice} onChange={setMinimumPrice} />
+        <MoneyInput label="Verified delivery cost / unit (₹)" value={costBasis} onChange={setCostBasis} />
+        <label className="text-xs font-semibold text-muted">Target gross margin (%)
+          <input type="number" min="0" max="99.99" step="0.01" value={targetMargin} onChange={(event) => setTargetMargin(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Required to activate" />
+        </label>
+      </div>
+      <label className="mt-3 block text-xs font-semibold text-muted">Cost / supplier evidence note
+        <input value={sourceNote} onChange={(event) => setSourceNote(event.target.value)} maxLength={500} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Vendor quotation, labour estimate or cost source" />
+      </label>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-muted">Minimum selling price for the target margin: <strong>{floorLabel}</strong> · Service availability: {service.fulfillment_status}</p>
+        <div className="flex gap-2">
+          <button type="button" disabled={saving || !basePrice.trim() || !Number.isFinite(parsedBase) || parsedBase < 0} onClick={() => save(false)} className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50">Save draft</button>
+          <button type="button" disabled={saving || !canActivate} onClick={() => save(true)} className="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-white disabled:opacity-50">Activate rate</button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function MoneyInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="text-xs font-semibold text-muted">{label}
+      <input type="number" min="0" step="0.01" value={value} onChange={(event) => onChange(event.target.value)} className="mt-2 h-10 w-full rounded-lg border border-line-strong bg-white px-3 text-sm text-fg" placeholder="Not configured" />
+    </label>
+  );
+}
