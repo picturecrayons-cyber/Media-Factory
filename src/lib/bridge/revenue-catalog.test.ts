@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { REVENUE_PRODUCTS, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
 test("all customer media products remain quote-on-enquiry until approved rates exist", () => {
@@ -29,4 +30,14 @@ test("bundle and service catalogue codes are unique and lookup works", () => {
   assert.equal(new Set(REVENUE_PRODUCTS.map((product) => product.code)).size, REVENUE_PRODUCTS.length);
   assert.ok(revenueProductByCode("ott_ready_bundle"));
   assert.equal(revenueProductByCode("not-a-product"), undefined);
+});
+
+test("every displayed service code exists in the canonical SQL service catalogue", () => {
+  const migration = readFileSync(new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url), "utf8");
+  const knownCodes = new Set([...migration.matchAll(/\\('([A-Z][A-Z0-9_]+)'/g)].map((match) => match[1]));
+  for (const product of REVENUE_PRODUCTS) {
+    for (const serviceCode of product.serviceCodes) {
+      assert.ok(knownCodes.has(serviceCode), `${product.code} references unknown service code ${serviceCode}`);
+    }
+  }
 });
