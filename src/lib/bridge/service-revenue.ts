@@ -1015,6 +1015,117 @@ export const verifyServicePayment = createServerFn({ method: "POST" })
     });
   });
 
+/** Finance-only list of existing service orders for recording actual delivery cost. */
+export const getFinanceServiceOrdersForCosting = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "finance.read");
+
+    const sql = await getSql();
+    const rows = await sql.query<{
+      order_id: string;
+      quote_number: string;
+      title_name: string;
+      order_status: string;
+      amount_paise: number;
+      subtotal_paise: number;
+      tax_paise: number;
+      quote_total_paise: number;
+      currency: string;
+      created_at: string;
+      refunds_paise: number;
+      chargebacks_paise: number;
+      internal_cost_paise: number;
+      pass_through_cost_paise: number;
+      payment_fee_paise: number;
+      cost_line_count: number;
+    }>(
+      `select o.id as order_id,q.quote_number,t.name as title_name,o.status as order_status,
+        o.amount_paise,q.subtotal_paise,q.tax_paise,q.total_paise as quote_total_paise,o.currency,o.created_at,
+        greatest(coalesce(o.refunded_amount_paise,0),coalesce(pay.refunded_amount_paise,0)) as refunds_paise,
+        greatest(0,greatest(coalesce(pay.chargeback_amount_paise,0),coalesce(ledger.chargebacks_paise,0))-coalesce(ledger.chargeback_reversals_paise,0)) as chargebacks_paise,
+        coalesce(costs.internal_cost_paise,0) as internal_cost_paise,
+        coalesce(costs.pass_through_cost_paise,0) as pass_through_cost_paise,
+        greatest(coalesce(costs.payment_fee_paise,0),coalesce(pay.provider_fee_paise,0)) as payment_fee_paise,
+        coalesce(costs.cost_line_count,0)::integer as cost_line_count
+      from public.bridge_service_orders o
+      join public.bridge_service_quotes q on q.id=o.quote_id
+      join public.bridge_titles t on t.id=o.title_id
+      left join public.bridge_payments pay on pay.id=o.payment_id
+      left join lateral (
+        select
+          coalesce(sum(amount_paise) filter (where cost_type='INTERNAL_COST'),0) as internal_cost_paise,
+          coalesce(sum(amount_paise) filter (where cost_type='PASS_THROUGH'),0) as pass_through_cost_paise,
+          coalesce(sum(amount_paise) filter (where cost_type='PAYMENT_PROCESSING'),0) as payment_fee_paise,
+          count(*)::integer as cost_line_count
+        from public.bridge_service_costs
+        where order_id=o.id
+      ) costs on true
+      left join lateral (
+        select
+          coalesce(sum(amount_paise) filter (where entry_type='CHARGEBACK'),0) as chargebacks_paise,
+          coalesce(sum(amount_paise) filter (where entry_type='CHARGEBACK_REVERSAL'),0) as chargeback_reversals_paise
+        from public.bridge_financial_ledger
+        where service_order_id=o.id
+      ) ledger on true
+      order by o.created_at desc
+      limit 50`,
+      [],
+    );
+    return rows.map((row) => {
+      const amountPaise = Number(row.amount_paise);
+      const revenueBasisPaise = Number(row.subtotal_paise);
+      const taxPaise = Number(row.tax_paise);
+      const invoiceTotalPaise = Number(row.quote_total_paise);
+      const refundsGrossPaise = Number(row.refunds_paise);
+      const chargebacksGrossPaise = Number(row.chargebacks_paise);
+      const refundSplit = calculateRefundSplit({
+        refundTotalPaise: refundsGrossPaise,
+        invoiceSubtotalPaise: revenueBasisPaise,
+        invoiceTaxPaise: taxPaise,
+        invoiceTotalPaise,
+      });
+      const chargebackSplit = calculateRefundSplit({
+        refundTotalPaise: chargebacksGrossPaise,
+        invoiceSubtotalPaise: revenueBasisPaise,
+        invoiceTaxPaise: taxPaise,
+        invoiceTotalPaise,
+      });
+      const refundsPaise = refundsGrossPaise;
+      const refundRevenueImpactPaise = refundSplit.refundRevenuePaise;
+      const chargebacksPaise = chargebacksGrossPaise;
+      const chargebackRevenueImpactPaise = chargebackSplit.refundRevenuePaise;
+      const internalCostPaise = Number(row.internal_cost_paise);
+      const passThroughCostPaise = Number(row.pass_through_cost_paise);
+      const paymentFeePaise = Number(row.payment_fee_paise);
+      const grossProfitPaise = revenueBasisPaise - refundRevenueImpactPaise - chargebackRevenueImpactPaise - internalCostPaise - passThroughCostPaise - paymentFeePaise;
+      return {
+        orderId: row.order_id,
+        quoteNumber: row.quote_number,
+        titleName: row.title_name,
+        status: row.order_status,
+        amountPaise,
+        revenueBasisPaise,
+        taxPaise,
+        currency: row.currency,
+        createdAt: row.created_at,
+        refundsPaise,
+        refundRevenueImpactPaise,
+        chargebacksPaise,
+        chargebackRevenueImpactPaise,
+        internalCostPaise,
+        passThroughCostPaise,
+        paymentFeePaise,
+        actualCostPaise: internalCostPaise + passThroughCostPaise + paymentFeePaise,
+        grossProfitPaise,
+        grossMarginPercent: revenueBasisPaise > 0 ? Number(((grossProfitPaise / revenueBasisPaise) * 100).toFixed(2)) : null,
+        costLineCount: Number(row.cost_line_count),
+      };
+    });
+  });
+
 export const recordServiceActualCost = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator(
@@ -1085,6 +1196,70 @@ export const recordServiceActualCost = createServerFn({ method: "POST" })
     return result;
   });
 
+/** Customer-scoped quote, order and invoice status. Never returns internal costs or margin. */
+export const getMyCommercialActivity = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "entitlement.read_own");
+
+    const sql = await getSql();
+    const rows = await sql.query<{
+      id: string;
+      quote_number: string;
+      title_name: string;
+      quote_status: string;
+      subtotal_paise: number;
+      tax_paise: number;
+      total_paise: number;
+      currency: string;
+      expires_at: string | null;
+      quote_created_at: string;
+      order_id: string | null;
+      order_status: string | null;
+      invoice_number: string | null;
+      invoice_status: string | null;
+      invoice_total_paise: number | null;
+      invoice_issued_at: string | null;
+      invoice_paid_at: string | null;
+    }>(
+      `select q.id,q.quote_number,t.name as title_name,q.status as quote_status,
+        q.subtotal_paise,q.tax_paise,q.total_paise,q.currency,q.expires_at,
+        q.created_at as quote_created_at,o.id as order_id,o.status as order_status,
+        i.invoice_number,i.status as invoice_status,i.total_paise as invoice_total_paise,
+        i.issued_at as invoice_issued_at,i.paid_at as invoice_paid_at
+      from public.bridge_service_quotes q
+      join public.bridge_titles t on t.id=q.title_id
+      left join public.bridge_service_orders o on o.quote_id=q.id and o.user_id=q.user_id
+      left join public.bridge_service_invoices i on i.order_id=o.id
+      where q.user_id=$1
+      order by q.created_at desc
+      limit 50`,
+      [actor.userId],
+    );
+
+    return rows.map((row) => ({
+      quoteId: row.id,
+      quoteNumber: row.quote_number,
+      titleName: row.title_name,
+      quoteStatus: row.quote_status,
+      subtotalPaise: Number(row.subtotal_paise),
+      taxPaise: Number(row.tax_paise),
+      totalPaise: Number(row.total_paise),
+      currency: row.currency,
+      expiresAt: row.expires_at,
+      createdAt: row.quote_created_at,
+      orderId: row.order_id,
+      orderStatus: row.order_status,
+      invoiceNumber: row.invoice_number,
+      invoiceStatus: row.invoice_status,
+      invoiceTotalPaise: row.invoice_total_paise === null ? null : Number(row.invoice_total_paise),
+      invoiceIssuedAt: row.invoice_issued_at,
+      invoicePaidAt: row.invoice_paid_at,
+    }));
+  });
+
 export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -1098,6 +1273,76 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
       [],
     );
     const totals = new Map(rows.map((r) => [r.entry_type, Number(r.amount_paise)]));
+    const serviceRows = await sql.query<{
+      service_code: string;
+      service_name: string | null;
+      revenue_paise: number;
+      refunds_paise: number;
+      tax_paise: number;
+      payment_fees_paise: number;
+      internal_costs_paise: number;
+      pass_through_costs_paise: number;
+      chargebacks_paise: number;
+      chargeback_reversals_paise: number;
+    }>(
+      `select l.service_code,c.name as service_name,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='REVENUE'),0) as revenue_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='REFUND'),0) as refunds_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='TAX'),0) as tax_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='PAYMENT_FEE'),0) as payment_fees_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='INTERNAL_COST'),0) as internal_costs_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='PASS_THROUGH'),0) as pass_through_costs_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='CHARGEBACK'),0) as chargebacks_paise,
+        coalesce(sum(l.amount_paise) filter (where l.entry_type='CHARGEBACK_REVERSAL'),0) as chargeback_reversals_paise
+      from public.bridge_financial_ledger l
+      left join public.bridge_service_catalog c on c.code=l.service_code
+      where l.service_code is not null
+      group by l.service_code,c.name
+      order by c.name`,
+      [],
+    );
+    const serviceBreakdown = serviceRows.map((row) => {
+      const revenuePaise = Number(row.revenue_paise);
+      const refundsPaise = Number(row.refunds_paise);
+      const paymentFeesPaise = Number(row.payment_fees_paise);
+      const operatingCostsPaise = Number(row.internal_costs_paise);
+      const passThroughCostsPaise = Number(row.pass_through_costs_paise);
+      const chargebacksPaise = Math.max(0, Number(row.chargebacks_paise) - Number(row.chargeback_reversals_paise));
+      const grossProfitPaise = revenuePaise - refundsPaise - chargebacksPaise - paymentFeesPaise - operatingCostsPaise - passThroughCostsPaise;
+      return {
+        serviceCode: row.service_code,
+        serviceName: row.service_name ?? row.service_code,
+        revenuePaise,
+        refundsPaise,
+        taxPaise: Number(row.tax_paise),
+        paymentFeesPaise,
+        operatingCostsPaise,
+        passThroughCostsPaise,
+        chargebacksPaise,
+        grossProfitPaise,
+        grossMarginPercent: revenuePaise > 0 ? Number(((grossProfitPaise / revenuePaise) * 100).toFixed(2)) : null,
+      };
+    });
+    const storyConceptPayments = await sql.query<{
+      gross_captured_paise: number;
+      refunds_paise: number;
+      chargebacks_paise: number;
+      payment_count: number;
+    }>(
+      `select coalesce(sum(amount_paise),0) as gross_captured_paise,
+        coalesce(sum(refunded_amount_paise),0) as refunds_paise,
+        coalesce(sum(chargeback_amount_paise),0) as chargebacks_paise,
+        count(*)::integer as payment_count
+      from public.bridge_payments
+      where purpose='story_concept_submission' and status='captured' and currency='INR'`,
+      [],
+    );
+    const storyConceptGrossCapturedPaise = Number(storyConceptPayments[0]?.gross_captured_paise ?? 0);
+    const storyConceptRefundsPaise = Number(storyConceptPayments[0]?.refunds_paise ?? 0);
+    const storyConceptChargebacksPaise = Number(storyConceptPayments[0]?.chargebacks_paise ?? 0);
+    const storyConceptRevenuePaise = Math.max(0, storyConceptGrossCapturedPaise - storyConceptRefundsPaise - storyConceptChargebacksPaise);
+    const storyConceptCapturedPayments = Number(storyConceptPayments[0]?.payment_count ?? 0);
+
     const revenue = totals.get("REVENUE") ?? 0;
     const refunds = totals.get("REFUND") ?? 0;
     const tax = totals.get("TAX") ?? 0;
@@ -1115,6 +1360,12 @@ export const getCommercialFinancialSummary = createServerFn({ method: "GET" })
 
     return {
       currency: "INR",
+      serviceBreakdown,
+      storyConceptGrossCapturedPaise,
+      storyConceptRefundsPaise,
+      storyConceptChargebacksPaise,
+      storyConceptRevenuePaise,
+      storyConceptCapturedPayments,
       revenuePaise: revenue,
       refundsPaise: refunds,
       taxPaise: tax,

@@ -5,11 +5,32 @@ import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listServiceReadiness, updateServiceAvailability } from "@/lib/bridge/business-enquiries";
+import { CommercialPricingDesk } from "@/components/bridge/commercial-pricing-desk";
 
 export const Route = createFileRoute("/admin/services")({ component: ServiceReadinessDesk });
 
 function ServiceReadinessDesk() {
-  return <RequireBridge allow="internal">{(actor) => <BridgeShell actor={actor} title="Service Readiness"><ServiceBody /></BridgeShell>}</RequireBridge>;
+  return (
+    <RequireBridge allow="internal">
+      {(actor) => {
+        const canManageCommercials = actor.internalRole === "finance" || actor.internalRole === "super_admin";
+        const canVerifyAvailability = actor.internalRole === "admin" || actor.internalRole === "super_admin";
+        return (
+          <BridgeShell actor={actor} title={canManageCommercials ? "Commercial & Finance Desk" : "Service Readiness"}>
+            <div className="space-y-8">
+              {canManageCommercials ? <CommercialPricingDesk /> : null}
+              {canVerifyAvailability ? <ServiceBody /> : null}
+              {!canManageCommercials && !canVerifyAvailability ? (
+                <p className="rounded-xl border border-line p-4 text-sm text-muted">
+                  Your role does not include commercial pricing configuration or service availability administration.
+                </p>
+              ) : null}
+            </div>
+          </BridgeShell>
+        );
+      }}
+    </RequireBridge>
+  );
 }
 
 function ServiceBody() {
