@@ -131,6 +131,9 @@ function Home() {
             <a href="#start" className="hover:text-fg">
               Start
             </a>
+            <a href="#production" className="hover:text-fg">
+              Production
+            </a>
             <a href="/services" className="hover:text-fg">
               Services
             </a>
@@ -162,7 +165,7 @@ function Home() {
             <div className="order-2 lg:order-1">
               <p className="bridge-launch-badge">Now launching</p>
               <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
-                Film rights · Worldwide licensing · Media services
+                Film rights · Production · Worldwide licensing · Media services
               </p>
               <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
                 Your film. A confirmed stage.
@@ -232,7 +235,7 @@ function Home() {
             Start here
           </h2>
           <p className="mt-2 text-muted">Prices up front. No surprises.</p>
-          <div className="mt-9 grid gap-4 md:grid-cols-3">
+          <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
                 {feeLabel}
@@ -258,6 +261,21 @@ function Home() {
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
                   Submit a film
+                </Button>
+              </Link>
+            </article>
+            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
+              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+                Quote on enquiry
+              </span>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Production</h3>
+              <p className="mt-2 flex-1 leading-7 text-muted">
+                Production planning, on-set coordination, DIT, post-production and delivery —
+                scoped to each project.
+              </p>
+              <Link to="/contact" search={{ service: "production" }} className="mt-7">
+                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
+                  Discuss a project
                 </Button>
               </Link>
             </article>
@@ -388,6 +406,55 @@ function Home() {
                 </article>
               ))}
             </div>
+          </div>
+        </section>
+
+        <section id="production" className="mx-auto max-w-6xl px-5 py-14 sm:px-6 lg:py-16">
+          <div className="flex flex-col gap-3 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Crayons Bridge</p>
+              <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                Production &amp; Development
+              </h2>
+              <p className="mt-2 max-w-2xl leading-7 text-muted">
+                From story development to final delivery — production planning, coordination,
+                DIT, post-production and quality control, brought together in one workflow.
+              </p>
+            </div>
+            <Link to="/contact" search={{ service: "production" }} className="shrink-0 text-sm font-semibold text-accent hover:underline">
+              Discuss a production →
+            </Link>
+          </div>
+          <div className="mt-6 grid gap-5 sm:grid-cols-3">
+            <div className="py-2">
+              <h3 className="font-semibold">Development &amp; Planning</h3>
+              <p className="mt-2 text-sm leading-6 text-muted">Concept development, project planning and production coordination.</p>
+            </div>
+            <div className="border-line py-2 sm:border-l sm:pl-5">
+              <h3 className="font-semibold">On-set &amp; DIT</h3>
+              <p className="mt-2 text-sm leading-6 text-muted">Media ingest, verified backups, camera-card records and DIT sign-off.</p>
+            </div>
+            <div className="border-line py-2 sm:border-l sm:pl-5">
+              <h3 className="font-semibold">Post &amp; Delivery</h3>
+              <p className="mt-2 text-sm leading-6 text-muted">Edit, colour, sound, subtitles, mastering, QC and delivery.</p>
+            </div>
+          </div>
+          <div className="mt-10 rounded-2xl border border-line bg-surface p-6 sm:p-8">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <h3 className="font-display text-2xl font-semibold">Selected film catalogue</h3>
+                <p className="mt-1 text-sm text-muted">Selected titles marketed by Crayons Bridge. Hindi and Kannada versions are listed as available.</p>
+              </div>
+              <Link to="/contact" search={{ audience: "buyer" }} className="text-sm font-semibold text-accent hover:underline">Buyer enquiry →</Link>
+            </div>
+            <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+              {["Vaathil", "Swapna Sundari", "Anjaam Vedham", "Jamalinte Punjiri"].map((title) => (
+                <li key={title} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm">
+                  <span className="font-medium">{title}</span>
+                  <span className="shrink-0 text-muted">Hindi · Kannada</span>
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
 
