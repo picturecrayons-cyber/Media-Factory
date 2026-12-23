@@ -1,3 +1,5 @@
+import { describe, expect, it } from "vitest";
+
 type Readiness = { ready: boolean; blockers: string[]; published: boolean } | undefined;
 
 function publicationState(readiness: Readiness, preflightEligible?: boolean) {
