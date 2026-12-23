@@ -12,6 +12,7 @@ import * as rbac from "./rbac.ts";
 import * as assetRoles from "./asset-roles.ts";
 import * as storyCredits from "./story-concept-credits.ts";
 import { submitTitleForQc } from "./title-submission.ts";
+import { loadTitle } from "./titles.ts";
 import type { Sql } from "../db";
 
 type TestDb = {
