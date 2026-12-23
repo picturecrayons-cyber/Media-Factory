@@ -42,7 +42,14 @@ export function formatBrandedEmailHtml(title: string, bodyHtml: string, cta?: { 
 </html>`;
 }
 
-export async function sendTransactionalEmail(opts: TransactionalEmailOptions): Promise<{ ok: boolean; messageId?: string }> {
+const LOOP_OWNED_AUTH_CATEGORIES = new Set(["loop_auth", "loop_login", "loop_otp", "loop_otp_resend", "loop_profile"]);
+
+export async function sendTransactionalEmail(opts: TransactionalEmailOptions): Promise<{ ok: boolean; messageId?: string; suppressed?: boolean }> {
+  if (opts.category && LOOP_OWNED_AUTH_CATEGORIES.has(opts.category.trim().toLowerCase())) {
+    console.info("[bridge-mail] mail skipped / suppressed - Loop-owned", { category: opts.category });
+    return { ok: true, suppressed: true };
+  }
+
   const host = bridgeEnv.smtpHost();
   const user = bridgeEnv.smtpUser();
   const pass = bridgeEnv.smtpPass();
