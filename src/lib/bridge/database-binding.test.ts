@@ -75,7 +75,14 @@ test("STAGING Preview rejects a database binding for a different Supabase projec
 });
 
 test("Production and local environments retain their explicitly configured binding", () => {
-  assert.equal(resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", DATABASE_URL: directUrl }), directUrl);
+  assert.equal(
+    resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "production",
+      DATABASE_URL: bridgeProductionDirect,
+      SUPABASE_URL: bridgeProductionApi,
+    }),
+    bridgeProductionDirect,
+  );
   assert.equal(resolveBridgeDatabaseUrl({ DATABASE_URL: directUrl }), directUrl);
 });
 
