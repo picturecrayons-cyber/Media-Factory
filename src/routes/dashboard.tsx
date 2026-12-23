@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
+import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
 import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
 import { MoreSection } from "@/components/bridge/ia-clarity";
@@ -10,7 +11,7 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
-/** One Super Admin overview: a single prioritised action queue. */
+/** One Super Admin overview: preserve the full notification feed and one prioritised publishing queue. */
 function Dashboard() {
   const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
   return (
@@ -18,6 +19,7 @@ function Dashboard() {
       {(actor) => (
         <BridgeShell actor={actor} title="Super Admin overview">
           <div className="bridge-dashboard mx-auto max-w-6xl space-y-5">
+            <NotificationsPanel actor={actor} />
             <NextActionsPanel
               titles={publications.map((item) => ({
                 id: item.id,
