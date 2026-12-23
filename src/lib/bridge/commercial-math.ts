@@ -1,3 +1,16 @@
+/**
+ * Calculates the minimum unit selling price required to achieve the target
+ * gross margin from a verified direct cost. Margin is a percentage of sale
+ * price, not a markup on cost.
+ */
+export function calculateMinimumSellingPricePaise(costBasisPaise: number, targetMarginPercent: number): number {
+  const cost = Math.round(Number(costBasisPaise));
+  const margin = Number(targetMarginPercent);
+  if (!Number.isFinite(cost) || cost < 0) throw new Error("Invalid cost basis");
+  if (!Number.isFinite(margin) || margin < 0 || margin >= 100) throw new Error("Target margin must be at least 0 and below 100");
+  return Math.ceil(cost / (1 - margin / 100));
+}
+
 export function calculateServiceLine(input: {
   unitPricePaise: number;
   minimumPricePaise: number;
