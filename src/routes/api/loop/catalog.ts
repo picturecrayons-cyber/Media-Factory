@@ -27,7 +27,21 @@ export const Route = createFileRoute("/api/loop/catalog")({
                      catalog.year,
                      catalog.duration_minutes,
                      catalog.maturity_rating,
-                     catalog.director,
+                     coalesce(
+                       catalog.director,
+                       (
+                         select credit.value->>'name'
+                         from public.bridge_titles as bridge_title
+                         cross join lateral jsonb_array_elements(
+                           case when jsonb_typeof(bridge_title.credits) = 'array' then bridge_title.credits else '[]'::jsonb end
+                         ) as credit(value)
+                         where bridge_title.id = catalog.bridge_title_id
+                           and lower(trim(credit.value->>'job')) = 'director'
+                           and nullif(trim(credit.value->>'name'), '') is not null
+                         order by credit.value->>'name'
+                         limit 1
+                       )
+                     ) as director,
                      catalog.is_original,
                      catalog.original_badge,
                      catalog.status,
