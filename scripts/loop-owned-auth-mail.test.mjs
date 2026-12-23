@@ -24,3 +24,10 @@ test("Bridge password login and Bridge transactional mail remain separate", () =
   assert.match(mail, /category: "admin_update"/);
   assert.match(mail, /category: "distribution_authorized"/);
 });
+
+test("legacy Bridge magic links are rejected with the Loop-only login message", () => {
+  const callback = read("../src/routes/auth/callback.tsx");
+  assert.match(callback, /if \(type === "magiclink"\)/);
+  assert.match(callback, /This login link is no longer valid\. Please login from Loop again/);
+  assert.ok(callback.indexOf('if (type === "magiclink")') < callback.indexOf("supabase.auth.verifyOtp"));
+});
