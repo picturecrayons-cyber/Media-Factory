@@ -8,6 +8,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
+import { OwnerLoopRevenue } from "@/components/bridge/owner-loop-revenue";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
@@ -67,6 +68,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       </section>
       <NotificationsPanel actor={actor} />
       <FilmStatusCards actor={actor} />
+      <OwnerLoopRevenue userId={actor.userId} />
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
