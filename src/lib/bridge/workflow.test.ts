@@ -286,6 +286,9 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
           and current_setting('request.jwt.claim.account_type',true) = 'buyer')
       );
     grant select on bridge_titles to authenticated;
+    create policy bridge_org_member_select on bridge_organization_memberships
+      for select to authenticated using (user_id = auth.uid()::text and status = 'active');
+    grant select on bridge_organization_memberships to authenticated;
   `;
   await f.sql.query(policies);
 }
