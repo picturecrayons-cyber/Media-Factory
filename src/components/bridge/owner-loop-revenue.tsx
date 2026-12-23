@@ -85,7 +85,7 @@ export function OwnerLoopRevenue({ userId }: { userId: string }) {
             <article key={film.id} className="rounded-2xl border border-line bg-surface p-4">
               <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h3 className="truncate font-display text-lg font-semibold">{film.name}</h3><p className="mt-1 text-xs text-muted">{[film.language, film.year].filter(Boolean).join(" · ")}</p></div><span className="shrink-0 rounded-full bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">On Loop</span></div>
               <p className="mt-3 text-sm text-muted">Captured rentals: <strong className="text-fg">{film.revenue?.receipts.length ?? "—"}</strong></p>
-              <p className="mt-1 text-sm text-muted">Rights-holder gross share: <strong className="text-fg">{money((film.revenue?.receipts ?? []).reduce((sum, r) => sum + (r.grossProducerSharePaise ?? 0), 0))}</strong></p>
+              <p className="mt-1 text-sm text-muted">Rights-holder gross share: <strong className="text-fg">{(() => { const shares = (film.revenue?.receipts ?? []).filter((r) => r.grossProducerSharePaise !== null); return shares.length ? money(shares.reduce((sum, r) => sum + (r.grossProducerSharePaise ?? 0), 0)) : "Pending verification"; })()}</strong></p>
             </article>
           ))}
         </div>
