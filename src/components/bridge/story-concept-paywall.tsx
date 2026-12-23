@@ -197,9 +197,15 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
         until you submit, even if you leave and come back later.
       </p>
       <p className="mt-4 text-3xl font-semibold">
-        {access.feeLabel}
+        {access.feeLabel} + GST
         <span className="ml-2 text-sm font-normal text-muted">per submission</span>
       </p>
+      {!access.checkoutAvailable ? (
+        <p role="status" className="mt-4 rounded-xl border border-line bg-elevated px-4 py-3 text-sm">
+          <strong>Checkout temporarily unavailable.</strong>{" "}
+          The approved base price is confirmed. Bridge will enable payment only after Finance verifies the applicable GST treatment. No payment will be initiated meanwhile.
+        </p>
+      ) : null}
       <div className="mt-4 rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted">
         The fee covers submission and review consideration by the Bridge
         curation team. It does not guarantee acceptance, production,
@@ -213,7 +219,7 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
       ) : null}
       <Button
         type="button"
-        disabled={busy}
+        disabled={busy || !access.checkoutAvailable}
         className="mt-5 w-full rounded-full sm:w-auto sm:px-8"
         onClick={() => pay.mutate()}
       >
@@ -224,8 +230,9 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
             : `Pay ${access.feeLabel} & submit`}
       </Button>
       <p className="mt-3 text-xs text-muted">
-        Secure payment by Razorpay (UPI, cards, netbanking). Your credit is
-        added only after the payment is confirmed.
+        {access.checkoutAvailable
+          ? "Secure payment by Razorpay (UPI, cards, netbanking). Your credit is added only after the payment is confirmed."
+          : access.taxStatusLabel}
       </p>
     </section>
   );
