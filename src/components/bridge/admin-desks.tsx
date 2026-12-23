@@ -31,15 +31,19 @@ export function useProductionFilms() {
     requests: requestsQ.data?.requests ?? [], owners: ownersQ.data?.titles ?? [] };
 }
 
-/** Per-film sent→returned stepper: proposal → owner signs → legal → publish. */
+/** Active work stays in the queue; published films move to a compact completed list. */
 export function FilmFlowList() {
   const { titles, publications, owners, titlesQ } = useProductionFilms();
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading films…</p>;
   if (!titles.length) return <p className="text-sm text-muted">No production films returned.</p>;
+  const publishedTitles = titles.filter((title) =>
+    Boolean(publications.find((item) => item.id === title.id)?.publication?.published),
+  );
+  const activeTitles = titles.filter((title) => !publishedTitles.some((item) => item.id === title.id));
   return (
     <section aria-label="Film progress" className="space-y-3 rounded-2xl border border-line bg-surface p-4">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Where each film is — sent, waiting, or back with you</h3>
-      {titles.map((title) => {
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Next action — active film workflows</h3>
+      {activeTitles.length ? activeTitles.map((title) => {
         const pub = publications.find((i) => i.id === title.id);
         const owner = owners.find((o) => o.titleId === title.id);
         const steps = filmFlowSteps({
@@ -52,12 +56,25 @@ export function FilmFlowList() {
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <a href={"/title/" + title.id} className="text-sm font-semibold hover:underline">{title.name}</a>
-              <span className="flex items-center gap-2 text-xs text-muted">Waiting on <ActorBadge actor={filmWaitingOn(steps)} /></span>
+              <span className="flex items-center gap-2 text-xs text-muted">Next action <ActorBadge actor={filmWaitingOn(steps)} /></span>
             </div>
             <FilmStepper steps={steps} />
           </div>
         );
-      })}
+      }) : <p className="text-sm text-muted">No pending film workflow actions.</p>}
+      {publishedTitles.length ? (
+        <details className="border-t border-line pt-3">
+          <summary className="cursor-pointer text-sm font-semibold">Published on Loop ({publishedTitles.length})</summary>
+          <ul className="mt-2 space-y-2">
+            {publishedTitles.map((title) => (
+              <li key={title.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <a href={"/title/" + title.id} className="font-medium hover:underline">{title.name}</a>
+                <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">View on Loop</a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
     </section>
   );
 }
