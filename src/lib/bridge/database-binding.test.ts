@@ -78,3 +78,50 @@ test("Production and local environments retain their explicitly configured bindi
   assert.equal(resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", DATABASE_URL: directUrl }), directUrl);
   assert.equal(resolveBridgeDatabaseUrl({ DATABASE_URL: directUrl }), directUrl);
 });
+
+const bridgeProductionRef = "mlmgugivsyoxzdgwkbpu";
+const bridgeProductionApi = `https://${bridgeProductionRef}.supabase.co`;
+const bridgeProductionDirect = `postgresql://postgres:example@db.${bridgeProductionRef}.supabase.co:5432/postgres`;
+const bridgeProductionPooler = `postgresql://postgres.${bridgeProductionRef}:example@aws-0-ap-south-1.pooler.supabase.com:6543/postgres`;
+
+test("Production requires an explicit Bridge Production database and Supabase URL", () => {
+  assert.throws(
+    () => resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", SUPABASE_URL: bridgeProductionApi }),
+    /DATABASE_URL or POSTGRES_URL for Bridge Production/,
+  );
+  assert.throws(
+    () => resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", DATABASE_URL: bridgeProductionDirect }),
+    /valid Bridge Production Supabase URL/,
+  );
+});
+
+test("Production accepts a direct or pooler database binding matching Bridge Production", () => {
+  assert.equal(
+    resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "production",
+      DATABASE_URL: bridgeProductionDirect,
+      SUPABASE_URL: bridgeProductionApi,
+    }),
+    bridgeProductionDirect,
+  );
+  assert.equal(
+    resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "production",
+      POSTGRES_URL: bridgeProductionPooler,
+      SUPABASE_URL: bridgeProductionApi,
+    }),
+    bridgeProductionPooler,
+  );
+});
+
+test("Production rejects Loop Production or any other Supabase database for Bridge", () => {
+  const loopProductionUrl = "postgresql://postgres:example@db.pduurshwfntdjqfkakok.supabase.co:5432/postgres";
+  assert.throws(
+    () => resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "production",
+      DATABASE_URL: loopProductionUrl,
+      SUPABASE_URL: bridgeProductionApi,
+    }),
+    /does not match Bridge Production Supabase project/,
+  );
+});
