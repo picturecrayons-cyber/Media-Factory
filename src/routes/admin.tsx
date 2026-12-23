@@ -2,8 +2,7 @@ import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NextActionsPanel } from "@/components/bridge/next-actions";
-import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
-import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
+import { useProductionFilms } from "@/components/bridge/admin-desks";
 import { MoreSection } from "@/components/bridge/ia-clarity";
 
 export const Route = createFileRoute("/admin")({
@@ -28,7 +27,6 @@ function AdminBody({ actor }: { actor: any }) {
   return (
     <BridgeShell actor={actor} title="Super Admin">
       <div className="bridge-dashboard space-y-6">
-        <IntelligentAutomationPanel titles={titles} publications={publications} />
         <NextActionsPanel
           titles={publications.map((item) => ({
             id: item.id,
@@ -42,12 +40,9 @@ function AdminBody({ actor }: { actor: any }) {
           parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
           parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
-        <MoreSection title="Film progress" hint="Next step per film only — done steps stay hidden until opened.">
-          <FilmFlowList />
-        </MoreSection>
-        <MoreSection title="All desks" hint="One page each — open only the desk you need.">
+        <MoreSection title="Workspaces" hint="Open only the workspace needed for the next action.">
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <Command href="/admin/workstations" title="Submissions & Reviews" detail="Finished Film · Story / Concept · QC · Rights" />
+            <Command href="/admin/workstations?tab=Titles" title="Film submissions" detail="New titles received from creators and studios · QC · Rights" />
             <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
             <Command href="/admin/mastering" title="Mastering" detail="Free internal tool · streaming copy for smooth Loop playback" />
             <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
