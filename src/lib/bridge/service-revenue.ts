@@ -11,7 +11,7 @@ import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { destinationSchema, detectRequiredWork, type DetectedAsset, type RequiredWork } from "./service-pricing";
-import { calculateServiceLine, calculateRefundSplit, calculateNetProfit } from "./commercial-math";
+import { calculateServiceLine, calculateRefundSplit, calculateNetProfit, calculateServiceTaxPaise } from "./commercial-math";
 
 const quoteInputSchema = z.object({
   titleId: z.string().min(8),
@@ -92,13 +92,13 @@ async function getCatalog(serviceCode: string) {
   return rows[0];
 }
 
-async function getTaxRate() {
+async function getTaxRate(serviceCode: string) {
   const sql = await getSql();
   const rows = await sql.query<{ id: string; rate_percent: number }>(
-    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
-    [],
+    "select id,rate_percent from public.bridge_tax_rates where service_code=$1 and active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
+    [serviceCode],
   );
-  if (!rows[0]) throw new Error("TAX_CONFIGURATION_REQUIRED");
+  if (!rows[0]) throw new Error("TAX_CONFIGURATION_REQUIRED:" + serviceCode);
   return rows[0];
 }
 
@@ -312,8 +312,16 @@ export const createServiceQuote = createServerFn({ method: "POST" })
 
     const estimatedCost = lines.reduce((sum, x) => sum + x.costBasisPaise, 0);
     const estimatedMargin = subtotal - estimatedCost;
-    const tax = await getTaxRate();
-    const taxPaise = Math.round(subtotal * Number(tax.rate_percent) / 100);
+    const taxableLines = lines.filter((x) => x.classification === "BILLABLE" || x.classification === "PASS_THROUGH");
+    const taxRates = await Promise.all(taxableLines.map(async (line) => ({
+      serviceCode: line.serviceCode,
+      ...(await getTaxRate(line.serviceCode)),
+    })));
+    const taxByService = new Map(taxRates.map((rate) => [rate.serviceCode, rate]));
+    const taxPaise = calculateServiceTaxPaise(
+      lines,
+      taxRates.map((rate) => ({ serviceCode: rate.serviceCode, ratePercent: Number(rate.rate_percent) })),
+    );
     const total = subtotal + taxPaise;
 
     const sql = await getSql();
@@ -334,8 +342,11 @@ export const createServiceQuote = createServerFn({ method: "POST" })
         JSON.stringify(plan.detectedAssets),
         JSON.stringify(plan.requiredWork),
         JSON.stringify({
-          taxRateId: tax.id,
-          taxRatePercent: Number(tax.rate_percent),
+          taxRates: taxRates.map((tax) => ({
+            serviceCode: tax.serviceCode,
+            taxRateId: tax.id,
+            taxRatePercent: Number(tax.rate_percent),
+          })),
           rates: lines.map((x) => ({
             serviceCode: x.serviceCode,
             rateId: x.rateId,
@@ -373,6 +384,8 @@ export const createServiceQuote = createServerFn({ method: "POST" })
             rateId: line.rateId,
             unitPricePaise: line.unitPricePaise,
             costBasisPaise: line.costBasisPaise,
+            taxRateId: taxByService.get(line.serviceCode)?.id ?? null,
+            taxRatePercent: taxByService.get(line.serviceCode) ? Number(taxByService.get(line.serviceCode)!.rate_percent) : 0,
           }),
         ],
       );

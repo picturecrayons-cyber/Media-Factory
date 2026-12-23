@@ -100,6 +100,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261219180000_bridge_licence_schedule_fix.sql",
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
+  "20261222120000_bridge_commercial_policy_correction.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -791,6 +792,11 @@ try {
       bytes: 689,
       sha256: "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
     },
+    {
+      name: "20261222120000_bridge_commercial_policy_correction.sql",
+      bytes: 1201,
+      sha256: "6ca65c739df6f5c0db34151e805caa9e0ae345a6905a1cd8ec8ed5f5013103ac",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -857,7 +863,9 @@ try {
         select 1 from pg_indexes
         where schemaname = 'public' and tablename = 'bridge_paid_plans'
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
-      ) as paid_plan_reference_unique_index
+      ) as paid_plan_reference_unique_index,
+      (select count(*) = 6 from public.bridge_service_catalog where code in ('RIGHTS_VERIFY','RIGHTS_COT','RIGHTS_TERRITORY','RIGHTS_WINDOW','RIGHTS_EXCLUSIVITY','RIGHTS_REREVIEW') and classification='INTERNAL' and customer_visible=false) as rights_governance_internal,
+      (select count(*) = 1 from public.bridge_service_catalog where code='RIGHTS_DOCS' and classification='BILLABLE' and customer_visible=true and name='Rights Document Administration') as rights_document_admin_only
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -865,11 +873,13 @@ try {
     !candidateState.licence_schedule_constraint_not_valid ||
     !candidateState.streaming_copy_kind_constraint ||
     !candidateState.paid_plan_reference_column ||
-    !candidateState.paid_plan_reference_unique_index
+    !candidateState.paid_plan_reference_unique_index ||
+    !candidateState.rights_governance_internal ||
+    !candidateState.rights_document_admin_only
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
-  console.log("[migration-replay] PASS: three post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
+  console.log("[migration-replay] PASS: four post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,

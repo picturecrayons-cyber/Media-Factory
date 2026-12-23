@@ -1,29 +1,43 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { REVENUE_PRODUCTS, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
-test("every product is founder-to-confirm, no final price claimed", () => {
-  for (const p of REVENUE_PRODUCTS) assert.equal(p.priceStatus, "founder_to_confirm");
-});
-
-test("audiences see only their products", () => {
-  assert.ok(revenueProductsFor("creator").some((p) => p.code === "priority_review"));
-  assert.ok(!revenueProductsFor("creator").some((p) => p.code === "buyer_access_plus"));
-  assert.ok(revenueProductsFor("buyer").some((p) => p.code === "buyer_access_plus"));
-  assert.ok(revenueProductsFor("investor").some((p) => p.code === "investor_access"));
-  assert.ok(revenueProductsFor("studio").some((p) => p.code === "dit_ingest"));
-  for (const audience of ["creator", "studio"] as const) {
-    const codes = revenueProductsFor(audience).map((p) => p.code);
-    assert.ok(codes.includes("storage_plan"), `${audience} sees cloud storage`);
-    assert.ok(codes.includes("dit_ingest"), `${audience} sees DIT Agent`);
-    assert.ok(codes.includes("post_production"), `${audience} sees post-production`);
-    assert.ok(codes.includes("mastering_streaming_copy"), `${audience} sees mastering`);
+test("all customer media products remain quote-on-enquiry until approved rates exist", () => {
+  for (const product of REVENUE_PRODUCTS) {
+    assert.equal(product.priceStatus, "founder_to_confirm");
+    assert.ok(product.serviceCodes.length > 0, product.code + " maps to service catalogue");
+    assert.ok(product.unitLabel.length > 0, product.code + " declares its billing unit");
   }
-  assert.deepEqual(revenueProductByCode("post_production")?.stages?.slice(-2), ["QC", "Delivery"]);
 });
 
-test("codes unique and lookup works", () => {
-  assert.equal(new Set(REVENUE_PRODUCTS.map((p) => p.code)).size, REVENUE_PRODUCTS.length);
-  assert.equal(revenueProductByCode("storage_plan")?.enquiryType, "MEDIA_STORAGE");
-  assert.equal(revenueProductByCode("nope"), undefined);
+test("only creators and studios can request media service quotes", () => {
+  assert.ok(revenueProductsFor("creator").length > 0);
+  assert.ok(revenueProductsFor("studio").length > 0);
+  assert.deepEqual(revenueProductsFor("buyer"), []);
+  assert.deepEqual(revenueProductsFor("investor"), []);
+});
+
+test("governance decisions, paid queue priority, featured placement and paid access are not products", () => {
+  const codes = REVENUE_PRODUCTS.map((product) => product.code);
+  for (const forbidden of ["priority_review", "featured_listing", "buyer_access_plus", "investor_access", "rights_verification", "chain_of_title_review"]) {
+    assert.ok(!codes.includes(forbidden), forbidden + " must not be sold");
+  }
+  assert.ok(revenueProductByCode("rights_document_admin"));
+});
+
+test("bundle and service catalogue codes are unique and lookup works", () => {
+  assert.equal(new Set(REVENUE_PRODUCTS.map((product) => product.code)).size, REVENUE_PRODUCTS.length);
+  assert.ok(revenueProductByCode("ott_ready_bundle"));
+  assert.equal(revenueProductByCode("not-a-product"), undefined);
+});
+
+test("every displayed service code exists in the canonical SQL service catalogue", () => {
+  const migration = readFileSync(new URL("../../../supabase/migrations/20261006185556_bridge_commercial_engine_20261006230000.sql", import.meta.url), "utf8");
+  const knownCodes = new Set([...migration.matchAll(/\('([A-Z][A-Z0-9_]+)'/g)].map((match) => match[1]));
+  for (const product of REVENUE_PRODUCTS) {
+    for (const serviceCode of product.serviceCodes) {
+      assert.ok(knownCodes.has(serviceCode), `${product.code} references unknown service code ${serviceCode}`);
+    }
+  }
 });

@@ -9,9 +9,9 @@ test("flagship service CTA keeps its scoped prefill", () => {
 });
 
 test("catalogue product CTA scopes quote, buyer and investor correctly", () => {
-  assert.equal(resolveContactContext({ product: "qc_report" })?.category, "PRODUCER");
-  assert.equal(resolveContactContext({ product: "buyer_access_plus" })?.enquiryType, "BUYER_ACCESS");
-  assert.match(resolveContactContext({ product: "investor_access" })?.message ?? "", /Investor access/);
+  assert.equal(resolveContactContext({ product: "technical_qc" })?.category, "PRODUCER");
+  assert.equal(resolveContactContext({ audience: "buyer" })?.enquiryType, "BUYER_ACCESS");
+  assert.match(resolveContactContext({ audience: "investor" })?.message ?? "", /Investor access/);
 });
 
 test("film and audience CTAs carry context; junk fails closed", () => {

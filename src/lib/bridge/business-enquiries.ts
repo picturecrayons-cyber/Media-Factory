@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware, optionalAuthMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { loadActor, requireVerifiedActor } from "./session";
-import { canAccessAdminWorkstations } from "./rbac";
+import { canAccessAdminWorkstations, hasPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 import { writeAudit } from "./audit";
 
@@ -23,6 +23,15 @@ const enquirySchema = z.object({
 });
 
 const enquiryStatus = z.enum(["NEW", "IN_REVIEW", "QUALIFIED", "CLOSED"]);
+
+async function requireServiceReadinessViewer(userId: string) {
+  assertNotDevUser(userId);
+  const actor = await requireVerifiedActor(userId);
+  if (!canAccessAdminWorkstations(actor) && !hasPermission(actor, "finance.read")) {
+    throw new Error("Finance or Admin access required");
+  }
+  return actor;
+}
 
 async function requireEnquiryAdmin(userId: string) {
   assertNotDevUser(userId);
@@ -153,17 +162,19 @@ export const updateBusinessEnquiry = createServerFn({ method: "POST" })
 export const listServiceReadiness = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
-    await requireEnquiryAdmin(context.userId);
+    await requireServiceReadinessViewer(context.userId);
     const sql = await getSql();
     const services = await sql`
-      select c.code, c.name, c.category, c.classification, c.pricing_method,
+      select c.code, case when c.code='RIGHTS_DOCS' then 'Rights Document Administration' else c.name end as name, c.category, c.classification, c.pricing_method,
         c.unit_label, c.customer_visible, c.active, c.fulfillment_status,
         c.fulfillment_note, c.availability_verified_at, c.availability_verified_by,
         r.currency, r.base_price_paise, r.minimum_price_paise,
+        r.cost_basis_paise, r.target_margin_percent, r.version,
         r.effective_from, r.effective_to, r.source_note
       from bridge_service_catalog c
       left join lateral (
         select currency, base_price_paise, minimum_price_paise,
+          cost_basis_paise, target_margin_percent, version,
           effective_from, effective_to, source_note
         from bridge_service_rates
         where service_code = c.code and active = true
@@ -171,9 +182,33 @@ export const listServiceReadiness = createServerFn({ method: "GET" })
         order by effective_from desc, version desc limit 1
       ) r on true
       where c.active = true and c.customer_visible = true
+        and c.code not in ('RIGHTS_VERIFY','RIGHTS_COT','RIGHTS_TERRITORY','RIGHTS_WINDOW','RIGHTS_EXCLUSIVITY','RIGHTS_REREVIEW')
       order by c.category, c.name
     `;
-    return JSON.parse(JSON.stringify(services));
+    const [taxRates, taxEvidenceSchema] = await Promise.all([
+      sql`
+        select id, currency, rate_percent,
+          to_jsonb(bridge_tax_rates)->>'service_code' as service_code,
+          to_jsonb(bridge_tax_rates)->>'version' as version,
+          to_jsonb(bridge_tax_rates)->>'tax_treatment_reference' as tax_treatment_reference,
+          effective_from, effective_to
+        from bridge_tax_rates
+        where active = true and effective_from <= now()
+          and (effective_to is null or effective_to > now())
+        order by effective_from desc
+      `,
+      sql`
+        select exists(
+          select 1 from information_schema.columns
+          where table_schema = 'public'
+            and table_name = 'bridge_tax_rates'
+            and column_name in ('tax_treatment_reference', 'service_code', 'version')
+          group by table_name
+          having count(distinct column_name) = 3
+        ) as ready
+      `,
+    ]);
+    return JSON.parse(JSON.stringify({ services, taxRates, taxEvidenceSchemaReady: Boolean(taxEvidenceSchema[0]?.ready) }));
   });
 
 const availabilitySchema = z.object({

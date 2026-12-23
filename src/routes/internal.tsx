@@ -41,6 +41,7 @@ function Internal() {
                 canInvite={hasPermission(actor, "users.invite_internal")}
                 canPublish={hasPermission(actor, "loop.publish")}
                 canRevoke={hasPermission(actor, "loop.revoke")}
+                canViewFinance={hasPermission(actor, "finance.read")}
               />
             </>
           )}
@@ -78,11 +79,13 @@ function InternalBody({
   canInvite,
   canPublish,
   canRevoke,
+  canViewFinance,
 }: {
   canDeleteDrafts: boolean;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
+  canViewFinance: boolean;
 }) {
   const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
   const logsQ = useQuery({ queryKey: ["bridge-audit"], queryFn: () => listAuditLogs() });
@@ -92,6 +95,8 @@ function InternalBody({
 
   return (
     <div className="grid gap-12">
+      {canViewFinance ? <section className="rounded-2xl border border-line bg-surface p-4"><h2 className="font-display text-xl font-semibold">Finance & commercial pricing</h2><p className="mt-1 text-sm text-muted">View service readiness and configure versioned rates, cost basis, minimum price and tax evidence. Finance can configure commercial pricing; only Admin / Super Admin can update service availability.</p><Link to="/admin/services" className="mt-3 inline-flex min-h-10 items-center rounded-full border border-line px-4 text-sm font-semibold hover:border-accent">Open pricing dashboard →</Link></section> : null}
+
       {/* 1. Master Distribution Desk */}
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 

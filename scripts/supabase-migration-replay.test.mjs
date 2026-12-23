@@ -66,6 +66,9 @@ test("post-snapshot candidate migrations remain separate from the historical 106
   assert.match(replaySource, /20261219180000_bridge_licence_schedule_fix\.sql/);
   assert.match(replaySource, /20261220100000_bridge_streaming_copy_kind\.sql/);
   assert.match(replaySource, /20261220160000_bridge_paid_plan_reference\.sql/);
+  assert.match(replaySource, /20261222120000_bridge_commercial_policy_correction\.sql/);
+  assert.match(replaySource, /rights_governance_internal/);
+  assert.match(replaySource, /rights_document_admin_only/);
   assert.match(replaySource, /Post-snapshot candidates are deliberately replayed only after the exact/);
   assert.match(replaySource, /Candidate migrations were validated separately and are not part of the Production ledger/);
   assert.match(replaySource, /const paidPlanBaseName = "20261219160000_bridge_paid_plans\.sql"/);
