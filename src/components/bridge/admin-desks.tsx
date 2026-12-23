@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ActorBadge, FilmStepper } from "@/components/bridge/ia-clarity";
 import { filmFlowSteps, filmWaitingOn } from "@/lib/bridge/ia-clarity";
+import { getLoopPublishDeskState } from "@/lib/bridge/publish-gates";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, includePublishedTitleInPlan, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
@@ -63,7 +64,7 @@ export function FilmFlowList() {
         );
       }) : <p className="text-sm text-muted">No pending film workflow actions.</p>}
       {publishedTitles.length ? (
-        <details className="border-t border-line pt-3">
+        <details open className="border-t border-line pt-3">
           <summary className="cursor-pointer text-sm font-semibold">Published on Loop ({publishedTitles.length})</summary>
           <ul className="mt-2 space-y-2">
             {publishedTitles.map((title) => (
@@ -235,7 +236,14 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
         const result = results[title.id];
         const readiness = publications.find((item) => item.id === title.id);
         const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
-        const blocked = Boolean(result && !result.eligible);
+        const deskState = getLoopPublishDeskState({
+          published,
+          preflightChecked: Boolean(result),
+          preflightEligible: Boolean(result?.eligible),
+          readinessReady: Boolean(readiness?.ready),
+        });
+        const blocked = deskState.status === "BLOCKED";
+        const gateReasons = result?.reasons ?? readiness?.blockers ?? [];
         return (
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -245,7 +253,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <span className={published ? "text-xs font-semibold text-brand-blue" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
-                  {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
+                  {deskState.status}
                 </span>
                 {requests.some((request) => request.titleId === title.id) && !published ? (
                   <span className="text-xs font-semibold text-accent">OWNER REQUESTED PUBLISH</span>
@@ -270,11 +278,11 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                   <Button
                     type="button"
                     size="sm"
-                    disabled={runningId !== null || blocked}
-                    title={blocked ? result?.reasons.join(" ") : undefined}
+                    disabled={runningId !== null}
+                    title={gateReasons.length ? gateReasons.join(" ") : "Check all release gates before publication."}
                     onClick={() => void run(title.id)}
                   >
-                    {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
+                    {runningId === title.id ? "Checking gates…" : deskState.actionLabel}
                   </Button>
                 )}
                 {published && !readiness?.publication?.includedWithPlan && title.id in planConfirm ? (
@@ -295,11 +303,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 </div>
               </div>
             ) : null}
-            {blocked ? (
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                    Re-check gates
-                  </Button>
-                ) : null}
+
                 {requests.some((request) => request.titleId === title.id) && !published ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)}>
                     Reject request
@@ -309,9 +313,11 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
             </div>
             {blocked ? (
               <>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                  {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
-                </ul>
+                {gateReasons.length ? (
+                  <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
+                    {gateReasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                ) : null}
                 <p className="mt-2 text-xs text-muted">
                   To clear a rights-grant block:{" "}
                   <a className="font-semibold text-accent hover:underline" href={"/title/" + title.id}>
@@ -322,7 +328,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 </p>
               </>
             ) : null}
-            {result?.eligible && result.request && result.confirming && !published ? (
+            {deskState.canAuthorize && result?.request && result.confirming && !published ? (
               <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
                 <p className="text-sm font-semibold">Confirm Loop publication — {title.name}</p>
                 <dl className="grid gap-1 text-xs text-muted sm:grid-cols-2">
