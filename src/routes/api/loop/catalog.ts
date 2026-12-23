@@ -16,8 +16,30 @@ export const Route = createFileRoute("/api/loop/catalog")({
             // Bridge's existing authorization function is the sole publication
             // authority. Only its public projection plus one safe boolean is returned.
             return sql<PublicCatalogRow>`
-              select catalog.*,
-                     coalesce(lower(loop_title.metadata->>'included_with_plan') = 'true', false) as included_with_plan
+              select catalog.id,
+                     catalog.bridge_title_id,
+                     catalog.slug,
+                     catalog.title,
+                     catalog.synopsis,
+                     catalog.description,
+                     catalog.content_type,
+                     catalog.language,
+                     catalog.year,
+                     catalog.duration_minutes,
+                     catalog.maturity_rating,
+                     catalog.director,
+                     catalog.is_original,
+                     catalog.original_badge,
+                     catalog.status,
+                     catalog.listed,
+                     catalog.published,
+                     catalog.featured,
+                     catalog.access_tier,
+                     catalog.tvod_rental_price,
+                     coalesce(lower(loop_title.metadata->>'included_with_plan') = 'true', false) as included_with_plan,
+                     catalog.poster_available,
+                     catalog.backdrop_available,
+                     catalog.trailer_available
               from public.public_loop_catalog() as catalog
               join public.loop_titles as loop_title on loop_title.id = catalog.id
             `;
