@@ -128,6 +128,12 @@ async function fixture() {
       id uuid primary key default gen_random_uuid(), title_id text,
       source_kind text, document_id text, decision text,
       reviewer_user_id text, reviewed_at timestamptz default now());`);
+    await db.exec("create schema if not exists auth");
+    await db.exec("create role anon nologin");
+    await db.exec("create role authenticated nologin");
+    await db.exec("create or replace function auth.uid() returns uuid language sql stable as $fn$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $fn$");
+    await db.exec("grant usage on schema public,auth to anon,authenticated");
+    await db.exec("grant execute on function auth.uid() to anon,authenticated");
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
