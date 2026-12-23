@@ -74,6 +74,12 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
 async function fixture() {
   const { db, schema } = await testDatabase();
   try {
+    await db.exec("create schema if not exists auth");
+    await db.exec("create role anon nologin");
+    await db.exec("create role authenticated nologin");
+    await db.exec("create or replace function auth.uid() returns uuid language sql stable as $fn$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $fn$");
+    await db.exec("grant usage on schema auth to anon,authenticated");
+    await db.exec("grant execute on function auth.uid() to anon,authenticated");
     await db.exec(`create table bridge_titles(
       id text primary key,
       owner_user_id text not null,
