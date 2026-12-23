@@ -70,11 +70,37 @@ test("STAGING Preview rejects a database binding for a different Supabase projec
       DATABASE_URL: otherProjectUrl,
       SUPABASE_URL: stagingApi,
     }),
-    /does not match the configured STAGING Supabase project/,
+    /identify different projects/,
   );
 });
 
 test("Production and local environments retain their explicitly configured binding", () => {
   assert.equal(resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", DATABASE_URL: directUrl }), directUrl);
   assert.equal(resolveBridgeDatabaseUrl({ DATABASE_URL: directUrl }), directUrl);
+});
+
+
+test("STAGING Preview database binding supports the Supabase integration's explicit database URL alias", () => {
+  assert.equal(
+    resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "preview",
+      BRIDGE_DATABASE_TARGET: "staging",
+      SUPABASE_DATABASE_URL: directUrl,
+      SUPABASE_URL: stagingApi,
+    }),
+    directUrl,
+  );
+});
+
+test("STAGING Preview rejects conflicting Supabase URL aliases before selecting a database", () => {
+  assert.throws(
+    () => resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "preview",
+      BRIDGE_DATABASE_TARGET: "staging",
+      DATABASE_URL: directUrl,
+      SUPABASE_URL: stagingApi,
+      VITE_SUPABASE_URL: "https://mlmgugivsyoxzdgwkbpu.supabase.co",
+    }),
+    /identify different projects/,
+  );
 });
