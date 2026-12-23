@@ -16,6 +16,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/admin/licensing", label: "Licensing" },
     { to: "/admin/publishing", label: "Publishing" },
     { to: "/admin/channels", label: "Channels" },
+    { to: "/admin/finance", label: "Finance & payments" },
   ];
   if (actor.internalRole) return [
     { to: "/internal", label: "Desk" },
