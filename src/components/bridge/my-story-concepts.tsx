@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { listMyStoryConcepts } from "@/lib/bridge/story-concept-api";
 import { getMyConceptMappingStatus, setCreatorNameConsent } from "@/lib/bridge/story-buyer-mapping";
 import { STORY_CONCEPT_ENABLED } from "@/lib/bridge/story-concept";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "Pending review",
@@ -18,15 +19,15 @@ function listLogline(value: string | null | undefined) {
   return text.length > 80 ? `${text.slice(0, 80)}…` : text;
 }
 
-export function MyStoryConcepts() {
+export function MyStoryConcepts({ actor }: { actor: BridgeActor }) {
   const qc = useQueryClient();
-  const statusQ = useQuery({ queryKey: ["my-concept-mapping-status"], queryFn: () => getMyConceptMappingStatus(), enabled: STORY_CONCEPT_ENABLED });
+  const statusQ = useQuery({ queryKey: ["my-concept-mapping-status", actor.userId], queryFn: () => getMyConceptMappingStatus(), enabled: STORY_CONCEPT_ENABLED });
   const consent = useMutation({
     mutationFn: (input: { id: string; consent: boolean }) => setCreatorNameConsent({ data: input }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["my-concept-mapping-status"] }),
   });
   const query = useQuery({
-    queryKey: ["my-story-concepts"],
+    queryKey: ["my-story-concepts", actor.userId],
     queryFn: () => listMyStoryConcepts(),
     enabled: STORY_CONCEPT_ENABLED,
   });

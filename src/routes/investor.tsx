@@ -37,12 +37,12 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
     { title: "Documents", description: "Investor document workspace is not connected yet.", active: false },
   ];
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="bridge-dashboard mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Review opportunities mapped for you below. When you express interest it goes to Bridge; replies return in Notifications above."
         actionLabel="See opportunities" onAction={() => setShowOpportunities(true)} />
-      <MappedTitlesForMe heading="Investment opportunities mapped for you" />
+      <MappedTitlesForMe heading="Investment opportunities mapped for you" actor={actor} />
       <RevenueCatalogue audience="investor" />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map((card) => (
@@ -61,7 +61,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
             <h2 className="font-display text-xl font-semibold">Investment Opportunities</h2>
             <button type="button" onClick={() => setShowOpportunities(false)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
           </div>
-          <PrivateListings channel="investor" />
+          <PrivateListings channel="investor" actor={actor} />
         </section>
       ) : null}
       {showPortfolio ? (

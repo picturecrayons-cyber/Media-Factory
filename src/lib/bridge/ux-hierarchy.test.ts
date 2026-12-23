@@ -37,7 +37,7 @@ test("film status lives on the dashboard landing, not in pages", () => {
   assert.ok(card.includes("Your turn"));
   assert.ok(!card.includes("RIGHTS_REVIEW") || card.includes("With Bridge for review"));
   for (const route of ["../../routes/creator.tsx", "../../routes/studio.tsx"]) {
-    assert.ok(read(route).includes("<FilmStatusCards />"), route);
+    assert.ok(read(route).includes("<FilmStatusCards actor={actor} />"), route);
   }
 });
 
@@ -79,4 +79,29 @@ test("next movement banner: whose turn is clear on title, agreement, dashboards"
   assert.ok(agreement.includes("Owner signs the agreement"));
   const card = read("../../components/bridge/film-status-card.tsx");
   assert.ok(card.includes("NextMovementBanner"));
+});
+
+test("dashboard title caches are isolated by authenticated account", () => {
+  const film = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(film.includes('["bridge-titles", actor.userId, actor.organizationId ?? null]'));
+  assert.ok(film.includes('["own-channel-status", actor.userId, actor.organizationId ?? null]'));
+  const internal = read("../../routes/internal.tsx");
+  assert.ok(internal.includes('["bridge-titles", userId]'));
+  assert.ok(internal.includes('["bridge-audit", userId]'));
+  const deliveries = read("../../routes/deliveries.tsx");
+  assert.ok(deliveries.includes('["bridge-titles", actor.userId]'));
+  assert.ok(deliveries.includes('["bridge-delivery-jobs", actor.userId]'));
+
+  const mapped = read("../../components/bridge/invitations-desk.tsx");
+  assert.ok(mapped.includes('["my-mapped-titles", actor.userId]'));
+  const privateListings = read("../../components/bridge/private-listings.tsx");
+  assert.ok(privateListings.includes('["private-listings", channel, actor.userId]'));
+  const concepts = read("../../components/bridge/original-concepts.tsx");
+  assert.ok(concepts.includes('["mapped-concepts", actor.userId]'));
+  const titleDesk = read("../../components/bridge/title-desk.tsx");
+  assert.ok(titleDesk.includes('["bridge-titles", actor.userId, actor.organizationId ?? null]'));
+  const channel = read("../../components/bridge/my-channel-status.tsx");
+  assert.ok(channel.includes('["own-channel-status", actor.userId, actor.organizationId ?? null]'));
+  const story = read("../../components/bridge/my-story-concepts.tsx");
+  assert.ok(story.includes('["my-story-concepts", actor.userId]'));
 });

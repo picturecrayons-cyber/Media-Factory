@@ -167,6 +167,37 @@ describe("PRD authorization matrix", () => {
     assert.equal(canAccessAdminWorkstations(actor("unverified-admin", "independent_creator", "admin", false)), false);
   });
 
+
+  it("grants Finance commercial configuration without granting title, QC or Legal authority", () => {
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(finance, "finance.configure"), true);
+    assert.equal(hasPermission(finance, "finance.record_settlement"), true);
+    assert.equal(hasPermission(finance, "title.qc_review"), false);
+    assert.equal(hasPermission(finance, "title.rights_review"), false);
+    assert.equal(hasPermission(finance, "title.approve"), false);
+    assert.equal(hasPermission(finance, "loop.publish"), false);
+    assert.equal(hasPermission(admin(), "finance.configure"), false);
+    assert.equal(hasPermission(superAdmin(), "finance.configure"), true);
+    assert.equal(hasPermission(viewer(), "finance.configure"), false);
+    assert.equal(hasPermission(buyer(), "finance.configure"), false);
+    assert.equal(hasPermission(investor(), "finance.configure"), false);
+  });
+
+  it("grants Finance commercial configuration without granting QC, Legal or title approval", () => {
+    assert.equal(hasPermission(finance, "finance.read"), true);
+    assert.equal(hasPermission(finance, "finance.configure"), true);
+    assert.equal(hasPermission(finance, "finance.record_settlement"), true);
+    assert.equal(hasPermission(finance, "title.qc_review"), false);
+    assert.equal(hasPermission(finance, "title.rights_review"), false);
+    assert.equal(hasPermission(finance, "title.approve"), false);
+    assert.equal(hasPermission(finance, "loop.publish"), false);
+    assert.equal(hasPermission(admin(), "finance.configure"), false);
+    assert.equal(hasPermission(superAdmin(), "finance.configure"), true);
+    assert.equal(hasPermission(viewer(), "finance.configure"), false);
+    assert.equal(hasPermission(buyer(), "finance.configure"), false);
+    assert.equal(hasPermission(investor(), "finance.configure"), false);
+  });
+
   it("reserves dashboard and super-admin grants for verified super admins", () => {
     assert.equal(canAccessDashboard(superAdmin()), true);
     assert.equal(canAccessDashboard(admin()), false);

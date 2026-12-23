@@ -10,11 +10,12 @@ import { dedupeTitles } from "@/lib/bridge/clutter-cleanup";
 import { summarizeTitleLibrary, titleLibrarySummaryLine } from "@/lib/bridge/title-library-reconciliation";
 import { archiveDuplicateMasters, previewDuplicateMasters, restoreArchivedMaster } from "@/lib/bridge/duplicate-master-cleanup-api";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import type { BridgeActor } from "@/lib/bridge/session";
 import { BRIDGE_LOOP_LANES } from "@/lib/bridge/loop-lanes";
 
-export function TitleList({ empty, query = "", records }: { empty: string; query?: string; records?: BridgeTitle[] }) {
+export function TitleList({ empty, query = "", records, actor }: { empty: string; query?: string; records?: BridgeTitle[]; actor: BridgeActor }) {
   const titlesQ = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", actor.userId, actor.organizationId ?? null],
     queryFn: () => listTitles(),
     enabled: records === undefined,
     staleTime: 30_000,

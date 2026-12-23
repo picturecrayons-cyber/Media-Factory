@@ -37,7 +37,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
   const [showMore, setShowMore] = useState(false);
   const storyAccessQ = useQuery({
-    queryKey: ["story-concept-access"],
+    queryKey: ["story-concept-access", actor.userId],
     queryFn: () => getStoryConceptAccess(),
     retry: 1,
     enabled: showMore,
@@ -50,7 +50,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   const nextOwnerAction = sortNotifications(ownerNotificationsQ.data?.notifications ?? [])
     .find((item) => isActionNeeded(item));
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       {section ? null : (<>
       {/* One next action only. Everything else stays hidden until asked. */}
@@ -63,7 +63,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         onAction={() => ownerNotificationsQ.isError ? void ownerNotificationsQ.refetch() : setSection("titles")}
       />
       <NotificationsPanel actor={actor} />
-      <FilmStatusCards />
+      <FilmStatusCards actor={actor} />
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
@@ -72,7 +72,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       </div>
       {showMore ? (<>
         <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-        <MappedTitlesForMe heading="Mapped for you" />
+        <MappedTitlesForMe heading="Mapped for you" actor={actor} />
         <RevenueCatalogue audience="creator" />
         <ManageList
           label="Manage your work"
@@ -91,8 +91,8 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Titles" : "My Submissions"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
-          <TitleList empty="No title records are currently available for this account." />
-          {section === "submissions" ? <><MyChannelStatus /><MyStoryConcepts /></> : null}
+          <TitleList empty="No title records are currently available for this account." actor={actor} />
+          {section === "submissions" ? <><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
         </section>
       ) : null}
     </div>

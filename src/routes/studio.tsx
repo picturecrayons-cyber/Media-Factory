@@ -38,9 +38,9 @@ function Studio() {
 
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
-  const storyAccessQ = useQuery({ queryKey: ["story-concept-access"], queryFn: () => getStoryConceptAccess(), retry: 1 });
+  const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1 });
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       {section ? null : (<>
       <PrimaryNextStep title="Open your film" waitingOn="user"
@@ -50,7 +50,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           signature waiting on the owner is the first thing seen. */}
       <NotificationsPanel actor={actor} />
       <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-      <FilmStatusCards />
+      <FilmStatusCards actor={actor} />
       <RevenueCatalogue audience="studio" />
       <ManageList
         label="Manage your studio"
@@ -71,7 +71,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 
-          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." /><MyChannelStatus /><MyStoryConcepts /></> : null}
+          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." actor={actor} /><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
 
           {section === "productions" ? (
             <div className="space-y-5">

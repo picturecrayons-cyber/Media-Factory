@@ -28,7 +28,7 @@ function PriceBadge({ children, tone = "accent" }: { children: React.ReactNode; 
 }
 
 const cardClass =
-  "flex min-h-44 flex-col rounded-2xl border border-line bg-surface p-5 transition hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "flex min-h-32 flex-col rounded-xl border border-line bg-surface p-4 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 // Choice cards are secondary: the screen's one filled primary is the
 // "Do this next" button above them.
 const ctaClass = `mt-4 ${hierarchy.secondary}`;
@@ -118,7 +118,7 @@ export function ManageList({ items, label }: { items: ManageItem[]; label: strin
     <section aria-label={label} className="mb-6">
       <p className={`mb-1 ${hierarchy.label}`}>3 · Manage</p>
       <p className={`mb-3 ${hierarchy.caption}`}>Your films, submissions and account.</p>
-      <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
+      <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
         {items.map((item) => (
           <li key={item.title}>
             {item.to ? (

@@ -37,7 +37,7 @@ function Deliveries() {
         return (
           <BridgeShell actor={actor} title={internal ? "Deliveries" : "Delivery status"}>
             <VendorJobs actor={actor} />
-            <DeliveryList internal={internal} />
+            <DeliveryList internal={internal} actor={actor} />
           </BridgeShell>
         );
       }}
@@ -72,10 +72,10 @@ function VendorJobs({ actor }: { actor: Actor }) {
   const [error, setError] = useState("");
 
   const jobsQuery = useQuery({
-    queryKey: ["bridge-delivery-jobs"],
+    queryKey: ["bridge-delivery-jobs", actor.userId],
     queryFn: () => listBridgeDeliveryJobs(),
   });
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ["bridge-delivery-jobs"] });
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ["bridge-delivery-jobs", actor.userId] });
   const request = useMutation({
     mutationFn: (data: { titleId: string; type: VendorJobType; note?: string }) =>
       requestBridgeDeliveryJob({ data }),
@@ -84,7 +84,7 @@ function VendorJobs({ actor }: { actor: Actor }) {
   });
   const jobs = jobsQuery.data?.jobs ?? [];
   const titlesQuery = useQuery({
-    queryKey: ["bridge-titles"],
+    queryKey: ["bridge-titles", actor.userId],
     queryFn: () => listTitles(),
     enabled: canManage,
   });
@@ -241,8 +241,8 @@ function DeliveryJobActions({
   );
 }
 
-function DeliveryList({ internal }: { internal: boolean }) {
-  const q = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
+function DeliveryList({ internal, actor }: { internal: boolean; actor: Actor }) {
+  const q = useQuery({ queryKey: ["bridge-titles", actor.userId], queryFn: () => listTitles() });
   const titles = q.data?.titles ?? [];
   if (q.isError) return <p role="alert">Delivery data is unavailable. Refresh to retry.</p>;
   if (q.isPending) return <p className="text-sm text-muted">Loading deliveries…</p>;

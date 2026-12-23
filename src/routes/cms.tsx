@@ -36,7 +36,7 @@ function OperationalCms() {
 function CmsBody({ actor }: { actor: any }) {
   const search = Route.useSearch() as { tab?: Tab };
   const tab: Tab = tabs.some((item) => item.id === search.tab) ? (search.tab as Tab) : "ingest";
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => listTitles() });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", actor.userId], queryFn: () => listTitles() });
   const pubQ = useQuery({
     queryKey: ["loop-publication-readiness"],
     queryFn: () => listLoopPublicationReadiness(),

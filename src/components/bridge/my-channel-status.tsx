@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { listOwnChannelStatus, type ChannelBoardTitle } from "@/lib/bridge/channel-listings";
+import type { BridgeActor } from "@/lib/bridge/session";
 
 /** Creator/Studio/owner view: where each film is listed. */
-export function MyChannelStatus() {
+export function MyChannelStatus({ actor }: { actor: BridgeActor }) {
   const statusQ = useQuery({
-    queryKey: ["own-channel-status"],
+    queryKey: ["own-channel-status", actor.userId, actor.organizationId ?? null],
     queryFn: () => listOwnChannelStatus(),
     retry: 1,
   });
