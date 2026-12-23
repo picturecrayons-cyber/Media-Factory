@@ -1,9 +1,7 @@
 import { createFileRoute, Outlet, useLocation } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { NextActionsPanel } from "@/components/bridge/next-actions";
 import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
-import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
 import { MoreSection } from "@/components/bridge/ia-clarity";
 
 export const Route = createFileRoute("/admin")({
@@ -24,24 +22,10 @@ function AdminControlPlane() {
  * so nothing is buried in one long page and sent/waiting/returned is clear.
  */
 function AdminBody({ actor }: { actor: any }) {
-  const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
+  const { titles } = useProductionFilms();
   return (
-    <BridgeShell actor={actor} title="Super Admin">
+    <BridgeShell actor={actor} title="Super Admin · All desks">
       <div className="bridge-dashboard space-y-6">
-        <IntelligentAutomationPanel titles={titles} publications={publications} />
-        <NextActionsPanel
-          titles={publications.map((item) => ({
-            id: item.id,
-            name: titles.find((t) => t.id === item.id)?.name ?? item.slug,
-            status: titles.find((t) => t.id === item.id)?.status ?? "",
-            ready: item.ready,
-            published: Boolean(item.publication?.published),
-            blockers: item.blockers,
-          }))}
-          publishRequests={requests}
-          parentLoading={titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending}
-          parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
-        />
         <MoreSection title="Film progress" hint="Next step per film only — done steps stay hidden until opened.">
           <FilmFlowList />
         </MoreSection>
