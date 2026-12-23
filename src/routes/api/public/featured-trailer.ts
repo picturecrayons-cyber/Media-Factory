@@ -60,6 +60,23 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           const titleName = FEATURED_TITLE_NAMES.get(slug) ?? "";
           if (!titleId) return new Response(null, { status: 404 });
 
+          // Trailers are consumer-facing media. Bridge serves them only
+          // when the canonical Loop publication/rights gate is active.
+          const sql = await getSql();
+          const publication = await sql<{ published: boolean }>`
+            select exists (
+              select 1
+              from public.public_loop_catalog() plc
+              where plc.bridge_title_id = ${titleId}
+            ) as published
+          `.catch(() => [] as Array<{ published: boolean }>);
+          if (!publication[0]?.published) {
+            return new Response(
+              JSON.stringify({ error: "This title is not publicly available." }),
+              { status: 404, headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } },
+            );
+          }
+
           const secret = process.env.BRIDGE_MEDIA_SHARED_SECRET?.trim() ?? "";
           const timestamp = request.headers.get("x-bridge-timestamp") ?? "";
           const signature = request.headers.get("x-bridge-signature") ?? "";
@@ -90,7 +107,6 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
           const range = parseSingleByteRange(request.headers.get("range"));
           if (range === undefined) return new Response(null, { status: 416 });
 
-          const sql = await getSql();
           const rows = await sql<{
             id: string;
             kind: string;
