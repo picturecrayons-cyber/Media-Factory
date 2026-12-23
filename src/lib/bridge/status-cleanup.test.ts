@@ -65,3 +65,17 @@ test("returned films surface first on owner dashboard", () => {
   assert.ok(card.includes('"REJECTED", "CHANGES_REQUESTED"'));
   assert.ok(card.includes("completed —"));
 });
+
+test("Super Admin owner desk does not offer duplicate assignment or acceptance", () => {
+  const desk = read("../../components/bridge/admin-desks.tsx");
+  assert.ok(desk.includes("const ownerAssigned = Boolean(status?.ownerUserId)"));
+  assert.ok(desk.includes("const ownerVerified = ownerAssigned && Boolean(status?.emailVerified)"));
+  assert.ok(desk.includes("const ownerAccepted = [\"OWNER_ACCEPTED\""));
+  assert.ok(desk.includes("assignmentComplete ?"));
+  assert.ok(desk.includes("Assignment is paused to prevent duplicate invitations."));
+  assert.ok(desk.includes("invitePending ?"));
+  const stepper = read("../../components/bridge/ia-clarity.tsx");
+  assert.ok(stepper.includes("const current = remaining[0]"));
+  assert.ok(stepper.includes("Only the action that can be taken now is shown."));
+  assert.ok(!stepper.includes("remaining.map((step, i)"));
+});
