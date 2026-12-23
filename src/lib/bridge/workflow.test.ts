@@ -235,6 +235,68 @@ const owner = {
 const admin = { ...owner, userId: "admin", internalRole: "admin" as const };
 const qc = { ...owner, userId: "qc", internalRole: "qc_reviewer" as const };
 const legal = { ...owner, userId: "legal", internalRole: "legal_reviewer" as const };
+const TEST_STUDIO_ORG = "11111111-1111-4111-8111-111111111111";
+const TEST_OTHER_STUDIO_ORG = "22222222-2222-4222-8222-222222222222";
+
+async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>) {
+  await f.sql.query("alter table bridge_titles alter column owner_user_id set not null");
+  await f.sql.query(`
+    create table bridge_organizations(
+      id uuid primary key,
+      legal_name text not null,
+      status text not null default 'active'
+    );
+    create table bridge_organization_memberships(
+      organization_id uuid not null,
+      user_id text not null,
+      membership_role text not null,
+      status text not null,
+      primary key (organization_id,user_id)
+    );
+    insert into bridge_organizations(id,legal_name) values
+      ('${TEST_STUDIO_ORG}','Studio A'),('${TEST_OTHER_STUDIO_ORG}','Studio B');
+    insert into bridge_organization_memberships values
+      ('${TEST_STUDIO_ORG}','studio-a','member','active'),
+      ('${TEST_STUDIO_ORG}','studio-inactive','member','invited'),
+      ('${TEST_OTHER_STUDIO_ORG}','studio-b','member','active');
+    insert into bridge_titles(id,owner_user_id,owner_account_type,owner_organization_id,status,updated_at) values
+      ('creator-a-title','creator-a','independent_creator',null,'DRAFT',now()),
+      ('creator-b-title','creator-b','independent_creator',null,'DRAFT',now()),
+      ('studio-a-title','studio-owner-a','studio','${TEST_STUDIO_ORG}','DRAFT',now()),
+      ('studio-b-title','studio-owner-b','studio','${TEST_OTHER_STUDIO_ORG}','DRAFT',now()),
+      ('buyer-visible-title','creator-b','independent_creator',null,'LIVE_FOR_BUYERS',now());
+    alter table bridge_titles enable row level security;
+  `);
+  const policies = `
+    create policy bridge_titles_owner_or_buyer_select on bridge_titles
+      for select to authenticated using (
+        owner_user_id = auth.uid()::text
+        or exists (
+          select 1 from bridge_organization_memberships m
+          where m.organization_id = bridge_titles.owner_organization_id
+            and m.user_id = auth.uid()::text and m.status = 'active'
+        )
+        or (status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
+          and current_setting('request.jwt.claim.account_type',true) = 'buyer')
+      );
+    grant select on bridge_titles to authenticated;
+  `;
+  await f.sql.query(policies);
+}
+
+async function asDatabaseRole(f: Awaited<ReturnType<typeof fixture>>, userId: string, accountType: string, fn: () => Promise<unknown>) {
+  await f.sql.query("select set_config('request.jwt.claim.sub',$1,false)", [userId]);
+  await f.sql.query("select set_config('request.jwt.claim.account_type',$1,false)", [accountType]);
+  await f.sql.query("set role authenticated");
+  try {
+    return await fn();
+  } finally {
+    await f.sql.query("reset role");
+    await f.sql.query("select set_config('request.jwt.claim.sub','',false)");
+    await f.sql.query("select set_config('request.jwt.claim.account_type','',false)");
+  }
+}
+
 const license = {
   titleId: "title-123",
   territories: ["WORLDWIDE"],
