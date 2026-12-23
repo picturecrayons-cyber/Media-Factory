@@ -13,16 +13,13 @@ export const Route = createFileRoute("/")({ component: Home });
 // honest badges only: featured titles are "licensing enquiries open"
 // until rights/legal/QC actually clear (slider PR #1308 carries the
 // live gate-state badge and can replace the featured section below).
-const FEATURED = [
-  {
-    title: "Jananam 1947 Pranayam Thudarunnu",
-    slug: "jananam-1947-pranayam-thudarunnu-cb8c14",
-    meta: "Malayalam · 2024 · 106 min",
-    poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
-    focal: "50% 30%",
-    trailerAvailable: false,
-  },
-];
+const SELECTED_FILM_GALLERY = [
+  { title: "Vaathil", language: "Hindi · Kannada" },
+  { title: "Anjaam Vedham", language: "Hindi · Kannada" },
+  { title: "Jamalinte Punjiri", language: "Hindi · Kannada" },
+  { title: "Valathu Vashathe Kallan", language: "Hindi · Kannada" },
+  { title: "Koodal", language: "Hindi · Kannada" },
+] as const;
 
 const SERVICES = [
   "Master & artwork",
@@ -278,78 +275,46 @@ function Home() {
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Bridge licensed title
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-cyan">Crayons Bridge</p>
+                <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                  Selected Film Gallery
                 </h2>
                 <p className="mt-2 text-white/60">
-                  A title with an approved Bridge licence. Buyer access and the permitted rights are confirmed through Bridge.
+                  Selected titles from Crayons Bridge · Hindi &amp; Kannada
                 </p>
               </div>
-              <Link
-                to="/signup"
-                search={{ role: "buyer" }}
-                className="text-sm font-semibold text-brand-cyan hover:underline"
+              <a
+                href="https://bridge.crayonspictures.in/contact?audience=buyer"
+                className="inline-flex min-h-11 items-center rounded-full border border-white/25 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
               >
-                Request buyer access →
-              </Link>
+                Buyer enquiry
+              </a>
             </div>
-            <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
-              {FEATURED.map((film) => (
-                <article
-                  key={film.title}
-                  className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
-                >
-                  {film.poster ? (
-                    <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy sm:aspect-[4/5]">
-                      <span className="absolute inset-0 grid place-items-center p-6 text-center font-display text-2xl font-semibold leading-tight text-white/80">
-                        {film.title}
-                      </span>
-                      <img
-                        src={film.poster}
-                        alt={`${film.title} poster`}
-                        width={480}
-                        height={720}
-                        sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
-                        style={{ objectPosition: film.focal }}
-                        className="absolute inset-0 block h-full w-full object-cover"
-                        loading="lazy"
-                        decoding="async"
-                      />
+            <div className="mt-9 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 lg:gap-5">
+              {SELECTED_FILM_GALLERY.map((film) => (
+                <details key={film.title} className="group overflow-hidden rounded-2xl bg-white/[0.06] ring-1 ring-white/10">
+                  <summary className="list-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white [&::-webkit-details-marker]:hidden">
+                    <div className="relative flex aspect-[2/3] items-end overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4 sm:p-5">
+                      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_20%,rgba(255,255,255,0.16),transparent_58%)]" aria-hidden="true" />
+                      <div className="relative">
+                        <span className="mb-2 block text-[9px] font-semibold uppercase tracking-[0.2em] text-white/55">Selected Film</span>
+                        <span className="block font-display text-lg font-semibold leading-tight text-white sm:text-xl">{film.title}</span>
+                        <span className="mt-3 block text-[10px] text-white/55">Official poster pending verification</span>
+                      </div>
+                      <span className="absolute right-3 top-3 rounded-full border border-white/25 bg-black/25 px-2.5 py-1 text-[10px] font-semibold text-white/80">View poster</span>
                     </div>
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6 sm:aspect-[4/5]">
-                      <span className="font-display text-3xl font-semibold leading-tight">
-                        {film.title}
-                      </span>
+                  </summary>
+                  <div className="border-t border-white/10 p-4">
+                    <div className="mx-auto flex aspect-[2/3] max-w-[240px] items-end rounded-xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-5">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/55">Poster artwork not yet verified</p>
+                        <p className="mt-3 font-display text-2xl font-semibold leading-tight text-white">{film.title}</p>
+                      </div>
                     </div>
-                  )}
-                  <div className="p-6">
-                    <h3 className="font-display text-2xl font-semibold leading-snug">
-                      {film.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-white/60">{film.meta}</p>
-                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
-                      Licensing enquiries open
-                    </span>
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      {film.trailerAvailable ? (
-                      <a
-                        href="https://crayonsloop.in/plans"
-                        className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                      >
-                        ▶ Watch trailer with plan
-                      </a>
-                      ) : null}
-                      <Link
-                        to="/contact"
-                        search={{ film: film.title }}
-                        className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
-                      >
-                        Licensing enquiry →
-                      </Link>
-                    </div>
+                    <h3 className="mt-3 text-base font-semibold">{film.title}</h3>
+                    <p className="mt-1 text-sm text-white/60">{film.language}</p>
                   </div>
-                </article>
+                </details>
               ))}
             </div>
           </div>
