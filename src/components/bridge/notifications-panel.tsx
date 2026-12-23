@@ -56,7 +56,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   // Creator action items are surfaced once in the dashboard action card.
   const items = actor.internalRole ? allItems : allItems.filter((item) => !isActionNeeded(item));
   const unread = unreadCount(items.filter((item) => item.markable));
-  const actionCount = actor.internalRole ? items.filter((item) => isActionNeeded(item)).length;
+  const actionCount = actor.internalRole ? items.filter((item) => isActionNeeded(item)).length : 0;
   const badge = actor.internalRole ? actionCount : actionCount > 0 ? actionCount : unread;
   // Completed/read notifications leave the front (Abijith, 2026-12-19):
   // only action-needed and unread stay prominent; the rest collapse
