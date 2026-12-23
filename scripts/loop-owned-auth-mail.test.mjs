@@ -11,7 +11,7 @@ test("Bridge SMTP suppresses all explicitly Loop-owned authentication mail", () 
   }
   assert.match(source, /mail skipped \/ suppressed - Loop-owned/);
   assert.match(source, /return \{ ok: true, suppressed: true \}/);
-  assert.match(source, /if \(opts\.category && LOOP_OWNED_AUTH_CATEGORIES\.has/);
+  assert.match(source, /if \(opts\.category && LOOP_OWNED_AUTH_CATEGORIES\.has/);\n  assert.ok(source.indexOf("LOOP_OWNED_AUTH_CATEGORIES.has") < source.indexOf("const host = bridgeEnv.smtpHost()"), "Loop-owned mail must be suppressed before SMTP configuration is read");
 });
 
 test("Bridge password login and Bridge transactional mail remain separate", () => {
