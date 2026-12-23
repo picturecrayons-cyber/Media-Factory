@@ -264,8 +264,7 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
       ('studio-b-title','studio-owner-b','studio','${TEST_OTHER_STUDIO_ORG}','DRAFT',now()),
       ('buyer-visible-title','creator-b','independent_creator',null,'LIVE_FOR_BUYERS',now());
     alter table bridge_titles enable row level security;
-  `);
-  await f.sql.query(`
+    alter table bridge_organization_memberships enable row level security;
     create policy bridge_titles_owner_or_buyer_select on bridge_titles
       for select to authenticated using (
         owner_user_id = auth.uid()::text
@@ -277,9 +276,9 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
         or (status in ('LIVE_FOR_BUYERS','IN_NEGOTIATION','LICENSED','DELIVERED')
           and current_setting('request.jwt.claim.account_type',true) = 'buyer')
       );
-    grant select on bridge_titles to authenticated;
     create policy bridge_org_member_select on bridge_organization_memberships
       for select to authenticated using (user_id = auth.uid()::text and status = 'active');
+    grant select on bridge_titles to authenticated;
     grant select on bridge_organization_memberships to authenticated;
   `);
 }
