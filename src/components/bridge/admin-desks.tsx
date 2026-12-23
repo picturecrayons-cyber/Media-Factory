@@ -109,6 +109,8 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
   const [requestError, setRequestError] = useState<string | null>(null);
   const [planConfirm, setPlanConfirm] = useState<Record<string, boolean>>({});
   const [planMessage, setPlanMessage] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const [rejectMessage, setRejectMessage] = useState<string | null>(null);
 
   async function refreshPublicationState() {
     await Promise.all([
@@ -211,12 +213,18 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
   }
 
   async function rejectRequest(titleId: string) {
-    const reason = window.prompt("Reason to send the cinema owner (what must change before publishing):");
-    if (!reason || reason.trim().length < 4) return;
+    const reason = (rejectReason[titleId] ?? "").trim();
+    if (reason.length < 4) {
+      setRequestError("Enter a rejection reason of at least 4 characters.");
+      return;
+    }
     setRunningId(titleId);
     setRequestError(null);
+    setRejectMessage(null);
     try {
-      await rejectLoopPublishRequest({ data: { titleId, reason: reason.trim() } });
+      await rejectLoopPublishRequest({ data: { titleId, reason } });
+      setRejectReason((current) => ({ ...current, [titleId]: "" }));
+      setRejectMessage("Request returned to the owner with your reason.");
       await refreshPublicationState();
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Reject failed");
@@ -234,8 +242,12 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
       {titles.map((title) => {
         const result = results[title.id];
         const readiness = publications.find((item) => item.id === title.id);
-        const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
-        const blocked = Boolean(result && !result.eligible);
+        // Server-derived readiness, not title metadata, controls publication status.
+        const published = Boolean(readiness?.publication?.published);
+        // Missing or incomplete readiness must never enable publishing.
+        const readinessVerified = Boolean(readiness);
+        const blocked = !readinessVerified || Boolean(readiness && (!readiness.ready || readiness.blockers.length > 0)) || Boolean(result && !result.eligible);
+        const gateReasons = [...new Set([...(readiness?.blockers ?? []), ...(result?.reasons ?? []), ...(!readinessVerified ? ["Publication readiness could not be verified. Re-check the server gates before any action."] : [])])];
         return (
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -247,6 +259,8 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 <span className={published ? "text-xs font-semibold text-brand-blue" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
                   {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
                 </span>
+                <span className="text-xs text-muted">Licensing: {title.status.replaceAll("_", " ")}</span>
+                <span className={blocked ? "text-xs font-semibold text-amber-500" : "text-xs font-semibold text-muted"}>Publication gates: {published ? "Published record" : !readinessVerified ? "Not verified" : blocked ? "Blocked" : readiness?.ready ? "Ready" : "Not verified"}</span>
                 {requests.some((request) => request.titleId === title.id) && !published ? (
                   <span className="text-xs font-semibold text-accent">OWNER REQUESTED PUBLISH</span>
                 ) : null}
@@ -270,8 +284,8 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                   <Button
                     type="button"
                     size="sm"
-                    disabled={runningId !== null || blocked}
-                    title={blocked ? result?.reasons.join(" ") : undefined}
+                    disabled={runningId !== null || blocked || !readinessVerified}
+                    title={blocked ? gateReasons.join(" ") : undefined}
                     onClick={() => void run(title.id)}
                   >
                     {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
@@ -295,22 +309,31 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 </div>
               </div>
             ) : null}
-            {blocked ? (
+            {!published ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                    Re-check gates
+                    {runningId === title.id ? "Checking gates…" : "Re-check gates"}
                   </Button>
                 ) : null}
                 {requests.some((request) => request.titleId === title.id) && !published ? (
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)}>
-                    Reject request
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      aria-label={"Reason to return " + title.name + " to its owner"}
+                      className="min-w-56 rounded-lg border border-line bg-elevated/50 px-3 py-2 text-xs"
+                      placeholder="What must change before publishing?"
+                      value={rejectReason[title.id] ?? ""}
+                      onChange={(event) => setRejectReason((current) => ({ ...current, [title.id]: event.target.value }))}
+                    />
+                    <Button type="button" size="sm" variant="outline" disabled={runningId !== null || (rejectReason[title.id] ?? "").trim().length < 4} onClick={() => void rejectRequest(title.id)}>
+                      {runningId === title.id ? "Returning…" : "Return to owner"}
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             </div>
             {blocked ? (
               <>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                  {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  {gateReasons.map((reason) => <li key={reason}>{reason}</li>)}
                 </ul>
                 <p className="mt-2 text-xs text-muted">
                   To clear a rights-grant block:{" "}
@@ -366,6 +389,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
       })}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
       {planMessage ? <p className="text-xs font-semibold text-emerald-500">{planMessage}</p> : null}
+      {rejectMessage ? <p role="status" className="text-xs text-emerald-500">{rejectMessage}</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );

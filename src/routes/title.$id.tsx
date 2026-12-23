@@ -299,8 +299,10 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 : ownerTurn && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
                   ? { turn: "you", action: "Provide the chain-of-title document", detail: ownerAgreementStep.message }
                   : !internalView
-                    ? { turn: "bridge", action: "Bridge legal approval", detail: ownerAgreementStep?.message ?? "You signed. Nothing to do — Bridge will notify you." }
-                    : { turn: "super_admin", action: "Legal approve, then publish", detail: "Owner accepted/signed. Check documents, legal-approve in Business, then Publish to Loop." }
+                    ? { turn: "bridge", action: "Bridge legal review", detail: ownerAgreementStep?.message ?? "You signed. The Legal Reviewer must verify the ownership evidence and legal requirements before a grant can be approved." }
+                    : gates?.legalApproved && !gates?.validGrant
+                      ? { turn: "bridge", action: "Valid rights grant required", detail: "Legal approval is recorded, but no valid rights grant covers this title and release window. Do not publish until the grant is verified." }
+                      : { turn: "bridge", action: "Legal review pending", detail: "The Legal Reviewer must verify ownership evidence and make the legal decision. Super Admin must not substitute for that review. Publishing remains blocked until a valid rights grant is recorded." }
             : gates?.licenceProposed && !legalReady
               ? ownerTurn
                 ? { turn: "you", action: "Accept the licence proposal", detail: "Bridge sent a proposal — open 2 · Agreement below and accept it. That is the only next step." }

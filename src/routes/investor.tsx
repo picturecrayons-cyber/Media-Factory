@@ -5,7 +5,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
 import { PrivateListings } from "@/components/bridge/private-listings";
-import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
@@ -39,9 +38,6 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
-      <PrimaryNextStep title="Your next step" waitingOn="user"
-        detail="Review opportunities mapped for you below. When you express interest it goes to Bridge; replies return in Notifications above."
-        actionLabel="See opportunities" onAction={() => setShowOpportunities(true)} />
       <MappedTitlesForMe heading="Investment opportunities mapped for you" actor={actor} />
       <RevenueCatalogue audience="investor" />
       <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
