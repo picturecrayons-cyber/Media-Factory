@@ -242,8 +242,8 @@ const TEST_STUDIO_ORG = "11111111-1111-4111-8111-111111111111";
 const TEST_OTHER_STUDIO_ORG = "22222222-2222-4222-8222-222222222222";
 
 async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>) {
-  await f.sql.query("alter table bridge_titles alter column owner_user_id set not null");
   await f.sql.query(`
+    create table bridge_organizations(
     create table bridge_organizations(
       id uuid primary key, legal_name text not null, status text not null default 'active'
     );
