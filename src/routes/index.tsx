@@ -16,29 +16,10 @@ export const Route = createFileRoute("/")({ component: Home });
 const FEATURED = [
   {
     title: "Jananam 1947 Pranayam Thudarunnu",
-    slug: "jananam-1947-pranayam-thudarunnu",
-    meta: "Malayalam · 2024 · Drama",
+    slug: "jananam-1947-pranayam-thudarunnu-cb8c14",
+    meta: "Malayalam · 2024 · 106 min",
     poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
     focal: "50% 30%",
-    trailerAvailable: true,
-  },
-  {
-    title: "Pranayam 1947",
-    slug: "pranayam-1947",
-    meta: "Telugu · Drama",
-    poster: "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
-    focal: "50% 38%",
-    trailerAvailable: true,
-  },
-  {
-    title: "Malayalakkara Residency",
-    slug: "malayalakkara-residency",
-    meta: "Malayalam · 2014 · Comedy",
-    // Verified owner artwork via the allowlisted featured-poster route,
-    // vertical variant for 2:3 slots (static 480x720 posters pixelate).
-    poster: "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as
-      string | null,
-    focal: "58% 42%",
     trailerAvailable: true,
   },
 ];
@@ -161,7 +142,7 @@ function Home() {
 
       <main>
         <section className="bg-brand-navy text-white">
-          <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10 lg:pb-24 lg:pt-20">
+          <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-1 lg:gap-10 lg:pb-24 lg:pt-20">
             <div className="order-2 lg:order-1">
               <p className="bridge-launch-badge">Now launching</p>
               <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
@@ -192,41 +173,7 @@ function Home() {
                 </Link>
               </div>
             </div>
-            <div
-              className="order-1 grid grid-cols-3 gap-2.5 sm:gap-3 lg:order-2"
-              aria-hidden="true"
-            >
-              {FEATURED.map((film, i) => (
-                <div
-                  key={film.title}
-                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
-                >
-                  <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
-                    {film.title}
-                  </span>
-                  {film.poster ? (
-                    <img
-                      src={film.poster}
-                      alt=""
-                      width={480}
-                      height={720}
-                      sizes="(max-width: 640px) 33vw, 220px"
-                      style={{ objectPosition: film.focal }}
-                      className="absolute inset-0 block h-full w-full object-cover"
-                      loading="eager"
-                      fetchPriority={i === 0 ? "high" : "auto"}
-                      decoding="async"
-                    />
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4">
-                      <span className="font-display text-lg font-semibold leading-tight">
-                        {film.title}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+
           </div>
         </section>
 
@@ -332,11 +279,10 @@ function Home() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Bridge licensing catalogue
+                  Bridge licensed title
                 </h2>
                 <p className="mt-2 text-white/60">
-                  Crayons Pictures titles represented through Bridge for licensing enquiries.
-                  Availability and rights are confirmed title-by-title before any agreement.
+                  A title with an approved Bridge licence. Buyer access and the permitted rights are confirmed through Bridge.
                 </p>
               </div>
               <Link
