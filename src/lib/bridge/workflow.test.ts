@@ -24,7 +24,7 @@ type TestDb = {
 async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
   const binding = process.env.BRIDGE_WORKFLOW_TEST_DATABASE_URL;
   if (!binding) return { db: new PGlite(), schema: "public" };
-  // Static credentials for the disposable CI service only. Never use production bindings.
+  // CI may only use this exact disposable service. Hosted/Production targets are forbidden.
   const expected = "postgres://workflow_test:workflow_test@127.0.0.1:5432/bridge_workflow_test";
   if (binding !== expected || process.env.CI !== "true")
     throw new Error("Refusing non-ephemeral workflow test database");
@@ -33,7 +33,7 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
     connectionString: binding,
     max: 4,
     connectionTimeoutMillis: 5000,
-    options: `-c search_path=${schema} -c statement_timeout=10000 -c lock_timeout=5000`,
+    options: "-c statement_timeout=10000 -c lock_timeout=5000",
   });
   await pool.query(`create schema ${schema}`);
   const db: TestDb = {
@@ -52,6 +52,7 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
             rows: (await client.query(text, params)).rows as R[],
           }),
         };
+        await client.query(`set local search_path = ${schema}, public`);
         const result = await fn(tx);
         await client.query("COMMIT");
         return result;
@@ -63,15 +64,13 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
       }
     },
     close: async () => {
-      try {
-        await pool.query(`drop schema ${schema} cascade`);
-      } finally {
-        await pool.end();
-      }
+      try { await pool.query(`drop schema ${schema} cascade`); }
+      finally { await pool.end(); }
     },
   };
   return { db, schema };
 }
+
 async function fixture() {
   const { db, schema } = await testDatabase();
   try {
