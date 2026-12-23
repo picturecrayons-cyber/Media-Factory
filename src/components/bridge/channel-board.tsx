@@ -118,7 +118,12 @@ export function ChannelBoard() {
       ) : null}
       {!board.titles.length ? <p className="text-sm text-muted">No submissions yet.</p> : null}
       {board.titles.map((title: ChannelBoardTitle) => (
-        <article key={title.titleId} className="space-y-3 border-t border-line pt-3">
+        <details key={title.titleId} className="border-t border-line pt-3">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-lg py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+            <span className="text-sm font-semibold">{title.name}</span>
+            <span className="text-xs text-muted">{title.status.replaceAll("_", " ")} · {title.routing.ready ? "Eligible to route" : "Routing blocked"} · Loop {title.loopPublished ? "published" : "not published"}</span>
+          </summary>
+          <article className="space-y-3 pb-2 pt-2">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-semibold">
@@ -130,12 +135,16 @@ export function ChannelBoard() {
                 Complete {title.completenessPercent}%
                 {title.missing.length ? ` · Missing: ${title.missing.join(", ")}` : ""}
               </p>
-              <p className="mt-1 text-xs text-muted">
-{title.requestedChannels.length ? `Requested: ${title.requestedChannels.join(", ")} · ` : "Requested channels: not recorded · "}
-                {title.routing.ready ? "Auto-check: READY TO ROUTE · " : `Not channel-eligible: ${title.eligibility.blockers.join("; ")} · `}Gates — Rights {title.gates.rightsValid ? "VALID" : "pending"} ·
-                Legal {title.gates.legalApproved ? "approved" : "pending"} ·
-                QC {title.gates.qcPassed ? "passed" : "pending"} · {title.badge.label}
-              </p>
+              <div className="mt-2 flex flex-wrap gap-2 text-[11px]">
+                <span className="rounded-md border border-line px-2 py-1">Licensing metadata: {title.status.replaceAll("_", " ")}</span>
+                <span className={title.routing.ready ? "rounded-md border border-line px-2 py-1" : "rounded-md border border-amber-500/40 px-2 py-1"}>Channel eligibility: {title.routing.ready ? "Ready" : "Blocked"}</span>
+                <span className="rounded-md border border-line px-2 py-1">Rights: {title.gates.rightsValid ? "Valid" : "Pending"}</span>
+                <span className="rounded-md border border-line px-2 py-1">Legal: {title.gates.legalApproved ? "Approved" : "Pending"}</span>
+                <span className="rounded-md border border-line px-2 py-1">QC: {title.gates.qcPassed ? "Passed" : "Pending"}</span>
+                <span className="rounded-md border border-line px-2 py-1">{title.badge.label}</span>
+              </div>
+              {!title.routing.ready && title.eligibility.blockers.length ? <p className="mt-2 text-xs text-muted">Routing blockers: {title.eligibility.blockers.join("; ")}</p> : null}
+              <p className="mt-1 text-xs text-muted">{title.requestedChannels.length ? `Requested: ${title.requestedChannels.join(", ")}` : "Requested channels: not recorded"}</p>
             </div>
             <span className="text-xs text-muted">{title.enquiryCount} enquir{title.enquiryCount === 1 ? "y" : "ies"}</span>
           </div>
@@ -187,7 +196,8 @@ export function ChannelBoard() {
               );
             })}
           </div>
-        </article>
+          </article>
+        </details>
       ))}
 
       {board.enquiries.length ? (
