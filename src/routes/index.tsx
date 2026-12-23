@@ -361,7 +361,7 @@ function Home() {
             <Link to="/signup" search={{ role: "buyer" }} className="mt-5 inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent">
               Request verified buyer access →
             </Link>
-          </div></div>
+          </div>
         </section>
 
         <section id="services" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
@@ -420,8 +420,7 @@ function Home() {
               <div>
                 <h2 className="font-display text-2xl font-semibold">Crayons Loop</h2>
                 <p className="mt-1 text-white/60">
-                  One destination on the Bridge stage — our own streaming home, alongside worldwide
-                  buyer licensing.
+                  Publicly released films are discovered on Loop. Bridge keeps rights, offers and buyer discussions private.
                 </p>
               </div>
             </div>
