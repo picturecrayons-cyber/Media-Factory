@@ -68,7 +68,10 @@ test("returned films surface first on owner dashboard", () => {
 
 test("Super Admin owner desk does not offer duplicate assignment or acceptance", () => {
   const desk = read("../../components/bridge/admin-desks.tsx");
-  assert.ok(desk.includes("const ownerAssigned = Boolean(status?.ownerUserId)"));
+  assert.ok(desk.includes("const ownerRecordPresent = Boolean(status?.ownerUserId)"));
+  assert.ok(desk.includes("const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail)"));
+  assert.ok(desk.includes("const ownerAssigned = ownerAccountExists"));
+  assert.ok(desk.includes("const invitePending = Boolean(status?.pendingEmail)"));
   assert.ok(desk.includes("const ownerVerified = ownerAssigned && Boolean(status?.emailVerified)"));
   assert.ok(desk.includes("const ownerAccepted = [\"OWNER_ACCEPTED\""));
   assert.ok(desk.includes("assignmentComplete ?"));
