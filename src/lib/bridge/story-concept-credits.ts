@@ -34,7 +34,7 @@ export function storyConceptTaxConfiguration(
   env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
 ): StoryConceptTaxConfiguration {
   const rateRaw = env.STORY_CONCEPT_GST_RATE_BPS?.trim();
-  const rateBps = rateRaw && /^\\d+$/.test(rateRaw) ? Number(rateRaw) : NaN;
+  const rateBps = rateRaw && /^\d+$/.test(rateRaw) ? Number(rateRaw) : NaN;
   const evidenceRef = env.STORY_CONCEPT_GST_EVIDENCE_REF?.trim() ?? "";
   const verified = env.STORY_CONCEPT_GST_VERIFIED?.trim().toLowerCase() === "true";
   const validRate = Number.isSafeInteger(rateBps) && rateBps >= 0 && rateBps <= 10_000;
