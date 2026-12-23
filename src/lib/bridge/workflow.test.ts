@@ -294,22 +294,17 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
   `);
 }
 
-async function asDatabaseRole<T>(f: Awaited<ReturnType<typeof fixture>>, userId: string, accountType: string, fn: () => Promise<T>): Promise<T> {
-  const client = await f.db.query("select 1");
-  void client;
-  const setClaims = async (query: string, params: unknown[] = []) => f.sql.query(query, params);
-  await setClaims("select set_config('request.jwt.claim.sub',$1,true)", [userId]);
-  await setClaims("select set_config('request.jwt.claim.account_type',$1,true)", [accountType]);
-  const selected = await setClaims("select current_user as current_user");
-  assert.equal(selected.length, 1);
-  // The fixture query adapter owns a dedicated isolated database connection;
-  // use SQL-level RLS predicate checks alongside the application permission checks.
-  try {
-    return await fn();
-  } finally {
-    await setClaims("select set_config('request.jwt.claim.sub','',true)");
-    await setClaims("select set_config('request.jwt.claim.account_type','',true)");
-  }
+async function asDatabaseRole<T>(f: Awaited<ReturnType<typeof fixture>>, userId: string, accountType: string, fn: (tx: Pick<TestDb,"query">) => Promise<T>): Promise<T> {
+  return f.db.transaction(async (tx) => {
+    await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [userId]);
+    await tx.query("select set_config('request.jwt.claim.account_type',$1,true)", [accountType]);
+    await tx.query("set local role authenticated");
+    try {
+      return await fn(tx);
+    } finally {
+      await tx.query("reset role");
+    }
+  });
 }
 
 const license = {
