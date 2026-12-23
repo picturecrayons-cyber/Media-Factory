@@ -42,6 +42,11 @@ export function storyConceptTaxConfiguration(
   return { ready, rateBps: ready ? rateBps : null, evidenceRef: ready ? evidenceRef : null };
 }
 
+/** The base price is approved; tax applicability remains separately gated. */
+export function storyConceptFeePendingConfirmation(): boolean {
+  return false;
+}
+
 export function storyConceptTaxPaise(basePaise: number, rateBps: number): number {
   if (!Number.isSafeInteger(basePaise) || basePaise < 0 || !Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10_000) {
     throw new Error("Invalid Story / Concept tax calculation input");
