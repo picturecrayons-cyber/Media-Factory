@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
-import { NextMovementBanner, StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
+import { StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import type { BridgeActor } from "@/lib/bridge/session";
 
@@ -141,12 +141,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
       <h2 className="mt-0.5 font-display text-xl font-semibold">
         {titles.length === 1 ? "Where your film stands" : `Where your ${titles.length} films stand`}
       </h2>
-      <p className={hierarchy.caption}>
-        No need to open pages — the full picture is here.
-        {hiddenTestCount > 0
-          ? ` ${hiddenTestCount} test title${hiddenTestCount === 1 ? "" : "s"} hidden — find them under Studio Titles.`
-          : ""}
-      </p>
+      {hiddenTestCount > 0 ? <p className={hierarchy.caption}>{hiddenTestCount} test title{hiddenTestCount === 1 ? "" : "s"} hidden.</p> : null}
       <nav aria-label="Films by stage" className="mt-3 flex flex-wrap gap-2">
         {STAGES.map((stage) => {
           const count = titles.filter((t) => stageOf(t.status) === stage.id).length;
@@ -198,7 +193,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
               {channel && channel.completenessPercent < 100 ? (
                 <div className="mt-3">
                   <div className="flex items-center justify-between text-xs text-muted">
-                    <span>Submission complete</span>
+                    <span>Files received</span>
                     <span className="font-semibold text-fg">{channel.completenessPercent}%</span>
                   </div>
                   <div className="mt-1 h-2 overflow-hidden rounded-full bg-elevated" role="progressbar" aria-label={`${title.name} submission completeness`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={channel.completenessPercent}>
@@ -220,12 +215,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
               </ul>
 
               <div className="mt-3 flex-1">
-                <NextMovementBanner
-                  turn={step.yours ? "you" : "bridge"}
-                  action={step.text.replace(/^Next:\s*/, "")}
-                  detail={step.yours ? "You do this next — open the film below." : "Nothing to do — Bridge will notify you."}
-                  compact
-                />
+                <p className="rounded-lg bg-elevated px-3 py-2 text-sm leading-5 text-muted">{step.text.replace(/^Next:\s*/, "")}</p>
               </div>
 
               {title.id === titles.find((t) => rank(t) === 0)?.id ? (
@@ -233,7 +223,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
                 // "signed, awaiting legal approval", so never promise a
                 // signing action here — the agreement page shows the truth.
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.primary}`}>
-                  Check agreement →
+                  Open film →
                 </a>
               ) : (
                 <a href={`/title/${title.id}`} className={`mt-4 self-start ${hierarchy.secondary}`}>
