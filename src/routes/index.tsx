@@ -20,7 +20,7 @@ const FEATURED = [
     meta: "Malayalam · 2024 · 106 min",
     poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
     focal: "50% 30%",
-    trailerAvailable: true,
+    trailerAvailable: false,
   },
 ];
 
