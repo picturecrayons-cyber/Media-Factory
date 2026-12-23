@@ -15,6 +15,16 @@ Crayons Bridge is not to be renamed. The descriptor explains the product categor
 - Buyer Workspace: approved buyers review eligible title listings and progress title-specific licensing and delivery workflows.
 - Crayons Loop remains the consumer streaming destination. Bridge remains the single ingest, rights, QC, legal, licensing, commercial and delivery authority.
 
+## Three-application ownership and integration
+
+- **Crayons Bridge** is the system of record for film identity, chain-of-title evidence, rights grants, legal/QC review, licensing, buyer marketplace activity, distribution approvals and publication authorization.
+- **StreamVista** owns production services and creator/studio production workflows: media processing, dubbing/localization, accessibility, post-production, technical master preparation and campaign assets. StreamVista's OTT master work is technical delivery preparation, not commercial rights clearance or publication approval.
+- **Crayons Loop** owns the consumer OTT experience: viewer accounts, profiles, subscriptions, discovery, watchlists and protected playback. Loop never independently approves or publishes a film.
+- The applications retain separate repositories/application deployments, authentication boundaries, production databases and billing/entitlement responsibilities. They must not share production database credentials or service-role keys.
+- Cross-application access is through authenticated, signed, allow-listed server APIs. Bridge exposes only the minimum public catalogue projection required by Loop; private rights clauses, revenue splits, owner data and storage keys remain excluded.
+- StreamVista may reference a Bridge title using a stable title identifier, but it must not create a competing rights record or distribution approval. Loop must re-check Bridge publication and rights authorization at playback time.
+- A shared film identifier or approved metadata projection is not permission to query another application's database directly.
+
 ## Public service categories
 
 1. Film & Media Ingest
