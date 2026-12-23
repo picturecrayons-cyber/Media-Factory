@@ -41,7 +41,6 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   });
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
-      <p className="mb-3 text-sm text-muted">Welcome, {actor.displayName}</p>
       {section ? null : (<>
       <NotificationsPanel actor={actor} />
       <FilmStatusCards actor={actor} />
