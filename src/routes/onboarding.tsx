@@ -228,7 +228,11 @@ function Onboarding() {
       return;
     }
     if (!displayName.trim()) {
-      setError("Enter your name to create your Creator workspace.");
+      setError("Enter your name to create your Bridge workspace.");
+      return;
+    }
+    if (accountType === "studio" && !organizationName.trim()) {
+      setError("Enter your studio or company name to continue.");
       return;
     }
     if (submitInFlight.current) return;
@@ -343,9 +347,9 @@ function Onboarding() {
         <div className="flex items-start justify-between gap-5">
           <div>
             <BrandMark />
-            <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight">Submit a title to Crayons Bridge</h1>
+            <h1 className="mt-5 font-display text-3xl font-semibold tracking-tight">Create your Crayons Bridge workspace</h1>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-              Upload → Prepare → License → Earn. This intake captures the minimum structured information needed to start rights review and buyer preparation.
+              Set up your account first. Title submission is optional and can be completed later from your workspace.
             </p>
           </div>
           <span className="hidden rounded-full border border-line bg-elevated px-3 py-1 text-xs text-muted sm:inline-flex">StreamVista OPC Pvt Ltd.</span>
@@ -376,6 +380,12 @@ function Onboarding() {
               <input required value={organizationName} onChange={(e) => setOrganizationName(e.target.value)} className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5" />
             </label>
           ) : null}
+          <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs text-muted">You can add titles, rights details and delivery information after your workspace is created.</p>
+            <Button type="button" disabled={busy || unsupportedSignupRole} onClick={() => void onCreateWorkspaceOnly()} className="h-11 shrink-0 rounded-full px-6 font-semibold">
+              {busy ? "Creating workspace…" : accountType === "buyer" ? "Enter Bridge" : "Create workspace"}
+            </Button>
+          </div>
         </section>
 
         {accountType === "buyer" ? (
