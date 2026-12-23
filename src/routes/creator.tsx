@@ -90,7 +90,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
               <Facility to="/submit-film" title="Finished film" detail="Submit for review" />
               <Facility to="/submit-concept" title="Story / concept" detail="Submit an idea" />
-              <Facility to="/deliveries" title="Media services" detail="QC · mastering · storage" />
+              <Facility to="#services" title="Media services" detail="QC · mastering · storage" />
               <Facility to="/deliveries" title="Deliveries" detail="Secure delivery activity" />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-3 py-2.5">
