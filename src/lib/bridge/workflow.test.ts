@@ -52,7 +52,7 @@ async function testDatabase(): Promise<{ db: TestDb; schema: string }> {
             rows: (await client.query(text, params)).rows as R[],
           }),
         };
-        await client.query(`set local search_path = ${schema}, public`);
+        await client.query(`set local search_path = ${schema}, public, auth`);
         const result = await fn(tx);
         await client.query("COMMIT");
         return result;
