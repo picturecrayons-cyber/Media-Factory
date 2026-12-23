@@ -165,21 +165,20 @@ function Home() {
             <div className="order-2 lg:order-1">
               <p className="bridge-launch-badge">Now launching</p>
               <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
-                Film rights · Production · Worldwide licensing · Media services
+                Film rights · Production · Worldwide licensing · Every frame. Protected. Prepared. Delivered.
               </p>
               <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
-                Your film. A confirmed stage.
+                From first idea to worldwide screens.
                 <br />
-                Worldwide buyers.
+                Your story. Our production network. Global opportunities.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
-                Submit a film or story. We review it, then take it to Crayons Loop, buyers and
-                investors.
+                Develop, produce, prepare and present your film through one connected film-business ecosystem.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <Link to="/signup" search={{ role: "creator" }}>
                   <Button className="h-12 rounded-full px-7 text-base font-semibold">
-                    Submit a film
+                    Submit your project
                   </Button>
                 </Link>
                 <Link to="/signup" search={{ role: "buyer" }}>
@@ -187,7 +186,7 @@ function Home() {
                     variant="outline"
                     className="h-12 rounded-full border-white/30 bg-transparent px-7 text-base font-semibold text-white hover:bg-white/10 hover:text-white"
                   >
-                    Buyer access
+                    Explore buyer access
                   </Button>
                 </Link>
               </div>
@@ -232,9 +231,9 @@ function Home() {
 
         <section id="start" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
           <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-            Start here
+            Every great film starts somewhere.
           </h2>
-          <p className="mt-2 text-muted">Prices up front. No surprises.</p>
+          <p className="mt-2 text-muted">Clear starting prices. Clear next steps.</p>
           <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
@@ -242,8 +241,7 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Story / Concept</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One payment, one submission credit. Reviewed for original series, film or
-                documentary.
+                An idea today. A film tomorrow. Submit your original story, concept or screenplay for consideration.
               </p>
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
                 <Button className="h-11 w-full rounded-full font-semibold">Submit a story</Button>
@@ -255,8 +253,7 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One clean submission. After review and agreement: Loop public, buyers and investors
-                private.
+                Your finished film deserves its next opportunity. Submit it for review and potential presentation to Crayons Loop, buyers and investors.
               </p>
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
@@ -270,8 +267,7 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Production</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                Production planning, on-set coordination, DIT, post-production and delivery —
-                scoped to each project.
+                Build the film without juggling the process. Production planning, on-set coordination, DIT, post-production and delivery—scoped to your project.
               </p>
               <Link to="/contact" search={{ service: "production" }} className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
@@ -285,8 +281,7 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Media Services</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced per
-                project.
+                Every frame. Protected, prepared and delivered. Cloud storage, DIT, post-production, QC and delivery—scoped to your project.
               </p>
               <Link to="/contact" className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
@@ -332,11 +327,10 @@ function Home() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
                 <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Featured films
+                  Films ready for the next conversation.
                 </h2>
                 <p className="mt-2 text-white/60">
-                  On the Bridge stage — licensing enquiries open to buyers worldwide. Terms
-                  confirmed during enquiry.
+                  Selected titles for worldwide licensing enquiries. Availability and terms are confirmed during review.
                 </p>
               </div>
               <Link
@@ -414,11 +408,10 @@ function Home() {
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Crayons Bridge</p>
               <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                Production &amp; Development
+                Build it from first draft to final delivery.
               </h2>
               <p className="mt-2 max-w-2xl leading-7 text-muted">
-                From story development to final delivery — production planning, coordination,
-                DIT, post-production and quality control, brought together in one workflow.
+                From development to delivery, bring planning, production coordination, DIT, post and quality control into one connected workflow.
               </p>
             </div>
             <Link to="/contact" search={{ service: "production" }} className="shrink-0 text-sm font-semibold text-accent hover:underline">
@@ -442,7 +435,7 @@ function Home() {
           <div className="mt-10 rounded-2xl border border-line bg-surface p-6 sm:p-8">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h3 className="font-display text-2xl font-semibold">Selected film catalogue</h3>
+                <h3 className="font-display text-2xl font-semibold">A catalogue built for discovery.</h3>
                 <p className="mt-1 text-sm text-muted">Selected titles marketed by Crayons Bridge. Hindi and Kannada versions are listed as available.</p>
               </div>
               <Link to="/contact" search={{ audience: "buyer" }} className="text-sm font-semibold text-accent hover:underline">Buyer enquiry →</Link>
@@ -463,8 +456,7 @@ function Home() {
             Media services
           </h2>
           <p className="mt-2 text-muted">
-            From set to screen — storage, DIT and post, scoped and priced per project. Quote on
-            enquiry, no surprises.
+            From set to screen, keep your media secure and your delivery workflow moving. Services are scoped and quoted per project.
           </p>
           <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {FLAGSHIP_SERVICES.map((service) => (
@@ -531,7 +523,7 @@ function Home() {
           </div>
           <div className="mt-16 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Your stage is waiting.
+              Your next production starts here.
             </h2>
             <Link to="/signup" className="mt-7 inline-block">
               <Button className="h-12 rounded-full px-8 text-base font-semibold">
