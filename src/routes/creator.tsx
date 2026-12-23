@@ -101,7 +101,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
               <div><p className="text-sm font-semibold">Account & organisation</p><p className="text-xs text-muted">Profile, GST, invoices and payout details</p></div>
               <Link to="/account" className="text-sm font-semibold text-muted hover:text-fg">Manage →</Link>
             </div>
-            <details className="rounded-xl border border-line bg-surface">
+            <details id="services" className="rounded-xl border border-line bg-surface">
               <summary className="cursor-pointer list-none px-4 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">Explore all media services <span className="float-right text-muted">＋</span></summary>
               <div className="border-t border-line p-3"><RevenueCatalogue audience="creator" /></div>
             </details>
