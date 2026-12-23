@@ -319,12 +319,8 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                   </ul>
                 ) : null}
                 <p className="mt-2 text-xs text-muted">
-                  To clear a rights-grant block:{" "}
-                  <a className="font-semibold text-accent hover:underline" href={"/title/" + title.id}>
-                    open this film's Business desk
-                  </a>{" "}
-                  → create the draft rights grant → owner accepts in their dashboard → legal reviewer approves
-                  (grant becomes VALID) → come back and Re-check gates.
+                  Open this film's workspace and complete the specific Bridge, Legal or QC items listed above.
+                  Then return here and re-check the release gates.
                 </p>
               </>
             ) : null}
