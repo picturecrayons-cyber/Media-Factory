@@ -217,8 +217,10 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
       {titles.map((title) => {
         const result = results[title.id];
         const readiness = publications.find((item) => item.id === title.id);
-        const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
-        const blocked = Boolean(result && !result.eligible);
+        // Server-derived readiness, not title metadata, controls publication status.
+        const published = Boolean(readiness?.publication?.published);
+        const blocked = Boolean(readiness && (!readiness.ready || readiness.blockers.length > 0)) || Boolean(result && !result.eligible);
+        const gateReasons = [...new Set([...(readiness?.blockers ?? []), ...(result?.reasons ?? [])])];
         return (
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -230,6 +232,8 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 <span className={published ? "text-xs font-semibold text-brand-blue" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
                   {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
                 </span>
+                <span className="text-xs text-muted">Licensing: {title.status.replaceAll("_", " ")}</span>
+                <span className={blocked ? "text-xs font-semibold text-amber-500" : "text-xs font-semibold text-muted"}>Publication gates: {published ? "Published record" : blocked ? "Blocked" : readiness?.ready ? "Ready" : "Not verified"}</span>
                 {requests.some((request) => request.titleId === title.id) && !published ? (
                   <span className="text-xs font-semibold text-accent">OWNER REQUESTED PUBLISH</span>
                 ) : null}
@@ -278,9 +282,9 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 </div>
               </div>
             ) : null}
-            {blocked ? (
+            {!published ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                    Re-check gates
+                    {runningId === title.id ? "Checking gates…" : "Re-check gates"}
                   </Button>
                 ) : null}
                 {requests.some((request) => request.titleId === title.id) && !published ? (
@@ -293,7 +297,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
             {blocked ? (
               <>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                  {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  {gateReasons.map((reason) => <li key={reason}>{reason}</li>)}
                 </ul>
                 <p className="mt-2 text-xs text-muted">
                   To clear a rights-grant block:{" "}
