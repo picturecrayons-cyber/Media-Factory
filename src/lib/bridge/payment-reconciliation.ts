@@ -95,8 +95,6 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
       }
     }
 
-    const matchedInternalIds = new Set<string>();
-    const matchedProviderIds = new Set<string>();
     const reconciled = providerPayments.map((payment) => {
       const matches = internalRows.filter((row) =>
         (row.provider_payment_id && row.provider_payment_id === payment.id) ||
@@ -118,8 +116,6 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
       }
 
       const row = matches[0];
-      matchedInternalIds.add(row.id);
-      matchedProviderIds.add(payment.id);
       const amountMatches = Number(row.amount_paise) === Number(payment.amount);
       const currencyMatches = row.currency === payment.currency;
       const reconciliation = !amountMatches || !currencyMatches
