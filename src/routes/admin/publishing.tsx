@@ -15,7 +15,9 @@ function Page() {
 function PublishingBody() {
   const { titles, publications, requests, titlesQ, publicationsQ, requestsQ } = useProductionFilms();
   const publishedCount = publications.filter((item) => Boolean(item.publication?.published)).length;
-  const blockedCount = publications.filter((item) => !item.publication?.published && (!item.ready || item.blockers.length > 0)).length;
+  const readyIds = new Set(publications.map((item) => item.id));
+  const blockedCount = publications.filter((item) => !item.publication?.published && (!item.ready || item.blockers.length > 0)).length
+    + titles.filter((title) => !readyIds.has(title.id) && !publications.some((item) => item.id === title.id && item.publication?.published)).length;
   const loading = titlesQ.isPending || publicationsQ.isPending || requestsQ.isPending;
   const failed = titlesQ.isError || publicationsQ.isError || requestsQ.isError;
   return (
