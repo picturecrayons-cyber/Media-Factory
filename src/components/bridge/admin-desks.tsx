@@ -92,6 +92,8 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
   const [requestError, setRequestError] = useState<string | null>(null);
   const [planConfirm, setPlanConfirm] = useState<Record<string, boolean>>({});
   const [planMessage, setPlanMessage] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+  const [rejectMessage, setRejectMessage] = useState<string | null>(null);
 
   async function refreshPublicationState() {
     await Promise.all([
@@ -194,12 +196,18 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
   }
 
   async function rejectRequest(titleId: string) {
-    const reason = window.prompt("Reason to send the cinema owner (what must change before publishing):");
-    if (!reason || reason.trim().length < 4) return;
+    const reason = (rejectReason[titleId] ?? "").trim();
+    if (reason.length < 4) {
+      setRequestError("Enter a rejection reason of at least 4 characters.");
+      return;
+    }
     setRunningId(titleId);
     setRequestError(null);
+    setRejectMessage(null);
     try {
-      await rejectLoopPublishRequest({ data: { titleId, reason: reason.trim() } });
+      await rejectLoopPublishRequest({ data: { titleId, reason } });
+      setRejectReason((current) => ({ ...current, [titleId]: "" }));
+      setRejectMessage("Request returned to the owner with your reason.");
       await refreshPublicationState();
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Reject failed");
@@ -290,9 +298,18 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                   </Button>
                 ) : null}
                 {requests.some((request) => request.titleId === title.id) && !published ? (
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)}>
-                    Reject request
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      aria-label={"Reason to return " + title.name + " to its owner"}
+                      className="min-w-56 rounded-lg border border-line bg-elevated/50 px-3 py-2 text-xs"
+                      placeholder="What must change before publishing?"
+                      value={rejectReason[title.id] ?? ""}
+                      onChange={(event) => setRejectReason((current) => ({ ...current, [title.id]: event.target.value }))}
+                    />
+                    <Button type="button" size="sm" variant="outline" disabled={runningId !== null || (rejectReason[title.id] ?? "").trim().length < 4} onClick={() => void rejectRequest(title.id)}>
+                      {runningId === title.id ? "Returning…" : "Return to owner"}
+                    </Button>
+                  </div>
                 ) : null}
               </div>
             </div>
@@ -355,6 +372,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
       })}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
       {planMessage ? <p className="text-xs font-semibold text-emerald-500">{planMessage}</p> : null}
+      {rejectMessage ? <p role="status" className="text-xs text-emerald-500">{rejectMessage}</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );
