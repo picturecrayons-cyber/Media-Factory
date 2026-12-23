@@ -133,6 +133,8 @@ async function fixture() {
     await db.exec("create or replace function auth.uid() returns uuid language sql stable as $fn$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $fn$");
     await db.exec("grant usage on schema auth to anon,authenticated");
     await db.exec("grant execute on function auth.uid() to anon,authenticated");
+    await db.exec("grant usage on schema ${schema} to authenticated");
+
 
     await db.exec("set search_path to public, auth");
     await db.exec("create schema " + schema);
