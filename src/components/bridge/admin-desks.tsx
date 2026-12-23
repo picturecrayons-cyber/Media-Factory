@@ -407,10 +407,17 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
         const form = forms[title.id] ?? { email: status?.pendingEmail ?? status?.ownerEmail ?? "", name: status?.pendingName ?? status?.ownerName ?? "", company: status?.ownerCompany ?? "" };
         const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
-        const ownerAssigned = Boolean(status?.ownerUserId);
+        // A stored owner UUID is not proof that a usable Bridge account exists.
+        // listTitleOwnerStatus left-joins bridge_profiles; a missing email means
+        // the referenced account cannot be verified and must not hide recovery UI.
+        const ownerRecordPresent = Boolean(status?.ownerUserId);
+        const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail);
+        const ownerAssigned = ownerAccountExists;
         const ownerVerified = ownerAssigned && Boolean(status?.emailVerified);
         const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED", "VALID", "APPROVED", "AUTHORIZED", "ACTIVE"].includes((status?.licenceStatus ?? "").toUpperCase());
-        const invitePending = !ownerAssigned && Boolean(status?.pendingEmail);
+        // Pending invitations remain resendable even if an orphaned owner UUID exists.
+        const invitePending = Boolean(status?.pendingEmail);
+        const ownerRecordUnresolved = ownerRecordPresent && !ownerAccountExists;
         const assignmentComplete = ownerAssigned || ownerAccepted;
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
@@ -424,9 +431,11 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
                       ? "Invite pending: " + (status?.pendingName ?? "—") + " · " + status?.pendingEmail
                       : ownerAccepted
                         ? "Owner acceptance recorded"
-                        : ownerAssigned
-                          ? "Owner account assigned"
-                          : "No owner account assigned yet"}
+                        : ownerRecordUnresolved
+                          ? "Owner record has no matching Bridge account — assignment recovery is available"
+                          : ownerAssigned
+                            ? "Owner account assigned"
+                            : "No owner account assigned yet"}
                   {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
                 </p>
               </div>
