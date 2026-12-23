@@ -12,7 +12,7 @@
 
 export const STORY_CONCEPT_PAYMENT_PURPOSE = "story_concept_submission";
 
-/** ₹999 per submission, confirmed by Abijith (2026-12-19). */
+/** Approved Story / Concept introductory curation price: ₹1,499 per submission + applicable GST. */
 export const STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE = 149_900;
 
 export function storyConceptCreatorFeePaise(): number {
