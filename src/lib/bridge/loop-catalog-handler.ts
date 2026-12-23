@@ -29,6 +29,36 @@ export type PublicCatalogRow = {
 
 const CATALOG_REQUEST = JSON.stringify({ operation: "public_catalog" });
 
+function publicCatalogProjection(row: PublicCatalogRow): PublicCatalogRow {
+  return {
+    id: row.id,
+    bridge_title_id: row.bridge_title_id,
+    slug: row.slug,
+    title: row.title,
+    synopsis: row.synopsis,
+    description: row.description,
+    content_type: row.content_type,
+    language: row.language,
+    year: row.year,
+    duration_minutes: row.duration_minutes,
+    maturity_rating: row.maturity_rating,
+    director: row.director,
+    is_original: row.is_original,
+    original_badge: row.original_badge,
+    status: row.status,
+    listed: row.listed,
+    published: row.published,
+    featured: row.featured,
+    access_tier: row.access_tier,
+    tvod_rental_price: row.tvod_rental_price,
+    included_with_plan: row.included_with_plan,
+    poster_available: row.poster_available,
+    backdrop_available: row.backdrop_available,
+    trailer_available: row.trailer_available,
+  };
+}
+
+
 export async function handleLoopCatalogRequest(
   request: Request,
   dependencies: {
@@ -75,7 +105,7 @@ export async function handleLoopCatalogRequest(
         success: true,
         source: "bridge_authorized_catalog",
         count: titles.length,
-        titles,
+        titles: titles.map(publicCatalogProjection),
       },
       { status: 200, headers: { "cache-control": "no-store" } },
     );
