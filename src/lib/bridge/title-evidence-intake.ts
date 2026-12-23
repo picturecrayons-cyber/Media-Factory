@@ -40,20 +40,29 @@ export const listOwnTitleEvidence = createServerFn({ method: "GET" })
     const sql = await getSql();
     const documents = await sql<{
       id: string; document_type: string; file_name: string; content_type: string;
-      byte_size: number | null; status: string; created_at: string | Date;
-    }>`select d.id,d.document_type,d.file_name,d.content_type,d.byte_size,d.status,d.created_at
+      byte_size: number | null; status: string; created_at: string | Date; legal_decision: string | null;
+    }>`select d.id,d.document_type,d.file_name,d.content_type,d.byte_size,d.status,d.created_at,
+        review.decision as legal_decision
       from bridge_creator_documents d
       join bridge_title_document_links l on l.document_id=d.id
+      left join lateral (
+        select r.decision
+        from bridge_legal_evidence_reviews r
+        where r.title_id=l.title_id and r.document_id=d.id and r.source_kind='creator_document'
+        order by r.reviewed_at desc limit 1
+      ) review on true
       where l.title_id=${title.id}
+        and l.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
         and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
         and (d.owner_user_id=${actor.userId}
           or (d.owner_account_type='studio' and d.owner_organization_id=${actor.organizationId ?? null}))
         and d.revoked_at is null
-      order by d.created_at desc limit 100`;
+      order by d.created_at desc limit 20`;
     return { documents: documents.map((d) => ({
       id: d.id, documentType: d.document_type, fileName: d.file_name,
       contentType: d.content_type, byteSize: d.byte_size == null ? null : Number(d.byte_size),
-      status: d.status, createdAt: d.created_at instanceof Date ? d.created_at.toISOString() : String(d.created_at),
+      status: d.status, legalDecision: d.legal_decision,
+      createdAt: d.created_at instanceof Date ? d.created_at.toISOString() : String(d.created_at),
     })) };
   });
 
