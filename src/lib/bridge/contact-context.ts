@@ -21,6 +21,7 @@ const FLAGSHIP: Record<string, ContactContext> = {
   "dit-agent": { category: "PRODUCER", enquiryType: "MEDIA_SERVICES", label: "DIT Agent", message: "DIT Agent quote request: on-set camera-card ingest with checksum-verified backup and DIT sign-off (shoot dates, cameras/cards per day to confirm)." },
   mastering: { category: "PRODUCER", enquiryType: "MEDIA_SERVICES", label: "Mastering & streaming copy", message: "Mastering & streaming copy quote request: please scope preparing our master into a smooth streaming copy for Loop/OTT (runtime, master format/size, delivery destinations to confirm)." },
   "post-production": { category: "PRODUCER", enquiryType: "MEDIA_SERVICES", label: "Post-production workflow", message: "Post-production workflow quote request: edit, DI/colour, sound, subtitles, QC and delivery pipeline (runtime, stages needed, delivery destinations to confirm)." },
+  production: { category: "STUDIO", enquiryType: "MEDIA_SERVICES", label: "Production & development", message: "Production enquiry: please discuss project development, production planning, coordination, on-set DIT, post-production and delivery. Project scope and dates to confirm." },
 };
 
 function clean(value: unknown, max: number): string | undefined {
