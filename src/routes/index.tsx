@@ -13,35 +13,17 @@ export const Route = createFileRoute("/")({ component: Home });
 // honest badges only: featured titles are "licensing enquiries open"
 // until rights/legal/QC actually clear (slider PR #1308 carries the
 // live gate-state badge and can replace the featured section below).
-const FEATURED = [
-  {
-    title: "Jananam 1947 Pranayam Thudarunnu",
-    slug: "jananam-1947-pranayam-thudarunnu",
-    meta: "Malayalam · 2024 · Drama",
-    poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
-    focal: "50% 30%",
-    trailerAvailable: true,
-  },
-  {
-    title: "Pranayam 1947",
-    slug: "pranayam-1947",
-    meta: "Telugu · Drama",
-    poster: "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
-    focal: "50% 38%",
-    trailerAvailable: true,
-  },
-  {
-    title: "Malayalakkara Residency",
-    slug: "malayalakkara-residency",
-    meta: "Malayalam · 2014 · Comedy",
-    // Verified owner artwork via the allowlisted featured-poster route,
-    // vertical variant for 2:3 slots (static 480x720 posters pixelate).
-    poster: "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as
-      string | null,
-    focal: "58% 42%",
-    trailerAvailable: true,
-  },
-];
+// Bridge is a private business workspace. Consumer film discovery and public
+// posters live on Crayons Loop. Never enumerate submitted or licensed titles here.
+const FEATURED: Array<{
+  title: string;
+  slug: string;
+  meta: string;
+  poster: string | null;
+  focal: string;
+  trailerAvailable: boolean;
+}> = [];
+
 
 const SERVICES = [
   "Master & artwork",
@@ -323,82 +305,19 @@ function Home() {
         </section>
 
         <section id="films" className="bg-brand-navy text-white">
-          <div className="mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:py-20">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Films ready for the next conversation.
-                </h2>
-                <p className="mt-2 text-white/60">
-                  Selected titles for worldwide licensing enquiries. Availability and terms are confirmed during review.
-                </p>
-              </div>
-              <Link
-                to="/signup"
-                search={{ role: "buyer" }}
-                className="text-sm font-semibold text-brand-cyan hover:underline"
-              >
-                Request buyer access →
-              </Link>
-            </div>
-            <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
-              {FEATURED.map((film) => (
-                <article
-                  key={film.title}
-                  className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
-                >
-                  {film.poster ? (
-                    <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy sm:aspect-[4/5]">
-                      <span className="absolute inset-0 grid place-items-center p-6 text-center font-display text-2xl font-semibold leading-tight text-white/80">
-                        {film.title}
-                      </span>
-                      <img
-                        src={film.poster}
-                        alt={`${film.title} poster`}
-                        width={480}
-                        height={720}
-                        sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
-                        style={{ objectPosition: film.focal }}
-                        className="absolute inset-0 block h-full w-full object-cover"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6 sm:aspect-[4/5]">
-                      <span className="font-display text-3xl font-semibold leading-tight">
-                        {film.title}
-                      </span>
-                    </div>
-                  )}
-                  <div className="p-6">
-                    <h3 className="font-display text-2xl font-semibold leading-snug">
-                      {film.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-white/60">{film.meta}</p>
-                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
-                      Licensing enquiries open
-                    </span>
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      {film.trailerAvailable ? (
-                      <a
-                        href="https://crayonsloop.in/plans"
-                        className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                      >
-                        ▶ Watch trailer with plan
-                      </a>
-                      ) : null}
-                      <Link
-                        to="/contact"
-                        search={{ film: film.title }}
-                        className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
-                      >
-                        Licensing enquiry →
-                      </Link>
-                    </div>
-                  </div>
-                </article>
-              ))}
+          <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
+            <div className="max-w-3xl">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-cyan">Crayons Loop</p>
+              <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                Films belong on the screen. Private deals stay private.
+              </h2>
+              <p className="mt-3 leading-7 text-white/70">
+                Discover publicly released films on Crayons Loop. Bridge keeps submissions,
+                rights reviews, buyer discussions and commercial terms inside authorised workspaces.
+              </p>
+              <a href="https://crayonsloop.in/" className="mt-6 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-brand-navy hover:bg-brand-sky">
+                Explore films on Crayons Loop ↗
+              </a>
             </div>
           </div>
         </section>
@@ -433,22 +352,16 @@ function Home() {
             </div>
           </div>
           <div className="mt-10 rounded-2xl border border-line bg-surface p-6 sm:p-8">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h3 className="font-display text-2xl font-semibold">A catalogue built for discovery.</h3>
-                <p className="mt-1 text-sm text-muted">Selected titles marketed by Crayons Bridge. Hindi and Kannada versions are listed as available.</p>
-              </div>
-              <Link to="/contact" search={{ audience: "buyer" }} className="text-sm font-semibold text-accent hover:underline">Buyer enquiry →</Link>
-            </div>
-            <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              {["Vaathil", "Swapna Sundari", "Anjaam Vedham", "Jamalinte Punjiri"].map((title) => (
-                <li key={title} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm">
-                  <span className="font-medium">{title}</span>
-                  <span className="shrink-0 text-muted">Hindi · Kannada</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+            <h3 className="font-display text-2xl font-semibold">Private catalogue. Controlled access.</h3>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
+              Submitted titles, ownership evidence, rights status, buyer terms and investor materials
+              are not displayed on this public page. Verified buyers receive title information only
+              through an approved, access-controlled Bridge workspace.
+            </p>
+            <Link to="/signup" search={{ role: "buyer" }} className="mt-5 inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent">
+              Request verified buyer access →
+            </Link>
+          </div></div>
         </section>
 
         <section id="services" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
