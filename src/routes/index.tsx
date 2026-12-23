@@ -10,10 +10,10 @@ import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 export const Route = createFileRoute("/")({ component: Home });
 
 const SERVICES = [
-  { name: "Cloud Storage", line: "Secure primary and recovery vaults, checksum-verified." },
-  { name: "DIT Agent", line: "Camera-card manifests, verified copies and DIT sign-off." },
-  { name: "Mastering & QC", line: "Streaming copies, technical review and delivery preparation." },
-  { name: "Post-production", line: "Edit, colour, sound, subtitles and tracked delivery." },
+  { name: "Cloud Storage", service: "cloud-storage", line: "Secure primary and recovery vaults, checksum-verified." },
+  { name: "DIT Agent", service: "dit-agent", line: "Camera-card manifests, verified copies and DIT sign-off." },
+  { name: "Mastering & QC", service: "mastering", line: "Streaming copies, technical review and delivery preparation." },
+  { name: "Post-production", service: "post-production", line: "Edit, colour, sound, subtitles and tracked delivery." },
 ] as const;
 
 function Home() {
@@ -148,7 +148,7 @@ function Home() {
                 <article key={service.name} className="rounded-xl border border-line bg-white p-4">
                   <h3 className="font-semibold">{service.name}</h3>
                   <p className="mt-1 text-sm leading-6 text-muted">{service.line}</p>
-                  <Link to="/contact" search={{ service: service.name.toLowerCase().replaceAll(" ", "-") }} className="mt-3 inline-flex text-xs font-semibold text-accent">Request a quote →</Link>
+                  <Link to="/contact" search={{ service: service.service }} className="mt-3 inline-flex text-xs font-semibold text-accent">Request a quote →</Link>
                 </article>
               ))}
             </div>
