@@ -96,10 +96,10 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
     }
 
     const reconciled = providerPayments.map((payment) => {
-      const matches = internalRows.filter((row) =>
-        (row.provider_payment_id && row.provider_payment_id === payment.id) ||
-        (row.provider_order_id && payment.order_id && row.provider_order_id === payment.order_id)
-      );
+      const paymentIdMatches = internalRows.filter((row) => row.provider_payment_id === payment.id);
+      const orderMatches = internalRows.filter((row) => row.provider_order_id && payment.order_id && row.provider_order_id === payment.order_id);
+      const referenceConflicts = orderMatches.filter((row) => row.provider_payment_id && row.provider_payment_id !== payment.id);
+      const matches = paymentIdMatches.length ? paymentIdMatches : orderMatches.filter((row) => !row.provider_payment_id);
       if (matches.length !== 1) {
         return {
           reference: maskReference(payment.id),
@@ -108,7 +108,7 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
           currency: payment.currency,
           providerStatus: payment.status,
           providerCreatedAt: formatProviderDate(payment.created_at),
-          reconciliation: matches.length > 1 ? "AMBIGUOUS_MATCH" : "UNMATCHED_PROVIDER_PAYMENT",
+          reconciliation: referenceConflicts.length ? "REFERENCE_CONFLICT" : matches.length > 1 ? "AMBIGUOUS_MATCH" : "UNMATCHED_PROVIDER_PAYMENT",
           purpose: null,
           internalStatus: null,
           refundAmountPaise: payment.amount_refunded ?? null,
@@ -140,7 +140,7 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
     const internal = internalRows.map((row) => {
       const providerMatch = providerPayments.find((payment) =>
         (row.provider_payment_id && row.provider_payment_id === payment.id) ||
-        (row.provider_order_id && payment.order_id && row.provider_order_id === payment.order_id)
+        (!row.provider_payment_id && row.provider_order_id && payment.order_id && row.provider_order_id === payment.order_id)
       );
       return {
         reference: maskReference(row.provider_payment_id),
@@ -151,11 +151,13 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
         internalStatus: row.status,
         provider: row.provider,
         providerStatus: providerMatch?.status ?? null,
-        reconciliation: providerMatch
-          ? (Number(row.amount_paise) === Number(providerMatch.amount) && row.currency === providerMatch.currency
-              ? "MATCHED"
-              : "AMOUNT_OR_CURRENCY_MISMATCH")
-          : "NOT_FOUND_IN_RECENT_PROVIDER_PAGE",
+        reconciliation: providerStatus !== "CONNECTED"
+          ? "PROVIDER_NOT_CHECKED"
+          : providerMatch
+            ? (Number(row.amount_paise) === Number(providerMatch.amount) && row.currency === providerMatch.currency
+                ? "MATCHED"
+                : "AMOUNT_OR_CURRENCY_MISMATCH")
+            : "NOT_FOUND_IN_RECENT_PROVIDER_PAGE",
         feePaise: row.provider_fee_paise == null ? null : Number(row.provider_fee_paise),
         taxPaise: row.provider_tax_paise == null ? null : Number(row.provider_tax_paise),
         refundedPaise: row.refunded_amount_paise == null ? null : Number(row.refunded_amount_paise),
@@ -167,7 +169,9 @@ export const getAdminPaymentReconciliation = createServerFn({ method: "GET" })
 
     const captured = reconciled.filter((item) => item.providerStatus === "captured");
     const unmatchedProvider = reconciled.filter((item) =>
-      item.reconciliation === "UNMATCHED_PROVIDER_PAYMENT" || item.reconciliation === "AMBIGUOUS_MATCH"
+      item.reconciliation === "UNMATCHED_PROVIDER_PAYMENT" ||
+      item.reconciliation === "AMBIGUOUS_MATCH" ||
+      item.reconciliation === "REFERENCE_CONFLICT"
     );
     const mismatches = reconciled.filter((item) => item.reconciliation === "AMOUNT_OR_CURRENCY_MISMATCH");
 
