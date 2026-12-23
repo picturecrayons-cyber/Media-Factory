@@ -167,7 +167,20 @@ async function fixture() {
       "./rbac": rbac,
       "./asset-roles": assetRoles,
       "./story-concept-credits": storyCredits,
-      "./titles": {},
+      "./titles": { loadTitle: async (titleId: string) => {
+        const rows = await sql.query<{
+          id: string; owner_user_id: string; owner_account_type: string;
+          owner_organization_id: string | null; status: string;
+        }>("select id,owner_user_id,owner_account_type,owner_organization_id,status from bridge_titles where id=$1 limit 1", [titleId]);
+        if (!rows[0]) return null;
+        return {
+          id: rows[0].id,
+          ownerUserId: rows[0].owner_user_id,
+          ownerAccountType: rows[0].owner_account_type,
+          ownerOrganizationId: rows[0].owner_organization_id,
+          status: rows[0].status,
+        };
+      } },
     "./env": { bridgeEnv: { appUrl: () => undefined } },
     "./origin": { resolveBridgeCanonicalOrigin: () => "https://bridge.crayonspictures.in" },
       "./workflow-policy": policy,
