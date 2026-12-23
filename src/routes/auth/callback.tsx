@@ -78,6 +78,12 @@ function AuthCallback() {
           throw new Error("Recovery callback is missing its secure token.");
         }
 
+        // Legacy Bridge magic links must never authenticate a Loop viewer.
+        // Bridge password login and non-magiclink confirmation/recovery flows remain available.
+        if (type === "magiclink") {
+          throw new Error("This login link is no longer valid. Please login from Loop again");
+        }
+
         // 1. Verify token hash via verifyOtp (preferred Supabase auth email confirmation path)
         if (tokenHash && type) {
           const { error: otpError } = await supabase.auth.verifyOtp({
