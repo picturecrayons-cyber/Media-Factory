@@ -31,12 +31,16 @@ function Creator() {
 }
 
 function Facility({ to, title, detail }: { to: string; title: string; detail: string }) {
-  return (
-    <Link to={to as never} className="group flex min-h-[76px] flex-col justify-between rounded-xl border border-line bg-surface p-3 transition hover:border-accent hover:bg-accent-soft/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+  const classes = "group flex min-h-[76px] flex-col justify-between rounded-xl border border-line bg-surface p-3 transition hover:border-accent hover:bg-accent-soft/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  const content = (
+    <>
       <strong className="text-sm font-semibold">{title}</strong>
       <span className="flex items-center justify-between gap-2 text-xs text-muted"><span>{detail}</span><span aria-hidden="true" className="transition-transform group-hover:translate-x-0.5">→</span></span>
-    </Link>
+    </>
   );
+  return to.startsWith("#")
+    ? <a href={to} className={classes}>{content}</a>
+    : <Link to={to as never} className={classes}>{content}</Link>;
 }
 
 function CreatorHome({ actor }: { actor: BridgeActor }) {
