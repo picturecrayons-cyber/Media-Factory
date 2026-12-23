@@ -9,7 +9,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
-import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
+import { SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
@@ -47,7 +47,6 @@ function WorkspaceLink({ to, label, detail }: { to: string; label: string; detai
 function CreatorHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<CreatorSection>(null);
   const [showServices, setShowServices] = useState(false);
-  const [showActivity, setShowActivity] = useState(false);
   const storyAccessQ = useQuery({
     queryKey: ["story-concept-access", actor.userId],
     queryFn: () => getStoryConceptAccess(),
@@ -107,7 +106,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
               </div>
             </section>
 
-            <details open={showActivity} onToggle={(event) => setShowActivity(event.currentTarget.open)} className="rounded-xl border border-line bg-surface">
+            <details className="rounded-xl border border-line bg-surface">
               <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
                 <span>Activity & notifications</span>
                 <span className="text-xs font-normal text-muted">History and updates <span aria-hidden="true">⌄</span></span>
