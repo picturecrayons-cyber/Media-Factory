@@ -35,6 +35,30 @@ export function useProductionFilms() {
 /** Active work stays in the queue; published films move to a compact completed list. */
 export function FilmFlowList() {
   const { titles, publications, owners, titlesQ } = useProductionFilms();
+  const queryClient = useQueryClient();
+  const [unpublishingId, setUnpublishingId] = useState<string | null>(null);
+  const [unpublishError, setUnpublishError] = useState<string | null>(null);
+  const [unpublishMessage, setUnpublishMessage] = useState<string | null>(null);
+
+  async function unpublishFromPublishedList(title: BridgeTitle) {
+    if (!window.confirm(`Unpublish "${title.name}" from Crayons Loop? The Bridge film, files, licence and audit history will be kept.`)) return;
+    setUnpublishingId(title.id);
+    setUnpublishError(null);
+    setUnpublishMessage(null);
+    try {
+      await suspendLoopPublication({ data: { bridgeTitleId: title.id, reason: "Super Admin unpublish from Published on Loop list" } });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["loop-publication-readiness"] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-titles"] }),
+      ]);
+      setUnpublishMessage(`${title.name} was unpublished from Loop.`);
+    } catch (error) {
+      setUnpublishError(error instanceof Error ? error.message : "Could not unpublish this film from Loop.");
+    } finally {
+      setUnpublishingId(null);
+    }
+  }
+
   if (titlesQ.isPending) return <p className="text-sm text-muted">Loading films…</p>;
   if (!titles.length) return <p className="text-sm text-muted">No production films returned.</p>;
   const publishedTitles = titles.filter((title) =>
@@ -70,12 +94,19 @@ export function FilmFlowList() {
             {publishedTitles.map((title) => (
               <li key={title.id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <a href={"/title/" + title.id} className="font-medium hover:underline">{title.name}</a>
-                <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">View on Loop</a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">View on Loop</a>
+                  <Button type="button" size="sm" variant="outline" disabled={unpublishingId !== null} onClick={() => void unpublishFromPublishedList(title)}>
+                    {unpublishingId === title.id ? "Unpublishing…" : "Unpublish from Loop"}
+                  </Button>
+                </div>
               </li>
             ))}
           </ul>
         </details>
       ) : null}
+      {unpublishMessage ? <p role="status" className="text-xs font-semibold text-emerald-600">{unpublishMessage}</p> : null}
+      {unpublishError ? <p role="alert" className="text-xs font-semibold text-accent">{unpublishError}</p> : null}
     </section>
   );
 }
