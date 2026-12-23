@@ -310,6 +310,103 @@ const license = {
   distributorSharePct: 20,
 };
 
+test("database-backed title authorization allows creators only their own records and denies cross-account reads", async () => {
+  const f = await fixture();
+  try {
+    await seedAuthorizationDatabase(f);
+    const creatorA = { userId: "creator-a", emailVerified: true, accountType: "independent_creator" as const, internalRole: null };
+    const creatorB = { ...creatorA, userId: "creator-b" };
+    const owned = await asDatabaseRole(f, creatorA.userId, creatorA.accountType, () => loadTitle("creator-a-title"));
+    assert.equal(owned?.ownerUserId, "creator-a");
+    const crossOwned = await asDatabaseRole(f, creatorA.userId, creatorA.accountType, () => loadTitle("creator-b-title"));
+    assert.equal(crossOwned, null, "creator A must not read creator B's private title");
+    assert.equal(rbac.canReadTitle(creatorA, {
+      ownerUserId: "creator-b", ownerAccountType: "independent_creator", status: "DRAFT",
+    }), false);
+    assert.equal(rbac.canReadTitle(creatorB, {
+      ownerUserId: "creator-a", ownerAccountType: "independent_creator", status: "DRAFT",
+    }), false);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("database-backed Studio access requires active membership in the exact organization", async () => {
+  const f = await fixture();
+  try {
+    await seedAuthorizationDatabase(f);
+    const studioA = { userId: "studio-a", emailVerified: true, accountType: "studio" as const, internalRole: null, organizationId: TEST_STUDIO_ORG };
+    const studioB = { ...studioA, userId: "studio-b", organizationId: TEST_OTHER_STUDIO_ORG };
+    const inactive = { ...studioA, userId: "studio-inactive" };
+    const ownOrg = await asDatabaseRole(f, studioA.userId, studioA.accountType, () => loadTitle("studio-a-title"));
+    assert.equal(ownOrg?.ownerOrganizationId, TEST_STUDIO_ORG);
+    const otherOrg = await asDatabaseRole(f, studioA.userId, studioA.accountType, () => loadTitle("studio-b-title"));
+    assert.equal(otherOrg, null, "Studio A must not read Studio B's private title");
+    const invitedMember = await asDatabaseRole(f, inactive.userId, inactive.accountType, () => loadTitle("studio-a-title"));
+    assert.equal(invitedMember, null, "invited but inactive memberships do not grant access");
+    assert.equal(rbac.canReadTitle(studioA, {
+      ownerUserId: "studio-owner-a", ownerAccountType: "studio",
+      ownerOrganizationId: TEST_STUDIO_ORG, status: "DRAFT",
+    }), true);
+    assert.equal(rbac.canReadTitle(studioA, {
+      ownerUserId: "studio-owner-b", ownerAccountType: "studio",
+      ownerOrganizationId: TEST_OTHER_STUDIO_ORG, status: "DRAFT",
+    }), false);
+    assert.equal(rbac.canReadTitle(studioB, {
+      ownerUserId: "studio-owner-a", ownerAccountType: "studio",
+      ownerOrganizationId: TEST_STUDIO_ORG, status: "DRAFT",
+    }), false);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("database-backed Buyer can read only the published buyer catalogue, never private creator/studio titles", async () => {
+  const f = await fixture();
+  try {
+    await seedAuthorizationDatabase(f);
+    const buyer = { userId: "buyer-a", emailVerified: true, accountType: "buyer" as const, internalRole: null };
+    const visible = await asDatabaseRole(f, buyer.userId, buyer.accountType, () => loadTitle("buyer-visible-title"));
+    assert.equal(visible?.status, "LIVE_FOR_BUYERS");
+    assert.equal(await asDatabaseRole(f, buyer.userId, buyer.accountType, () => loadTitle("creator-a-title")), null);
+    assert.equal(await asDatabaseRole(f, buyer.userId, buyer.accountType, () => loadTitle("studio-a-title")), null);
+    assert.equal(rbac.canReadTitle(buyer, {
+      ownerUserId: "creator-a", ownerAccountType: "independent_creator", status: "DRAFT",
+    }), false);
+    assert.equal(rbac.canReadTitle(buyer, {
+      ownerUserId: "creator-b", ownerAccountType: "independent_creator", status: "LIVE_FOR_BUYERS",
+    }), true);
+  } finally {
+    await f.db.close();
+  }
+});
+
+test("database-backed Admin and Super Admin internal roles read staff catalog while Admin cannot inherit creator mutation or approval powers", async () => {
+  const f = await fixture();
+  try {
+    await seedAuthorizationDatabase(f);
+    const admin = { userId: "admin-a", emailVerified: true, accountType: "independent_creator" as const, internalRole: "admin" as const };
+    const superAdmin = { userId: "super-admin-a", emailVerified: true, accountType: "independent_creator" as const, internalRole: "super_admin" as const };
+    // Internal staff catalogue reads bypass end-user RLS only through the server's verified service connection.
+    // The actor permission matrix itself is asserted against the same seeded records.
+    const privateTitle = await loadTitle("creator-b-title");
+    assert.equal(privateTitle?.ownerUserId, "creator-b");
+    assert.equal(rbac.canReadTitle(admin, privateTitle!), true);
+    assert.equal(rbac.canReadTitle(superAdmin, privateTitle!), true);
+    assert.equal(rbac.hasPermission(admin, "title.read_catalog"), true);
+    assert.equal(rbac.hasPermission(admin, "title.qc_review"), false);
+    assert.equal(rbac.hasPermission(admin, "title.rights_review"), false);
+    assert.equal(rbac.hasPermission(admin, "title.approve"), false);
+    assert.equal(rbac.hasPermission(superAdmin, "title.read_catalog"), true);
+    assert.equal(rbac.hasPermission(superAdmin, "title.approve"), true);
+    const rlsCreator = await asDatabaseRole(f, admin.userId, admin.accountType, () => loadTitle("creator-b-title"));
+    assert.equal(rlsCreator, null, "staff cannot impersonate a Creator browser session to bypass RLS");
+    assert.equal(await asDatabaseRole(f, superAdmin.userId, superAdmin.accountType, () => loadTitle("creator-b-title")), null);
+  } finally {
+    await f.db.close();
+  }
+});
+
 test("real SQL services persist QC, independently approved license, lifecycle and audit", async () => {
   const f = await fixture();
   try {
