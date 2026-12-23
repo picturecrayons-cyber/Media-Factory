@@ -114,7 +114,7 @@ function Home() {
     if (!sessionQ.data?.profile) return <Navigate to="/onboarding" replace />;
   }
 
-  const feeLabel = storyFeeQ.data ? `${storyFeeQ.data.feeLabel} / submission` : "Per submission";
+  const feeLabel = storyFeeQ.data ? `${storyFeeQ.data.feeLabel} + applicable GST / submission` : "Price shown before applicable GST";
 
   return (
     <div className="min-h-screen bg-white text-fg antialiased selection:bg-accent/20">
