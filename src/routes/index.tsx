@@ -131,7 +131,7 @@ function Home() {
             <Link to="/signup" search={{ role: "creator" }} className="rounded-full border border-line px-4 py-2 font-medium hover:border-accent">Creators</Link>
             <Link to="/signup" search={{ role: "studio" }} className="rounded-full border border-line px-4 py-2 font-medium hover:border-accent">Studios</Link>
             <Link to="/contact" search={{ audience: "buyer" }} className="rounded-full border border-line px-4 py-2 font-medium hover:border-accent">Buyers</Link>
-            <Link to="/contact" search={{ audience: "investor" }} className="rounded-full border border-line px-4 py-2 font-medium hover:border-accent">Investors</Link>
+            <Link to="/contact" search={{ audience: "investor" }} className="rounded-full border border-line px-4 py-2 font-medium hover:border-accent">Request Investor Access</Link>
           </div>
         </section>
 
