@@ -12,6 +12,7 @@ export const Route = createFileRoute("/pricing")({
 });
 
 function Pricing() {
+  const fee = Route.useLoaderData();
   return (
     <PublicShell
       eyebrow="Crayons Bridge · Pricing"
