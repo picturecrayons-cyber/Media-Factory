@@ -80,6 +80,14 @@ test("owner request and licensing readiness never expose publish before live pre
   assert.equal(pendingLegal.status, "BLOCKED");
   assert.equal(pendingLegal.canAuthorize, false);
   assert.equal(pendingLegal.actionLabel, "Check release gates");
+  const licensingReadyWithoutLiveCheck = getLoopPublishDeskState({
+    published: false,
+    preflightChecked: false,
+    preflightEligible: false,
+    readinessReady: true,
+  });
+  assert.equal(licensingReadyWithoutLiveCheck.status, "READY — CHECK REQUIRED");
+  assert.equal(licensingReadyWithoutLiveCheck.canAuthorize, false);
 
   const preflightBlocked = getLoopPublishDeskState({
     published: false,
