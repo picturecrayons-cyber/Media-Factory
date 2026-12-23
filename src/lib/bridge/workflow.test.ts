@@ -134,6 +134,8 @@ async function fixture() {
     await db.exec("grant usage on schema auth to anon,authenticated");
     await db.exec("grant execute on function auth.uid() to anon,authenticated");
     await db.exec("grant usage on schema ${schema} to authenticated");
+    await db.exec("grant select on all tables in schema ${schema} to authenticated");
+    await db.exec("grant select on bridge_titles to authenticated");
 
 
     await db.exec("set search_path to public, auth");
