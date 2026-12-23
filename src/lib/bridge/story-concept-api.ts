@@ -600,6 +600,19 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
       };
     }
 
+    // Authenticated account-level abuse control. Idempotent retries above
+    // remain safe; new order creation is capped at five per 15 minutes.
+    const recentOrders = await sql<{ count: number }>`
+      select count(*)::int as count
+      from bridge_payments
+      where user_id = ${actor.userId}
+        and purpose = ${STORY_CONCEPT_PAYMENT_PURPOSE}
+        and created_at > now() - interval '15 minutes'
+    `;
+    if ((recentOrders[0]?.count ?? 0) >= 5) {
+      throw new Error("Too many checkout attempts. Please wait 15 minutes before trying again.");
+    }
+
     const rz = await razorpayFetch<{ id: string; amount: number; currency: string }>(
       "/orders",
       {
