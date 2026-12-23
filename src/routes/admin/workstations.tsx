@@ -119,7 +119,7 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
 function TitleQueue({ titles, review }: { titles: any[]; review: any }) {
   return (
     <section className="space-y-3">
-      <SectionHeader title="Titles" description="One canonical Title ID from intake through delivery." />
+      <SectionHeader title="Film submissions" description="New creator and studio submissions appear here. Open a title to review its existing workflow and evidence." />
       <div className="overflow-hidden rounded-2xl border border-line bg-surface">
         {titles.length ? titles.slice(0, 100).map((title) => (
           <div key={title.id} className="flex flex-col gap-3 border-b border-line p-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
