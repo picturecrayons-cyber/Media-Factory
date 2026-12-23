@@ -172,27 +172,25 @@ export function FilmStepper({ steps }: { steps: FilmStep[] }) {
   if (!remaining.length) {
     return <p className="text-xs font-medium text-muted">✓ Completed — nothing pending here.</p>;
   }
+  const current = remaining[0];
   return (
     <div className="space-y-1.5">
-    <ol aria-label="Film progress" className="flex flex-wrap items-center gap-x-2 gap-y-2">
-      {remaining.map((step, i) => (
-        <li key={step.key} className="flex items-center gap-2">
-          {i > 0 ? <span aria-hidden="true" className="text-muted">→</span> : null}
+      <ol aria-label="Current film action" className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <li key={current.key} className="flex items-center gap-2">
           <span className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
-            step.state === "done" ? "border-brand-cyan/60 bg-brand-sky text-brand-blue"
-            : step.state === "rejected" ? "border-red-500/60 bg-red-500/10 text-red-600"
-            : step.state === "current" ? "border-accent text-accent" : "border-line text-muted"}`}>
-            {step.state === "done" ? "✓ " : step.state === "rejected" ? "✕ " : ""}{step.label}
-            {step.at ? <span className="ml-1 font-normal opacity-80">{new Date(step.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span> : null}
+            current.state === "rejected" ? "border-red-500/60 bg-red-500/10 text-red-600"
+            : current.state === "current" ? "border-accent text-accent" : "border-line text-muted"}`}>
+            {current.state === "rejected" ? "✕ " : ""}{current.label}
+            {current.at ? <span className="ml-1 font-normal opacity-80">{new Date(current.at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</span> : null}
           </span>
         </li>
-      ))}
-    </ol>
-    <DoneCollapse count={done.length}>
-      <p className="text-xs text-muted">
-        {done.map((step) => "✓ Completed: " + step.label).join(" · ")}
-      </p>
-    </DoneCollapse>
+      </ol>
+      <p className="text-[11px] text-muted">Only the action that can be taken now is shown. The next step appears after this one is completed.</p>
+      <DoneCollapse count={done.length}>
+        <p className="text-xs text-muted">
+          {done.map((step) => "✓ Completed: " + step.label).join(" · ")}
+        </p>
+      </DoneCollapse>
     </div>
   );
 }
