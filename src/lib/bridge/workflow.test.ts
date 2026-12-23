@@ -248,15 +248,11 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
   await f.sql.query("alter table bridge_titles alter column owner_user_id set not null");
   await f.sql.query(`
     create table bridge_organizations(
-      id uuid primary key,
-      legal_name text not null,
-      status text not null default 'active'
+      id uuid primary key, legal_name text not null, status text not null default 'active'
     );
     create table bridge_organization_memberships(
-      organization_id uuid not null,
-      user_id text not null,
-      membership_role text not null,
-      status text not null,
+      organization_id uuid not null, user_id text not null,
+      membership_role text not null, status text not null,
       primary key (organization_id,user_id)
     );
     insert into bridge_organizations(id,legal_name) values
@@ -273,7 +269,7 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
       ('buyer-visible-title','creator-b','independent_creator',null,'LIVE_FOR_BUYERS',now());
     alter table bridge_titles enable row level security;
   `);
-  const policies = `
+  await f.sql.query(`
     create policy bridge_titles_owner_or_buyer_select on bridge_titles
       for select to authenticated using (
         owner_user_id = auth.uid()::text
@@ -289,8 +285,7 @@ async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>)
     create policy bridge_org_member_select on bridge_organization_memberships
       for select to authenticated using (user_id = auth.uid()::text and status = 'active');
     grant select on bridge_organization_memberships to authenticated;
-  `;
-  await f.sql.query(policies);
+  `);
 }
 
 async function asDatabaseRole(f: Awaited<ReturnType<typeof fixture>>, userId: string, accountType: string, fn: () => Promise<unknown>) {
