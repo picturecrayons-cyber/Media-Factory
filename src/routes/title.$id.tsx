@@ -51,7 +51,6 @@ import { NextMovementBanner, StatusBadge, type NextTurn } from "@/components/bri
 import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
 import { TitleEvidenceUpload } from "@/components/bridge/title-evidence-upload";
 import { getOwnTitleLicenses } from "@/lib/bridge/title-licensing";
-import { getOwnerAgreementNextStep } from "@/lib/bridge/owner-notification-reconciliation";
 
 export const Route = createFileRoute("/title/$id")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
@@ -227,9 +226,8 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const productionAssets = productionAssetsQ.data?.assets ?? [];
   const pub = pubQ.data?.publication;
   const ownerLicense = ownerLicensesQ.data?.licenses[0];
-  const ownerAgreementStep = ownerLicense
-    ? getOwnerAgreementNextStep(ownerLicense.status, ownerLicense.chain_of_title_owner_action_required)
-    : null;
+  const chainOfTitleRequired = ownerLicense?.status === "OWNER_ACCEPTED" &&
+    ownerLicense.chain_of_title_owner_action_required === true;
   const activeTab: WorkspaceTab = buyerView
     ? "Overview"
     : chosenTab ?? (title && ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "Files" : "Overview");
@@ -293,7 +291,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
             ? { turn: "bridge", action: "Bridge is fixing the agreement", detail: "Nothing to do — Bridge will notify you when it is resent." }
             : { turn: "super_admin", action: "Fix the agreement and resend", detail: "Owner asked for changes. Open Business, fix, and send again." }
           : (agreementStatus === "SIGNED" || legalReady) && !rightsReady
-            ? ownerTurn && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
+            ? ownerTurn && chainOfTitleRequired
               ? { turn: "you", action: "Provide the chain-of-title document", detail: "Upload the requested document below. Bridge Legal will review it." }
               : !internalView
                 ? { turn: "bridge", action: "Bridge legal approval", detail: "You signed. Nothing to do — Bridge will notify you." }
@@ -324,13 +322,13 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       {ownerView ? (
         <section aria-label="Your next step" className="rounded-2xl border-2 border-accent/50 bg-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
-            {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "2 · Required document" : !legalReady ? "2 · Agreement" : "3 · Status"}
+            {distributionReady ? "3 · Status" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "1 · Upload" : chainOfTitleRequired ? "2 · Required document" : !legalReady ? "2 · Agreement" : "3 · Status"}
           </p>
           <p className="mt-1 font-display text-xl font-semibold">
-            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? "Provide the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
+            {distributionReady ? "Your film is live 🎉" : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? (title.status === "DRAFT" ? "Start uploading" : title.status === "UPLOADING" ? "Prepare my film" : "Submit for review") : chainOfTitleRequired ? "Provide the chain-of-title document" : !legalReady ? "Check your agreement" : "Bridge is reviewing your film"}
           </p>
           <p className="mt-1 text-sm leading-6 text-muted">
-            {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? ownerAgreementStep.message : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : "Nothing to do right now. Bridge will notify you."}
+            {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : chainOfTitleRequired ? "Your agreement is signed. Please upload the requested ownership document below. Bridge Legal will review it." : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : "Nothing to do right now. Bridge will notify you."}
           </p>
           <nav aria-label="Film sections" className="mt-3 grid grid-cols-3 gap-2">
             {([["1 · Upload", "Prepare"], ["2 · Agreement", "Business"], ["3 · Status", "Distribution"]] as const).map(([label, s]) => (
@@ -364,7 +362,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <AgreementDesk key={title.id} title={title} actor={actor} />
-              {ownerAgreementStep?.kind === "CHAIN_OF_TITLE" && ownerAgreementStep.ownerActionRequired ? (
+              {chainOfTitleRequired ? (
                 <TitleEvidenceUpload titleId={title.id} />
               ) : null}
             </section>
