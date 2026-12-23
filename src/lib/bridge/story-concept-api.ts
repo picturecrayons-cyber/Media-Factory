@@ -24,6 +24,8 @@ import {
   storyConceptCreatorFeePaise,
   storyConceptFeePendingConfirmation,
   storyConceptPaymentState,
+  storyConceptTaxConfiguration,
+  storyConceptTaxPaise,
   STORY_CONCEPT_PAYMENT_PURPOSE,
 } from "./story-concept-credits";
 import {
@@ -485,6 +487,7 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
       creditsAvailable,
     });
     const feePaise = storyConceptCreatorFeePaise();
+    const tax = storyConceptTaxConfiguration();
     return {
       enabled: STORY_CONCEPT_ENABLED && creditsTableReady,
       accountType: actor.accountType,
@@ -495,6 +498,9 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
       feePaise,
       feeLabel: formatInrPaise(feePaise),
       feePendingConfirmation: storyConceptFeePendingConfirmation(),
+      taxConfigurationReady: tax.ready,
+      checkoutAvailable: tax.ready && STORY_CONCEPT_ENABLED && creditsTableReady,
+      taxStatusLabel: tax.ready ? "Tax treatment verified" : "Checkout pending tax verification",
       currency: "INR",
     };
   });
@@ -517,6 +523,13 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
       throw new Error("Paid Story / Concept submission is for creator accounts.");
     }
     assertPermission(actor, "title.create");
+    const tax = storyConceptTaxConfiguration();
+    if (!tax.ready || tax.rateBps === null || !tax.evidenceRef) {
+      throw new Error("Story / Concept checkout is temporarily unavailable while the applicable GST treatment is verified. The approved base price remains ₹1,499 + GST; no payment has been initiated.");
+    }
+    const baseAmountPaise = storyConceptCreatorFeePaise();
+    const taxAmountPaise = storyConceptTaxPaise(baseAmountPaise, tax.rateBps);
+    const amountPaise = baseAmountPaise + taxAmountPaise;
     // Fail closed before checkout if the credits migration is not applied:
     // a captured payment must never land without a grantable credit.
     const probeSql = await getSql();
@@ -529,7 +542,6 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
       }
       throw err;
     }
-    const amountPaise = storyConceptCreatorFeePaise();
     const { keyId } = requireRazorpayKeys();
     const sql = await getSql();
 
@@ -546,6 +558,9 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
       limit 1
     `;
     if (existing[0]?.provider_order_id) {
+      if (existing[0].amount_paise !== amountPaise) {
+        throw new Error("This checkout belongs to an earlier price or tax configuration. Start a fresh checkout; the earlier order has not been changed.");
+      }
       return {
         orderId: existing[0].provider_order_id,
         amountPaise: existing[0].amount_paise,
@@ -564,7 +579,14 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
           amount: amountPaise,
           currency: "INR",
           receipt: data.idempotencyKey.slice(0, 40),
-          notes: { purpose: STORY_CONCEPT_PAYMENT_PURPOSE, userId: actor.userId },
+          notes: {
+            purpose: STORY_CONCEPT_PAYMENT_PURPOSE,
+            userId: actor.userId,
+            baseAmountPaise: String(baseAmountPaise),
+            taxAmountPaise: String(taxAmountPaise),
+            taxRateBps: String(tax.rateBps),
+            taxEvidenceRef: tax.evidenceRef.slice(0, 200),
+          },
         }),
       },
     );
@@ -611,7 +633,7 @@ export const createStoryConceptOrder = createServerFn({ method: "POST" })
       action: "story_concept.order_created",
       entityType: "bridge_payment",
       entityId: id,
-      metadata: { amountPaise },
+      metadata: { amountPaise, baseAmountPaise, taxAmountPaise, taxRateBps: tax.rateBps, taxEvidenceRef: tax.evidenceRef },
     });
 
     return {
