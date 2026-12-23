@@ -135,6 +135,8 @@ async function fixture() {
     await db.exec("grant execute on function auth.uid() to anon,authenticated");
 
     await db.exec("set search_path to public, auth");
+    await db.exec("create schema " + schema);
+    await db.exec("set search_path to " + schema + ", public, auth");
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
     insert into bridge_assets values
