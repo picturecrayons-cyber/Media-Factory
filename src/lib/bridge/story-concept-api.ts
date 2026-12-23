@@ -437,6 +437,35 @@ export const updateStoryConceptCuration = createServerFn({ method: "POST" })
         metadata: { from, status: data.status },
       });
 
+      // Notify only the verified owner. The existing role-scoped inbox
+      // reads bridge_notifications and validates target paths server-side.
+      const ownerRows = await sql<{ owner_user_id: string; title_name: string }>`
+        select owner_user_id, name as title_name
+        from bridge_titles
+        where id = ${concept.title_id}
+        limit 1
+      `.catch(() => [] as Array<{ owner_user_id: string; title_name: string }>);
+      const owner = ownerRows[0];
+      if (owner?.owner_user_id) {
+        const statusLabel = data.status.toLowerCase().replaceAll("_", " ");
+        await sql`
+          insert into bridge_notifications (
+            event_key, recipient_user_id, category, title, message,
+            target_path, source_type, source_id
+          ) values (
+            ${`story-concept-status:${concept.id}:${concept.updated_at}`},
+            ${owner.owner_user_id},
+            ${"story_concept"},
+            ${"Story / Concept status updated"},
+            ${`"${owner.title_name}" is now ${statusLabel}. Open your Bridge dashboard for the latest update.`},
+            ${"/creator"},
+            ${"bridge_story_concept_submission"},
+            ${concept.id}
+          )
+          on conflict (event_key) do nothing
+        `.catch(() => undefined);
+      }
+
       return { concept: mapConcept(concept) };
     } catch (err) {
       migrationHint(err);
