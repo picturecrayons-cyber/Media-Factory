@@ -5,8 +5,8 @@ const home = readFileSync(new URL("../../routes/index.tsx", import.meta.url), "u
 const css = readFileSync(new URL("../../styles.css", import.meta.url), "utf8");
 test("public Bridge home keeps private title catalogue off the page", () => {
   assert.doesNotMatch(css, /bridge-reveal-in \{ from \{ opacity: 0/);
-  assert.match(home, /const FEATURED:[\s\S]*?= \[\];/);
-  assert.doesNotMatch(home, /jananam-1947-pranayam-thudarunnu|pranayam-1947|malayalakkara-residency/);
-  assert.match(home, /Films belong on the screen\. Private deals stay private\./);
-  assert.match(home, /Submitted titles, ownership evidence, rights status, buyer terms and investor materials/);
+  assert.doesNotMatch(home, /const FEATURED|jananam-1947-pranayam-thudarunnu|pranayam-1947|malayalakkara-residency/);
+  assert.match(home, /Films on Loop\. Business on Bridge\./);
+  assert.match(home, /Submissions, rights reviews, buyer discussions and commercial terms inside authorised workspaces/);
+  assert.match(home, /Private rights and buyer workspace/);
 });
