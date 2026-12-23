@@ -90,7 +90,7 @@ function FinanceBody() {
           <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Payment reconciliation summary">
             <Metric label="Bridge payment records" value={String(report.internalRecordCount)} note="Latest 250 internal records" />
             <Metric label="Razorpay payments checked" value={String(report.providerPaymentCount)} note={report.providerStatus === "CONNECTED" ? "Latest provider page" : report.providerStatus} />
-            <Metric label="Captured in checked page" value={money(report.capturedGrossPaise)} note={report.capturedCount + " captured payment records"} />
+            <Metric label="Captured in checked page" value={report.providerStatus === "CONNECTED" ? money(report.capturedGrossPaise) : "NOT AVAILABLE"} note={report.providerStatus === "CONNECTED" ? report.capturedCount + " captured payment records in fetched page" : "Razorpay source not verified"} />
             <Metric label="Unmatched / ambiguous" value={String(report.unmatchedProviderCount)} note="Requires verified account mapping" />
           </section>
 
