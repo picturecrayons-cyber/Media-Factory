@@ -18,11 +18,11 @@ function AdminControlPlane() {
 }
 
 /**
- * Super Admin home = Do next only. Every desk lives on its own page below,
- * so nothing is buried in one long page and sent/waiting/returned is clear.
+ * Super Admin home = the operational desk index. The prioritised queue lives
+ * on /dashboard; keep this page as the one-page directory of authorized desks.
  */
 function AdminBody({ actor }: { actor: any }) {
-  const { titles } = useProductionFilms();
+  const { titles, publications } = useProductionFilms();
   return (
     <BridgeShell actor={actor} title="Super Admin · All desks">
       <div className="bridge-dashboard space-y-6">
