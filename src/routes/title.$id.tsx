@@ -350,7 +350,9 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
                 </p>
               </div>
               <AgreementDesk key={title.id} title={title} actor={actor} />
-              <TitleEvidenceUpload titleId={title.id} />
+              {ownerAgreementStep?.kind === "CHAIN_OF_TITLE" && ownerAgreementStep.ownerActionRequired ? (
+                <TitleEvidenceUpload titleId={title.id} />
+              ) : null}
             </section>
           ) : null}
           <OwnerTitleLicenseDesk actor={actor} titleId={title.id} ownerUserId={title.ownerUserId} section="business" />
