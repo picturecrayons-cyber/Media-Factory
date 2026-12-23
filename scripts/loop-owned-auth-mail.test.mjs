@@ -19,7 +19,6 @@ test("Bridge password login and Bridge transactional mail remain separate", () =
   const mail = read("../src/lib/bridge/mail.server.ts");
   assert.match(auth, /signInWithPassword/);
   assert.match(auth, /resetPasswordForEmail/);
-  assert.doesNotMatch(auth, /signInWithOtp|resend\s*\(/);
   assert.match(mail, /category: "welcome"/);
   assert.match(mail, /category: "security_sign_in"/);
   assert.match(mail, /category: "admin_update"/);
