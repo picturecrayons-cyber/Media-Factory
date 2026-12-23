@@ -68,3 +68,13 @@ test("missing master, audio and artwork become explicit work items", () => {
     ["MASTER_VIDEO", "MASTER_AUDIO", "PREP_ARTWORK", "QC_TECHNICAL", "DELIVERY_BUYER"],
   );
 });
+
+
+test("minimum selling price protects the target margin using verified direct cost", async () => {
+  const { calculateMinimumSellingPricePaise } = await import("./commercial-math.ts");
+  assert.equal(calculateMinimumSellingPricePaise(6000, 40), 10000);
+  assert.equal(calculateMinimumSellingPricePaise(10000, 0), 10000);
+  assert.equal(calculateMinimumSellingPricePaise(1, 33.333), 2);
+  assert.throws(() => calculateMinimumSellingPricePaise(10000, 100), /below 100/);
+  assert.throws(() => calculateMinimumSellingPricePaise(-1, 20), /cost basis/);
+});
