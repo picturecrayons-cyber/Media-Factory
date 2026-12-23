@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
@@ -43,9 +42,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       {section ? null : (<>
-      <PrimaryNextStep title="Open your film" waitingOn="user"
-        detail="Upload files, sign agreements and see what is next — in one place."
-        actionLabel="Studio Titles" onAction={() => setSection("titles")} />
       {/* Agreement/action notifications before the film list, so a
           signature waiting on the owner is the first thing seen. */}
       <NotificationsPanel actor={actor} />
