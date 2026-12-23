@@ -244,7 +244,6 @@ const TEST_OTHER_STUDIO_ORG = "22222222-2222-4222-8222-222222222222";
 async function seedAuthorizationDatabase(f: Awaited<ReturnType<typeof fixture>>) {
   await f.sql.query(`
     create table bridge_organizations(
-    create table bridge_organizations(
       id uuid primary key, legal_name text not null, status text not null default 'active'
     );
     create table bridge_organization_memberships(
