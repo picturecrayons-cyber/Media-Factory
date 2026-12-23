@@ -76,7 +76,7 @@ async function fixture() {
   try {
     await db.exec(`create table bridge_titles(
       id text primary key,
-      owner_user_id text,
+      owner_user_id text not null,
       owner_account_type text not null default 'independent_creator',
       owner_organization_id uuid,
       status text,
@@ -127,24 +127,7 @@ async function fixture() {
       id uuid primary key default gen_random_uuid(), title_id text,
       source_kind text, document_id text, decision text,
       reviewer_user_id text, reviewed_at timestamptz default now());`);
-    await db.exec("create schema if not exists auth");
-    await db.exec("create role anon nologin");
-    await db.exec("create role authenticated nologin");
-    await db.exec("create or replace function auth.uid() returns uuid language sql stable as $fn$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $fn$");
-    await db.exec("grant usage on schema public,auth to anon,authenticated");
-    await db.exec("grant execute on function auth.uid() to anon,authenticated");
-    await db.exec("create schema if not exists auth");
-    await db.exec("create role anon nologin");
-    await db.exec("create role authenticated nologin");
-    await db.exec("create or replace function auth.uid() returns uuid language sql stable as $fn$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $fn$");
-    await db.exec("grant usage on schema public,auth to anon,authenticated");
-    await db.exec("grant execute on function auth.uid() to anon,authenticated");
-    await db.exec(
-      readFileSync(
-        new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
-        "utf8",
-      ).replaceAll("public.", `${schema}.`),
-    );
+
     await db.exec(`insert into bridge_titles(id,owner_user_id,status,master_key,poster_key,updated_at)
       values('title-123','owner','QC_REVIEW','sealed/master','sealed/poster',now());
     insert into bridge_assets values
@@ -174,7 +157,7 @@ async function fixture() {
       zod: { z },
       "@/lib/auth/middleware": { authMiddleware: {} },
       "@/lib/db": { getSql: async () => sql },
-      "./session": {},
+      "./session": { requireVerifiedActor: async (userId: string) => ({ userId, emailVerified: true, accountType: "independent_creator", internalRole: userId.startsWith("admin") ? "admin" : userId.startsWith("super") ? "super_admin" : null }) },
       "./rbac": rbac,
       "./asset-roles": assetRoles,
       "./story-concept-credits": storyCredits,
