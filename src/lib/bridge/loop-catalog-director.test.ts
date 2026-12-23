@@ -56,6 +56,7 @@ test("signed Loop catalog projection preserves verified director credit and publ
   const payload = await response.json() as any;
   assert.equal(payload.success, true);
   assert.equal(payload.titles[0].director, "Abijith Asokan");
+  assert.equal(payload.titles[0].description, "Verified description");
   assert.equal(payload.titles[0].slug, base.slug);
   assert.equal(payload.titles[0].language, "Malayalam");
   assert.equal(payload.titles[0].duration_minutes, 106);
