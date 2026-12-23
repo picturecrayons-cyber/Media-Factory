@@ -45,6 +45,7 @@ export const listOwnTitleEvidence = createServerFn({ method: "GET" })
       from bridge_creator_documents d
       join bridge_title_document_links l on l.document_id=d.id
       where l.title_id=${title.id}
+        and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
         and (d.owner_user_id=${actor.userId}
           or (d.owner_account_type='studio' and d.owner_organization_id=${actor.organizationId ?? null}))
         and d.revoked_at is null
@@ -107,15 +108,19 @@ export const confirmTitleEvidenceUpload = createServerFn({ method: "POST" })
     const sql = await getSql();
     return sql.transaction(async (tx) => {
       const [doc] = await tx<{
-        id: string; storage_key: string; content_type: string; byte_size: number;
+        id: string; storage_key: string; document_type: string; content_type: string; byte_size: number;
         status: string; owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
-      }>`select id,storage_key,content_type,byte_size,status,owner_user_id,owner_account_type,owner_organization_id
+      }>`select id,storage_key,document_type,content_type,byte_size,status,owner_user_id,owner_account_type,owner_organization_id
         from bridge_creator_documents where id=${data.documentId} for update`;
-      if (!doc || doc.owner_account_type !== title.ownerAccountType ||
+      if (!doc ||
+          doc.document_type !== "OWNERSHIP_CHAIN_OF_TITLE" ||
+          doc.owner_user_id !== actor.userId ||
+          doc.owner_account_type !== title.ownerAccountType ||
           (doc.owner_account_type === "studio"
             ? doc.owner_organization_id !== title.ownerOrganizationId
-            : doc.owner_user_id !== actor.userId)) {
-        throw new Error("Evidence upload does not belong to this title owner");
+            : doc.owner_user_id !== actor.userId) ||
+          !doc.storage_key.includes(`/${title.id}/`)) {
+        throw new Error("Evidence upload does not belong to this title and account");
       }
       const existing = await tx<{ id: string }>`select id from bridge_title_document_links
         where title_id=${title.id} and document_id=${doc.id}
