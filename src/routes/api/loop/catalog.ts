@@ -5,7 +5,7 @@ import { getSql } from "@/lib/db";
 const MAX_SKEW_SECONDS = 60;
 
 function verifyRequest(rawBody: string, timestamp: string, signature: string, secret: string): boolean {
-  if (!/^\\d{10}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
+  if (!/^\d{10}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
   const requestTime = Number(timestamp);
   if (!Number.isSafeInteger(requestTime) || Math.abs(Math.floor(Date.now() / 1000) - requestTime) > MAX_SKEW_SECONDS) return false;
   const expected = createHmac("sha256", secret).update(timestamp + "." + rawBody).digest();
