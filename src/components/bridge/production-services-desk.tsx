@@ -4,6 +4,7 @@ import type { BridgeActor } from "@/lib/bridge/session";
 import {
   createProductionEquipment,
   getMyProductionEquipment,
+  getProductionServicesProviderContext,
   getProviderProductionServiceBookings,
   grantProductionServiceProviderRole,
   revokeProductionServiceProviderRole,
@@ -38,6 +39,7 @@ type BookingRow = {
   quantity: number;
   status: string;
   customer_account_type: string;
+  can_decide: boolean;
 };
 
 const panel = "rounded-xl border border-line bg-surface p-4";
@@ -60,6 +62,12 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
   const [staffRole, setStaffRole] = useState<"EQUIPMENT_MANAGER" | "DIT_OPERATOR" | "STAFF">("EQUIPMENT_MANAGER");
   const [notice, setNotice] = useState("");
 
+  const providerContextQ = useQuery({
+    queryKey: ["bridge-production-services-context", actor.userId],
+    queryFn: () => getProductionServicesProviderContext(),
+    retry: 1,
+  });
+  const providerContext = providerContextQ.data;
   const equipmentQ = useQuery({
     queryKey: ["bridge-production-services-equipment", actor.userId],
     queryFn: () => getMyProductionEquipment(),
@@ -127,11 +135,11 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not revoke provider role."),
   });
 
-  const isOwnerAdmin = actor.accountType === "studio";
   const bookings = useMemo(() => (bookingsQ.data ?? []) as BookingRow[], [bookingsQ.data]);
   const equipment = (equipmentQ.data ?? []) as EquipmentRow[];
 
   function actionsFor(booking: BookingRow) {
+    if (!booking.can_decide && ["REQUESTED", "ACCEPTED"].includes(booking.status)) return [];
     if (booking.status === "REQUESTED") return [{ label: "Accept", action: "ACCEPT" as const }, { label: "Reject", action: "REJECT" as const }];
     if (booking.status === "ACCEPTED") return [{ label: "Confirm", action: "CONFIRM" as const }];
     if (booking.status === "CONFIRMED") return [{ label: "Ready for pickup", action: "READY_FOR_PICKUP" as const }];
@@ -152,7 +160,9 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
 
       {notice ? <p role="status" className="rounded-lg border border-line px-3 py-2 text-sm">{notice}</p> : null}
 
-      <section className={panel}>
+      {providerContextQ.isPending ? <p className="text-sm text-muted">Checking provider permissions…</p> : null}
+      {providerContextQ.isError ? <p role="alert" className="text-sm text-muted">This Studio account has not been granted Production Services provider access.</p> : null}
+      {providerContext?.canManageInventory ? <section className={panel}>
         <h3 className="font-semibold">Add camera, lens or equipment</h3>
         <p className="mt-1 text-sm text-muted">New items are saved as DRAFT. Only the Studio Owner/Admin can create listings.</p>
         <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(event) => { event.preventDefault(); createMutation.mutate(); }}>
@@ -170,9 +180,9 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
             {createMutation.isPending ? "Saving…" : "Save equipment as draft"}
           </button>
         </form>
-      </section>
+      </section> : null}
 
-      <section className={panel}>
+      {providerContext ? <section className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Your equipment inventory</h3>
           <button type="button" className="text-sm underline" onClick={() => void equipmentQ.refetch()}>Refresh</button>
@@ -192,9 +202,9 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
             ))}
           </div>
         )}
-      </section>
+      </section> : null}
 
-      <section className={panel}>
+      {providerContext ? <section className={panel}>
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Rental leads and bookings</h3><button type="button" className="text-sm underline" onClick={() => void bookingsQ.refetch()}>Refresh</button></div>
         {bookingsQ.isPending ? <p className="mt-3 text-sm text-muted">Loading bookings…</p> : bookingsQ.isError ? <p className="mt-3 text-sm text-muted">Booking access is unavailable for this account or organisation.</p> : bookings.length === 0 ? <p className="mt-3 text-sm text-muted">No rental requests yet.</p> : (
           <div className="mt-3 divide-y divide-line">
@@ -211,9 +221,9 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
             ))}
           </div>
         )}
-      </section>
+      </section> : null}
 
-      <section className={panel}>
+      {providerContext?.canManageTeam ? <section className={panel}>
         <h3 className="font-semibold">Team access</h3>
         <p className="mt-1 text-sm text-muted">Grant only to an existing active member of this Studio. Owner/Admin permissions are enforced again on the server.</p>
         <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]" onSubmit={(event) => { event.preventDefault(); grantMutation.mutate(); }}>
@@ -224,7 +234,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
           <button className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={grantMutation.isPending}>Grant</button>
           <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={revokeMutation.isPending || !staffUserId.trim()} onClick={() => revokeMutation.mutate()}>Revoke</button>
         </form>
-      </section>
+      </section> : null}
     </div>
   );
 }
