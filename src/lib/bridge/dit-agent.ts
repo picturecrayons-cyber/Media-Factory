@@ -83,13 +83,17 @@ async function requireDitOperator(userId: string) {
   }
   const sql = await getSql();
   const roles = await sql<DitRoleRow>`
-    select membership_role
-    from bridge_organization_memberships
-    where organization_id = ${actor.organizationId}
-      and user_id = ${actor.userId}
-      and status = 'active'
+    select m.membership_role
+    from bridge_organization_memberships m
+    join bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+    where m.organization_id = ${actor.organizationId}
+      and m.user_id = ${actor.userId}
+      and m.status = 'active'
     limit 1
   `;
+  if (!roles[0]) {
+    throw new Error("An active membership in an active Studio organisation is required for DIT operations");
+  }
   const providerRoles = await sql<{ provider_role: string }>`
     select provider_role from bridge_service_provider_roles
     where organization_id = ${actor.organizationId}
@@ -323,6 +327,9 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
           exists (select 1 from bridge_titles t where t.id = s.title_id and t.owner_user_id = ${actor.userId})
           or exists (
             select 1 from bridge_service_dit_project_assignments a
+            join bridge_organizations provider_org on provider_org.id = a.provider_organization_id and provider_org.status = 'active'
+            join bridge_organization_memberships provider_membership on provider_membership.organization_id = a.provider_organization_id
+              and provider_membership.user_id = a.assigned_user_id and provider_membership.status = 'active'
             where a.title_id = s.title_id
               and a.provider_organization_id = ${actor.organizationId}::uuid
               and a.assigned_user_id = ${actor.userId}
