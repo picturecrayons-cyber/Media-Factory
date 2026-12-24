@@ -26,6 +26,15 @@ export function shouldAutoApplyMigrations(env: AutoMigrationEnv): boolean {
   return env.VERCEL_ENV === "production";
 }
 
+/**
+ * A registered migration is auto-applied unless it is explicitly marked
+ * manual-only. Candidate SQL remains discoverable by the admin desk, but
+ * must never be applied to Production merely because a deployment starts.
+ */
+export function isAutoApplyMigration(migration: { autoApply?: boolean }): boolean {
+  return migration.autoApply !== false;
+}
+
 /** Pending migration ids, in registry order, from assessed statuses. */
 export function pendingMigrationIds(
   statuses: readonly { id: string; applied: boolean }[],
