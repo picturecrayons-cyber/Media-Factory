@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" role="img" aria-labelledby="title desc">
+  <title id="title">CANDID CAMERAS</title>
+  <desc id="desc">Black interlocking CC camera-shutter monogram with red accents and CANDID CAMERAS wordmark.</desc>
+  <rect width="1200" height="400" fill="#fff"/>
+  <g fill="none" stroke="#101010" stroke-width="34" stroke-linecap="square">
+    <path d="M255 88a112 112 0 1 0 0 224"/>
+    <path d="M470 88a112 112 0 1 0 0 224"/>
+  </g>
+  <circle cx="255" cy="200" r="67" fill="#101010"/>
+  <g fill="#fff">
+    <path d="M255 200 215 145a67 67 0 0 1 40-12z"/>
+    <path d="M255 200 322 187a67 67 0 0 1-15 48z"/>
+    <path d="M255 200 275 264a67 67 0 0 1-55-2z"/>
+    <path d="M255 200 198 234a67 67 0 0 1 0-68z"/>
+  </g>
+  <path d="M255 200 278 137a67 67 0 0 1 38 38z" fill="#e3262e"/>
+  <path d="M545 70V330" stroke="#101010" stroke-width="5"/>
+  <g fill="#101010">
+    <text x="590" y="205" font-family="Arial, Helvetica, sans-serif" font-size="142" font-weight="800" letter-spacing="3">CANDID</text>
+    <text x="606" y="286" font-family="Arial, Helvetica, sans-serif" font-size="58" font-weight="500" letter-spacing="26">CAMERAS</text>
+  </g>
+  <path d="M755 112 792 183h-74z" fill="#e3262e"/>
+</svg>
