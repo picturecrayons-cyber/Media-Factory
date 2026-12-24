@@ -7,6 +7,19 @@ import { requireVerifiedActor } from "./session";
 import { assertPermission } from "./rbac";
 import { assertNotDevUser } from "./guards";
 
+const equipmentPhotoInput = z.object({
+  equipmentId: z.string().uuid(),
+  filename: z.string().trim().min(1).max(120),
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  byteSize: z.number().int().positive().max(15 * 1024 * 1024),
+});
+const confirmEquipmentPhotoInput = z.object({
+  equipmentId: z.string().uuid(),
+  objectKey: z.string().trim().min(1).max(1024),
+  contentType: z.enum(["image/jpeg", "image/png", "image/webp"]),
+  byteSize: z.number().int().positive().max(15 * 1024 * 1024),
+});
+
 const browseInput = z.object({
   category: z.enum(["CAMERA", "LENS", "ACCESSORY", "LIGHTING", "AUDIO", "SUPPORT", "OTHER"]).optional(),
   search: z.string().trim().max(120).optional(),
@@ -39,7 +52,7 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       select e.id, e.category, e.brand, e.model, e.description, e.mount,
         e.specifications::text as specifications, e.quantity, e.currency, e.rental_rate_paise,
         e.rental_rate_unit, o.legal_name as provider_name,
-        exists (select 1 from public.bridge_service_equipment_photos p where p.equipment_id = e.id) as has_photo
+        exists (select 1 from public.bridge_service_equipment_photos p where p.equipment_id = e.id) as has_photo,\n        (select p.object_key from public.bridge_service_equipment_photos p where p.equipment_id = e.id order by p.display_order, p.created_at limit 1) as photo_object_key
       from public.bridge_service_equipment e
       join public.bridge_organizations o on o.id = e.provider_organization_id
       where e.listing_status = 'PUBLISHED'
@@ -296,23 +309,89 @@ export const getProductionServicesProviderContext = createServerFn({ method: "GE
     };
   });
 
+export const requestProductionEquipmentPhotoUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(equipmentPhotoInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    const equipment = await sql<{ id: string }>`
+      select id from public.bridge_service_equipment
+      where id = ${data.equipmentId}::uuid and provider_organization_id = ${actor.organizationId}::uuid
+      limit 1
+    `;
+    if (!equipment[0]) throw new Error("Equipment was not found in your Studio organisation");
+    const safeName = data.filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80);
+    const objectKey = `bridge-production-services/${actor.organizationId}/${data.equipmentId}/${randomUUID()}-${safeName}`;
+    const { signUpload } = await import("./oci-object-storage.server");
+    const signed = await signUpload({ key: objectKey, contentType: data.contentType, expiresIn: 900 });
+    return { ...signed, objectKey, expectedByteSize: data.byteSize };
+  });
+
+export const confirmProductionEquipmentPhotoUpload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(confirmEquipmentPhotoInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    const prefix = `bridge-production-services/${actor.organizationId}/${data.equipmentId}/`;
+    if (!data.objectKey.startsWith(prefix)) throw new Error("Photo object does not belong to this provider equipment");
+    const equipment = await sql<{ id: string }>`
+      select id from public.bridge_service_equipment
+      where id = ${data.equipmentId}::uuid and provider_organization_id = ${actor.organizationId}::uuid
+      limit 1
+    `;
+    if (!equipment[0]) throw new Error("Equipment was not found in your Studio organisation");
+    const { verifyObject } = await import("./oci-object-storage.server");
+    const verified = await verifyObject(data.objectKey, data.contentType);
+    if (verified.byteSize !== data.byteSize) throw new Error("Uploaded photo size does not match the declared file size");
+    const id = randomUUID();
+    await sql.transaction(async (tx) => {
+      const count = await tx<{ count: number }>`
+        select count(*)::int as count from public.bridge_service_equipment_photos
+        where equipment_id = ${data.equipmentId}::uuid
+      `;
+      await tx`
+        insert into public.bridge_service_equipment_photos (
+          id, equipment_id, object_key, content_type, byte_size, display_order, created_by
+        ) values (
+          ${id}::uuid, ${data.equipmentId}::uuid, ${data.objectKey}, ${data.contentType},
+          ${verified.byteSize}, ${Number(count[0]?.count ?? 0)}, ${actor.userId}
+        )
+      `;
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.equipment_photo.verified', 'bridge_service_equipment',
+          ${data.equipmentId}, ${JSON.stringify({ organizationId: actor.organizationId, photoId: id, byteSize: verified.byteSize, contentType: data.contentType })}::jsonb)
+      `;
+    });
+    return { photoId: id, verified: true };
+  });
+
 export const getMyProductionEquipment = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
-    return sql<{
+    const rows = await sql<{
       id: string; category: string; brand: string; model: string; description: string;
       mount: string | null; specifications: string; quantity: number;
       currency: string; rental_rate_paise: number | null; rental_rate_unit: string;
       listing_status: string; operational_status: string; created_at: string | Date;
+      photo_object_key: string | null;
     }>`
-      select id, category, brand, model, description, mount, specifications::text as specifications, quantity,
-        currency, rental_rate_paise, rental_rate_unit, listing_status, operational_status, created_at
-      from public.bridge_service_equipment
-      where provider_organization_id = ${actor.organizationId}::uuid
-      order by created_at desc limit 200
+      select e.id, e.category, e.brand, e.model, e.description, e.mount, e.specifications::text as specifications, e.quantity,
+        e.currency, e.rental_rate_paise, e.rental_rate_unit, e.listing_status, e.operational_status, e.created_at,
+        (select p.object_key from public.bridge_service_equipment_photos p where p.equipment_id = e.id order by p.display_order, p.created_at limit 1) as photo_object_key
+      from public.bridge_service_equipment e
+      where e.provider_organization_id = ${actor.organizationId}::uuid
+      order by e.created_at desc limit 200
     `;
+    const { signDownload } = await import("./oci-object-storage.server");
+    return Promise.all(rows.map(async ({ photo_object_key, ...row }) => ({
+      ...row,
+      photo_url: photo_object_key ? (await signDownload({ key: photo_object_key, expiresIn: 300 })).url : null,
+    })));
   });
 
 export const getProviderProductionServiceBookings = createServerFn({ method: "GET" })
