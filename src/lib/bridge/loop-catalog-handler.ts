@@ -25,6 +25,10 @@ export type PublicCatalogRow = {
   poster_available: boolean;
   backdrop_available: boolean;
   trailer_available: boolean;
+  territories: string[];
+  exploitation_models: string[];
+  window_start: string | null;
+  window_end: string | null;
 };
 
 const CATALOG_REQUEST = JSON.stringify({ operation: "public_catalog" });
@@ -55,6 +59,10 @@ function publicCatalogProjection(row: PublicCatalogRow): PublicCatalogRow {
     poster_available: row.poster_available,
     backdrop_available: row.backdrop_available,
     trailer_available: row.trailer_available,
+    territories: row.territories,
+    exploitation_models: row.exploitation_models,
+    window_start: row.window_start,
+    window_end: row.window_end,
   };
 }
 
