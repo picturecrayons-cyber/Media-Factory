@@ -49,6 +49,18 @@ This document records scope and release boundaries. It does not enable Productio
 - Super Admin provider approval queue; new/existing providers are not auto-approved. Public browse and new bookings require APPROVED provider status.
 - Exact-head automated checks previously passed on `f5f70de9f6ff2d67a1c59b6236999ac0c35ba655`; any new commit requires fresh exact-head checks.
 
+## Existing Bridge commercial and storage components found during follow-up review
+
+The repository already contains commercial foundations that must be reused rather than duplicated:
+
+- `src/lib/bridge/service-revenue.ts` and the existing commercial migrations provide a title-linked service quote/order/invoice/payment flow, server-side configured rate cards and tax rates, financial ledger entries, refunds/chargebacks and settlement-rule snapshots.
+- `src/lib/bridge/commercial-admin.ts` provides Finance-authorized rate, tax and settlement configuration. Existing rates/rules are inactive unless explicitly activated.
+- The current quote entry point requires a `titleId` and derives work from title assets/destinations. The new equipment booking model is independent and has no service-order/payment linkage. Therefore the existing payment engine is not yet an equipment-rental checkout workflow; do not attach a booking to a title merely to reuse it.
+- `bridge_assets` already has storage lifecycle metadata (tier, business state, policy, last access, retention, legal/commercial holds and restore state), and OCI object storage helpers exist. This is asset lifecycle infrastructure, not a customer Storage Cloud subscription product.
+- The public `/media-storage` page is enquiry-only and explicitly does not promise a capacity, retention SLA or price. `bridge_paid_plans` records a Super Admin-marked offline user plan; it is not a Storage Cloud plan, quota or metering system.
+
+Consequently, the remaining work is **integration and product completion**, not creation of a second general-purpose payment/ledger engine or a second OCI storage layer. The rental workflow still needs a separately scoped payment purpose/order linkage, immutable booking price/tax snapshot, webhook verification/idempotency, refund/reconciliation handling and independent booking/payment/fulfilment state transitions. Storage Cloud still needs customer/org plan entitlements, allocation/quota enforcement, metering, billing, retention/recovery entitlements and reseller attribution/commission. No rates, taxes, capacity or commission values are activated by this documentation update.
+
 ## Not yet implemented or not verified
 - CANDID Bridge Studio account, organisation membership and provider application/approval are not verified. Do not create or grant access to a guessed identity.
 - Authenticated Creator, Studio, Buyer and CANDID end-to-end tests are not verified.
