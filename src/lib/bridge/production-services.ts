@@ -278,6 +278,22 @@ async function requireProviderScope(userId: string, allowed: readonly string[]) 
 }
 
 
+export const getProductionServicesProviderContext = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const { actor, providerRole } = await requireProviderScope(context.userId, [
+      "OWNER", "ADMIN", "EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF",
+    ]);
+    return {
+      organizationId: actor.organizationId,
+      providerRole,
+      canManageInventory: ["OWNER", "ADMIN"].includes(providerRole),
+      canManageTeam: ["OWNER", "ADMIN"].includes(providerRole),
+      canManageBookings: ["OWNER", "ADMIN"].includes(providerRole),
+    };
+  });
+
 export const getMyProductionEquipment = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
@@ -301,9 +317,9 @@ export const getProviderProductionServiceBookings = createServerFn({ method: "GE
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
-    if (providerRole === "EQUIPMENT_MANAGER") {
-      return sql<{
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER", "STAFF"]);
+    if (!["OWNER", "ADMIN"].includes(providerRole)) {
+      const rows = await sql<{
         id: string; booking_number: string; brand: string; model: string;
         shoot_location: string; start_at: string | Date; end_at: string | Date;
         quantity: number; status: string; customer_account_type: string;
@@ -318,8 +334,9 @@ export const getProviderProductionServiceBookings = createServerFn({ method: "GE
           and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
         order by b.start_at asc limit 100
       `;
+      return rows.map((row) => ({ ...row, can_decide: false }));
     }
-    return sql<{
+    const rows = await sql<{
       id: string; booking_number: string; brand: string; model: string;
       shoot_location: string; start_at: string | Date; end_at: string | Date;
       quantity: number; status: string; customer_account_type: string;
@@ -331,6 +348,7 @@ export const getProviderProductionServiceBookings = createServerFn({ method: "GE
       where b.provider_organization_id = ${actor.organizationId}::uuid
       order by b.created_at desc limit 100
     `;
+    return rows.map((row) => ({ ...row, can_decide: true }));
   });
 
 export const grantProductionServiceProviderRole = createServerFn({ method: "POST" })
