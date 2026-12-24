@@ -39,7 +39,11 @@ export const Route = createFileRoute("/api/loop/catalog")({
                      coalesce(lower(loop_title.metadata->>'included_with_plan') = 'true', false) as included_with_plan,
                      catalog.poster_available,
                      catalog.backdrop_available,
-                     catalog.trailer_available
+                     catalog.trailer_available,
+                     catalog.territories,
+                     catalog.exploitation_models,
+                     catalog.window_start,
+                     catalog.window_end
               from public.public_loop_catalog() as catalog
               join public.loop_titles as loop_title on loop_title.id = catalog.id
             `;
