@@ -38,7 +38,7 @@ import { Route as AdminWorkstationsRouteImport } from './routes/admin/workstatio
 import { Route as AuthCallbackRouteImport } from './routes/auth/callback'
 import { Route as AuthConfirmRouteImport } from './routes/auth/confirm'
 import { Route as TitleIdRouteImport } from './routes/title.$id'
-import { Route as ApiA2aIndexRouteImport } from './routes/api/a2a/index'
+import { Route as ApiLoopCatalogRouteImport } from './routes/api/loop/catalog'\nimport { Route as ApiA2aIndexRouteImport } from './routes/api/a2a/index'
 import { Route as ApiA2aAgentCardRouteImport } from './routes/api/a2a/agent-card'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiRazorpayWebhookRouteImport } from './routes/api/razorpay/webhook'
@@ -188,7 +188,7 @@ const TitleIdRoute = TitleIdRouteImport.update({
   path: '/title/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiA2aIndexRoute = ApiA2aIndexRouteImport.update({
+const ApiLoopCatalogRoute = ApiLoopCatalogRouteImport.update({\n  id: '/api/loop/catalog',\n  path: '/api/loop/catalog',\n  getParentRoute: () => rootRouteImport,\n} as any)\nconst ApiA2aIndexRoute = ApiA2aIndexRouteImport.update({
   id: '/api/a2a/',
   path: '/api/a2a/',
   getParentRoute: () => rootRouteImport,
@@ -667,7 +667,7 @@ declare module '@tanstack/react-router' {
       id: '/api/a2a/'
       path: '/api/a2a'
       fullPath: '/api/a2a/'
-      preLoaderRoute: typeof ApiA2aIndexRouteImport
+      preLoaderRoute: typeof ApiLoopCatalogRouteImport\n    }\n    '/api/a2a/': {\n      id: '/api/a2a/'\n      path: '/api/a2a'\n      fullPath: '/api/a2a/'\n      preLoaderRoute: typeof ApiA2aIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/a2a/agent-card': {
@@ -733,7 +733,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthCallbackRoute: AuthCallbackRoute,
   AuthConfirmRoute: AuthConfirmRoute,
   TitleIdRoute: TitleIdRoute,
-  ApiA2aAgentCardRoute: ApiA2aAgentCardRoute,
+  ApiLoopCatalogRoute: ApiLoopCatalogRoute,\n  ApiA2aAgentCardRoute: ApiA2aAgentCardRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRazorpayWebhookRoute: ApiRazorpayWebhookRoute,
   ApiA2aIndexRoute: ApiA2aIndexRoute,
