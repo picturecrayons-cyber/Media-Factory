@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BridgeActor } from "@/lib/bridge/session";
 import {
+  assignProductionServiceBooking,
   createProductionEquipment,
   getMyProductionEquipment,
   getProductionServicesProviderContext,
@@ -60,6 +61,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
   const [rate, setRate] = useState("");
   const [rateUnit, setRateUnit] = useState<"DAY" | "HOUR" | "WEEK" | "CUSTOM_QUOTE">("DAY");
   const [staffUserId, setStaffUserId] = useState("");
+  const [bookingAssigneeUserId, setBookingAssigneeUserId] = useState("");
   const [staffRole, setStaffRole] = useState<"EQUIPMENT_MANAGER" | "DIT_OPERATOR" | "STAFF">("EQUIPMENT_MANAGER");
   const [notice, setNotice] = useState("");
 
@@ -123,6 +125,12 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
       transitionProductionServiceBooking({ data: { bookingId, action, providerNote: "" } }),
     onSuccess: async () => { setNotice("Booking updated."); await refresh(); },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not update booking."),
+  });
+
+  const assignmentMutation = useMutation({
+    mutationFn: (bookingId: string) => assignProductionServiceBooking({ data: { bookingId, userId: bookingAssigneeUserId.trim() } }),
+    onSuccess: async () => { setBookingAssigneeUserId(""); setNotice("Booking assigned to the selected Studio staff member."); await refresh(); },
+    onError: (error) => setNotice(error instanceof Error ? error.message : "Could not assign this booking."),
   });
 
   const grantMutation = useMutation({
@@ -217,6 +225,12 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
                   <span className="h-fit rounded-full border border-line px-2 py-1 text-xs">{booking.status}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
+                  {providerContext?.canManageTeam ? (
+                    <form className="flex flex-wrap gap-2" onSubmit={(event) => { event.preventDefault(); assignmentMutation.mutate(booking.id); }}>
+                      <input className={field} value={bookingAssigneeUserId} onChange={(event) => setBookingAssigneeUserId(event.target.value)} placeholder="Assign to Studio member user ID" aria-label="Assigned Studio member user ID" />
+                      <button className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={assignmentMutation.isPending || !bookingAssigneeUserId.trim()}>Assign booking</button>
+                    </form>
+                  ) : null}
                   {actionsFor(booking).map(({ label, action }) => <button key={action} type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={bookingMutation.isPending} onClick={() => bookingMutation.mutate({ bookingId: booking.id, action })}>{label}</button>)}
                 </div>
               </article>
