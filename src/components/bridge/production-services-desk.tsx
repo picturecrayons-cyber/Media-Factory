@@ -88,13 +88,13 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
   };
 
   const createMutation = useMutation({
-    mutationFn: () => createProductionEquipment({
+    mutationFn: () => createProductionEquipment({ data: {
       category: category as "CAMERA" | "LENS" | "ACCESSORY" | "LIGHTING" | "AUDIO" | "SUPPORT" | "OTHER",
       brand, model, quantity: Number(quantity), currency: "INR",
       rentalRatePaise: rate.trim() ? Math.round(Number(rate) * 100) : null,
       rentalRateUnit: rateUnit,
       description: "", mount: null, specifications: {},
-    }),
+    } }),
     onSuccess: async () => {
       setBrand(""); setModel(""); setQuantity("1"); setRate("");
       setNotice("Equipment saved as DRAFT. Review its details before publishing.");
@@ -104,7 +104,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
   });
 
   const availabilityMutation = useMutation({
-    mutationFn: (item: EquipmentRow) => updateProductionEquipment({
+    mutationFn: (item: EquipmentRow) => updateProductionEquipment({ data: {
       equipmentId: item.id,
       category: item.category as "CAMERA" | "LENS" | "ACCESSORY" | "LIGHTING" | "AUDIO" | "SUPPORT" | "OTHER",
       brand: item.brand, model: item.model, description: item.description,
@@ -113,25 +113,25 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
       rentalRatePaise: item.rental_rate_paise, rentalRateUnit: item.rental_rate_unit as "HOUR" | "DAY" | "WEEK" | "CUSTOM_QUOTE",
       listingStatus: item.listing_status as "DRAFT" | "PUBLISHED" | "UNLISTED" | "RETIRED",
       operationalStatus: item.operational_status === "AVAILABLE" ? "MAINTENANCE" : "AVAILABLE",
-    }),
+    } }),
     onSuccess: refresh,
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not update availability."),
   });
 
   const bookingMutation = useMutation({
     mutationFn: ({ bookingId, action }: { bookingId: string; action: "ACCEPT" | "REJECT" | "CONFIRM" | "READY_FOR_PICKUP" | "HAND_OVER" | "MARK_RETURN_PENDING" | "MARK_RETURNED" | "COMPLETE" }) =>
-      transitionProductionServiceBooking({ bookingId, action, providerNote: "" }),
+      transitionProductionServiceBooking({ data: { bookingId, action, providerNote: "" } }),
     onSuccess: async () => { setNotice("Booking updated."); await refresh(); },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not update booking."),
   });
 
   const grantMutation = useMutation({
-    mutationFn: () => grantProductionServiceProviderRole({ userId: staffUserId.trim(), role: staffRole }),
+    mutationFn: () => grantProductionServiceProviderRole({ data: { userId: staffUserId.trim(), role: staffRole } }),
     onSuccess: () => { setStaffUserId(""); setNotice("Provider role granted."); },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not grant provider role."),
   });
   const revokeMutation = useMutation({
-    mutationFn: () => revokeProductionServiceProviderRole({ userId: staffUserId.trim(), role: staffRole }),
+    mutationFn: () => revokeProductionServiceProviderRole({ data: { userId: staffUserId.trim(), role: staffRole } }),
     onSuccess: () => { setStaffUserId(""); setNotice("Provider role revoked."); },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not revoke provider role."),
   });
