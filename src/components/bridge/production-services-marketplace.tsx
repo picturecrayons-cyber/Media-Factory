@@ -15,7 +15,7 @@ type Equipment = {
   id: string; category: string; brand: string; model: string; description: string;
   mount: string | null; specifications: string; quantity: number; currency: string;
   rental_rate_paise: number | null; rental_rate_unit: string; provider_name: string;
-  has_photo: boolean;
+  has_photo: boolean; photo_url?: string | null;
 };
 type Booking = {
   id: string; booking_number: string; brand: string; model: string; category: string;
@@ -118,6 +118,7 @@ export function ProductionServicesMarketplace({ actor }: { actor: BridgeActor })
         {!equipmentQ.isPending && !equipmentQ.isError && equipment.length === 0 ? <p className="text-sm text-muted">No matching equipment is currently available.</p> : null}
         {equipment.map((item) => (
           <article key={item.id} className={panel}>
+            {item.photo_url ? <img src={item.photo_url} alt={`${item.brand} ${item.model}`} className="mb-3 h-36 w-full rounded-lg border border-line object-cover" /> : null}
             <div className="flex items-start justify-between gap-3">
               <div><p className="text-xs font-semibold uppercase tracking-wide text-muted">{item.category}</p><h3 className="mt-1 font-semibold">{item.brand} {item.model}</h3></div>
               <span className="rounded-full border border-line px-2 py-1 text-xs">Available</span>
