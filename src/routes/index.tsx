@@ -544,9 +544,9 @@ function Home() {
             </p>
           </div>
         </section>
-        <section aria-labelledby="studio-partners-heading" className="border-t border-line bg-surface/60 px-5 py-10 sm:px-6">
-          <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-3 text-center sm:flex-row sm:gap-6 sm:text-left">
-            <div className="flex h-16 w-44 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 shadow-sm">
+        <section aria-labelledby="rental-collaboration-heading" className="border-t border-line bg-surface/60 px-5 py-10 sm:px-6">
+          <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-7 sm:text-left">
+            <div className="flex h-20 w-52 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 shadow-sm">
               <img
                 src="/brand/candid-cameras-logo.svg"
                 alt="CANDID CAMERAS"
@@ -558,9 +558,16 @@ function Home() {
               />
             </div>
             <div>
-              <p id="studio-partners-heading" className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">Our Studio Partner</p>
-              <p className="mt-1 font-display text-xl font-bold tracking-[0.08em] text-fg">CANDID CAMERAS</p>
-              <p className="mt-0.5 text-sm text-muted">Official Studio Partner · Production Technology &amp; Media Services Studio</p>
+              <p id="rental-collaboration-heading" className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">Our Rental Collaboration</p>
+              <p className="mt-1 font-display text-xl font-bold tracking-[0.04em] text-fg">CRAYONS BRIDGE × CANDID CAMERAS</p>
+              <p className="mt-1 text-sm font-medium text-muted">Professional Camera &amp; Lens Rental House</p>
+              <ul className="mt-3 flex flex-wrap justify-center gap-x-5 gap-y-1 text-sm text-muted sm:justify-start">
+                <li>Cinema Cameras</li>
+                <li>Prime &amp; Zoom Lenses</li>
+                <li>Camera Accessories</li>
+              </ul>
+              <p className="mt-3 text-xs text-muted">An official Camera &amp; Lens Rental collaboration with Crayons Bridge.</p>
+              <span className="mt-3 inline-flex rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Rental Booking: Pending Provider Approval</span>
             </div>
           </div>
         </section>
