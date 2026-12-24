@@ -10,6 +10,7 @@ import {
   getProviderProductionServiceBookings,
   grantProductionServiceProviderRole,
   requestProductionEquipmentPhotoUpload,
+  requestProductionServicesProviderApproval,
   revokeProductionServiceProviderRole,
   transitionProductionServiceBooking,
   updateProductionEquipment,
@@ -170,6 +171,15 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not assign this booking."),
   });
 
+  const approvalRequestMutation = useMutation({
+    mutationFn: () => requestProductionServicesProviderApproval({ data: { reason: "Studio requests Crayons Bridge Production Services provider verification." } }),
+    onSuccess: async (result) => {
+      setNotice(`Provider approval status: ${result.status}.`);
+      await queryClient.invalidateQueries({ queryKey: ["bridge-production-services-context", actor.userId] });
+    },
+    onError: (error) => setNotice(error instanceof Error ? error.message : "Could not submit provider approval request."),
+  });
+
   const grantMutation = useMutation({
     mutationFn: () => grantProductionServiceProviderRole({ data: { userId: staffUserId.trim(), role: staffRole } }),
     onSuccess: () => { setStaffUserId(""); setNotice("Provider role granted."); },
@@ -209,6 +219,18 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
 
       {providerContextQ.isPending ? <p className="text-sm text-muted">Checking provider permissions…</p> : null}
       {providerContextQ.isError ? <p role="alert" className="text-sm text-muted">This Studio account has not been granted Production Services provider access.</p> : null}
+      {providerContext ? <section className={panel}>
+        <h3 className="font-semibold">Crayons Bridge provider verification</h3>
+        <p className="mt-1 text-sm text-muted">Approval status: <strong>{providerContext.providerApprovalStatus ?? "NOT_SUBMITTED"}</strong>. Public listings and new rental bookings stay disabled until Crayons Bridge Super Admin approval.</p>
+        {["NOT_SUBMITTED", "REJECTED", "SUSPENDED"].includes(providerContext.providerApprovalStatus ?? "NOT_SUBMITTED") ? (
+          <button type="button" className="mt-3 rounded-lg border border-line px-4 py-2 text-sm font-semibold disabled:opacity-50"
+            disabled={approvalRequestMutation.isPending}
+            onClick={() => approvalRequestMutation.mutate()}>
+            {approvalRequestMutation.isPending ? "Submitting…" : "Request / renew provider approval"}
+          </button>
+        ) : null}
+      </section> : null}
+
       {providerContext?.canManageInventory ? <section className={panel}>
         <h3 className="font-semibold">Add camera, lens or equipment</h3>
         <p className="mt-1 text-sm text-muted">New items are saved as DRAFT. Only the Studio Owner/Admin can create listings.</p>
