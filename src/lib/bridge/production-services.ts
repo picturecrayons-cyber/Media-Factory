@@ -430,6 +430,83 @@ export const updateProductionEquipment = createServerFn({ method: "POST" })
   });
 
 
+
+const bookingAssignmentInput = z.object({
+  bookingId: z.string().uuid(),
+  userId: z.string().trim().min(1).max(160),
+});
+
+export const assignProductionServiceBooking = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(bookingAssignmentInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    const target = await sql<{ user_id: string; account_type: string }>`
+      select user_id, account_type from public.bridge_profiles
+      where user_id = ${data.userId} and account_type = 'studio' limit 1
+    `;
+    if (!target[0]) throw new Error("Assigned staff must be an existing Studio account");
+    const membership = await sql<{ status: string }>`
+      select status from public.bridge_organization_memberships
+      where organization_id = ${actor.organizationId}::uuid and user_id = ${data.userId}
+      limit 1
+    `;
+    if (membership[0]?.status !== "active") throw new Error("Assigned staff must have active membership in this Studio");
+    const grants = await sql<{ provider_role: string }>`
+      select provider_role from public.bridge_service_provider_roles
+      where organization_id = ${actor.organizationId}::uuid
+        and user_id = ${data.userId} and revoked_at is null
+    `;
+    if (!grants.some((g) => ["EQUIPMENT_MANAGER", "STAFF"].includes(g.provider_role))) {
+      throw new Error("Assign only staff with an active Equipment Manager or Staff provider role");
+    }
+    await sql.transaction(async (tx) => {
+      const booking = await tx<{ id: string }>`
+        select id from public.bridge_service_bookings
+        where id = ${data.bookingId}::uuid
+          and provider_organization_id = ${actor.organizationId}::uuid
+        for update
+      `;
+      if (!booking[0]) throw new Error("Booking was not found in your Studio organisation");
+      await tx`
+        insert into public.bridge_service_booking_assignments (
+          booking_id, provider_organization_id, assigned_user_id, assigned_by
+        ) values (${data.bookingId}::uuid, ${actor.organizationId}::uuid, ${data.userId}, ${actor.userId})
+        on conflict (booking_id, assigned_user_id) where revoked_at is null do nothing
+      `;
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.booking.assigned', 'bridge_service_booking',
+          ${data.bookingId}, ${JSON.stringify({ organizationId: actor.organizationId, assignedUserId: data.userId })}::jsonb)
+      `;
+    });
+    return { bookingId: data.bookingId, assignedUserId: data.userId, status: "ASSIGNED" as const };
+  });
+
+export const getMyAssignedProductionServiceBookings = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql } = await requireProviderScope(context.userId, ["EQUIPMENT_MANAGER", "STAFF"]);
+    return sql<{
+      id: string; booking_number: string; brand: string; model: string;
+      shoot_location: string; start_at: string | Date; end_at: string | Date;
+      quantity: number; status: string;
+    }>`
+      select b.id, b.booking_number, e.brand, e.model, b.shoot_location,
+        b.start_at, b.end_at, b.quantity, b.status
+      from public.bridge_service_booking_assignments a
+      join public.bridge_service_bookings b on b.id = a.booking_id
+        and b.provider_organization_id = a.provider_organization_id
+      join public.bridge_service_equipment e on e.id = b.equipment_id
+      where a.provider_organization_id = ${actor.organizationId}::uuid
+        and a.assigned_user_id = ${actor.userId}
+        and a.revoked_at is null
+      order by b.start_at asc limit 100
+    `;
+  });
+
 const providerBookingTransitionInput = z.object({
   bookingId: z.string().uuid(),
   action: z.enum(["ACCEPT", "REJECT", "CONFIRM", "READY_FOR_PICKUP", "HAND_OVER", "MARK_RETURN_PENDING", "MARK_RETURNED", "COMPLETE"]),
@@ -444,9 +521,22 @@ export const transitionProductionServiceBooking = createServerFn({ method: "POST
     assertNotDevUser(context.userId);
     const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
     if (providerRole === "EQUIPMENT_MANAGER") {
-      // Assigned-booking records are not implemented yet. Fail closed rather
-      // than granting organisation-wide access to every provider booking.
-      throw new Error("Equipment Manager booking access is blocked until an explicit booking assignment exists");
+      const assigned = await sql<{ id: string }>`
+        select a.booking_id as id
+        from public.bridge_service_booking_assignments a
+        where a.booking_id = ${data.bookingId}::uuid
+          and a.provider_organization_id = ${actor.organizationId}::uuid
+          and a.assigned_user_id = ${actor.userId}
+          and a.revoked_at is null
+        limit 1
+      `;
+      if (!assigned[0]) throw new Error("This booking has not been assigned to you");
+      if (["ACCEPT", "REJECT", "CONFIRM"].includes(data.action)) {
+        throw new Error("Only the Studio Owner or Admin may accept, reject or confirm a booking");
+      }
+    }
+    if (providerRole === "STAFF") {
+      throw new Error("Staff booking operations are read-only until specific fulfilment permissions are granted");
     }
     const nextStatus: Record<typeof data.action, string> = {
       ACCEPT: "ACCEPTED",
