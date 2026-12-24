@@ -713,6 +713,9 @@ export const updateProductionEquipment = createServerFn({ method: "POST" })
       return { equipmentId: rows[0].id, updated: true, scope: "AVAILABILITY_ONLY" };
     }
     if (data.listingStatus === "PUBLISHED") {
+      if (!actor.organizationId) {
+        throw new Error("An active Studio organisation is required to publish equipment");
+      }
       await requireApprovedProductionServiceProvider(sql, actor.organizationId);
     }
     const rows = await sql.transaction(async (tx) => {
