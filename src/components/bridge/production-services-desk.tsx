@@ -20,7 +20,7 @@ type EquipmentRow = {
   model: string;
   description: string;
   mount: string | null;
-  specifications: Record<string, unknown>;
+  specifications: string;
   quantity: number;
   currency: string;
   rental_rate_paise: number | null;
@@ -107,7 +107,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
       equipmentId: item.id,
       category: item.category as "CAMERA" | "LENS" | "ACCESSORY" | "LIGHTING" | "AUDIO" | "SUPPORT" | "OTHER",
       brand: item.brand, model: item.model, description: item.description,
-      mount: item.mount, specifications: item.specifications ?? {},
+      mount: item.mount, specifications: JSON.parse(item.specifications || "{}") as Record<string, unknown>,
       quantity: item.quantity, currency: item.currency,
       rentalRatePaise: item.rental_rate_paise, rentalRateUnit: item.rental_rate_unit as "HOUR" | "DAY" | "WEEK" | "CUSTOM_QUOTE",
       listingStatus: item.listing_status as "DRAFT" | "PUBLISHED" | "UNLISTED" | "RETIRED",
