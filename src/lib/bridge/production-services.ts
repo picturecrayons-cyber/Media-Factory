@@ -303,7 +303,7 @@ export const getMyProductionEquipment = createServerFn({ method: "GET" })
     const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
     return sql<{
       id: string; category: string; brand: string; model: string; description: string;
-      mount: string | null; specifications: Record<string, unknown>; quantity: number;
+      mount: string | null; specifications: string; quantity: number;
       currency: string; rental_rate_paise: number | null; rental_rate_unit: string;
       listing_status: string; operational_status: string; created_at: string | Date;
     }>`
