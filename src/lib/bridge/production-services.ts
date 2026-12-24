@@ -282,7 +282,7 @@ async function requireProviderScope(userId: string, allowed: readonly string[]) 
   // Select a role that is actually permitted for this operation. A user may
   // hold multiple grants; an unrelated higher-priority grant must not mask
   // the role required by the current endpoint.
-  const providerRole = ["EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF"]
+  const providerRole = ["ADMIN", "EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF"]
     .find((role) => granted.includes(role) && allowed.includes(role)) ?? null;
   if (!providerRole) {
     throw new Error("You do not have the required provider permission for this action");
