@@ -228,3 +228,41 @@ create index if not exists bridge_service_dit_project_assignments_user_idx
 alter table public.bridge_service_dit_project_assignments enable row level security;
 revoke all privileges on table public.bridge_service_dit_project_assignments from public, anon, authenticated;
 grant all privileges on table public.bridge_service_dit_project_assignments to service_role;
+
+
+-- Explicit deny policies document and verify the server-only access boundary.
+drop policy if exists deny_anon_authenticated_bridge_service_provider_roles on public.bridge_service_provider_roles;
+create policy deny_anon_authenticated_bridge_service_provider_roles
+  on public.bridge_service_provider_roles for all to anon, authenticated
+  using (false) with check (false);
+
+drop policy if exists deny_anon_authenticated_bridge_service_equipment on public.bridge_service_equipment;
+create policy deny_anon_authenticated_bridge_service_equipment
+  on public.bridge_service_equipment for all to anon, authenticated
+  using (false) with check (false);
+
+drop policy if exists deny_anon_authenticated_bridge_service_equipment_photos on public.bridge_service_equipment_photos;
+create policy deny_anon_authenticated_bridge_service_equipment_photos
+  on public.bridge_service_equipment_photos for all to anon, authenticated
+  using (false) with check (false);
+
+drop policy if exists deny_anon_authenticated_bridge_service_bookings on public.bridge_service_bookings;
+create policy deny_anon_authenticated_bridge_service_bookings
+  on public.bridge_service_bookings for all to anon, authenticated
+  using (false) with check (false);
+
+drop policy if exists deny_anon_authenticated_bridge_service_booking_events on public.bridge_service_booking_events;
+create policy deny_anon_authenticated_bridge_service_booking_events
+  on public.bridge_service_booking_events for all to anon, authenticated
+  using (false) with check (false);
+
+drop policy if exists deny_anon_authenticated_bridge_service_booking_assignments on public.bridge_service_booking_assignments;
+create policy deny_anon_authenticated_bridge_service_booking_assignments
+  on public.bridge_service_booking_assignments for all to anon, authenticated
+  using (false) with check (false);
+
+drop policy if exists deny_anon_authenticated_bridge_service_dit_project_assignments on public.bridge_service_dit_project_assignments;
+create policy deny_anon_authenticated_bridge_service_dit_project_assignments
+  on public.bridge_service_dit_project_assignments for all to anon, authenticated
+  using (false) with check (false);
+
