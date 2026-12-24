@@ -50,6 +50,8 @@ export interface MigrationVerifySpec {
 
 export interface RegisteredMigration {
   id: string;
+  /** When false, deployment startup must leave this migration for an explicit Super Admin apply. */
+  autoApply?: boolean;
   label: string;
   /** What goes live once this is applied. */
   feature: string;
@@ -526,6 +528,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   },
   {
     id: PRODUCTION_SERVICES_MIGRATION_ID,
+    autoApply: false,
     label: "Production Services Marketplace",
     feature: "Crayons Bridge equipment inventory, provider bookings and Project Owner-approved DIT assignments",
     statements: PRODUCTION_SERVICES_MIGRATION_STATEMENTS,
