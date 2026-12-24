@@ -26,12 +26,9 @@ function projectRefFromSupabaseUrl(value: string | undefined): string | null {
 }
 
 /**
- * Select a server-side Postgres binding.
- *
- * Every Vercel Preview is fail-closed unless it is explicitly marked STAGING
- * and its PostgreSQL host/pooler username proves the same Supabase project as
- * the configured Supabase API URL. A missing or mistyped target must never
- * silently fall through to a Production database binding.
+ * Select a server-side Postgres binding and prove it belongs to the Supabase
+ * project selected for this Bridge deployment. Preview must be explicitly
+ * STAGING; Production must match Bridge Production, never Loop Production.
  */
 export function resolveBridgeDatabaseUrl(env: DatabaseBindingEnv): string | undefined {
   const selected = firstConfigured(
@@ -40,18 +37,23 @@ export function resolveBridgeDatabaseUrl(env: DatabaseBindingEnv): string | unde
     env.SUPABASE_DB_URL,
     env.SUPABASE_DATABASE_URL,
   );
+  const deployment = env.VERCEL_ENV;
 
-  if (env.VERCEL_ENV === "preview" && env.BRIDGE_DATABASE_TARGET !== "staging") {
+  if (deployment === "preview" && env.BRIDGE_DATABASE_TARGET !== "staging") {
     throw new Error(
       "Bridge Preview is blocked: BRIDGE_DATABASE_TARGET must explicitly equal staging. Production database fallback is forbidden.",
     );
   }
 
-  if (env.VERCEL_ENV !== "preview") return selected;
+  if (deployment !== "preview" && deployment !== "production") return selected;
 
+  const isProduction = deployment === "production";
+  const targetLabel = isProduction ? "Bridge Production" : "STAGING Preview";
   if (!selected) {
     throw new Error(
-      "DATABASE_URL or POSTGRES_URL for the approved STAGING Supabase project is required on Bridge Preview.",
+      isProduction
+        ? "DATABASE_URL or POSTGRES_URL for Bridge Production is required on Vercel."
+        : "DATABASE_URL or POSTGRES_URL for the approved STAGING Supabase project is required on Bridge Preview.",
     );
   }
 
@@ -59,17 +61,21 @@ export function resolveBridgeDatabaseUrl(env: DatabaseBindingEnv): string | unde
     firstConfigured(env.SUPABASE_URL, env.VITE_SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_URL),
   );
   if (!expectedRef) {
-    throw new Error("A valid STAGING Supabase URL is required to verify the Preview database binding.");
+    throw new Error(
+      isProduction
+        ? "A valid Bridge Production Supabase URL is required to verify the Production database binding."
+        : "A valid STAGING Supabase URL is required to verify the Preview database binding.",
+    );
   }
 
   let parsed: URL;
   try {
     parsed = new URL(selected.trim());
   } catch {
-    throw new Error("The Preview STAGING database binding is not a valid PostgreSQL URL.");
+    throw new Error(`The ${targetLabel} database binding is not a valid PostgreSQL URL.`);
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
-    throw new Error("The Preview STAGING database binding must use postgres:// or postgresql://.");
+    throw new Error(`The ${targetLabel} database binding must use postgres:// or postgresql://.`);
   }
 
   const hostMatches = parsed.hostname.toLowerCase() === `db.${expectedRef}.supabase.co`;
@@ -77,12 +83,14 @@ export function resolveBridgeDatabaseUrl(env: DatabaseBindingEnv): string | unde
   try {
     username = decodeURIComponent(username);
   } catch {
-    throw new Error("The Preview STAGING database binding has an invalid encoded username.");
+    throw new Error(`The ${targetLabel} database binding has an invalid encoded username.`);
   }
   const poolerUsernameMatches = username.split(".").includes(expectedRef);
   if (!hostMatches && !poolerUsernameMatches) {
     throw new Error(
-      "Preview database binding does not match the configured STAGING Supabase project; refusing the connection.",
+      isProduction
+        ? "Production database binding does not match Bridge Production Supabase project; refusing the connection."
+        : "Preview database binding does not match the configured STAGING Supabase project; refusing the connection.",
     );
   }
 
