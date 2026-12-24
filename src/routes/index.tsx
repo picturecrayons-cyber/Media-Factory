@@ -544,6 +544,19 @@ function Home() {
             </p>
           </div>
         </section>
+        <section aria-labelledby="studio-partners-heading" className="border-t border-line bg-surface/60 px-5 py-10 sm:px-6">
+          <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-3 text-center sm:flex-row sm:gap-6 sm:text-left">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 shadow-sm" aria-hidden="true">
+              <span className="font-display text-xl font-bold tracking-tight text-brand-navy">CC</span>
+            </div>
+            <div>
+              <p id="studio-partners-heading" className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">Our Studio Partner</p>
+              <p className="mt-1 font-display text-xl font-bold tracking-[0.08em] text-fg">CANDID CAMERAS</p>
+              <p className="mt-0.5 text-sm text-muted">Official Studio Partner · Production Technology &amp; Media Services Studio</p>
+            </div>
+          </div>
+        </section>
+
       </main>
 
       <footer className="border-t border-line px-5 py-10 text-sm text-muted sm:px-6">
