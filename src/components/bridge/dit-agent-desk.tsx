@@ -255,6 +255,24 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
         {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
       </section>
 
+      {(workspace.data?.titles ?? []).some((title) => title.is_project_owner) ? (
+        <section className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+          <h3 className="font-semibold">Project DIT access approval</h3>
+          <p className="mt-1 text-sm text-muted">Only the actual Project Owner can grant or revoke a DIT Operator assignment. The selected operator must already be an active Studio member with an explicit DIT Operator role.</p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]">
+            <select className="h-11 min-w-0 rounded-lg border border-line bg-bg px-3" value={assignmentTitleId} onChange={(event) => setAssignmentTitleId(event.target.value)}>
+              <option value="">Select your owned project</option>
+              {(workspace.data?.titles ?? []).filter((title) => title.is_project_owner).map((title) => <option key={title.id} value={title.id}>{title.name}</option>)}
+            </select>
+            <input className="h-11 min-w-0 rounded-lg border border-line bg-bg px-3" value={ditOperatorUserId} onChange={(event) => setDitOperatorUserId(event.target.value)} placeholder="DIT Operator Studio member user ID" />
+            <Button size="sm" disabled={!assignmentTitleId || !ditOperatorUserId.trim() || assignOperatorMutation.isPending} onClick={() => assignOperatorMutation.mutate()}>Assign</Button>
+            <Button size="sm" variant="outline" disabled={!assignmentTitleId || !ditOperatorUserId.trim() || revokeOperatorMutation.isPending} onClick={() => revokeOperatorMutation.mutate()}>Revoke</Button>
+          </div>
+          {assignOperatorMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{assignOperatorMutation.error.message}</p> : null}
+          {revokeOperatorMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{revokeOperatorMutation.error.message}</p> : null}
+        </section>
+      ) : null}
+
       <section className="space-y-3">
         <div className="flex items-end justify-between gap-3">
           <div><h3 className="font-display text-xl font-semibold">Ingest sessions</h3><p className="mt-1 text-sm text-muted">Verify the Primary Vault and Recovery Vault independently before DIT sign-off.</p></div>
