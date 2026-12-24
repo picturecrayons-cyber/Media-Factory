@@ -28,7 +28,7 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       model: string;
       description: string;
       mount: string | null;
-      specifications: Record<string, unknown>;
+      specifications: string;
       quantity: number;
       currency: string;
       rental_rate_paise: number | null;
@@ -37,7 +37,7 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       has_photo: boolean;
     }>`
       select e.id, e.category, e.brand, e.model, e.description, e.mount,
-        e.specifications, e.quantity, e.currency, e.rental_rate_paise,
+        e.specifications::text as specifications, e.quantity, e.currency, e.rental_rate_paise,
         e.rental_rate_unit, o.legal_name as provider_name,
         exists (select 1 from public.bridge_service_equipment_photos p where p.equipment_id = e.id) as has_photo
       from public.bridge_service_equipment e
@@ -307,7 +307,7 @@ export const getMyProductionEquipment = createServerFn({ method: "GET" })
       currency: string; rental_rate_paise: number | null; rental_rate_unit: string;
       listing_status: string; operational_status: string; created_at: string | Date;
     }>`
-      select id, category, brand, model, description, mount, specifications, quantity,
+      select id, category, brand, model, description, mount, specifications::text as specifications, quantity,
         currency, rental_rate_paise, rental_rate_unit, listing_status, operational_status, created_at
       from public.bridge_service_equipment
       where provider_organization_id = ${actor.organizationId}::uuid
