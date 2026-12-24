@@ -48,6 +48,7 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       rental_rate_unit: string;
       provider_name: string;
       has_photo: boolean;
+      photo_object_key: string | null;
     }>`
       select e.id, e.category, e.brand, e.model, e.description, e.mount,
         e.specifications::text as specifications, e.quantity, e.currency, e.rental_rate_paise,
@@ -66,7 +67,11 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       order by e.created_at desc
       limit ${data.limit}
     `;
-    return rows;
+    const { signDownload } = await import("./oci-object-storage.server");
+    return Promise.all(rows.map(async ({ photo_object_key, ...row }) => ({
+      ...row,
+      photo_url: photo_object_key ? (await signDownload({ key: photo_object_key, expiresIn: 300 })).url : null,
+    })));
   });
 
 export const getMyProductionServiceBookings = createServerFn({ method: "GET" })
