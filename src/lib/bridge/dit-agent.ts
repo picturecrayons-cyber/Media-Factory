@@ -282,8 +282,8 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const titles = await sql<{ id: string; name: string; status: string; year: number | null }>`
-      select id, name, status, year
+    const titles = await sql<{ id: string; name: string; status: string; year: number | null; is_project_owner: boolean }>`
+      select id, name, status, year, (owner_user_id = ${actor.userId}) as is_project_owner
       from bridge_titles
       where owner_account_type = 'studio'
         and (
