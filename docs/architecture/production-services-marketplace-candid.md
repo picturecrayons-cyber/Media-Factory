@@ -1,62 +1,69 @@
 # Crayons Bridge Production Services Marketplace — CANDID CAMERAS
 
 ## Status
-Implementation workstream opened on `feat/bridge-production-services-marketplace-candid`.
-This document records the approved scope and security boundaries. It does not enable production access, bookings, payments, storage allocation, or publication.
+Implementation workstream: `feat/bridge-production-services-marketplace-candid`.
+CANDID CAMERAS is the user-designated Official Studio Partner. That partnership designation does **not** itself activate Production Services marketplace inventory or provider permissions. The Bridge provider-approval record must be requested and approved by a verified Super Admin before listings or new bookings are enabled.
+This document records scope and release boundaries. It does not enable Production access, bookings, payments, Storage Cloud allocation, or publication.
 
 ## Product boundary
-- Public brand and marketplace owner: Crayons Bridge.
+- Public marketplace owner and brand: Crayons Bridge.
 - Public destination: a distinct **Production Services** marketplace.
-- The existing **Content Marketplace** remains separate. Do not mix navigation, search, listing types, booking flows, permissions, or data access.
-- Camera/equipment rental is a service booking, never a content licence, title entitlement, or Loop publication.
-- CANDID CAMERAS is an authorised service provider. Its provider identity may be displayed on its own listings; the marketplace remains Crayons Bridge branded.
+- The existing **Film Content Marketplace** remains separate. Do not mix navigation, search, listing types, booking flows, permissions, or data access.
+- Equipment rental is a service booking, never a content licence, title entitlement, or Loop publication.
+- CANDID may identify itself on its own approved listings; Crayons Bridge retains control of platform policy, provider approval, customer access and audit.
 
 ## Approved service scope
-1. Camera, lenses, and production equipment inventory and rentals.
-2. On-set DIT: camera/card offload, raw-footage ingest, manifests, checksum verification, Primary/Recovery copy verification, and handover.
-3. Project-scoped raw-footage storage access and handover.
-4. Service leads, rental booking requests, confirmations, cancellations, pickup/delivery, returns, and issue reporting.
-
-No unrelated service categories are included in this scope.
+1. Camera, lenses, accessories, lighting, audio and production equipment rental.
+2. On-set DIT: camera/card offload, raw-footage ingest, manifests, checksum verification, Primary/Recovery copy verification and handover.
+3. Project-scoped raw-footage storage access and handover, using existing Bridge-controlled storage controls.
+4. Service leads, rental booking requests, confirmations, cancellations, pickup/delivery, returns and issue reporting.
 
 ## Actors and permissions
-- CANDID Studio Owner: manage its organisation's inventory, prices, staff grants, and bookings.
-- CANDID Studio Admin: only owner-granted inventory and booking management.
-- CANDID Equipment Manager: manage inventory availability and assigned bookings.
-- CANDID DIT Operator: DIT operations only for explicitly assigned productions/projects.
-- CANDID Staff: read/operate only within explicit grants.
-- Creator, Studio, Buyer: browse public service listings and create/read/manage only their own booking requests.
-- Crayons Bridge Admin: platform-wide service oversight, support, and audit; no implicit raw-footage content access.
+- Studio Owner: manage its organisation's inventory, prices, staff grants and bookings, subject to provider approval.
+- Studio Admin: only owner-granted inventory and booking management.
+- Equipment Manager: manage permitted inventory availability and assigned bookings.
+- DIT Operator: DIT operations only for explicitly assigned productions/projects.
+- Staff: read/operate only within explicit grants.
+- Creator, Studio, Buyer: browse approved public listings and create/read/manage only their own booking requests.
+- Crayons Bridge Super Admin: review provider applications and oversee platform compliance; approval does not grant implicit raw-footage access.
 
 ## Mandatory authorization rules
 - Server-side authorization and database RLS are required; UI hiding is not authorization.
-- Every listing, booking, equipment item, DIT assignment, and media object is scoped to its owning provider organisation and, where applicable, project.
-- CANDID may only create/update its own organisation's equipment and fulfil its own bookings.
+- Every listing, booking, equipment item, DIT assignment and media object is scoped to its owning provider organisation and, where applicable, project.
+- Provider operations require active Studio organisation membership and an approved provider status.
 - Customers may only read their own bookings and authorised project media.
-- No cross-studio inventory or booking access.
+- No cross-Studio inventory or booking access.
 - Project Owner approval is required for raw-footage access/download/share.
-- No partner may delete source footage, change media ownership, or administer Crayons Bridge storage infrastructure.
-- Audit all inventory changes, booking state transitions, DIT ingest, media access, handovers, and returns.
+- No partner may delete source footage, change media ownership or administer Crayons Bridge storage infrastructure.
+- Audit inventory changes, provider approval decisions, booking state transitions, DIT ingest, media access, handovers and returns.
 - Prevent overlapping confirmed bookings for the same physical equipment/time window.
-- A booking request is not confirmed until the provider accepts it; payment state must be separate from provider confirmation and fulfilment.
-- Preserve existing assets, agreements, bookings, and audit history; no hard deletes.
+- Booking state, payment state and fulfilment state are separate. A booking request is not confirmed merely because a payment is initiated or captured.
+- Preserve existing assets, agreements, bookings and audit history; no hard deletes.
 
-## Architecture/reuse direction
-- Reuse existing Bridge Studio authentication and organisation memberships.
-- Reuse existing DIT ingest/manifest/checksum and OCI Primary/Recovery workflows, extending scope only after explicit project assignment and authorization review.
-- Reuse existing service catalogue, quote/order/financial ledger where safe, but do not force equipment rental through title-bound quote/order assumptions. Introduce a service-resource booking domain with a nullable/non-title project reference only through a reviewed migration and compatibility tests.
-- Keep storage infrastructure, allocation policy, official plan/pricing policy, and customer access governance under Crayons Bridge control.
-- CANDID's equipment rental pricing may be configured for its own inventory within Bridge's platform policy. Partner-specific internal pricing/commission must remain server-side.
-- Creator, Studio, and Buyer booking permissions must be added explicitly; existing Buyer permissions do not currently imply service booking access.
+## Implemented in PR #1564
+- Separate Production Services customer route and Studio Dashboard desk.
+- Provider inventory, equipment photo upload, availability and publish/unlist controls.
+- Customer browse, own-booking history, booking request and eligible cancellation.
+- Provider booking lifecycle, staff grants/assignments and project-scoped DIT assignment/revocation.
+- Server-only additive schema, RLS deny policies, append-only booking events and overlap/capacity guard.
+- Super Admin provider approval queue; new/existing providers are not auto-approved. Public browse and new bookings require APPROVED provider status.
+- Exact-head automated checks previously passed on `f5f70de9f6ff2d67a1c59b6236999ac0c35ba655`; any new commit requires fresh exact-head checks.
 
-## Required implementation sequence
-1. Inspect current Studio, Creator, Buyer, service revenue, DIT, membership, audit, and RLS code plus existing open PRs; reuse existing work and avoid duplicate workflows.
-2. Define schema and server functions for provider-owned equipment, equipment photos, availability, booking requests, booking state transitions, and audit events.
-3. Add explicit service permissions and server-side organisation/customer/project scoping; add RLS and negative cross-tenant tests.
-4. Add separate Crayons Bridge-branded Production Services public pages and account booking views; do not alter Content Marketplace routes/search.
-5. Integrate DIT assignment and project-scoped raw storage with existing verified DIT workflows.
-6. Test availability race/double-booking, booking lifecycle, ownership isolation, Buyer/Creator/Studio permissions, media access, and payment separation.
-7. Run exact-head CI, migration replay, RLS/security review, authenticated role E2E, and independent review before any production release.
+## Not yet implemented or not verified
+- CANDID Bridge Studio account, organisation membership and provider application/approval are not verified. Do not create or grant access to a guessed identity.
+- Authenticated Creator, Studio, Buyer and CANDID end-to-end tests are not verified.
+- Cross-organisation denial and real booking concurrency/race tests are not verified on authenticated identities.
+- Independent security review is not complete.
+- Booking payment capture/refund and a distinct payment-state workflow are not implemented. Existing Bridge Razorpay title/story payment flows must not be repurposed by assuming a service booking is a title licence.
+- Crayons Bridge Storage Cloud commercial control plane is not implemented here: customer plans, capacity allocation, usage metering, billing, retention entitlements, partner reseller commissions and customer ownership/access controls remain outstanding. Existing DIT OCI Primary/Recovery copy verification is not a Storage Cloud subscription or billing system.
+- No live Razorpay transaction, real booking, Storage Cloud allocation or customer data test is authorised by this draft.
+
+## Required completion sequence
+1. Verify the real CANDID Studio account and organisation using owner-authorised identity evidence; then submit and review provider approval through the Bridge workflow.
+2. Add service-booking payment lifecycle using an isolated service-order/payment purpose, server-calculated immutable price snapshots, verified Razorpay webhook/signature and idempotency, refunds/reconciliation and separate booking/payment/fulfilment states. Test only with a supported test environment; no live Razorpay call without separate approval.
+3. Implement Storage Cloud as a Bridge-controlled commercial service: approved plan catalogue, server-side allocation/quota, metering, invoice/billing ledger, retention and recovery policy, owner/admin access, audit, and partner reseller attribution/commission. Do not expose OCI credentials or let a reseller administer storage.
+4. Add authenticated role and cross-organisation E2E using non-Production test identities and an available zero-cost isolated test environment. Do not resume billable Supabase compute or use Production as a test environment.
+5. Obtain independent security review and exact-head CI, migration replay, RLS/security, authenticated E2E and Preview evidence.
 
 ## Release gate
-Production remains HOLD / READ-ONLY / NO-GO until all required checks pass on the exact reviewed commit. No production DB, environment, deployment, storage allocation, customer data, or live booking changes are authorised by this implementation branch alone.
+Production remains **HOLD / READ-ONLY / NO-GO** until every required gate passes on the exact reviewed commit and a separate release decision is made. No Production database migration, environment change, deployment, storage allocation, customer data, real booking or live payment is authorised by this implementation branch alone.
