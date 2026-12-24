@@ -664,6 +664,7 @@ export const getPublishingPosterThumbnail = createServerFn({ method: "GET" })
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    assertPermission(actor, "asset.sign_download");
 
     const title = await loadTitle(data.titleId);
     if (!title) throw new Error("Not found");
@@ -682,7 +683,7 @@ export const getPublishingPosterThumbnail = createServerFn({ method: "GET" })
         and byte_size > 0
         and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
         and lower(coalesce(content_type, '')) in ('image/jpeg', 'image/png', 'image/webp')
-      order by case kind when 'poster_vertical' then 0 when 'poster' then 1 else 2 end,
+      order by case kind when 'poster_vertical' then 0 when 'thumbnail' then 1 else 2 end,
                created_at desc
       limit 1
     `;
