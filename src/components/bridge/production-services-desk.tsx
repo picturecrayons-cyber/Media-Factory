@@ -40,6 +40,7 @@ type BookingRow = {
   status: string;
   customer_account_type: string;
   can_decide: boolean;
+  can_fulfill: boolean;
 };
 
 const panel = "rounded-xl border border-line bg-surface p-4";
@@ -139,6 +140,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
   const equipment = (equipmentQ.data ?? []) as EquipmentRow[];
 
   function actionsFor(booking: BookingRow) {
+    if (!booking.can_decide && !booking.can_fulfill) return [];
     if (!booking.can_decide && ["REQUESTED", "ACCEPTED"].includes(booking.status)) return [];
     if (booking.status === "REQUESTED") return [{ label: "Accept", action: "ACCEPT" as const }, { label: "Reject", action: "REJECT" as const }];
     if (booking.status === "ACCEPTED") return [{ label: "Confirm", action: "CONFIRM" as const }];
@@ -229,7 +231,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
         <form className="mt-3 grid gap-3 sm:grid-cols-[1fr_1fr_auto_auto]" onSubmit={(event) => { event.preventDefault(); grantMutation.mutate(); }}>
           <input className={field} value={staffUserId} onChange={(event) => setStaffUserId(event.target.value)} placeholder="Studio member user ID" required />
           <select className={field} value={staffRole} onChange={(event) => setStaffRole(event.target.value as typeof staffRole)}>
-            <option value="EQUIPMENT_MANAGER">Equipment Manager</option><option value="DIT_OPERATOR">DIT Operator</option><option value="STAFF">Staff</option>
+            <option value="EQUIPMENT_MANAGER">Equipment Manager</option>{providerContext?.providerRole === "OWNER" ? <option value="DIT_OPERATOR">DIT Operator</option> : null}<option value="STAFF">Staff</option>
           </select>
           <button className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={grantMutation.isPending}>Grant</button>
           <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={revokeMutation.isPending || !staffUserId.trim()} onClick={() => revokeMutation.mutate()}>Revoke</button>
