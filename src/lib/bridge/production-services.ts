@@ -60,7 +60,8 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       join public.bridge_service_provider_approvals approval
         on approval.organization_id = e.provider_organization_id
         and approval.status = 'APPROVED'
-      where e.listing_status = 'PUBLISHED'
+      where o.status = 'active'
+        and e.listing_status = 'PUBLISHED'
         and e.operational_status = 'AVAILABLE'
         and (e.category = ${data.category ?? null} or ${data.category ?? null} is null)
         and (
@@ -164,8 +165,9 @@ export const createProductionServiceBooking = createServerFn({ method: "POST" })
         throw new Error("This equipment is not available for booking");
       }
       const providerApproval = await tx<{ status: string }>`
-        select status from public.bridge_service_provider_approvals
-        where organization_id = ${equipment.provider_organization_id}::uuid
+        select a.status from public.bridge_service_provider_approvals a
+        join public.bridge_organizations o on o.id = a.organization_id and o.status = 'active'
+        where a.organization_id = ${equipment.provider_organization_id}::uuid
         limit 1
       `;
       if (providerApproval[0]?.status !== "APPROVED") {
