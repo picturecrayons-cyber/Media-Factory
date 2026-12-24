@@ -360,3 +360,42 @@ describe("delivery job RBAC visibility", () => {
     }
   });
 });
+
+
+describe("Production Services Marketplace RBAC", () => {
+  it("allows verified Creators, Studios and Buyers to browse and manage only their own service bookings", () => {
+    for (const customer of [creator(), studio(), buyer()]) {
+      assert.equal(hasPermission(customer, "service.marketplace.browse"), true);
+      assert.equal(hasPermission(customer, "service.booking.create"), true);
+      assert.equal(hasPermission(customer, "service.booking.read_own"), true);
+      assert.equal(hasPermission(customer, "service.booking.cancel_own"), true);
+      assert.equal(hasPermission(customer, "service.inventory.manage_own"), false);
+      assert.equal(hasPermission(customer, "service.booking.manage_own"), false);
+      assert.equal(hasPermission(customer, "service.dit.assigned_project"), false);
+    }
+  });
+
+  it("does not grant marketplace bookings to Investors or unverified accounts", () => {
+    for (const permission of [
+      "service.marketplace.browse",
+      "service.booking.create",
+      "service.booking.read_own",
+      "service.booking.cancel_own",
+    ] as const) {
+      assert.equal(hasPermission(investor(), permission), false);
+      assert.equal(hasPermission(creator(false), permission), false);
+    }
+  });
+
+  it("reserves provider inventory, fulfilment and assigned-project DIT permissions from customer roles", () => {
+    for (const customer of [creator(), studio(), buyer()]) {
+      assert.equal(hasPermission(customer, "service.inventory.manage_own"), false);
+      assert.equal(hasPermission(customer, "service.booking.manage_own"), false);
+      assert.equal(hasPermission(customer, "service.dit.assigned_project"), false);
+      assert.equal(hasPermission(customer, "service.marketplace.audit"), false);
+    }
+    assert.equal(hasPermission(admin(), "service.marketplace.audit"), true);
+    assert.equal(hasPermission(superAdmin(), "service.marketplace.audit"), true);
+    assert.equal(hasPermission(viewer(), "service.marketplace.audit"), false);
+  });
+});
