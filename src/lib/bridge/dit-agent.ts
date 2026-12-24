@@ -485,7 +485,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
@@ -593,7 +593,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
