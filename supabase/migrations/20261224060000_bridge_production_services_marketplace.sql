@@ -95,18 +95,40 @@ returns trigger
 language plpgsql
 set search_path = pg_catalog, public
 as $function$
+declare
+  v_capacity integer;
+  v_listing_status text;
+  v_operational_status text;
+  v_reserved integer;
 begin
   if new.status in ('CONFIRMED','HANDED_OVER','RETURN_PENDING','ISSUE_REPORTED') then
     perform pg_advisory_xact_lock(hashtextextended(new.equipment_id::text, 0));
-    if exists (
-      select 1
-      from public.bridge_service_bookings b
-      where b.equipment_id = new.equipment_id
-        and b.id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)
-        and b.status in ('CONFIRMED','HANDED_OVER','RETURN_PENDING','ISSUE_REPORTED')
-        and tstzrange(b.start_at, b.end_at, '[)') && tstzrange(new.start_at, new.end_at, '[)')
-    ) then
-      raise exception 'Equipment is already booked for the requested time window';
+
+    select quantity, listing_status, operational_status
+      into v_capacity, v_listing_status, v_operational_status
+    from public.bridge_service_equipment
+    where id = new.equipment_id
+    for update;
+
+    if not found then
+      raise exception 'Equipment listing was not found';
+    end if;
+
+    if new.status = 'CONFIRMED'
+       and (v_listing_status <> 'PUBLISHED' or v_operational_status <> 'AVAILABLE') then
+      raise exception 'Equipment is not currently available for new confirmation';
+    end if;
+
+    select coalesce(sum(b.quantity), 0)::integer
+      into v_reserved
+    from public.bridge_service_bookings b
+    where b.equipment_id = new.equipment_id
+      and b.id <> coalesce(new.id, '00000000-0000-0000-0000-000000000000'::uuid)
+      and b.status in ('CONFIRMED','HANDED_OVER','RETURN_PENDING','ISSUE_REPORTED')
+      and tstzrange(b.start_at, b.end_at, '[)') && tstzrange(new.start_at, new.end_at, '[)');
+
+    if v_reserved + new.quantity > v_capacity then
+      raise exception 'Equipment quantity is already booked for the requested time window';
     end if;
   end if;
   return new;
@@ -115,7 +137,7 @@ $function$;
 revoke all on function public.bridge_service_guard_equipment_booking_overlap() from public, anon, authenticated;
 drop trigger if exists bridge_service_equipment_booking_overlap on public.bridge_service_bookings;
 create trigger bridge_service_equipment_booking_overlap
-before insert or update of equipment_id, start_at, end_at, status
+before insert or update of equipment_id, start_at, end_at, quantity, status
 on public.bridge_service_bookings
 for each row execute function public.bridge_service_guard_equipment_booking_overlap();
 
