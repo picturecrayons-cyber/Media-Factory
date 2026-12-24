@@ -206,3 +206,25 @@ create index if not exists bridge_service_booking_assignments_user_idx
 alter table public.bridge_service_booking_assignments enable row level security;
 revoke all privileges on table public.bridge_service_booking_assignments from public, anon, authenticated;
 grant all privileges on table public.bridge_service_booking_assignments to service_role;
+
+
+-- DIT access is project-scoped and explicitly approved by the title's Project Owner.
+create table if not exists public.bridge_service_dit_project_assignments (
+  id uuid primary key default gen_random_uuid(),
+  title_id text not null references public.bridge_titles(id) on delete restrict,
+  provider_organization_id uuid not null references public.bridge_organizations(id) on delete restrict,
+  assigned_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  approved_by_project_owner text not null references public.bridge_profiles(user_id) on delete restrict,
+  approved_at timestamptz not null default now(),
+  revoked_at timestamptz,
+  check (revoked_at is null or revoked_at >= approved_at)
+);
+create unique index if not exists bridge_service_dit_project_assignments_active_uq
+  on public.bridge_service_dit_project_assignments(title_id, assigned_user_id)
+  where revoked_at is null;
+create index if not exists bridge_service_dit_project_assignments_user_idx
+  on public.bridge_service_dit_project_assignments(provider_organization_id, assigned_user_id)
+  where revoked_at is null;
+alter table public.bridge_service_dit_project_assignments enable row level security;
+revoke all privileges on table public.bridge_service_dit_project_assignments from public, anon, authenticated;
+grant all privileges on table public.bridge_service_dit_project_assignments to service_role;
