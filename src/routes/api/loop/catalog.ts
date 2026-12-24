@@ -16,7 +16,7 @@ export const Route = createFileRoute("/api/loop/catalog")({
             // Bridge's existing authorization function is the sole publication
             // authority. Only its public projection plus one safe boolean is returned.
             return sql<PublicCatalogRow>`
-              select catalog.id,
+              select distinct catalog.id,
                      catalog.bridge_title_id,
                      catalog.slug,
                      catalog.title,
