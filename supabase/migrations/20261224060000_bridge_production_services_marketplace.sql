@@ -79,7 +79,7 @@ create table if not exists public.bridge_service_bookings (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (end_at > start_at),
-  check ((status = 'CONFIRMED') = (confirmed_at is not null) or status in ('HANDED_OVER','RETURN_PENDING','RETURNED','COMPLETED','ISSUE_REPORTED'))
+  check (confirmed_at is null or confirmed_at >= requested_at)
 );
 create index if not exists bridge_service_bookings_customer_idx
   on public.bridge_service_bookings(customer_user_id, created_at desc);
