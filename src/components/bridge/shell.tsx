@@ -24,6 +24,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   ];
   if (actor.accountType === "studio") return [
     { to: "/studio", label: "Overview" },
+    { to: "/production-services", label: "Production Services" },
     { to: "/submit-film", label: "Submit film" },
     { to: "/submit-concept", label: "Story / concept" },
     { to: "/deliveries", label: "Deliveries" },
@@ -31,6 +32,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   ];
   if (actor.accountType === "independent_creator") return [
     { to: "/creator", label: "Overview" },
+    { to: "/production-services", label: "Production Services" },
     { to: "/submit-film", label: "Submit film" },
     { to: "/submit-concept", label: "Story / concept" },
     { to: "/deliveries", label: "Deliveries" },
@@ -39,6 +41,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   const home = actor.accountType === "buyer" ? "/buyer" : "/investor";
   return [
     { to: home, label: "Overview" },
+    ...(actor.accountType === "buyer" ? [{ to: "/production-services", label: "Production Services" }] : []),
     { to: "/deliveries", label: "Deliveries" },
     { to: "/account", label: "Account" },
   ];
