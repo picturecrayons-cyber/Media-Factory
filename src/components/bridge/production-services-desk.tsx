@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BridgeActor } from "@/lib/bridge/session";
 import {
   assignProductionServiceBooking,
+  confirmProductionEquipmentPhotoUpload,
   createProductionEquipment,
   getMyProductionEquipment,
   getProductionServicesProviderContext,
   getProviderProductionServiceBookings,
   grantProductionServiceProviderRole,
+  requestProductionEquipmentPhotoUpload,
   revokeProductionServiceProviderRole,
   transitionProductionServiceBooking,
   updateProductionEquipment,
@@ -28,6 +30,7 @@ type EquipmentRow = {
   rental_rate_unit: string;
   listing_status: string;
   operational_status: EquipmentStatus;
+  photo_url?: string | null;
 };
 type BookingRow = {
   id: string;
@@ -120,6 +123,26 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not update availability."),
   });
 
+  const photoMutation = useMutation({
+    mutationFn: async ({ equipmentId, file }: { equipmentId: string; file: File }) => {
+      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPG, PNG or WebP photo.");
+      if (file.size < 1 || file.size > 15 * 1024 * 1024) throw new Error("Equipment photos must be 15 MB or smaller.");
+      const signed = await requestProductionEquipmentPhotoUpload({ data: {
+        equipmentId, filename: file.name, contentType: file.type as "image/jpeg" | "image/png" | "image/webp", byteSize: file.size,
+      } });
+      const response = await fetch(signed.url, {
+        method: "PUT", headers: { "content-type": file.type }, body: file, redirect: "error",
+      });
+      if (!response.ok) throw new Error(`Photo upload failed (${response.status}).`);
+      return confirmProductionEquipmentPhotoUpload({ data: {
+        equipmentId, objectKey: signed.objectKey,
+        contentType: file.type as "image/jpeg" | "image/png" | "image/webp", byteSize: file.size,
+      } });
+    },
+    onSuccess: async () => { setNotice("Equipment photo uploaded and verified."); await refresh(); },
+    onError: (error) => setNotice(error instanceof Error ? error.message : "Could not upload equipment photo."),
+  });
+
   const bookingMutation = useMutation({
     mutationFn: ({ bookingId, action }: { bookingId: string; action: "ACCEPT" | "REJECT" | "CONFIRM" | "READY_FOR_PICKUP" | "HAND_OVER" | "MARK_RETURN_PENDING" | "MARK_RETURNED" | "COMPLETE" }) =>
       transitionProductionServiceBooking({ data: { bookingId, action, providerNote: "" } }),
@@ -202,12 +225,25 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
             {equipment.map((item) => (
               <article key={item.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
+                  {item.photo_url ? <img src={item.photo_url} alt={`${item.brand} ${item.model}`} className="mb-2 h-20 w-28 rounded-lg border border-line object-cover" /> : null}
                   <p className="font-medium">{item.brand} {item.model}</p>
                   <p className="text-xs text-muted">{item.category} · Qty {item.quantity} · {item.listing_status} · {item.operational_status}</p>
                 </div>
-                <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={availabilityMutation.isPending} onClick={() => availabilityMutation.mutate(item)}>
-                  {item.operational_status === "AVAILABLE" ? "Set maintenance" : "Mark available"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {providerContext?.canManageInventory ? (
+                    <label className="cursor-pointer rounded-lg border border-line px-3 py-2 text-xs font-semibold">
+                      Add photo
+                      <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={photoMutation.isPending} onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) photoMutation.mutate({ equipmentId: item.id, file });
+                        event.currentTarget.value = "";
+                      }} />
+                    </label>
+                  ) : null}
+                  <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={availabilityMutation.isPending} onClick={() => availabilityMutation.mutate(item)}>
+                    {item.operational_status === "AVAILABLE" ? "Set maintenance" : "Mark available"}
+                  </button>
+                </div>
               </article>
             ))}
           </div>
