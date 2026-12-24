@@ -163,7 +163,14 @@ export const createProductionServiceBooking = createServerFn({ method: "POST" })
       if (!equipment || equipment.listing_status !== "PUBLISHED" || equipment.operational_status !== "AVAILABLE") {
         throw new Error("This equipment is not available for booking");
       }
-      await requireApprovedProductionServiceProvider(tx, equipment.provider_organization_id);
+      const providerApproval = await tx<{ status: string }>`
+        select status from public.bridge_service_provider_approvals
+        where organization_id = ${equipment.provider_organization_id}::uuid
+        limit 1
+      `;
+      if (providerApproval[0]?.status !== "APPROVED") {
+        throw new Error("This equipment provider is not currently approved by Crayons Bridge");
+      }
       if (data.quantity > equipment.quantity) {
         throw new Error("Requested quantity exceeds the listed equipment capacity");
       }
