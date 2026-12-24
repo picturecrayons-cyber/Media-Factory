@@ -183,3 +183,26 @@ grant all privileges on table public.bridge_service_equipment_photos to service_
 grant all privileges on table public.bridge_service_bookings to service_role;
 grant all privileges on table public.bridge_service_booking_events to service_role;
 grant usage, select on sequence public.bridge_service_booking_events_id_seq to service_role;
+
+
+-- Explicit, revocable assignment of a provider booking to a staff member.
+-- Assignment never grants access outside the provider organisation or to DIT footage.
+create table if not exists public.bridge_service_booking_assignments (
+  id uuid primary key default gen_random_uuid(),
+  booking_id uuid not null references public.bridge_service_bookings(id) on delete restrict,
+  provider_organization_id uuid not null references public.bridge_organizations(id) on delete restrict,
+  assigned_user_id text not null references public.bridge_profiles(user_id) on delete restrict,
+  assigned_by text not null references public.bridge_profiles(user_id) on delete restrict,
+  assigned_at timestamptz not null default now(),
+  revoked_at timestamptz,
+  check (revoked_at is null or revoked_at >= assigned_at)
+);
+create unique index if not exists bridge_service_booking_assignments_active_uq
+  on public.bridge_service_booking_assignments(booking_id, assigned_user_id)
+  where revoked_at is null;
+create index if not exists bridge_service_booking_assignments_user_idx
+  on public.bridge_service_booking_assignments(provider_organization_id, assigned_user_id)
+  where revoked_at is null;
+alter table public.bridge_service_booking_assignments enable row level security;
+revoke all privileges on table public.bridge_service_booking_assignments from public, anon, authenticated;
+grant all privileges on table public.bridge_service_booking_assignments to service_role;
