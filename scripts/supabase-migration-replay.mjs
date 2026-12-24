@@ -101,6 +101,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
   "20261224060000_bridge_production_services_marketplace.sql",
+  "20261224070000_bridge_production_services_provider_approval.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -797,6 +798,11 @@ try {
       bytes: 15632,
       sha256: "ec6a3065152eb892cd7124517a269b91bcb7f69c86fc8ed241f6c55327249edf",
     },
+    {
+      name: "20261224070000_bridge_production_services_provider_approval.sql",
+      bytes: 1711,
+      sha256: "4c34949f1b8f70e8f6b7fdb12c180bacc051f818692237227f3c65d48108e45a",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -914,7 +920,26 @@ try {
         where tgrelid = 'public.bridge_service_booking_events'::regclass
           and tgname = 'bridge_service_booking_events_immutable'
           and not tgisinternal
-      ) as production_services_immutable_events_trigger
+      ) as production_services_immutable_events_trigger,
+      exists (
+        select 1 from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public'
+          and c.relname = 'bridge_service_provider_approvals'
+          and c.relrowsecurity
+      ) as provider_approvals_rls_enabled,
+      exists (
+        select 1 from pg_policies
+        where schemaname = 'public'
+          and tablename = 'bridge_service_provider_approvals'
+          and policyname = 'deny_anon_authenticated_bridge_service_provider_approvals'
+      ) as provider_approvals_deny_policy,
+      exists (
+        select 1 from pg_indexes
+        where schemaname = 'public'
+          and tablename = 'bridge_service_provider_approvals'
+          and indexname = 'bridge_service_provider_approvals_status_idx'
+      ) as provider_approvals_status_index
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -927,11 +952,14 @@ try {
     Number(candidateState.production_services_deny_policies) !== 7 ||
     Number(candidateState.production_services_indexes) !== 11 ||
     !candidateState.production_services_overlap_trigger ||
-    !candidateState.production_services_immutable_events_trigger
+    !candidateState.production_services_immutable_events_trigger ||
+    !candidateState.provider_approvals_rls_enabled ||
+    !candidateState.provider_approvals_deny_policy ||
+    !candidateState.provider_approvals_status_index
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
-  console.log("[migration-replay] PASS: four post-snapshot candidates replayed and verified on the disposable local Supabase stack, including Production Services RLS, indexes and booking/event triggers.");
+  console.log("[migration-replay] PASS: five post-snapshot candidates replayed and verified on the disposable local Supabase stack, including Production Services RLS, indexes and booking/event triggers.");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,
