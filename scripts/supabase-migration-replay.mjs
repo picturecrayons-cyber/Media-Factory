@@ -100,6 +100,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261219180000_bridge_licence_schedule_fix.sql",
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
+  "20261224060000_bridge_production_services_marketplace.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -791,6 +792,11 @@ try {
       bytes: 689,
       sha256: "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
     },
+    {
+      name: "20261224060000_bridge_production_services_marketplace.sql",
+      bytes: 15632,
+      sha256: "ec6a3065152eb892cd7124517a269b91bcb7f69c86fc8ed241f6c55327249edf",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -857,7 +863,58 @@ try {
         select 1 from pg_indexes
         where schemaname = 'public' and tablename = 'bridge_paid_plans'
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
-      ) as paid_plan_reference_unique_index
+      ) as paid_plan_reference_unique_index,
+      (
+        select count(*)::int from pg_class c
+        join pg_namespace n on n.oid = c.relnamespace
+        where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity
+          and c.relname = any(array[
+            'bridge_service_provider_roles','bridge_service_equipment',
+            'bridge_service_equipment_photos','bridge_service_bookings',
+            'bridge_service_booking_events','bridge_service_booking_assignments',
+            'bridge_service_dit_project_assignments'
+          ])
+      ) as production_services_rls_tables,
+      (
+        select count(*)::int from pg_policies
+        where schemaname = 'public' and policyname = any(array[
+          'deny_anon_authenticated_bridge_service_provider_roles',
+          'deny_anon_authenticated_bridge_service_equipment',
+          'deny_anon_authenticated_bridge_service_equipment_photos',
+          'deny_anon_authenticated_bridge_service_bookings',
+          'deny_anon_authenticated_bridge_service_booking_events',
+          'deny_anon_authenticated_bridge_service_booking_assignments',
+          'deny_anon_authenticated_bridge_service_dit_project_assignments'
+        ])
+      ) as production_services_deny_policies,
+      (
+        select count(*)::int from pg_indexes
+        where schemaname = 'public' and indexname = any(array[
+          'bridge_service_provider_roles_user_idx',
+          'bridge_service_equipment_provider_status_idx',
+          'bridge_service_equipment_photos_item_idx',
+          'bridge_service_bookings_customer_idx',
+          'bridge_service_bookings_provider_idx',
+          'bridge_service_bookings_equipment_window_idx',
+          'bridge_service_booking_events_booking_idx',
+          'bridge_service_booking_assignments_active_uq',
+          'bridge_service_booking_assignments_user_idx',
+          'bridge_service_dit_project_assignments_active_uq',
+          'bridge_service_dit_project_assignments_user_idx'
+        ])
+      ) as production_services_indexes,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid = 'public.bridge_service_bookings'::regclass
+          and tgname = 'bridge_service_equipment_booking_overlap'
+          and not tgisinternal
+      ) as production_services_overlap_trigger,
+      exists (
+        select 1 from pg_trigger
+        where tgrelid = 'public.bridge_service_booking_events'::regclass
+          and tgname = 'bridge_service_booking_events_immutable'
+          and not tgisinternal
+      ) as production_services_immutable_events_trigger
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -865,11 +922,16 @@ try {
     !candidateState.licence_schedule_constraint_not_valid ||
     !candidateState.streaming_copy_kind_constraint ||
     !candidateState.paid_plan_reference_column ||
-    !candidateState.paid_plan_reference_unique_index
+    !candidateState.paid_plan_reference_unique_index ||
+    Number(candidateState.production_services_rls_tables) !== 7 ||
+    Number(candidateState.production_services_deny_policies) !== 7 ||
+    Number(candidateState.production_services_indexes) !== 11 ||
+    !candidateState.production_services_overlap_trigger ||
+    !candidateState.production_services_immutable_events_trigger
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
-  console.log("[migration-replay] PASS: three post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
+  console.log("[migration-replay] PASS: four post-snapshot candidates replayed and verified on the disposable local Supabase stack, including Production Services RLS, indexes and booking/event triggers.");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,
