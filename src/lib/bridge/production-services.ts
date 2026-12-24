@@ -33,13 +33,12 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       rental_rate_paise: number | null;
       rental_rate_unit: string;
       provider_name: string;
-      photo_object_key: string | null;
+      has_photo: boolean;
     }>`
       select e.id, e.category, e.brand, e.model, e.description, e.mount,
         e.specifications, e.quantity, e.currency, e.rental_rate_paise,
-        e.rental_rate_unit, o.name as provider_name,
-        (select p.object_key from public.bridge_service_equipment_photos p
-          where p.equipment_id = e.id order by p.display_order, p.created_at limit 1) as photo_object_key
+        e.rental_rate_unit, o.legal_name as provider_name,
+        exists (select 1 from public.bridge_service_equipment_photos p where p.equipment_id = e.id) as has_photo
       from public.bridge_service_equipment e
       join public.bridge_organizations o on o.id = e.provider_organization_id
       where e.listing_status = 'PUBLISHED'
@@ -82,7 +81,7 @@ export const getMyProductionServiceBookings = createServerFn({ method: "GET" })
       returned_at: string | Date | null;
     }>`
       select b.id, b.booking_number, b.equipment_id, e.brand, e.model, e.category,
-        o.name as provider_name, b.shoot_location, b.start_at, b.end_at,
+        o.legal_name as provider_name, b.shoot_location, b.start_at, b.end_at,
         b.quantity, b.status, b.currency, b.quoted_amount_paise,
         b.requested_at, b.confirmed_at, b.returned_at
       from public.bridge_service_bookings b
