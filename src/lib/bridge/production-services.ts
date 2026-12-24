@@ -288,6 +288,8 @@ export const getProductionServicesProviderContext = createServerFn({ method: "GE
     return {
       organizationId: actor.organizationId,
       providerRole,
+      canViewInventory: ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"].includes(providerRole),
+      canViewBookings: ["OWNER", "ADMIN", "EQUIPMENT_MANAGER", "STAFF"].includes(providerRole),
       canManageInventory: ["OWNER", "ADMIN"].includes(providerRole),
       canManageTeam: ["OWNER", "ADMIN"].includes(providerRole),
       canManageBookings: ["OWNER", "ADMIN"].includes(providerRole),
