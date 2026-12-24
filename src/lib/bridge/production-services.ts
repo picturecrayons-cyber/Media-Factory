@@ -93,3 +93,124 @@ export const getMyProductionServiceBookings = createServerFn({ method: "GET" })
     `;
     return rows;
   });
+
+
+const createBookingInput = z.object({
+  equipmentId: z.string().uuid(),
+  startAt: z.string().datetime({ offset: true }),
+  endAt: z.string().datetime({ offset: true }),
+  quantity: z.number().int().min(1).max(100),
+  shootLocation: z.string().trim().min(2).max(500),
+  customerNote: z.string().trim().max(2000).default(""),
+}).refine((value) => new Date(value.endAt).getTime() > new Date(value.startAt).getTime(), {
+  message: "End time must be after start time",
+  path: ["endAt"],
+}).refine((value) => new Date(value.startAt).getTime() > Date.now(), {
+  message: "Booking start must be in the future",
+  path: ["startAt"],
+});
+
+export const createProductionServiceBooking = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(createBookingInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "service.booking.create");
+    if (actor.internalRole || !["independent_creator", "studio", "buyer"].includes(actor.accountType)) {
+      throw new Error("This account cannot create customer bookings");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [equipment] = await tx<{
+        id: string;
+        provider_organization_id: string;
+        quantity: number;
+        currency: string;
+        rental_rate_paise: number | null;
+        rental_rate_unit: string;
+        listing_status: string;
+        operational_status: string;
+      }>`
+        select id, provider_organization_id, quantity, currency, rental_rate_paise,
+          rental_rate_unit, listing_status, operational_status
+        from public.bridge_service_equipment
+        where id = ${data.equipmentId}
+        for share
+      `;
+      if (!equipment || equipment.listing_status !== "PUBLISHED" || equipment.operational_status !== "AVAILABLE") {
+        throw new Error("This equipment is not available for booking");
+      }
+      if (data.quantity > equipment.quantity) {
+        throw new Error("Requested quantity exceeds the listed equipment capacity");
+      }
+      const bookingNumber = `CB-PS-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+      const [booking] = await tx<{
+        id: string;
+        booking_number: string;
+        status: string;
+      }>`
+        insert into public.bridge_service_bookings (
+          booking_number, equipment_id, provider_organization_id,
+          customer_user_id, customer_account_type, shoot_location,
+          start_at, end_at, quantity, currency, customer_note,
+          price_snapshot
+        ) values (
+          ${bookingNumber}, ${equipment.id}, ${equipment.provider_organization_id},
+          ${actor.userId}, ${actor.accountType}, ${data.shootLocation},
+          ${data.startAt}::timestamptz, ${data.endAt}::timestamptz,
+          ${data.quantity}, ${equipment.currency}, ${data.customerNote},
+          ${JSON.stringify({
+            rentalRatePaise: equipment.rental_rate_paise,
+            rentalRateUnit: equipment.rental_rate_unit,
+            currency: equipment.currency,
+          })}::jsonb
+        )
+        returning id, booking_number, status
+      `;
+      await tx`
+        insert into public.bridge_service_booking_events (
+          booking_id, from_status, to_status, actor_user_id, note
+        ) values (${booking.id}, null, 'REQUESTED', ${actor.userId}, 'Customer booking request created')
+      `;
+      return booking;
+    });
+  });
+
+const cancelBookingInput = z.object({ bookingId: z.string().uuid() });
+
+export const cancelMyProductionServiceBooking = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(cancelBookingInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertPermission(actor, "service.booking.cancel_own");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [booking] = await tx<{
+        id: string;
+        status: string;
+      }>`
+        select id, status
+        from public.bridge_service_bookings
+        where id = ${data.bookingId} and customer_user_id = ${actor.userId}
+        for update
+      `;
+      if (!booking) throw new Error("Booking not found");
+      if (!["REQUESTED", "ACCEPTED"].includes(booking.status)) {
+        throw new Error("Only requested or accepted bookings can be cancelled by the customer");
+      }
+      await tx`
+        update public.bridge_service_bookings
+        set status = 'CANCELLED', cancelled_at = now(), updated_at = now()
+        where id = ${booking.id}
+      `;
+      await tx`
+        insert into public.bridge_service_booking_events (
+          booking_id, from_status, to_status, actor_user_id, note
+        ) values (${booking.id}, ${booking.status}, 'CANCELLED', ${actor.userId}, 'Customer cancelled booking')
+      `;
+      return { id: booking.id, status: "CANCELLED" };
+    });
+  });
