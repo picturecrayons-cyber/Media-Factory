@@ -380,17 +380,27 @@ export const updateProductionEquipment = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
-    if (providerRole === "EQUIPMENT_MANAGER" && data.listingStatus === "PUBLISHED") {
-      const current = await sql<{ listing_status: string }>`
-        select listing_status from public.bridge_service_equipment
-        where id = ${data.equipmentId}::uuid
-          and provider_organization_id = ${actor.organizationId}::uuid
-        limit 1
-      `;
-      if (!current[0]) throw new Error("Equipment was not found in your Studio organisation");
-      if (current[0].listing_status !== "PUBLISHED") {
-        throw new Error("Only the Studio Owner or Admin may publish a new equipment listing");
-      }
+    if (providerRole === "EQUIPMENT_MANAGER") {
+      // Equipment Managers may change availability only. Do not accept edits to
+      // pricing, model/specifications, quantity, or listing publication state.
+      const rows = await sql.transaction(async (tx) => {
+        const updated = await tx<{ id: string }>`
+          update public.bridge_service_equipment
+          set operational_status = ${data.operationalStatus},
+            updated_by = ${actor.userId}, updated_at = now()
+          where id = ${data.equipmentId}::uuid
+            and provider_organization_id = ${actor.organizationId}::uuid
+          returning id
+        `;
+        if (!updated[0]) throw new Error("Equipment was not found in your Studio organisation");
+        await tx`
+          insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+          values (${actor.userId}, 'service.equipment.availability_updated', 'bridge_service_equipment',
+            ${data.equipmentId}, ${JSON.stringify({ organizationId: actor.organizationId, operationalStatus: data.operationalStatus })}::jsonb)
+        `;
+        return updated;
+      });
+      return { equipmentId: rows[0].id, updated: true, scope: "AVAILABILITY_ONLY" };
     }
     const rows = await sql.transaction(async (tx) => {
       const updated = await tx<{ id: string }>`
