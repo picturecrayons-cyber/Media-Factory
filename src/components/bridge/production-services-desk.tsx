@@ -182,7 +182,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
         </form>
       </section> : null}
 
-      {providerContext ? <section className={panel}>
+      {providerContext?.canViewInventory ? <section className={panel}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Your equipment inventory</h3>
           <button type="button" className="text-sm underline" onClick={() => void equipmentQ.refetch()}>Refresh</button>
@@ -204,7 +204,7 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
         )}
       </section> : null}
 
-      {providerContext ? <section className={panel}>
+      {providerContext?.canViewBookings ? <section className={panel}>
         <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">Rental leads and bookings</h3><button type="button" className="text-sm underline" onClick={() => void bookingsQ.refetch()}>Refresh</button></div>
         {bookingsQ.isPending ? <p className="mt-3 text-sm text-muted">Loading bookings…</p> : bookingsQ.isError ? <p className="mt-3 text-sm text-muted">Booking access is unavailable for this account or organisation.</p> : bookings.length === 0 ? <p className="mt-3 text-sm text-muted">No rental requests yet.</p> : (
           <div className="mt-3 divide-y divide-line">
