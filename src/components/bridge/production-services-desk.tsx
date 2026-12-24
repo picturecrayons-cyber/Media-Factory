@@ -123,6 +123,20 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not update availability."),
   });
 
+  const listingMutation = useMutation({
+    mutationFn: ({ item, listingStatus }: { item: EquipmentRow; listingStatus: "PUBLISHED" | "UNLISTED" }) => updateProductionEquipment({ data: {
+      equipmentId: item.id,
+      category: item.category as "CAMERA" | "LENS" | "ACCESSORY" | "LIGHTING" | "AUDIO" | "SUPPORT" | "OTHER",
+      brand: item.brand, model: item.model, description: item.description,
+      mount: item.mount, specifications: JSON.parse(item.specifications || "{}") as Record<string, unknown>,
+      quantity: item.quantity, currency: item.currency,
+      rentalRatePaise: item.rental_rate_paise, rentalRateUnit: item.rental_rate_unit as "HOUR" | "DAY" | "WEEK" | "CUSTOM_QUOTE",
+      listingStatus, operationalStatus: item.operational_status,
+    } }),
+    onSuccess: async () => { setNotice("Equipment listing status updated."); await refresh(); },
+    onError: (error) => setNotice(error instanceof Error ? error.message : "Could not update listing status."),
+  });
+
   const photoMutation = useMutation({
     mutationFn: async ({ equipmentId, file }: { equipmentId: string; file: File }) => {
       if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) throw new Error("Choose a JPG, PNG or WebP photo.");
@@ -239,6 +253,12 @@ export function ProductionServicesDesk({ actor }: { actor: BridgeActor }) {
                         event.currentTarget.value = "";
                       }} />
                     </label>
+                  ) : null}
+                  {providerContext?.canManageInventory && ["DRAFT", "UNLISTED"].includes(item.listing_status) ? (
+                    <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={listingMutation.isPending} onClick={() => listingMutation.mutate({ item, listingStatus: "PUBLISHED" })}>Publish listing</button>
+                  ) : null}
+                  {providerContext?.canManageInventory && item.listing_status === "PUBLISHED" ? (
+                    <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={listingMutation.isPending} onClick={() => listingMutation.mutate({ item, listingStatus: "UNLISTED" })}>Unlist</button>
                   ) : null}
                   <button type="button" className="rounded-lg border border-line px-3 py-2 text-xs font-semibold" disabled={availabilityMutation.isPending} onClick={() => availabilityMutation.mutate(item)}>
                     {item.operational_status === "AVAILABLE" ? "Set maintenance" : "Mark available"}
