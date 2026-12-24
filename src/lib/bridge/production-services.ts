@@ -57,6 +57,9 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
         (select p.object_key from public.bridge_service_equipment_photos p where p.equipment_id = e.id order by p.display_order, p.created_at limit 1) as photo_object_key
       from public.bridge_service_equipment e
       join public.bridge_organizations o on o.id = e.provider_organization_id
+      join public.bridge_service_provider_approvals approval
+        on approval.organization_id = e.provider_organization_id
+        and approval.status = 'APPROVED'
       where e.listing_status = 'PUBLISHED'
         and e.operational_status = 'AVAILABLE'
         and (e.category = ${data.category ?? null} or ${data.category ?? null} is null)
@@ -160,6 +163,7 @@ export const createProductionServiceBooking = createServerFn({ method: "POST" })
       if (!equipment || equipment.listing_status !== "PUBLISHED" || equipment.operational_status !== "AVAILABLE") {
         throw new Error("This equipment is not available for booking");
       }
+      await requireApprovedProductionServiceProvider(tx, equipment.provider_organization_id);
       if (data.quantity > equipment.quantity) {
         throw new Error("Requested quantity exceeds the listed equipment capacity");
       }
@@ -258,6 +262,20 @@ const equipmentUpdateInput = equipmentInput.extend({
   operationalStatus: z.enum(["AVAILABLE", "MAINTENANCE", "UNAVAILABLE"]),
 });
 
+async function requireApprovedProductionServiceProvider(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  organizationId: string,
+) {
+  const rows = await sql<{ status: string }>`
+    select status from public.bridge_service_provider_approvals
+    where organization_id = ${organizationId}::uuid
+    limit 1
+  `;
+  if (rows[0]?.status !== "APPROVED") {
+    throw new Error("Crayons Bridge has not approved this Production Services provider. Listings and new bookings remain disabled.");
+  }
+}
+
 async function requireProviderScope(userId: string, allowed: readonly string[]) {
   const actor = await requireVerifiedActor(userId);
   if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
@@ -296,16 +314,133 @@ async function requireProviderScope(userId: string, allowed: readonly string[]) 
 }
 
 
+const providerApprovalRequestInput = z.object({
+  reason: z.string().trim().max(2000).default(""),
+});
+const providerApprovalReviewInput = z.object({
+  organizationId: z.string().uuid(),
+  decision: z.enum(["APPROVED", "REJECTED", "SUSPENDED"]),
+  reason: z.string().trim().min(1).max(2000),
+});
+
+export const requestProductionServicesProviderApproval = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(providerApprovalRequestInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    if (providerRole === "ADMIN") {
+      throw new Error("Only the Studio Owner may submit or renew the Production Services provider approval request");
+    }
+    const result = await sql.transaction(async (tx) => {
+      const [row] = await tx<{ status: string }>`
+        insert into public.bridge_service_provider_approvals (
+          organization_id, status, requested_by, requested_at, reviewed_by, reviewed_at, review_reason, updated_at
+        ) values (${actor.organizationId}::uuid, 'PENDING', ${actor.userId}, now(), null, null, null, now())
+        on conflict (organization_id) do update
+          set status = 'PENDING', requested_by = excluded.requested_by,
+              requested_at = now(), reviewed_by = null, reviewed_at = null,
+              review_reason = null, updated_at = now()
+          where public.bridge_service_provider_approvals.status in ('REJECTED','SUSPENDED')
+        returning status
+      `;
+      if (!row) {
+        const [current] = await tx<{ status: string }>`
+          select status from public.bridge_service_provider_approvals
+          where organization_id = ${actor.organizationId}::uuid
+        `;
+        return current?.status ?? "NOT_SUBMITTED";
+      }
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.provider_approval.requested', 'bridge_organization',
+          ${actor.organizationId}, ${JSON.stringify({ reason: data.reason.slice(0, 2000) })}::jsonb)
+      `;
+      return row.status;
+    });
+    return { status: result };
+  });
+
+export const getProductionServicesProviderApprovalQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!actor.emailVerified || actor.internalRole !== "super_admin") {
+      throw new Error("Only a verified Crayons Bridge Super Admin may review provider approvals");
+    }
+    const sql = await getSql();
+    return sql<{
+      organization_id: string; legal_name: string; status: string;
+      requested_by: string; requested_at: string | Date; reviewed_by: string | null;
+      reviewed_at: string | Date | null; review_reason: string | null;
+    }>`
+      select a.organization_id, o.legal_name, a.status, a.requested_by,
+        a.requested_at, a.reviewed_by, a.reviewed_at, a.review_reason
+      from public.bridge_service_provider_approvals a
+      join public.bridge_organizations o on o.id = a.organization_id
+      order by case a.status when 'PENDING' then 0 when 'APPROVED' then 1 else 2 end,
+        a.requested_at desc
+      limit 200
+    `;
+  });
+
+export const reviewProductionServicesProviderApproval = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(providerApprovalReviewInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!actor.emailVerified || actor.internalRole !== "super_admin") {
+      throw new Error("Only a verified Crayons Bridge Super Admin may approve, reject or suspend providers");
+    }
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [organization] = await tx<{ id: string; status: string }>`
+        select id, status from public.bridge_organizations
+        where id = ${data.organizationId}::uuid for update
+      `;
+      if (!organization || organization.status !== "active") {
+        throw new Error("Only an existing active Studio organisation can be approved");
+      }
+      const [approval] = await tx<{ status: string }>`
+        insert into public.bridge_service_provider_approvals (
+          organization_id, status, requested_by, requested_at, reviewed_by, reviewed_at, review_reason, updated_at
+        ) values (
+          ${data.organizationId}::uuid, ${data.decision}, ${actor.userId}, now(),
+          ${actor.userId}, now(), ${data.reason}, now()
+        )
+        on conflict (organization_id) do update set
+          status = excluded.status, reviewed_by = excluded.reviewed_by,
+          reviewed_at = now(), review_reason = excluded.review_reason, updated_at = now()
+        returning status
+      `;
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.provider_approval.reviewed', 'bridge_organization',
+          ${data.organizationId}, ${JSON.stringify({ decision: data.decision, reason: data.reason })}::jsonb)
+      `;
+      return { organizationId: data.organizationId, status: approval.status };
+    });
+  });
+
 export const getProductionServicesProviderContext = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
-    const { actor, providerRole } = await requireProviderScope(context.userId, [
+    const { actor, providerRole, sql } = await requireProviderScope(context.userId, [
       "OWNER", "ADMIN", "EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF",
     ]);
+    const approval = await sql<{ status: string }>`
+      select status from public.bridge_service_provider_approvals
+      where organization_id = ${actor.organizationId}::uuid limit 1
+    `;
+    const providerApprovalStatus = approval[0]?.status ?? "NOT_SUBMITTED";
     return {
       organizationId: actor.organizationId,
       providerRole,
+      providerApprovalStatus,
+      canPublishListings: providerApprovalStatus === "APPROVED",
       canViewInventory: ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"].includes(providerRole),
       canViewBookings: ["OWNER", "ADMIN", "EQUIPMENT_MANAGER", "STAFF"].includes(providerRole),
       canManageInventory: ["OWNER", "ADMIN"].includes(providerRole),
@@ -567,6 +702,9 @@ export const updateProductionEquipment = createServerFn({ method: "POST" })
         return updated;
       });
       return { equipmentId: rows[0].id, updated: true, scope: "AVAILABILITY_ONLY" };
+    }
+    if (data.listingStatus === "PUBLISHED") {
+      await requireApprovedProductionServiceProvider(sql, actor.organizationId);
     }
     const rows = await sql.transaction(async (tx) => {
       const updated = await tx<{ id: string }>`
