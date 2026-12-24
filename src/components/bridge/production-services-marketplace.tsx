@@ -45,11 +45,11 @@ export function ProductionServicesMarketplace({ actor }: { actor: BridgeActor })
 
   const equipmentQ = useQuery({
     queryKey: ["bridge-production-services-public", category, search],
-    queryFn: () => browseProductionEquipment({
+    queryFn: () => browseProductionEquipment({ data: {
       ...(category ? { category: category as "CAMERA" | "LENS" | "ACCESSORY" | "LIGHTING" | "AUDIO" | "SUPPORT" | "OTHER" } : {}),
       ...(search.trim() ? { search: search.trim() } : {}),
       limit: 60,
-    }),
+    } }),
     retry: 1,
   });
   const bookingsQ = useQuery({
@@ -60,14 +60,14 @@ export function ProductionServicesMarketplace({ actor }: { actor: BridgeActor })
   const refreshBookings = () => qc.invalidateQueries({ queryKey: ["bridge-production-services-my-bookings", actor.userId] });
 
   const bookingMutation = useMutation({
-    mutationFn: (equipmentId: string) => createProductionServiceBooking({
+    mutationFn: (equipmentId: string) => createProductionServiceBooking({ data: {
       equipmentId,
       startAt: new Date(startAt).toISOString(),
       endAt: new Date(endAt).toISOString(),
       quantity: Number(quantity),
       shootLocation: location.trim(),
       customerNote: note.trim(),
-    }),
+    } }),
     onSuccess: async () => {
       setNotice("Booking request sent to the provider. It is not confirmed until the provider confirms it.");
       await refreshBookings();
@@ -75,7 +75,7 @@ export function ProductionServicesMarketplace({ actor }: { actor: BridgeActor })
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not submit the booking request."),
   });
   const cancelMutation = useMutation({
-    mutationFn: (bookingId: string) => cancelMyProductionServiceBooking({ bookingId }),
+    mutationFn: (bookingId: string) => cancelMyProductionServiceBooking({ data: { bookingId } }),
     onSuccess: async () => { setNotice("Booking request cancelled."); await refreshBookings(); },
     onError: (error) => setNotice(error instanceof Error ? error.message : "Could not cancel this booking."),
   });
