@@ -52,7 +52,8 @@ export const browseProductionEquipment = createServerFn({ method: "GET" })
       select e.id, e.category, e.brand, e.model, e.description, e.mount,
         e.specifications::text as specifications, e.quantity, e.currency, e.rental_rate_paise,
         e.rental_rate_unit, o.legal_name as provider_name,
-        exists (select 1 from public.bridge_service_equipment_photos p where p.equipment_id = e.id) as has_photo,\n        (select p.object_key from public.bridge_service_equipment_photos p where p.equipment_id = e.id order by p.display_order, p.created_at limit 1) as photo_object_key
+        exists (select 1 from public.bridge_service_equipment_photos p where p.equipment_id = e.id) as has_photo,
+        (select p.object_key from public.bridge_service_equipment_photos p where p.equipment_id = e.id order by p.display_order, p.created_at limit 1) as photo_object_key
       from public.bridge_service_equipment e
       join public.bridge_organizations o on o.id = e.provider_organization_id
       where e.listing_status = 'PUBLISHED'
@@ -150,7 +151,6 @@ export const createProductionServiceBooking = createServerFn({ method: "POST" })
           rental_rate_unit, listing_status, operational_status
         from public.bridge_service_equipment
         where id = ${data.equipmentId}
-        for share
       `;
       if (!equipment || equipment.listing_status !== "PUBLISHED" || equipment.operational_status !== "AVAILABLE") {
         throw new Error("This equipment is not available for booking");
