@@ -266,12 +266,72 @@ async function requireProviderScope(userId: string, allowed: readonly string[]) 
       and revoked_at is null
   `;
   const granted = grants.map((row) => row.provider_role);
-  const providerRole = ["EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF"].find((role) => granted.includes(role)) ?? null;
-  if (!providerRole || !allowed.includes(providerRole)) {
+  // Select a role that is actually permitted for this operation. A user may
+  // hold multiple grants; an unrelated higher-priority grant must not mask
+  // the role required by the current endpoint.
+  const providerRole = ["EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF"]
+    .find((role) => granted.includes(role) && allowed.includes(role)) ?? null;
+  if (!providerRole) {
     throw new Error("You do not have the required provider permission for this action");
   }
   return { actor, sql, providerRole };
 }
+
+
+export const getMyProductionEquipment = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
+    return sql<{
+      id: string; category: string; brand: string; model: string; description: string;
+      mount: string | null; specifications: Record<string, unknown>; quantity: number;
+      currency: string; rental_rate_paise: number | null; rental_rate_unit: string;
+      listing_status: string; operational_status: string; created_at: string | Date;
+    }>`
+      select id, category, brand, model, description, mount, specifications, quantity,
+        currency, rental_rate_paise, rental_rate_unit, listing_status, operational_status, created_at
+      from public.bridge_service_equipment
+      where provider_organization_id = ${actor.organizationId}::uuid
+      order by created_at desc limit 200
+    `;
+  });
+
+export const getProviderProductionServiceBookings = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
+    if (providerRole === "EQUIPMENT_MANAGER") {
+      return sql<{
+        id: string; booking_number: string; brand: string; model: string;
+        shoot_location: string; start_at: string | Date; end_at: string | Date;
+        quantity: number; status: string; customer_account_type: string;
+      }>`
+        select b.id, b.booking_number, e.brand, e.model, b.shoot_location,
+          b.start_at, b.end_at, b.quantity, b.status, b.customer_account_type
+        from public.bridge_service_booking_assignments a
+        join public.bridge_service_bookings b on b.id = a.booking_id
+          and b.provider_organization_id = a.provider_organization_id
+        join public.bridge_service_equipment e on e.id = b.equipment_id
+        where a.provider_organization_id = ${actor.organizationId}::uuid
+          and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
+        order by b.start_at asc limit 100
+      `;
+    }
+    return sql<{
+      id: string; booking_number: string; brand: string; model: string;
+      shoot_location: string; start_at: string | Date; end_at: string | Date;
+      quantity: number; status: string; customer_account_type: string;
+    }>`
+      select b.id, b.booking_number, e.brand, e.model, b.shoot_location,
+        b.start_at, b.end_at, b.quantity, b.status, b.customer_account_type
+      from public.bridge_service_bookings b
+      join public.bridge_service_equipment e on e.id = b.equipment_id
+      where b.provider_organization_id = ${actor.organizationId}::uuid
+      order by b.created_at desc limit 100
+    `;
+  });
 
 export const grantProductionServiceProviderRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
