@@ -79,3 +79,16 @@ Consequently, the remaining work is **integration and product completion**, not 
 
 ## Release gate
 Production remains **HOLD / READ-ONLY / NO-GO** until every required gate passes on the exact reviewed commit and a separate release decision is made. No Production database migration, environment change, deployment, storage allocation, customer data, real booking or live payment is authorised by this implementation branch alone.
+
+## Founder-approved equipment rental commercial policy (24 December 2026)
+
+- Rental charges cover equipment rent only: each selected camera, lens, zoom lens and other equipment item is priced using its configured daily rental rate and the booked rental-day count. The server must calculate and persist an immutable line-by-line price snapshot; do not trust a browser-submitted total.
+- Booking advance is fixed at **25% of the quoted equipment-rent total**. The booking dates may be locked only after the advance payment is verified as successfully received. A payment attempt or pending payment does not lock dates.
+- The remaining **75% equipment-rent balance** is settled under the rental payment schedule. The agreed settlement checkpoint is the **7th day after the work start date**; implement the precise due-date calculation from the booking/work start date and make the amount due visible to the customer.
+- This rental policy applies equally to Individual/Creator, Studio and Buyer customers.
+- **Bata / worker allowances are excluded** from Crayons Bridge equipment-rental quotes, invoices and settlement. The customer and on-location workers handle those arrangements directly.
+- DIT and Storage Cloud are separate Crayons Bridge services and must have their own service scope, quote and billing. Do not silently bundle them into equipment rent or treat them as Bata.
+- Do not invent a default daily rate, tax rate, DIT price, Storage Cloud price or reseller commission. Use only an explicitly configured and approved rate; otherwise return a quote-configuration-required state.
+- Refunds and cancellations must use the existing Bridge payment/refund infrastructure with booking-specific linkage and audit history. Do not create a duplicate payment/ledger engine or connect a rental booking to a film title merely to reuse the title-linked service-order flow.
+
+This policy is approved product direction, **not evidence that payment integration is implemented**. Until the booking-specific payment lifecycle, webhook/idempotency, refund/reconciliation, and exact-head tests are complete, the marketplace must not claim that advance collection, date locking or 7th-day settlement is operational. Production remains HOLD / READ-ONLY / NO-GO.
