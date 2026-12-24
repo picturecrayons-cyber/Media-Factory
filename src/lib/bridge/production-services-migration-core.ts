@@ -4,8 +4,8 @@ const PRODUCTION_SERVICES_SQL = "-- Crayons Bridge Production Services Marketpla
 
 // Keep each top-level DDL command separate for the transactional migration runner.
 export const PRODUCTION_SERVICES_MIGRATION_STATEMENTS = PRODUCTION_SERVICES_SQL
-  .replace(/^\\s*--.*$/gm, "")
-  .split(/;\\s*(?=(?:create|alter|revoke|grant|drop|comment)\\b)/i)
+  .replace(/^\s*--.*$/gm, "")
+  .split(/;\s*(?=(?:create|alter|revoke|grant|drop|comment)\b)/i)
   .map((statement) => statement.trim())
   .filter(Boolean)
   .map((statement) => statement.endsWith(";") ? statement : statement + ";");
