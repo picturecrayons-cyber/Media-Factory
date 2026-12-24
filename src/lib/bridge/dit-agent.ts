@@ -124,13 +124,21 @@ async function requireProjectAssignment(
     where t.id = ${titleId}
       and t.owner_account_type = 'studio'
       and (
-        t.owner_organization_id = ${actor.organizationId}::uuid
-        or (t.owner_organization_id is null and exists (
-          select 1 from bridge_profiles owner_profile
-          where owner_profile.user_id = t.owner_user_id
-            and owner_profile.account_type = 'studio'
-            and owner_profile.organization_id = ${actor.organizationId}::uuid
+        (t.owner_user_id = ${actor.userId} and (
+          t.owner_organization_id = ${actor.organizationId}::uuid
+          or (t.owner_organization_id is null and exists (
+            select 1 from bridge_profiles owner_profile
+            where owner_profile.user_id = t.owner_user_id
+              and owner_profile.account_type = 'studio'
+              and owner_profile.organization_id = ${actor.organizationId}::uuid
+          ))
         ))
+        or exists (
+          select 1 from bridge_service_dit_project_assignments a
+          join bridge_organizations provider_org on provider_org.id = a.provider_organization_id and provider_org.status = 'active'
+          join bridge_organization_memberships provider_membership on provider_membership.organization_id = a.provider_organization_id and provider_membership.user_id = a.assigned_user_id and provider_membership.status = 'active'
+          where a.title_id = t.id and a.provider_organization_id = ${actor.organizationId}::uuid and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
+        )
       )
       and t.submission_type = 'finished_film'
       and t.merged_into_title_id is null
@@ -149,9 +157,13 @@ async function requireStudioTitle(
     select id, name from bridge_titles
     where id = ${titleId}
       and owner_account_type = 'studio'
-      and (owner_organization_id = ${actor.organizationId}::uuid or owner_organization_id is null)
       and submission_type = 'finished_film'
       and merged_into_title_id is null
+      and (owner_user_id = ${actor.userId} or exists (
+        select 1 from bridge_service_dit_project_assignments a
+        where a.title_id = bridge_titles.id and a.provider_organization_id = ${actor.organizationId}::uuid
+          and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
+      ))
     limit 1
   `;
   if (!rows[0]) throw new Error("Finished film was not found in the active Studio organization");
@@ -211,27 +223,27 @@ export const assignDitProjectOperator = createServerFn({ method: "POST" })
     if (!title[0] || title[0].owner_user_id !== actor.userId) {
       throw new Error("Only the actual Project Owner may approve a DIT project assignment");
     }
-    const target = await sql<{ user_id: string }>`
-      select p.user_id from bridge_profiles p
-      join bridge_organization_memberships m
-        on m.user_id = p.user_id and m.organization_id = ${actor.organizationId}::uuid
-        and m.status = 'active'
-      join bridge_service_provider_roles r
-        on r.user_id = p.user_id and r.organization_id = ${actor.organizationId}::uuid
+    const targets = await sql<{ user_id: string; organization_id: string }>`
+      select p.user_id, m.organization_id
+      from bridge_profiles p
+      join bridge_organization_memberships m on m.user_id = p.user_id and m.status = 'active'
+      join bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+      join bridge_service_provider_roles r on r.user_id = p.user_id and r.organization_id = m.organization_id
         and r.provider_role = 'DIT_OPERATOR' and r.revoked_at is null
       where p.user_id = ${data.userId} and p.account_type = 'studio'
-      limit 1
+      order by m.organization_id limit 2
     `;
-    if (!target[0]) throw new Error("DIT Operator must be an active Studio member with an explicit DIT_OPERATOR grant");
+    if (targets.length !== 1) throw new Error("DIT Operator must belong to exactly one active provider Studio with an active DIT_OPERATOR grant");
+    const providerOrganizationId = targets[0].organization_id;
     await sql.transaction(async (tx) => {
       await tx`
         insert into bridge_service_dit_project_assignments (
           title_id, provider_organization_id, assigned_user_id, approved_by_project_owner
-        ) values (${data.titleId}, ${actor.organizationId}::uuid, ${data.userId}, ${actor.userId})
+        ) values (${data.titleId}, ${providerOrganizationId}::uuid, ${data.userId}, ${actor.userId})
         on conflict (title_id, assigned_user_id) where revoked_at is null do nothing
       `;
       await audit(tx, actor.userId, "dit.project_operator_assigned", data.titleId, {
-        organizationId: actor.organizationId, assignedUserId: data.userId,
+        providerOrganizationId, assignedUserId: data.userId,
         projectOwnerApproval: true,
       });
     });
@@ -265,12 +277,11 @@ export const revokeDitProjectOperatorAssignment = createServerFn({ method: "POST
         update bridge_service_dit_project_assignments
         set revoked_at = now()
         where title_id = ${data.titleId}
-          and provider_organization_id = ${actor.organizationId}::uuid
           and assigned_user_id = ${data.userId}
           and revoked_at is null
       `;
       await audit(tx, actor.userId, "dit.project_operator_assignment_revoked", data.titleId, {
-        organizationId: actor.organizationId, assignedUserId: data.userId,
+        assignedUserId: data.userId,
       });
     });
     return { titleId: data.titleId, assignedUserId: data.userId, status: "REVOKED" as const };
@@ -287,22 +298,13 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
       from bridge_titles
       where owner_account_type = 'studio'
         and (
-          owner_organization_id = ${actor.organizationId}::uuid
-          or (owner_organization_id is null and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${actor.organizationId}::uuid
-          ))
-        )
-        and (
-          owner_user_id = ${actor.userId}
+          (owner_user_id = ${actor.userId} and (owner_organization_id = ${actor.organizationId}::uuid or owner_organization_id is null))
           or exists (
             select 1 from bridge_service_dit_project_assignments a
-            where a.title_id = bridge_titles.id
-              and a.provider_organization_id = ${actor.organizationId}::uuid
-              and a.assigned_user_id = ${actor.userId}
-              and a.revoked_at is null
+            join bridge_organizations provider_org on provider_org.id = a.provider_organization_id and provider_org.status = 'active'
+            join bridge_organization_memberships provider_membership on provider_membership.organization_id = a.provider_organization_id and provider_membership.user_id = a.assigned_user_id and provider_membership.status = 'active'
+            where a.title_id = bridge_titles.id and a.provider_organization_id = ${actor.organizationId}::uuid
+              and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
           )
         )
         and submission_type = 'finished_film'
