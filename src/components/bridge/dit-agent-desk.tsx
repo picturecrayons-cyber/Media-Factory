@@ -2,10 +2,12 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
+  assignDitProjectOperator,
   createDitIngestSession,
   getDitWorkspace,
   recordDitCopyVerification,
   requestDitFileUpload,
+  revokeDitProjectOperatorAssignment,
   signOffDitIngestSession,
   verifyDitFileUpload,
 } from "@/lib/bridge/dit-agent";
@@ -39,6 +41,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const queryKey = ["bridge-dit-workspace", actor.userId, actor.organizationId];
   const workspace = useQuery({ queryKey, queryFn: () => getDitWorkspace() });
   const [titleId, setTitleId] = useState("");
+  const [assignmentTitleId, setAssignmentTitleId] = useState("");
+  const [ditOperatorUserId, setDitOperatorUserId] = useState("");
   const [cameraUnit, setCameraUnit] = useState<"A" | "B" | "C">("A");
   const [cameraLabel, setCameraLabel] = useState("Main Camera");
   const [cardLabel, setCardLabel] = useState("");
@@ -140,6 +144,15 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
       await refresh();
     },
   });
+  const assignOperatorMutation = useMutation({
+    mutationFn: () => assignDitProjectOperator({ data: { titleId: assignmentTitleId, userId: ditOperatorUserId.trim() } }),
+    onSuccess: async () => { setFileError(""); setDitOperatorUserId(""); await refresh(); },
+  });
+  const revokeOperatorMutation = useMutation({
+    mutationFn: () => revokeDitProjectOperatorAssignment({ data: { titleId: assignmentTitleId, userId: ditOperatorUserId.trim() } }),
+    onSuccess: async () => { setFileError(""); setDitOperatorUserId(""); await refresh(); },
+  });
+
   const signoffMutation = useMutation({
     mutationFn: (args: { sessionId: string; signoffNote: string }) =>
       signOffDitIngestSession({ data: {
