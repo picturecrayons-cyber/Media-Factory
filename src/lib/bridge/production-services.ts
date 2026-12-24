@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
@@ -213,4 +214,205 @@ export const cancelMyProductionServiceBooking = createServerFn({ method: "POST" 
       `;
       return { id: booking.id, status: "CANCELLED" };
     });
+  });
+
+
+const providerRoleSchema = z.enum(["ADMIN", "EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF"]);
+const providerRoleInput = z.object({
+  userId: z.string().trim().min(1).max(160),
+  role: providerRoleSchema,
+});
+const equipmentInput = z.object({
+  category: z.enum(["CAMERA", "LENS", "ACCESSORY", "LIGHTING", "AUDIO", "SUPPORT", "OTHER"]),
+  brand: z.string().trim().min(1).max(120),
+  model: z.string().trim().min(1).max(160),
+  description: z.string().trim().max(4000).default(""),
+  mount: z.string().trim().max(120).nullable().default(null),
+  specifications: z.record(z.string(), z.unknown()).default({}),
+  quantity: z.number().int().min(1).max(10000).default(1),
+  currency: z.string().regex(/^[A-Z]{3}$/).default("INR"),
+  rentalRatePaise: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).nullable().default(null),
+  rentalRateUnit: z.enum(["HOUR", "DAY", "WEEK", "CUSTOM_QUOTE"]).default("DAY"),
+});
+const equipmentUpdateInput = equipmentInput.extend({
+  equipmentId: z.string().uuid(),
+  listingStatus: z.enum(["DRAFT", "PUBLISHED", "UNLISTED", "RETIRED"]),
+  operationalStatus: z.enum(["AVAILABLE", "MAINTENANCE", "UNAVAILABLE"]),
+});
+
+async function requireProviderScope(userId: string, allowed: readonly string[]) {
+  const actor = await requireVerifiedActor(userId);
+  if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
+    throw new Error("A verified Studio organisation is required for provider operations");
+  }
+  const sql = await getSql();
+  const memberships = await sql<{ membership_role: string }>`
+    select m.membership_role
+    from public.bridge_organization_memberships m
+    join public.bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+    where m.organization_id = ${actor.organizationId}
+      and m.user_id = ${actor.userId}
+      and m.status = 'active'
+    limit 1
+  `;
+  const membershipRole = memberships[0]?.membership_role;
+  if (membershipRole === "owner") return { actor, sql, providerRole: "OWNER" };
+  if (membershipRole === "admin") return { actor, sql, providerRole: "ADMIN" };
+  const grants = await sql<{ provider_role: string }>`
+    select provider_role
+    from public.bridge_service_provider_roles
+    where organization_id = ${actor.organizationId}
+      and user_id = ${actor.userId}
+      and revoked_at is null
+  `;
+  const granted = grants.map((row) => row.provider_role);
+  const providerRole = ["EQUIPMENT_MANAGER", "DIT_OPERATOR", "STAFF"].find((role) => granted.includes(role)) ?? null;
+  if (!providerRole || !allowed.includes(providerRole)) {
+    throw new Error("You do not have the required provider permission for this action");
+  }
+  return { actor, sql, providerRole };
+}
+
+export const grantProductionServiceProviderRole = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(providerRoleInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    if (providerRole === "ADMIN" && !["EQUIPMENT_MANAGER", "STAFF"].includes(data.role)) {
+      throw new Error("Studio Admin may grant only Equipment Manager or Staff access");
+    }
+    const target = await sql<{ user_id: string; account_type: string; organization_id: string | null }>`
+      select user_id, account_type, organization_id
+      from public.bridge_profiles
+      where user_id = ${data.userId}
+      limit 1
+    `;
+    if (!target[0] || target[0].account_type !== "studio" || target[0].organization_id !== actor.organizationId) {
+      throw new Error("The invited staff member must already belong to this same Studio organisation");
+    }
+    const membership = await sql<{ status: string }>`
+      select status from public.bridge_organization_memberships
+      where organization_id = ${actor.organizationId} and user_id = ${data.userId}
+      limit 1
+    `;
+    if (membership[0]?.status !== "active") throw new Error("An active Studio membership is required before provider access can be granted");
+    await sql.transaction(async (tx) => {
+      await tx`
+        insert into public.bridge_service_provider_roles (
+          organization_id, user_id, provider_role, granted_by, revoked_at
+        ) values (${actor.organizationId}::uuid, ${data.userId}, ${data.role}, ${actor.userId}, null)
+        on conflict (organization_id, user_id, provider_role)
+        do update set granted_by = excluded.granted_by, granted_at = now(), revoked_at = null
+      `;
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.provider_role.granted', 'bridge_service_provider_role',
+          ${data.userId}, ${JSON.stringify({ organizationId: actor.organizationId, role: data.role })}::jsonb)
+      `;
+    });
+    return { userId: data.userId, role: data.role, status: "ACTIVE" };
+  });
+
+export const revokeProductionServiceProviderRole = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(providerRoleInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    if (providerRole === "ADMIN" && !["EQUIPMENT_MANAGER", "STAFF"].includes(data.role)) {
+      throw new Error("Studio Admin may revoke only Equipment Manager or Staff access");
+    }
+    const result = await sql.transaction(async (tx) => {
+      const rows = await tx<{ user_id: string }>`
+        update public.bridge_service_provider_roles
+        set revoked_at = now()
+        where organization_id = ${actor.organizationId}::uuid
+          and user_id = ${data.userId}
+          and provider_role = ${data.role}
+          and revoked_at is null
+        returning user_id
+      `;
+      if (rows.length) {
+        await tx`
+          insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+          values (${actor.userId}, 'service.provider_role.revoked', 'bridge_service_provider_role',
+            ${data.userId}, ${JSON.stringify({ organizationId: actor.organizationId, role: data.role })}::jsonb)
+        `;
+      }
+      return rows.length > 0;
+    });
+    return { userId: data.userId, role: data.role, revoked: result };
+  });
+
+export const createProductionEquipment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(equipmentInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
+    const id = randomUUID();
+    await sql.transaction(async (tx) => {
+      await tx`
+        insert into public.bridge_service_equipment (
+          id, provider_organization_id, created_by, updated_by, category,
+          brand, model, description, mount, specifications, quantity, currency,
+          rental_rate_paise, rental_rate_unit
+        ) values (
+          ${id}::uuid, ${actor.organizationId}::uuid, ${actor.userId}, ${actor.userId},
+          ${data.category}, ${data.brand}, ${data.model}, ${data.description},
+          ${data.mount}, ${JSON.stringify(data.specifications)}::jsonb, ${data.quantity},
+          ${data.currency}, ${data.rentalRatePaise}, ${data.rentalRateUnit}
+        )
+      `;
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.equipment.created', 'bridge_service_equipment',
+          ${id}, ${JSON.stringify({ organizationId: actor.organizationId, category: data.category })}::jsonb)
+      `;
+    });
+    return { equipmentId: id, listingStatus: "DRAFT" };
+  });
+
+export const updateProductionEquipment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(equipmentUpdateInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
+    if (providerRole === "EQUIPMENT_MANAGER" && data.listingStatus === "PUBLISHED") {
+      const current = await sql<{ listing_status: string }>`
+        select listing_status from public.bridge_service_equipment
+        where id = ${data.equipmentId}::uuid
+          and provider_organization_id = ${actor.organizationId}::uuid
+        limit 1
+      `;
+      if (!current[0]) throw new Error("Equipment was not found in your Studio organisation");
+      if (current[0].listing_status !== "PUBLISHED") {
+        throw new Error("Only the Studio Owner or Admin may publish a new equipment listing");
+      }
+    }
+    const rows = await sql.transaction(async (tx) => {
+      const updated = await tx<{ id: string }>`
+        update public.bridge_service_equipment
+        set category = ${data.category}, brand = ${data.brand}, model = ${data.model},
+          description = ${data.description}, mount = ${data.mount},
+          specifications = ${JSON.stringify(data.specifications)}::jsonb,
+          quantity = ${data.quantity}, currency = ${data.currency},
+          rental_rate_paise = ${data.rentalRatePaise}, rental_rate_unit = ${data.rentalRateUnit},
+          listing_status = ${data.listingStatus}, operational_status = ${data.operationalStatus},
+          updated_by = ${actor.userId}, updated_at = now()
+        where id = ${data.equipmentId}::uuid
+          and provider_organization_id = ${actor.organizationId}::uuid
+        returning id
+      `;
+      if (!updated[0]) throw new Error("Equipment was not found in your Studio organisation");
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (${actor.userId}, 'service.equipment.updated', 'bridge_service_equipment',
+          ${data.equipmentId}, ${JSON.stringify({ organizationId: actor.organizationId, listingStatus: data.listingStatus, operationalStatus: data.operationalStatus })}::jsonb)
+      `;
+      return updated;
+    });
+    return { equipmentId: rows[0].id, updated: true };
   });
