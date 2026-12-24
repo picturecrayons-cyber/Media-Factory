@@ -350,7 +350,9 @@ export const createProductionEquipment = createServerFn({ method: "POST" })
   .inputValidator(equipmentInput)
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
-    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
+    const { actor, sql } = await requireProviderScope(context.userId, ["OWNER", "ADMIN"]);
+    // Equipment Managers may update availability only; creation and commercial
+    // listing details remain under Studio Owner/Admin control.
     const id = randomUUID();
     await sql.transaction(async (tx) => {
       await tx`
@@ -441,8 +443,10 @@ export const transitionProductionServiceBooking = createServerFn({ method: "POST
   .handler(async ({ context, data }) => {
     assertNotDevUser(context.userId);
     const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
-    if (providerRole === "EQUIPMENT_MANAGER" && ["ACCEPT", "REJECT", "CONFIRM"].includes(data.action)) {
-      throw new Error("Only the Studio Owner or Admin may accept, reject or confirm a booking");
+    if (providerRole === "EQUIPMENT_MANAGER") {
+      // Assigned-booking records are not implemented yet. Fail closed rather
+      // than granting organisation-wide access to every provider booking.
+      throw new Error("Equipment Manager booking access is blocked until an explicit booking assignment exists");
     }
     const nextStatus: Record<typeof data.action, string> = {
       ACCEPT: "ACCEPTED",
