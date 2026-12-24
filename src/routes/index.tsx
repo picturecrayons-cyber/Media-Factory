@@ -546,8 +546,16 @@ function Home() {
         </section>
         <section aria-labelledby="studio-partners-heading" className="border-t border-line bg-surface/60 px-5 py-10 sm:px-6">
           <div className="mx-auto flex max-w-6xl flex-col items-center justify-center gap-3 text-center sm:flex-row sm:gap-6 sm:text-left">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 shadow-sm" aria-hidden="true">
-              <span className="font-display text-xl font-bold tracking-tight text-brand-navy">CC</span>
+            <div className="flex h-16 w-44 shrink-0 items-center justify-center rounded-xl border border-line bg-white px-2 shadow-sm">
+              <img
+                src="/brand/candid-cameras-logo.svg"
+                alt="CANDID CAMERAS"
+                width={220}
+                height={74}
+                className="h-full w-full object-contain"
+                loading="lazy"
+                decoding="async"
+              />
             </div>
             <div>
               <p id="studio-partners-heading" className="text-[11px] font-semibold uppercase tracking-[0.2em] text-muted">Our Studio Partner</p>
