@@ -55,7 +55,7 @@ export const Route = createFileRoute("/api/loop/catalog")({
                      catalog.backdrop_available,
                      catalog.trailer_available
               from public.public_loop_catalog() as catalog
-              join public.loop_titles as loop_title on loop_title.id = catalog.id
+              join public.loop_titles as loop_title on loop_title.id::text = catalog.id::text
               left join public.bridge_titles as bridge_title on bridge_title.id = catalog.bridge_title_id
             `;
           },
