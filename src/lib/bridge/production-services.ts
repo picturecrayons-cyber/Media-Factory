@@ -416,3 +416,97 @@ export const updateProductionEquipment = createServerFn({ method: "POST" })
     });
     return { equipmentId: rows[0].id, updated: true };
   });
+
+
+const providerBookingTransitionInput = z.object({
+  bookingId: z.string().uuid(),
+  action: z.enum(["ACCEPT", "REJECT", "CONFIRM", "READY_FOR_PICKUP", "HAND_OVER", "MARK_RETURN_PENDING", "MARK_RETURNED", "COMPLETE"]),
+  providerNote: z.string().trim().max(2000).default(""),
+  quotedAmountPaise: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+});
+
+export const transitionProductionServiceBooking = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .inputValidator(providerBookingTransitionInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const { actor, sql, providerRole } = await requireProviderScope(context.userId, ["OWNER", "ADMIN", "EQUIPMENT_MANAGER"]);
+    if (providerRole === "EQUIPMENT_MANAGER" && ["ACCEPT", "REJECT", "CONFIRM"].includes(data.action)) {
+      throw new Error("Only the Studio Owner or Admin may accept, reject or confirm a booking");
+    }
+    const nextStatus: Record<typeof data.action, string> = {
+      ACCEPT: "ACCEPTED",
+      REJECT: "REJECTED",
+      CONFIRM: "CONFIRMED",
+      READY_FOR_PICKUP: "READY_FOR_PICKUP",
+      HAND_OVER: "HANDED_OVER",
+      MARK_RETURN_PENDING: "RETURN_PENDING",
+      MARK_RETURNED: "RETURNED",
+      COMPLETE: "COMPLETED",
+    };
+    const allowedFrom: Record<typeof data.action, string[]> = {
+      ACCEPT: ["REQUESTED"],
+      REJECT: ["REQUESTED"],
+      CONFIRM: ["ACCEPTED"],
+      READY_FOR_PICKUP: ["CONFIRMED"],
+      HAND_OVER: ["READY_FOR_PICKUP"],
+      MARK_RETURN_PENDING: ["HANDED_OVER"],
+      MARK_RETURNED: ["RETURN_PENDING"],
+      COMPLETE: ["RETURNED"],
+    };
+    return sql.transaction(async (tx) => {
+      const [booking] = await tx<{
+        id: string;
+        status: string;
+        provider_organization_id: string;
+      }>`
+        select id, status, provider_organization_id
+        from public.bridge_service_bookings
+        where id = ${data.bookingId}::uuid
+          and provider_organization_id = ${actor.organizationId}::uuid
+        for update
+      `;
+      if (!booking) throw new Error("Booking was not found in your Studio organisation");
+      if (!allowedFrom[data.action].includes(booking.status)) {
+        throw new Error(`Booking cannot move from ${booking.status} to ${nextStatus[data.action]}`);
+      }
+      const confirmedAt = data.action === "CONFIRM" ? new Date() : null;
+      const returnedAt = data.action === "MARK_RETURNED" ? new Date() : null;
+      const [updated] = await tx<{ id: string; status: string }>`
+        update public.bridge_service_bookings
+        set status = ${nextStatus[data.action]},
+          provider_note = case when ${data.providerNote} = '' then provider_note else ${data.providerNote} end,
+          quoted_amount_paise = case
+            when ${data.quotedAmountPaise ?? null}::bigint is null then quoted_amount_paise
+            else ${data.quotedAmountPaise ?? null}::bigint
+          end,
+          confirmed_at = coalesce(${confirmedAt}::timestamptz, confirmed_at),
+          returned_at = coalesce(${returnedAt}::timestamptz, returned_at),
+          updated_at = now()
+        where id = ${booking.id}::uuid
+        returning id, status
+      `;
+      await tx`
+        insert into public.bridge_service_booking_events (
+          booking_id, from_status, to_status, actor_user_id, note
+        ) values (
+          ${booking.id}::uuid, ${booking.status}, ${updated.status}, ${actor.userId},
+          nullif(${data.providerNote}, '')
+        )
+      `;
+      await tx`
+        insert into public.bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+        values (
+          ${actor.userId}, 'service.booking.transitioned', 'bridge_service_booking',
+          ${booking.id}, ${JSON.stringify({
+            organizationId: actor.organizationId,
+            action: data.action,
+            fromStatus: booking.status,
+            toStatus: updated.status,
+            quotedAmountPaise: data.quotedAmountPaise ?? null,
+          })}::jsonb
+        )
+      `;
+      return updated;
+    });
+  });
