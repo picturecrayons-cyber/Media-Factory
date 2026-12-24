@@ -336,7 +336,7 @@ export const getProviderProductionServiceBookings = createServerFn({ method: "GE
           and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
         order by b.start_at asc limit 100
       `;
-      return rows.map((row) => ({ ...row, can_decide: false }));
+      return rows.map((row) => ({ ...row, can_decide: false, can_fulfill: providerRole === "EQUIPMENT_MANAGER" }));
     }
     const rows = await sql<{
       id: string; booking_number: string; brand: string; model: string;
@@ -350,7 +350,7 @@ export const getProviderProductionServiceBookings = createServerFn({ method: "GE
       where b.provider_organization_id = ${actor.organizationId}::uuid
       order by b.created_at desc limit 100
     `;
-    return rows.map((row) => ({ ...row, can_decide: true }));
+    return rows.map((row) => ({ ...row, can_decide: true, can_fulfill: true }));
   });
 
 export const grantProductionServiceProviderRole = createServerFn({ method: "POST" })
