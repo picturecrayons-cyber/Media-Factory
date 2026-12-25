@@ -511,28 +511,221 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
+    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    if (session.status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
+
+    const ownerRows = await sql<{ created_by: string }>`
+      select created_by from bridge_dit_ingest_sessions
+      where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
+      limit 1
+    `;
+    const ingestOperatorId = ownerRows[0]?.created_by;
+    if (!ingestOperatorId) throw new Error("DIT ingest operator identity is missing");
+    if (ingestOperatorId === actor.userId) {
+      throw new Error("Independent DIT approval required: the approver must be a different authenticated user from the ingest operator");
+    }
+
+    const approverRoles = await sql<{ membership_role: string }>`
+      select membership_role
+      from bridge_organization_memberships
+      where organization_id = ${actor.organizationId}
+        and user_id = ${actor.userId}
+        and status = 'active'
+        and membership_role in ('owner', 'admin', 'dit')
+      limit 1
+    `;
+    if (!approverRoles[0]) {
+      throw new Error("Independent DIT approval requires an active Studio owner, admin or DIT approver membership");
+    }
+
+    const { bridgeEnv, verifyObject, verifyObjectSha256 } = await loadDitOciStorage();
+    const primaryBucket = bridgeEnv.ociBucket();
+    const recoveryBucket = bridgeEnv.ociRecoveryBucket();
+    if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
+      throw new Error("Distinct OCI Primary and Recovery buckets are required before DIT sign-off");
+    }
+
+    const files = await sql<{ relative_path: string; byte_size: number | string; sha256: string }>`
+      select relative_path, byte_size, sha256
+      from bridge_dit_ingest_files
+      where session_id = ${data.sessionId}::uuid
+      order by relative_path
+    `;
+    const manifest = normalizeDitFiles(files.map((file) => ({
+      relativePath: file.relative_path,
+      byteSize: Number(file.byte_size),
+      sha256: file.sha256,
+    })));
+    const totals = ditManifestTotals(manifest);
+    const manifestSha256 = ditManifestDigest(manifest);
+    if (
+      manifest.length === 0 ||
+      manifestSha256 !== session.source_manifest_sha256 ||
+      totals.fileCount !== Number(session.source_file_count) ||
+      totals.totalBytes !== Number(session.source_total_bytes)
+    ) {
+      throw new Error("Source manifest evidence is incomplete or no longer matches the registered DIT session");
+    }
+
+    const objects = await sql<{
+      relative_path: string;
+      copy_type: string;
+      bucket_name: string;
+      object_key: string;
+      sha256: string;
+      byte_size: number | string;
+      created_by: string;
+    }>`
+      select relative_path, copy_type, bucket_name, object_key, sha256, byte_size, created_by
+      from bridge_dit_storage_objects
+      where session_id = ${data.sessionId}::uuid
+        and copy_type in ('PRIMARY', 'RECOVERY')
+      order by relative_path, copy_type
+    `;
+    const copyRecords = await sql<{ copy_type: string; verified: boolean; created_by: string }>`
+      select copy_type, verified, created_by
+      from bridge_dit_copy_verifications
+      where session_id = ${data.sessionId}::uuid
+    `;
+    const verifiedCopyTypes = new Set(copyRecords.filter((copy) => copy.verified).map((copy) => copy.copy_type));
+    if (!verifiedCopyTypes.has("PRIMARY") || !verifiedCopyTypes.has("RECOVERY")) {
+      throw new Error("Both Primary and Recovery copy manifests must be recorded before independent DIT approval");
+    }
+    if (copyRecords.some((copy) => copy.created_by === actor.userId)) {
+      throw new Error("Independent DIT approval required: approver cannot be the creator of the copy-verification evidence");
+    }
+    if (objects.some((object) => object.created_by === actor.userId)) {
+      throw new Error("Independent DIT approval required: approver cannot be the creator of the stored-object evidence");
+    }
+
+    const readbacks: Array<{
+      relativePath: string;
+      copyType: "PRIMARY" | "RECOVERY";
+      bucket: string;
+      objectKey: string;
+      byteSize: number;
+      sha256: string;
+      etag: string;
+    }> = [];
+
+    for (const file of manifest) {
+      for (const copyType of ["PRIMARY", "RECOVERY"] as const) {
+        const expectedBucket = copyType === "PRIMARY" ? primaryBucket : recoveryBucket;
+        const matches = objects.filter((object) =>
+          object.relative_path === file.relativePath && object.copy_type === copyType
+        );
+        if (matches.length !== 1) {
+          throw new Error(`Independent DIT read-back is blocked: ${copyType} object is missing or duplicated for ${file.relativePath}`);
+        }
+        const object = matches[0];
+        if (
+          object.bucket_name !== expectedBucket ||
+          object.sha256.toLowerCase() !== file.sha256.toLowerCase() ||
+          Number(object.byte_size) !== file.byteSize ||
+          !object.object_key
+        ) {
+          throw new Error(`Independent DIT read-back metadata mismatch for ${copyType}: ${file.relativePath}`);
+        }
+
+        // HEAD and full streamed GET are both read-only. Compare ETags so a
+        // concurrent replacement between metadata and checksum reads fails closed.
+        const head = await verifyObject(object.object_key, undefined, expectedBucket);
+        const readback = await verifyObjectSha256(
+          object.object_key,
+          file.sha256,
+          file.byteSize,
+          expectedBucket,
+        );
+        if (
+          head.byteSize !== file.byteSize ||
+          !head.etag ||
+          !readback.etag ||
+          head.etag !== readback.etag ||
+          readback.byteSize !== file.byteSize ||
+          readback.sha256.toLowerCase() !== file.sha256.toLowerCase()
+        ) {
+          throw new Error(`Independent DIT SHA-256 read-back failed for ${copyType}: ${file.relativePath}`);
+        }
+        readbacks.push({
+          relativePath: file.relativePath,
+          copyType,
+          bucket: expectedBucket,
+          objectKey: object.object_key,
+          byteSize: readback.byteSize,
+          sha256: readback.sha256,
+          etag: readback.etag,
+        });
+      }
+    }
+
+    const primaryReadbacks = readbacks.filter((item) => item.copyType === "PRIMARY");
+    const recoveryReadbacks = readbacks.filter((item) => item.copyType === "RECOVERY");
+    if (
+      primaryReadbacks.length !== manifest.length ||
+      recoveryReadbacks.length !== manifest.length ||
+      primaryReadbacks.some((primary) => {
+        const recovery = recoveryReadbacks.find((item) => item.relativePath === primary.relativePath);
+        return !recovery || recovery.sha256 !== primary.sha256 || recovery.byteSize !== primary.byteSize;
+      })
+    ) {
+      throw new Error("Independent DIT verification failed: Primary and Recovery manifests do not match");
+    }
+
     await sql.transaction(async (tx) => {
-      const rows = await tx<SessionRow>`
-        select id, title_id, organization_id, created_by, camera_unit, camera_label, card_label,
-          shoot_date::text as shoot_date, source_volume, source_root, source_manifest_sha256,
-          source_file_count, source_total_bytes, status, signoff_note, created_at, signed_off_at
+      const locked = await tx<{ created_by: string; status: string }>`
+        select created_by, status
         from bridge_dit_ingest_sessions
         where id = ${data.sessionId}::uuid and organization_id = ${actor.organizationId}
         for update
       `;
-      if (!rows[0]) throw new Error("DIT ingest session was not found");
-      if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
-      const copies = await tx<{ copy_type: string; verified: boolean }>`
-        select copy_type, verified from bridge_dit_copy_verifications
-        where session_id = ${data.sessionId}::uuid
-      `;
-      const verifiedTypes = new Set(copies.filter((copy) => copy.verified).map((copy) => copy.copy_type));
-      const { bridgeEnv } = await loadDitOciStorage();
-      const primaryBucket = bridgeEnv.ociBucket();
-      const recoveryBucket = bridgeEnv.ociRecoveryBucket();
-      if (!primaryBucket || !recoveryBucket || primaryBucket === recoveryBucket) {
-        throw new Error("Distinct OCI Primary and Recovery buckets are required before DIT sign-off");
+      if (!locked[0]) throw new Error("DIT ingest session was not found");
+      if (locked[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
+      if (locked[0].created_by !== ingestOperatorId || locked[0].created_by === actor.userId) {
+        throw new Error("Independent DIT approver identity changed or is not independent");
       }
+
+      for (const item of readbacks) {
+        await tx`
+          update bridge_dit_storage_objects
+          set status = 'VERIFIED', etag = ${item.etag}, verified_at = now(), updated_at = now()
+          where session_id = ${data.sessionId}::uuid
+            and relative_path = ${item.relativePath}
+            and copy_type = ${item.copyType}
+            and bucket_name = ${item.bucket}
+            and object_key = ${item.objectKey}
+        `;
+      }
+
+      for (const [copyType, copyRoot] of [
+        ["PRIMARY", `bridge-dit/${actor.organizationId}/${data.sessionId}/PRIMARY`],
+        ["RECOVERY", `bridge-dit/${actor.organizationId}/${data.sessionId}/RECOVERY`],
+      ] as const) {
+        await tx`
+          update bridge_dit_copy_verifications
+          set verified = true,
+              verification_method = 'oci_primary_readback',
+              created_at = now()
+          where session_id = ${data.sessionId}::uuid
+            and copy_type = ${copyType}
+        `;
+        await audit(tx, actor.userId, "dit.independent_copy_readback_verified", data.sessionId, {
+          copyType,
+          bucket: copyType === "PRIMARY" ? primaryBucket : recoveryBucket,
+          fileCount: manifest.length,
+          totalBytes: totals.totalBytes,
+          manifestSha256,
+          verificationMethod: "OCI_HEAD_AND_SHA256_READBACK",
+          readbacks: readbacks.filter((item) => item.copyType === copyType).map((item) => ({
+            relativePath: item.relativePath,
+            objectKey: item.objectKey,
+            byteSize: item.byteSize,
+            sha256: item.sha256,
+            etag: item.etag,
+          })),
+          copyRoot,
+        });
+      }
+
       const actualCopies = await tx<{ primary_count: number; recovery_count: number; source_count: number }>`
         select
           (select count(*)::int from bridge_dit_ingest_files f
@@ -550,22 +743,30 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
       `;
       const evidence = actualCopies[0];
       const sourceCount = Number(evidence?.source_count ?? 0);
-      if (!verifiedTypes.has("PRIMARY") || !verifiedTypes.has("RECOVERY") ||
-          sourceCount === 0 ||
-          Number(evidence?.primary_count ?? 0) !== sourceCount ||
-          Number(evidence?.recovery_count ?? 0) !== sourceCount) {
-        throw new Error("Sign-off is blocked until every source file has matching OCI Primary and Recovery objects verified by SHA-256");
+      if (
+        sourceCount === 0 ||
+        Number(evidence?.primary_count ?? 0) !== sourceCount ||
+        Number(evidence?.recovery_count ?? 0) !== sourceCount
+      ) {
+        throw new Error("Independent DIT sign-off is blocked: not every source file has matching Primary and Recovery read-back evidence");
       }
+
       await tx`
         update bridge_dit_ingest_sessions set status = 'SIGNED_OFF', signoff_note = ${data.signoffNote},
           signed_off_by = ${actor.userId}, signed_off_at = now(), updated_at = now()
         where id = ${data.sessionId}::uuid
       `;
       await audit(tx, actor.userId, "dit.ingest_signed_off", data.sessionId, {
+        approverRole: approverRoles[0].membership_role,
+        independentFromIngestOperator: true,
         folderStructurePreserved: true,
         originalFilenamesPreserved: true,
         cameraCardRetained: true,
         primaryAndRecoveryVerified: true,
+        verificationMethod: "OCI_HEAD_AND_SHA256_READBACK",
+        manifestSha256,
+        fileCount: totals.fileCount,
+        totalBytes: totals.totalBytes,
         note: data.signoffNote,
       });
     });

@@ -303,12 +303,12 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <Button size="sm" disabled={!primary?.verified || !recovery?.verified || !att.folders || !att.names || !att.card || (signoffNotes[session.id] ?? "").trim().length < 8 || signoffMutation.isPending}
                       onClick={() => signoffMutation.mutate({ sessionId: session.id, signoffNote: signoffNotes[session.id] ?? "" })}>Sign off ingest</Button>
-                    <span className="text-xs text-muted">Both checksum matches and all three operator attestations are required.</span>
+                    <span className="text-xs text-muted">A separate authenticated Studio owner, admin or DIT member must approve. The ingest operator and evidence creators cannot approve their own work. Sign-off performs a fresh read-only OCI HEAD + SHA-256 check of every Primary and Recovery object.</span>
                   </div>
                   {signoffMutation.error ? <p role="alert" className="mt-2 text-sm text-red-600">{signoffMutation.error.message}</p> : null}
                 </div>
               ) : (
-                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed off by the recorded DIT operator. {session.signoff_note}</p>
+                <p className="mt-4 rounded-lg border border-line px-3 py-2 text-sm">Signed-off record. Check the audit event for the authenticated approver identity. {session.signoff_note}</p>
               )}
             </article>
           );
