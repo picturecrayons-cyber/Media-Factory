@@ -42,6 +42,37 @@ export const LICENCE_ACCEPTED_STATUSES = ["OWNER_ACCEPTED", "APPROVED", "AUTHORI
 
 export type PublishChecklistAudience = "internal" | "owner";
 
+export type LoopPublishDeskStateInput = {
+  published: boolean;
+  preflightChecked: boolean;
+  preflightEligible: boolean;
+  readinessReady: boolean;
+};
+
+/**
+ * A publish control is never exposed as an authorization action until the
+ * live server preflight has passed. Owner requests and LICENSING_READY are
+ * workflow signals, not publication authorization.
+ */
+export function getLoopPublishDeskState(input: LoopPublishDeskStateInput): {
+  status: "PUBLISHED ON LOOP" | "READY TO PUBLISH" | "READY — CHECK REQUIRED" | "BLOCKED";
+  actionLabel: "Check release gates" | "Re-check gates";
+  canAuthorize: boolean;
+} {
+  if (input.published) {
+    return { status: "PUBLISHED ON LOOP", actionLabel: "Check release gates", canAuthorize: false };
+  }
+  if (input.preflightChecked) {
+    return input.preflightEligible
+      ? { status: "READY TO PUBLISH", actionLabel: "Re-check gates", canAuthorize: true }
+      : { status: "BLOCKED", actionLabel: "Re-check gates", canAuthorize: false };
+  }
+  return input.readinessReady
+    ? { status: "READY — CHECK REQUIRED", actionLabel: "Check release gates", canAuthorize: false }
+    : { status: "BLOCKED", actionLabel: "Check release gates", canAuthorize: false };
+}
+
+
 /**
  * Need-to-know: owners see only their own next step plus one plain
  * "Bridge review" line. Internal gate names, statuses and reviewer

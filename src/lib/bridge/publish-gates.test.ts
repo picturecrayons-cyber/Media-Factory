@@ -67,3 +67,52 @@ test("owner checklist is need-to-know: no internal gate names or reviewer instru
   assert.ok(internal.some((i) => i.key === "rights"));
   assert.ok(internal.some((i) => i.key === "delivery"));
 });
+
+
+test("owner request and licensing readiness never expose publish before live preflight", async () => {
+  const { getLoopPublishDeskState } = await import("./publish-gates.ts");
+  const pendingLegal = getLoopPublishDeskState({
+    published: false,
+    preflightChecked: false,
+    preflightEligible: false,
+    readinessReady: false,
+  });
+  assert.equal(pendingLegal.status, "BLOCKED");
+  assert.equal(pendingLegal.canAuthorize, false);
+  assert.equal(pendingLegal.actionLabel, "Check release gates");
+  const licensingReadyWithoutLiveCheck = getLoopPublishDeskState({
+    published: false,
+    preflightChecked: false,
+    preflightEligible: false,
+    readinessReady: true,
+  });
+  assert.equal(licensingReadyWithoutLiveCheck.status, "READY — CHECK REQUIRED");
+  assert.equal(licensingReadyWithoutLiveCheck.canAuthorize, false);
+
+  const preflightBlocked = getLoopPublishDeskState({
+    published: false,
+    preflightChecked: true,
+    preflightEligible: false,
+    readinessReady: true,
+  });
+  assert.equal(preflightBlocked.status, "BLOCKED");
+  assert.equal(preflightBlocked.canAuthorize, false);
+
+  const preflightPassed = getLoopPublishDeskState({
+    published: false,
+    preflightChecked: true,
+    preflightEligible: true,
+    readinessReady: true,
+  });
+  assert.equal(preflightPassed.status, "READY TO PUBLISH");
+  assert.equal(preflightPassed.canAuthorize, true);
+
+  const alreadyPublished = getLoopPublishDeskState({
+    published: true,
+    preflightChecked: true,
+    preflightEligible: true,
+    readinessReady: true,
+  });
+  assert.equal(alreadyPublished.status, "PUBLISHED ON LOOP");
+  assert.equal(alreadyPublished.canAuthorize, false);
+});
