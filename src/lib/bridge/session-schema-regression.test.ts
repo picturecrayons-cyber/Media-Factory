@@ -27,3 +27,17 @@ test("conflicting Super Admin assignment is reduced to account-only permissions 
   assert.match(source, /internalRole = null/);
   assert.doesNotMatch(source, /update bridge_profiles|delete from bridge_profiles/i);
 });
+
+
+test("Studio Super Admin session keeps the global internal grant independent of Studio membership", () => {
+  const source = readFileSync(new URL("./session.ts", import.meta.url), "utf8");
+  const rbac = readFileSync(new URL("./rbac.ts", import.meta.url), "utf8");
+  assert.match(rbac, /internalRole !== "super_admin" \|\| accountType === "independent_creator" \|\| accountType === "studio"/);
+  assert.match(source, /let internalRole = \(r\.internal_role as InternalRole \| null\) \?\? null/);
+  assert.match(source, /isValidInternalRoleAssignment\(r\.account_type as AccountType, internalRole\)/);
+  assert.match(source, /const actor = mapRow\(rows\[0\]\)/);
+  assert.match(source, /if \(actor\.accountType !== "studio" \|\| !actor\.emailVerified\) return actor/);
+  assert.match(source, /actor\.organizationId = memberships\[0\]\?\.organization_id \?\? null/);
+  assert.match(source, /if \(!canAccessDashboard\(actor\)\) throw new Error\("Super admin access required"\)/);
+  assert.doesNotMatch(source, /actor\.internalRole = null/);
+});
