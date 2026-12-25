@@ -651,3 +651,53 @@ export const requestAssetReplacement = createServerFn({ method: "POST" })
       ownerEmailSent,
     };
   });
+
+
+/**
+ * Return a short-lived poster URL to the verified Bridge Super Admin only.
+ * The OCI object key never leaves the server; the source object remains private.
+ */
+export const getPublishingPosterThumbnail = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8).max(128) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Super Admin access required");
+    assertPermission(actor, "asset.sign_download");
+
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Not found");
+
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string;
+      kind: string;
+      s3_key: string;
+      content_type: string | null;
+    }>`
+      select id, kind, s3_key, content_type
+      from bridge_assets
+      where title_id = ${title.id}
+        and kind = any(ARRAY['poster_vertical', 'poster', 'thumbnail']::text[])
+        and byte_size > 0
+        and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
+        and lower(coalesce(content_type, '')) in ('image/jpeg', 'image/png', 'image/webp')
+      order by case kind when 'poster_vertical' then 0 when 'thumbnail' then 1 else 2 end,
+               created_at desc
+      limit 1
+    `;
+    const asset = rows[0];
+    if (!asset) return { available: false as const, url: null, contentType: null };
+
+    const { signDownload } = await import("./oci-object-storage.server");
+    const signed = await signDownload({ key: asset.s3_key, expiresIn: 300 });
+    await writeAudit({
+      actorUserId: actor.userId,
+      action: "asset.poster_preview_signed",
+      entityType: "bridge_asset",
+      entityId: asset.id,
+      metadata: { titleId: title.id, kind: asset.kind, expiresInSeconds: 300, scope: "publishing-inbox-thumbnail" },
+    });
+    return { available: true as const, url: signed.url, contentType: asset.content_type };
+  });

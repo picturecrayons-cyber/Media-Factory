@@ -5,6 +5,7 @@ import { ActorBadge, FilmStepper } from "@/components/bridge/ia-clarity";
 import { filmFlowSteps, filmWaitingOn } from "@/lib/bridge/ia-clarity";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
+import { getPublishingPosterThumbnail } from "@/lib/bridge/assets";
 import { authorizeLoopPublication, includePublishedTitleInPlan, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
@@ -92,6 +93,42 @@ type PublicationReadinessItem = {
     includedWithPlan?: boolean;
   } | null;
 };
+
+
+function PublishingPosterThumbnail({ titleId, titleName }: { titleId: string; titleName: string }) {
+  const posterQ = useQuery({
+    queryKey: ["publishing-poster-thumbnail", titleId],
+    queryFn: () => withTimeout(() => getPublishingPosterThumbnail({ data: { titleId } }), 10_000),
+    retry: false,
+    staleTime: 240_000,
+  });
+  const poster = posterQ.data;
+  return (
+    <div className="flex h-24 w-16 shrink-0 items-center justify-center overflow-hidden rounded-md border border-line bg-elevated text-center">
+      {posterQ.isPending ? (
+        <span className="px-1 text-[10px] text-muted">Loading poster</span>
+      ) : poster?.available && poster.url ? (
+        <img
+          src={poster.url}
+          alt={titleName + " poster"}
+          loading="lazy"
+          className="h-full w-full object-cover"
+          onError={(event) => {
+            event.currentTarget.style.display = "none";
+            const fallback = event.currentTarget.nextElementSibling;
+            if (fallback instanceof HTMLElement) fallback.hidden = false;
+          }}
+        />
+      ) : null}
+      <span hidden={!posterQ.isError || Boolean(poster?.available)} className="px-1 text-[10px] text-muted">
+        Poster unavailable
+      </span>
+      {posterQ.isSuccess && !poster.available ? (
+        <span className="px-1 text-[10px] text-muted">Poster unavailable</span>
+      ) : null}
+    </div>
+  );
+}
 
 type PublishRequestItem = { titleId: string; titleName: string; requestedAt: string | null; note: string | null };
 
@@ -239,9 +276,12 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
         return (
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
+                <PublishingPosterThumbnail titleId={title.id} titleName={title.name} />
+                <div className="min-w-0">
                 <p className="text-sm font-semibold">{title.name}</p>
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <span className={published ? "text-xs font-semibold text-brand-blue" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
