@@ -59,13 +59,6 @@ test("done clutter hidden: legal form only while legal is pending", () => {
   assert.ok(title.includes("✓ Completed"), "gate chips use completed language");
 });
 
-test("returned films surface first on owner dashboard", () => {
-  const card = read("../../components/bridge/film-status-card.tsx");
-  assert.ok(card.includes("Returned — needs your fix"));
-  assert.ok(card.includes('"REJECTED", "CHANGES_REQUESTED"'));
-  assert.ok(card.includes("completed —"));
-});
-
 test("owner Loop revenue never presents read failure or 200-cap sample as complete totals", () => {
   const desk = read("../../components/bridge/owner-loop-revenue.tsx");
   assert.ok(desk.includes("revenueUnavailable: revenue === null"));
@@ -77,4 +70,11 @@ test("owner Loop revenue never presents read failure or 200-cap sample as comple
   assert.ok(desk.includes('totalsIncomplete ? "Incomplete" : money(ownerGross)'));
   assert.ok(desk.includes("they are not ₹0"));
   assert.ok(desk.includes("200+ shown (more may exist)"));
+});
+
+test("returned films surface first on owner dashboard", () => {
+  const card = read("../../components/bridge/film-status-card.tsx");
+  assert.ok(card.includes("Returned — needs your fix"));
+  assert.ok(card.includes('"REJECTED", "CHANGES_REQUESTED"'));
+  assert.ok(card.includes("completed —"));
 });
