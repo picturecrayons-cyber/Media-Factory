@@ -65,3 +65,25 @@ test("returned films surface first on owner dashboard", () => {
   assert.ok(card.includes('"REJECTED", "CHANGES_REQUESTED"'));
   assert.ok(card.includes("completed —"));
 });
+
+test("Super Admin owner desk does not offer duplicate assignment or acceptance", () => {
+  const desk = read("../../components/bridge/admin-desks.tsx");
+  assert.ok(desk.includes("const ownerRecordPresent = Boolean(status?.ownerUserId)"));
+  assert.ok(desk.includes("const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail)"));
+  assert.ok(desk.includes("const ownerAssigned = ownerAccountExists"));
+  assert.ok(desk.includes("const invitePending = Boolean(status?.pendingEmail)"));
+  assert.ok(desk.includes("const ownerVerified = ownerAssigned && Boolean(status?.emailVerified)"));
+  assert.ok(desk.includes("const ownerAccepted = [\"OWNER_ACCEPTED\""));
+  assert.ok(desk.includes("assignmentComplete ?"));
+  assert.ok(desk.includes("Assignment is paused to prevent duplicate invitations."));
+  assert.ok(desk.includes("invitePending ?"));
+  // Resend must fail closed on loading/error and after completion, even if a
+  // stale pendingEmail is still present in cached owner status.
+  assert.ok(desk.includes("const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete"));
+  assert.ok(desk.includes("{canResendInvite ? ("));
+  assert.ok(!desk.includes("{invitePending ? (\n                <Button"));
+  const stepper = read("../../components/bridge/ia-clarity.tsx");
+  assert.ok(stepper.includes("const current = remaining[0]"));
+  assert.ok(stepper.includes("Only the action that can be taken now is shown."));
+  assert.ok(!stepper.includes("remaining.map((step, i)"));
+});

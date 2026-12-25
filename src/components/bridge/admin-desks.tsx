@@ -407,35 +407,71 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
         const form = forms[title.id] ?? { email: status?.pendingEmail ?? status?.ownerEmail ?? "", name: status?.pendingName ?? status?.ownerName ?? "", company: status?.ownerCompany ?? "" };
         const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
+        // A stored owner UUID is not proof that a usable Bridge account exists.
+        // listTitleOwnerStatus left-joins bridge_profiles; a missing email means
+        // the referenced account cannot be verified and must not hide recovery UI.
+        const ownerRecordPresent = Boolean(status?.ownerUserId);
+        const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail);
+        const ownerAssigned = ownerAccountExists;
+        const ownerVerified = ownerAssigned && Boolean(status?.emailVerified);
+        const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED", "VALID", "APPROVED", "AUTHORIZED", "ACTIVE"].includes((status?.licenceStatus ?? "").toUpperCase());
+        // Pending invitations remain resendable even if an orphaned owner UUID exists.
+        const invitePending = Boolean(status?.pendingEmail);
+        const ownerRecordUnresolved = ownerRecordPresent && !ownerAccountExists;
+        const assignmentComplete = ownerAssigned || ownerAccepted;
+        // Fail closed: never offer Resend while status is loading/unavailable
+        // (stale pendingEmail may remain) or once assignment is complete.
+        const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete;
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-semibold">{title.name}</p>
                 <p className="text-xs text-muted">
                   {status?.ownerEmail
-                    ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") + (status.emailVerified ? " · verified" : " · unverified")
-                    : "No owner account assigned yet"}
-                  {status?.pendingEmail
-                    ? " · Invite pending: " + (status.pendingName ?? "—") + " · " + status.pendingEmail
-                    : ""}
+                    ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "")
+                    : invitePending
+                      ? "Invite pending: " + (status?.pendingName ?? "—") + " · " + status?.pendingEmail
+                      : ownerAccepted
+                        ? "Owner acceptance recorded"
+                        : ownerRecordUnresolved
+                          ? "Owner record has no matching Bridge account — assignment recovery is available"
+                          : ownerAssigned
+                            ? "Owner account assigned"
+                            : "No owner account assigned yet"}
                   {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
                 </p>
               </div>
-              {status?.pendingEmail ? (
+              {canResendInvite ? (
                 <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void assign(title, true)}>
                   {busyId === title.id ? "Sending…" : "Resend invite"}
                 </Button>
               ) : null}
             </div>
-            <div className="grid gap-2 sm:grid-cols-4">
-              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner email" value={form.email} onChange={(e) => set({ email: e.target.value })} />
-              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
-              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Company (optional)" value={form.company} onChange={(e) => set({ company: e.target.value })} />
-              <Button type="button" size="sm" disabled={busyId !== null} onClick={() => void assign(title)}>
-                {busyId === title.id ? "Assigning…" : "Assign / Invite owner"}
-              </Button>
-            </div>
+            {ownersQ.isPending ? (
+              <p className="text-xs text-muted">Checking the existing owner record…</p>
+            ) : ownersQ.isError ? (
+              <p role="alert" className="text-xs text-amber-600">Owner status could not be checked. Assignment is paused to prevent duplicate invitations.</p>
+            ) : assignmentComplete ? (
+              <p className="text-xs font-medium text-emerald-600">
+                {ownerVerified
+                  ? "✓ Owner account verified — assignment complete. No further owner action required."
+                  : ownerAccepted
+                    ? "✓ Owner acceptance is already recorded. No new invitation or acceptance request is needed."
+                    : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
+              </p>
+            ) : invitePending ? (
+              <p className="text-xs text-muted">An invitation is already open. Resend it only if the owner did not receive it.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-4">
+                <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner email" value={form.email} onChange={(e) => set({ email: e.target.value })} />
+                <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+                <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Company (optional)" value={form.company} onChange={(e) => set({ company: e.target.value })} />
+                <Button type="button" size="sm" disabled={busyId !== null} onClick={() => void assign(title)}>
+                  {busyId === title.id ? "Assigning…" : "Assign / Invite owner"}
+                </Button>
+              </div>
+            )}
           </div>
         );
       })}
