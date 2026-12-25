@@ -245,6 +245,7 @@ export interface FileRoutesByFullPath {
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
+  '/api/loop/catalog': typeof ApiLoopCatalogRoute
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
@@ -280,6 +281,7 @@ export interface FileRoutesByTo {
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
+  '/api/loop/catalog': typeof ApiLoopCatalogRoute
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
@@ -316,6 +318,7 @@ export interface FileRoutesById {
   '/auth/callback': typeof AuthCallbackRoute
   '/auth/confirm': typeof AuthConfirmRoute
   '/title/$id': typeof TitleIdRoute
+  '/api/loop/catalog': typeof ApiLoopCatalogRoute
   '/api/a2a/agent-card': typeof ApiA2aAgentCardRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/razorpay/webhook': typeof ApiRazorpayWebhookRoute
@@ -353,6 +356,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
+    | '/api/loop/catalog'
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
@@ -388,6 +392,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
+    | '/api/loop/catalog'
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
@@ -423,6 +428,7 @@ export interface FileRouteTypes {
     | '/auth/callback'
     | '/auth/confirm'
     | '/title/$id'
+    | '/api/loop/catalog'
     | '/api/a2a/agent-card'
     | '/api/auth/$'
     | '/api/razorpay/webhook'
@@ -458,6 +464,7 @@ export interface RootRouteChildren {
   AuthCallbackRoute: typeof AuthCallbackRoute
   AuthConfirmRoute: typeof AuthConfirmRoute
   TitleIdRoute: typeof TitleIdRoute
+  ApiLoopCatalogRoute: typeof ApiLoopCatalogRoute
   ApiA2aAgentCardRoute: typeof ApiA2aAgentCardRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRazorpayWebhookRoute: typeof ApiRazorpayWebhookRoute
@@ -669,10 +676,10 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TitleIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/a2a/': {
-      id: '/api/a2a/'
-      path: '/api/a2a'
-      fullPath: '/api/a2a/'
+    '/api/loop/catalog': {
+      id: '/api/loop/catalog'
+      path: '/api/loop/catalog'
+      fullPath: '/api/loop/catalog'
       preLoaderRoute: typeof ApiLoopCatalogRouteImport
       parentRoute: typeof rootRouteImport
     }

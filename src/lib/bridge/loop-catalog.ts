@@ -1,0 +1,106 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+// Signed, read-only Loop catalogue contract.
+//
+// Bridge is the publication authority: rows come only from
+// public.public_loop_catalog(), which already joins the authorized
+// publication, VALID rights grant, approved/owner-accepted licence,
+// AUTHORIZED CRAYONS_LOOP destination, QC PASSED and legal APPROVED
+// records and requires listed + published titles. This module adds a
+// second, fail-closed layer: a timestamped HMAC over a fixed
+// method/path body, a defensive published/listed filter, and an
+// explicit public-field allowlist so no internal rights, revenue
+// split, legal, owner or asset-location data can leak to Loop.
+
+export const LOOP_CATALOG_MAX_SKEW_SECONDS = 60;
+
+// A fixed request body prevents method/path confusion and makes the
+// HMAC unambiguous. Loop must send exactly this value in the
+// x-loop-request header and sign `${timestamp}.${body}`.
+export const LOOP_CATALOG_REQUEST_BODY = JSON.stringify({
+  method: "GET",
+  path: "/api/loop/catalog",
+});
+
+// Public catalogue fields only. tvod_rental_price is the consumer
+// rental price Loop displays; internal pricing, splits, rights,
+// licence and legal fields are deliberately absent.
+export const LOOP_CATALOG_FIELDS = [
+  "id", "bridge_title_id", "slug", "title", "synopsis", "description",
+  "content_type", "language", "year", "duration_minutes", "maturity_rating",
+  "director", "is_original", "original_badge", "status", "listed", "published",
+  "featured", "access_tier", "tvod_rental_price", "poster_available",
+  "backdrop_available", "trailer_available",
+] as const;
+
+export function verifyLoopCatalogRequest(
+  rawBody: string,
+  timestamp: string,
+  signature: string,
+  secret: string,
+  nowMs: number = Date.now(),
+): boolean {
+  if (rawBody !== LOOP_CATALOG_REQUEST_BODY) return false;
+  if (!/^\d{10}$/.test(timestamp) || !/^[a-f0-9]{64}$/i.test(signature) || !secret) return false;
+  const requestTime = Number(timestamp);
+  if (!Number.isSafeInteger(requestTime)) return false;
+  // Replay window: signatures older/newer than the skew bound are stale.
+  if (Math.abs(Math.floor(nowMs / 1000) - requestTime) > LOOP_CATALOG_MAX_SKEW_SECONDS) return false;
+  const expected = createHmac("sha256", secret).update(timestamp + "." + rawBody).digest();
+  const supplied = Buffer.from(signature, "hex");
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+export function projectLoopCatalogRows(
+  rows: ReadonlyArray<Record<string, unknown>>,
+): Array<Record<string, unknown>> {
+  return rows
+    .filter((row) => {
+      const status = typeof row.status === "string" ? row.status.toLowerCase() : "";
+      return row.published === true && row.listed === true && (status === "approved" || status === "published");
+    })
+    .map((row) => {
+      const safe: Record<string, unknown> = {};
+      for (const field of LOOP_CATALOG_FIELDS) safe[field] = row[field] ?? null;
+      return safe;
+    });
+}
+
+export interface LoopCatalogDeps {
+  secret: string | undefined;
+  fetchRows: () => Promise<ReadonlyArray<Record<string, unknown>>>;
+  nowMs?: number;
+}
+
+export async function handleLoopCatalogRequest(
+  request: Request,
+  deps: LoopCatalogDeps,
+): Promise<Response> {
+  const secret = deps.secret?.trim();
+  if (!secret) {
+    return Response.json(
+      { error: "Loop catalogue integration is not configured" },
+      { status: 503 },
+    );
+  }
+
+  const timestamp = request.headers.get("x-loop-timestamp") ?? "";
+  const signature = request.headers.get("x-loop-signature") ?? "";
+  const rawBody = request.headers.get("x-loop-request") ?? "";
+  if (!verifyLoopCatalogRequest(rawBody, timestamp, signature, secret, deps.nowMs)) {
+    return Response.json({ error: "Unauthorized catalogue request" }, { status: 401 });
+  }
+
+  try {
+    const titles = projectLoopCatalogRows(await deps.fetchRows());
+    return Response.json(
+      { success: true, count: titles.length, titles },
+      { headers: { "Cache-Control": "private, no-store", Vary: "x-loop-signature" } },
+    );
+  } catch {
+    return Response.json(
+      { error: "Authoritative Loop catalogue unavailable" },
+      { status: 503 },
+    );
+  }
+}
