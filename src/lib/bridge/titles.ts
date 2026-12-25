@@ -111,20 +111,24 @@ async function listCatalog(sql: Sql): Promise<TitleRow[]> {
     : sql<TitleRow>`select * from bridge_titles where merged_into_title_id is null order by updated_at desc limit 200`;
 }
 
-async function listOwned(sql: Sql, userId: string, organizationId: string | null | undefined): Promise<TitleRow[]> {
+async function listOwned(sql: Sql, userId: string, accountType: AccountType, organizationId: string | null | undefined): Promise<TitleRow[]> {
   const orgId = organizationId || null;
   const mergeColumnAvailable = await hasTitleMergeColumn(sql);
+  // Studio-owned titles are organization-scoped. Without an organization context,
+  // fail closed rather than falling back to owner_user_id and bypassing membership.
+  if (accountType === "studio" && !orgId) return [];
   if (!orgId) {
     return mergeColumnAvailable
-      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and merged_into_title_id is null order by updated_at desc limit 200`
-      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} order by updated_at desc limit 200`;
+      ? sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type <> 'studio' and merged_into_title_id is null order by updated_at desc limit 200`
+      : sql<TitleRow>`select * from bridge_titles where owner_user_id = ${userId} and owner_account_type <> 'studio' order by updated_at desc limit 200`;
   }
   return mergeColumnAvailable
     ? sql<TitleRow>`
         select t.* from bridge_titles t
         where t.merged_into_title_id is null
+          and (t.owner_account_type <> 'studio' or t.submission_type = 'finished_film')
           and (
-            t.owner_user_id = ${userId}
+            (t.owner_user_id = ${userId} and t.owner_account_type <> 'studio')
             or (
               t.owner_account_type = 'studio'
               and t.owner_organization_id = ${orgId}
@@ -140,8 +144,10 @@ async function listOwned(sql: Sql, userId: string, organizationId: string | null
       `
     : sql<TitleRow>`
         select t.* from bridge_titles t
-        where t.owner_user_id = ${userId}
-          or (
+        where (t.owner_account_type <> 'studio' or t.submission_type = 'finished_film')
+          and (
+            (t.owner_user_id = ${userId} and t.owner_account_type <> 'studio')
+            or (
             t.owner_account_type = 'studio'
             and t.owner_organization_id = ${orgId}
             and exists (
@@ -389,7 +395,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType, actor.accountType === "studio" ? actor.organizationId : null);
     }
     // One batched poster lookup for the whole library (was one assets
     // request per card, leaving every card stuck on "Loading poster…").
