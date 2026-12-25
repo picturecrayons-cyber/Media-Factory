@@ -17,6 +17,10 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
+      - name: Check read-only OCI scripts
+        run: |
+          node --check scripts/oci-production-readonly-inventory.mjs
+          node --check scripts/oci-production-per-asset-head.mjs
       # Generate TanStack's route tree before checking route type literals.
       - run: npm run build
       - run: node scripts/check-vercel-output.mjs

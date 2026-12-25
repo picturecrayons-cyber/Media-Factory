@@ -1,0 +1,74 @@
+name: Bridge OCI Production Per-Asset HEAD Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_production_bucket:
+        description: "Type the exact Production bucket name"
+        required: true
+        type: string
+      confirm_operation:
+        description: "Type HEAD_ONLY_NO_WRITES to authorize object HEAD checks only"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-oci-production-per-asset-head
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ inputs.confirm_production_bucket == 'bucket-20260526-1544' && inputs.confirm_operation == 'HEAD_ONLY_NO_WRITES' }}
+    environment: bridge-production-storage-readonly
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate protected inputs and secrets
+        env:
+          CONFIRM_BUCKET: ${{ inputs.confirm_production_bucket }}
+          CONFIRM_OPERATION: ${{ inputs.confirm_operation }}
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          ASSET_MANIFEST: ${{ secrets.BRIDGE_PRODUCTION_ASSET_MANIFEST_JSON }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRM_BUCKET" = "bucket-20260526-1544"
+          test "$CONFIRM_OPERATION" = "HEAD_ONLY_NO_WRITES"
+          for name in OCI_TENANCY_OCID OCI_USER_OCID OCI_FINGERPRINT OCI_PRIVATE_KEY OCI_NAMESPACE ASSET_MANIFEST; do
+            if [ -z "${!name:-}" ]; then
+              printf '%s is required in the protected environment\n' "$name"
+              exit 1
+            fi
+          done
+
+      - name: Validate verifier syntax
+        run: node --check scripts/oci-production-per-asset-head.mjs
+
+      - name: Run exact-key OCI HEAD checks
+        env:
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_REGION: ap-mumbai-1
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          OCI_BUCKET_NAME: bucket-20260526-1544
+          BRIDGE_PRODUCTION_ASSET_MANIFEST_JSON: ${{ secrets.BRIDGE_PRODUCTION_ASSET_MANIFEST_JSON }}
+        run: node scripts/oci-production-per-asset-head.mjs
+
+      - name: Upload sanitized per-asset report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-oci-production-per-asset-head
+          path: oci-head-verification-report.json
+          if-no-files-found: ignore
+          retention-days: 7
