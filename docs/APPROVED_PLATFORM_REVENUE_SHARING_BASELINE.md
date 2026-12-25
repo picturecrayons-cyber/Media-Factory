@@ -9,14 +9,16 @@
 - Bridge is the sole rights-authorisation source. LOOP only delivers Bridge-authorised titles.
 - Bridge B2B licence revenue and Bridge service charges remain distinct accounting channels; do not combine them with LOOP D2C revenue without the applicable agreement.
 
-## Marginal NDR tiers
+## Marginal NDR tiers — cumulative per title
 | Net Distributable Revenue tier | Rights Holder | Platform |
 |---|---:|---:|
 | ₹0–₹2,50,000 | 60% | 40% |
 | ₹2,50,001–₹15,00,000 | 70% | 30% |
 | Above ₹15,00,000 | 75% | 25% |
 
-Tier 3 default is 75/25. 80/20 requires separate title-specific approval in the signed agreement. The approval does not yet define whether tier thresholds reset per period or accumulate over a title/agreement term. Do not hardcode either interpretation; keep tier calculations/payouts blocked until the basis is recorded in the title-specific agreement or a separately approved policy.
+Tier 3 default is 75/25. 80/20 requires separate title-specific approval in the signed agreement.
+
+**Approved measurement basis:** thresholds accumulate separately for each title across the entire applicable signed agreement term, up to a maximum agreement term of five (5) years. They do not reset annually, by calendar year, financial year, quarter, or settlement period. Apply the marginal tiers to cumulative NDR for that title over that agreement term; do not retroactively re-rate earlier bands when a higher band is reached. The cumulative counter must be title-specific and agreement-version-specific, and must use only actual collected and reconciled NDR. A new or renewed agreement starts a new measurement term only where its executed terms expressly establish that new term. Never apply this baseline retroactively to an existing signed agreement or overwrite its terms; preserve any conflicting signed title-specific agreement as authoritative unless separately amended and executed.
 
 ## NDR and accounting
 NDR uses actual collected and reconciled cash, less only documented and contractually permitted applicable taxes, actual payment gateway/processing fees, and actual third-party platform/aggregator fees. No uncollected receivables or unsupported estimates. Internal Bridge/LOOP allocations must not reduce the Rights Holder share. Any intermediary/agency deduction is permitted only if expressly agreed in the title-specific agreement.
