@@ -419,6 +419,9 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         const invitePending = Boolean(status?.pendingEmail);
         const ownerRecordUnresolved = ownerRecordPresent && !ownerAccountExists;
         const assignmentComplete = ownerAssigned || ownerAccepted;
+        // Fail closed: never offer Resend while status is loading/unavailable
+        // (stale pendingEmail may remain) or once assignment is complete.
+        const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete;
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -439,7 +442,7 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
                   {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
                 </p>
               </div>
-              {invitePending ? (
+              {canResendInvite ? (
                 <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void assign(title, true)}>
                   {busyId === title.id ? "Sending…" : "Resend invite"}
                 </Button>
