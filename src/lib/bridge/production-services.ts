@@ -176,6 +176,25 @@ export const createProductionServiceBooking = createServerFn({ method: "POST" })
       if (data.quantity > equipment.quantity) {
         throw new Error("Requested quantity exceeds the listed equipment capacity");
       }
+      // Rental bookings must have a configured daily rate. Do not silently
+      // create a zero-priced booking or apply an hourly/weekly/custom rate.
+      if (equipment.rental_rate_paise === null || equipment.rental_rate_paise <= 0 ||
+          equipment.rental_rate_unit !== "DAY") {
+        throw new Error("RENTAL_RATE_CONFIGURATION_REQUIRED: configure an approved positive daily rate before accepting a booking");
+      }
+      const durationMs = new Date(data.endAt).getTime() - new Date(data.startAt).getTime();
+      const rentalDays = Math.ceil(durationMs / (24 * 60 * 60 * 1000));
+      if (!Number.isSafeInteger(rentalDays) || rentalDays < 1) {
+        throw new Error("A valid rental duration is required");
+      }
+      const quotedAmountPaise = equipment.rental_rate_paise * data.quantity * rentalDays;
+      if (!Number.isSafeInteger(quotedAmountPaise) || quotedAmountPaise <= 0) {
+        throw new Error("Calculated rental amount is invalid");
+      }
+      const advanceAmountPaise = Math.ceil(quotedAmountPaise * 0.25);
+      const balanceAmountPaise = quotedAmountPaise - advanceAmountPaise;
+      const workStartDate = new Date(data.startAt);
+      const seventhDayCheckpoint = new Date(workStartDate.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
       const bookingNumber = `CB-PS-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
       const [booking] = await tx<{
         id: string;
@@ -185,17 +204,30 @@ export const createProductionServiceBooking = createServerFn({ method: "POST" })
         insert into public.bridge_service_bookings (
           booking_number, equipment_id, provider_organization_id,
           customer_user_id, customer_account_type, shoot_location,
-          start_at, end_at, quantity, currency, customer_note,
+          start_at, end_at, quantity, currency, quoted_amount_paise, customer_note,
           price_snapshot
         ) values (
           ${bookingNumber}, ${equipment.id}, ${equipment.provider_organization_id},
           ${actor.userId}, ${actor.accountType}, ${data.shootLocation},
           ${data.startAt}::timestamptz, ${data.endAt}::timestamptz,
-          ${data.quantity}, ${equipment.currency}, ${data.customerNote},
+          ${data.quantity}, ${equipment.currency}, ${quotedAmountPaise}, ${data.customerNote},
           ${JSON.stringify({
+            pricingVersion: 1,
             rentalRatePaise: equipment.rental_rate_paise,
             rentalRateUnit: equipment.rental_rate_unit,
+            rentalDays,
+            quantity: data.quantity,
             currency: equipment.currency,
+            equipmentRentTotalPaise: quotedAmountPaise,
+            advancePercent: 25,
+            advanceAmountPaise,
+            balancePercent: 75,
+            balanceAmountPaise,
+            workStartAt: data.startAt,
+            seventhDaySettlementCheckpointAt: seventhDayCheckpoint,
+            bataIncluded: false,
+            ditIncluded: false,
+            storageCloudIncluded: false,
           })}::jsonb
         )
         returning id, booking_number, status
