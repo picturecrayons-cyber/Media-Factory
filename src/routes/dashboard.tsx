@@ -26,6 +26,7 @@ function Dashboard() {
               <Command to="/admin/licensing" title="Legal approve →" description="Agreements and rights decisions." />
               <Command to="/admin/publishing" title="Publish to Loop →" description="Release gates and publish." />
               <Command to="/admin/channels" title="Route films →" description="Loop, Buyers, Investors, enquiries." />
+              <Command to="/admin/finance" title="Finance & payments →" description="Razorpay reconciliation and unmatched payments." />
               <Command to="/admin/invitations" title="Invite & map →" description="People, buyers, investors, viewers." />
               <Command to="/workspace" title="Open a film →" description="Every title, one workspace each." />
               <Command to="/admin/users" title="Users & paid →" description="Accounts, access, paid plans." />
