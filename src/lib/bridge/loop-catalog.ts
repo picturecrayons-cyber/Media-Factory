@@ -87,11 +87,20 @@ export function projectLoopCatalogRows(
       safe.cast = metadata.cast;
       safe.genres = metadata.genres;
       safe.credits = metadata.credits;
-      // Artwork is exposed only with strict OCI provenance (verified
-      // key + timestamp + SHA-256, checked server-side in the route).
-      // A bare poster/backdrop path is unverified media: withhold it.
-      safe.poster_available = row.poster_available === true && row.poster_verified === true;
-      safe.backdrop_available = row.backdrop_available === true && row.backdrop_verified === true;
+      // Artwork *availability* comes from the authorized catalogue
+      // projection itself: public_loop_catalog() only returns listed,
+      // published titles behind the VALID rights/licence/QC/legal join,
+      // and poster_available/backdrop_available there mean that
+      // authorized artwork exists. Strict OCI provenance
+      // (poster_verified/backdrop_verified, checked server-side in the
+      // route) is a separate verification signal surfaced as
+      // Verified/Unverified in the admin Publishing preview; it must
+      // not hide an already-authorized public poster (e.g. Jananam,
+      // whose provenance record is not yet verified) and it is never
+      // faked here. No object key/path is exposed by this allowlist,
+      // and media signing stays behind the authorized media route.
+      safe.poster_available = row.poster_available === true;
+      safe.backdrop_available = row.backdrop_available === true;
       // TVOD-only (founder decision 2026-12-26): Include in plan is
       // removed. Whatever legacy SVOD / included-with-plan metadata a
       // row carries, the catalogue output is always ₹99 TVOD rent and

@@ -136,7 +136,7 @@ function MetadataPreview({ title, readiness }: { title: BridgeTitle; readiness?:
         ))}
       </dl>
       <p className="mt-2 text-[11px] text-muted">
-        Only verified metadata is projected to Loop. Unverified artwork is not shown or signed.
+        Only verified metadata is projected to Loop. Artwork provenance above is a verification signal: an already-authorized poster stays available on Loop while provenance is Unverified, and no artwork is rendered or signed in this preview.
       </p>
     </details>
   );

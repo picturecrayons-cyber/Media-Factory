@@ -171,11 +171,13 @@ test("verified Bridge metadata projects director/producer/cast/genres/original t
   assert.deepEqual(row.genres, ["Drama"]);
   assert.equal(row.original_title, "Jananam 1947 Pranayam Thudarunnu");
   assert.equal(row.poster_available, true);
-  // Backdrop without strict OCI provenance is withheld.
-  assert.equal(row.backdrop_available, false);
+  // Backdrop availability follows the authorized catalogue row even
+  // without strict OCI provenance; provenance is the separate admin
+  // Verified/Unverified signal, not a public-availability gate.
+  assert.equal(row.backdrop_available, true);
 });
 
-test("unverified metadata and artwork are withheld from the catalogue", () => {
+test("unverified metadata is withheld but authorized artwork stays available", () => {
   const [row] = projectLoopCatalogRows([{
     ...publishedRow,
     description: "Unverified copy",
@@ -192,8 +194,12 @@ test("unverified metadata and artwork are withheld from the catalogue", () => {
   assert.deepEqual(row.cast, []);
   assert.deepEqual(row.genres, []);
   assert.equal(row.original_title, null);
-  assert.equal(row.poster_available, false);
-  for (const internal of ["metadata_verified", "poster_verified", "bridge_synopsis", "long_synopsis"]) {
+  // Existing authorized poster (Jananam shape: poster_available true,
+  // provenance unverified) must not disappear from the public
+  // catalogue; admin preview still reports it Unverified.
+  assert.equal(row.poster_available, true);
+  assert.equal(row.backdrop_available, true);
+  for (const internal of ["metadata_verified", "poster_verified", "backdrop_verified", "bridge_synopsis", "long_synopsis"]) {
     assert.equal(internal in row, false, `${internal} must not leak`);
   }
 });
