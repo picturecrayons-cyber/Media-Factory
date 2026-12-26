@@ -1,0 +1,69 @@
+name: Controlled HLS PR reconciliation
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_branch:
+        description: "Exact approved feature branch"
+        required: true
+        type: choice
+        options:
+          - feat/bridge-hls-resource-registry-20261218
+      expected_head_sha:
+        description: "Current feature-branch HEAD SHA; reconciliation stops if it differs"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bridge-reconcile-${{ inputs.target_branch }}
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate dispatch context
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          EXPECTED_HEAD: ${{ inputs.expected_head_sha }}
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REPOSITORY}" = "picturecrayons-cyber/Media-Factory"
+          test "${TARGET_BRANCH}" = "feat/bridge-hls-resource-registry-20261218"
+          [[ "${EXPECTED_HEAD}" =~ ^[0-9a-f]{40}$ ]]
+          test "${GITHUB_REF}" = "refs/heads/main"
+
+      - name: Checkout and reconcile
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Merge current main into approved feature branch
+        shell: bash
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          EXPECTED_HEAD: ${{ inputs.expected_head_sha }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin "${TARGET_BRANCH}" main
+          ACTUAL_HEAD="$(git rev-parse "origin/${TARGET_BRANCH}")"
+          test "${ACTUAL_HEAD}" = "${EXPECTED_HEAD}"
+          git checkout -B "${TARGET_BRANCH}" "origin/${TARGET_BRANCH}"
+          git merge --no-edit "origin/main"
+          MERGED_HEAD="$(git rev-parse HEAD)"
+          git push origin "HEAD:refs/heads/${TARGET_BRANCH}"
+          git fetch origin "${TARGET_BRANCH}" main
+          REMOTE_HEAD="$(git rev-parse "origin/${TARGET_BRANCH}")"
+          test "${REMOTE_HEAD}" = "${MERGED_HEAD}"
+          git merge-base --is-ancestor "${EXPECTED_HEAD}" "origin/${TARGET_BRANCH}"
+          git merge-base --is-ancestor "origin/main" "origin/${TARGET_BRANCH}"
+          echo "Verified remote branch head: ${REMOTE_HEAD}"
