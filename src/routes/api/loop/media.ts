@@ -657,7 +657,10 @@ export const Route = createFileRoute("/api/loop/media")({
                   liveContentType: live.contentType,
                 })
               ) {
-                return new Response(null, { status: 502 });
+                // Fall through to streaming below (slow beats no
+                // playback): a recorded/live type or size mismatch
+                // must not dead-end a paid rental as MediaError 4.
+                throw new Error("PAR object does not match verified asset record");
               }
               const signed = await signDownload({
                 key: objectKey,
@@ -694,12 +697,21 @@ export const Route = createFileRoute("/api/loop/media")({
           const roleTypeOk = input.role === "POSTER" || input.role === "BACKDROP"
             ? upstreamType.startsWith("image/")
             : upstreamType.startsWith("video/");
-          if (!upstreamType || (expectedType && upstreamType !== expectedType) || (!expectedType && !roleTypeOk)) {
+          const expectedRoleOk = input.role === "POSTER" || input.role === "BACKDROP"
+            ? expectedType.startsWith("image/")
+            : expectedType.startsWith("video/");
+          // OCI uploads often land as application/octet-stream while
+          // the asset record carries the real video type (or the
+          // reverse). Either side proving the role type is enough;
+          // serve that type so nosniff does not kill playback.
+          // A genuine role mismatch (image for master) still fails.
+          if (!roleTypeOk && !expectedRoleOk) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
           }
+          const servedType = roleTypeOk ? upstreamType : expectedType;
           const headers = new Headers({
-            "Content-Type": upstreamType,
+            "Content-Type": servedType,
             "Cache-Control": "private, no-store",
             "Vary": "Authorization",
             "Accept-Ranges": "bytes",
