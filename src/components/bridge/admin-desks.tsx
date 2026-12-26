@@ -5,7 +5,7 @@ import { ActorBadge, FilmStepper } from "@/components/bridge/ia-clarity";
 import { filmFlowSteps, filmWaitingOn } from "@/lib/bridge/ia-clarity";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, includePublishedTitleInPlan, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
+import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 
 export const PRODUCTION_TITLE_IDS = new Set([
@@ -89,7 +89,6 @@ type PublicationReadinessItem = {
     published: boolean;
     listed: boolean;
     exploitationModels?: string[];
-    includedWithPlan?: boolean;
   } | null;
 };
 
@@ -107,8 +106,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
-  const [planConfirm, setPlanConfirm] = useState<Record<string, boolean>>({});
-  const [planMessage, setPlanMessage] = useState<string | null>(null);
 
   async function refreshPublicationState() {
     await Promise.all([
@@ -171,22 +168,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
       await refreshPublicationState();
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Loop publication failed");
-    } finally {
-      setRunningId(null);
-    }
-  }
-
-  async function includeInPlan(titleId: string) {
-    if (!planConfirm[titleId]) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    setPlanMessage(null);
-    try {
-      await includePublishedTitleInPlan({ data: { bridgeTitleId: titleId, ownerApprovalConfirmed: true } });
-      setPlanMessage("Included with Loop plan ✓ — plan members can watch; ₹99 rental stays for others.");
-      await refreshPublicationState();
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Plan inclusion failed");
     } finally {
       setRunningId(null);
     }
@@ -255,13 +236,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                     <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
                       View on Loop
                     </a>
-                    {readiness?.publication?.includedWithPlan ? (
-                      <span className="text-xs font-semibold text-emerald-500">Included with plan ✓ · Rent ₹99</span>
-                    ) : (
-                      <Button type="button" size="sm" disabled={runningId !== null} onClick={() => setPlanConfirm((c) => ({ ...c, [title.id]: c[title.id] ?? false }))}>
-                        Include in plan
-                      </Button>
-                    )}
+                    <span className="text-xs font-semibold text-emerald-500">Rent ₹99</span>
                     <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void unpublish(title.id)}>
                       {runningId === title.id ? "Unpublishing…" : "Unpublish"}
                     </Button>
@@ -277,24 +252,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                     {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
                   </Button>
                 )}
-                {published && !readiness?.publication?.includedWithPlan && title.id in planConfirm ? (
-              <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
-                <p className="text-sm font-semibold">Include {title.name} with Loop plans?</p>
-                <p className="text-xs text-muted">Plan members watch included (SVOD). Viewers without a plan still rent for ₹99 / 48 hours. Same licence window, territory, language and 80:20 split.</p>
-                <label className="flex items-start gap-2 text-xs text-muted">
-                  <input type="checkbox" checked={Boolean(planConfirm[title.id])}
-                    onChange={(event) => setPlanConfirm((c) => ({ ...c, [title.id]: event.target.checked }))} />
-                  <span>Rights owner has approved adding SVOD plan inclusion for this film on Crayons Loop.</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" disabled={runningId !== null || !planConfirm[title.id]} onClick={() => void includeInPlan(title.id)}>
-                    {runningId === title.id ? "Including…" : "Confirm — include in plan"}
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null}
-                    onClick={() => setPlanConfirm((c) => { const n = { ...c }; delete n[title.id]; return n; })}>Cancel</Button>
-                </div>
-              </div>
-            ) : null}
             {blocked ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                     Re-check gates
@@ -365,7 +322,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
         );
       })}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
-      {planMessage ? <p className="text-xs font-semibold text-emerald-500">{planMessage}</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );

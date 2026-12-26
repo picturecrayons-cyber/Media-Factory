@@ -5,6 +5,7 @@ import {
   LOOP_CATALOG_FIELDS,
   LOOP_CATALOG_REQUEST_BODY,
   handleLoopCatalogRequest,
+  projectLoopCatalogRows,
   verifyLoopCatalogRequest,
 } from "./loop-catalog.ts";
 
@@ -130,4 +131,18 @@ test("handler fails closed with 503 when the authoritative catalogue is unavaila
     fetchRows: async () => { throw new Error("db unavailable"); },
   });
   assert.equal(res.status, 503);
+});
+
+test("catalogue output is TVOD-only ₹99 even with legacy SVOD metadata", () => {
+  const [row] = projectLoopCatalogRows([{
+    ...publishedRow,
+    access_tier: "SVOD",
+    tvod_rental_price: 499,
+    included_with_plan: true,
+    exploitation_models: ["TVOD", "SVOD"],
+  }]);
+  assert.equal(row.access_tier, "TVOD");
+  assert.equal(row.tvod_rental_price, 99);
+  assert.equal(row.included_with_plan, false);
+  assert.deepEqual(row.exploitation_models, ["TVOD"]);
 });
