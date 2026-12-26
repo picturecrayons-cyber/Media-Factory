@@ -71,8 +71,8 @@ const FLAGSHIP_SERVICES = [
   {
     name: "Mastering & Streaming Copy",
     service: "mastering",
-    line: "Heavy masters prepared into smooth streaming copies for Loop and OTT — quality-checked before release.",
-    points: ["Streaming-ready copy", "QC before release", "Loop + OTT delivery"],
+    line: "Heavy masters prepared into smooth streaming copies for OTT delivery — quality-checked before release.",
+    points: ["Streaming-ready copy", "QC before release", "OTT delivery"],
   },
   {
     name: "Post-production Workflow",
@@ -173,8 +173,8 @@ function Home() {
                 Worldwide buyers.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
-                Submit a film or story. We review it, then take it to Crayons Loop, buyers and
-                investors.
+                Submit a film or story. We review it, then take it to buyers and investors
+                worldwide.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <Link to="/signup" search={{ role: "creator" }}>
@@ -255,8 +255,8 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One clean submission. After review and agreement: Loop public, buyers and investors
-                private.
+                One clean submission. After review and agreement, offered for worldwide licensing
+                to buyers and investors.
               </p>
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
@@ -515,8 +515,7 @@ function Home() {
               <div>
                 <h2 className="font-display text-2xl font-semibold">Crayons Loop</h2>
                 <p className="mt-1 text-white/60">
-                  One destination on the Bridge stage — our own streaming home, alongside worldwide
-                  buyer licensing.
+                  Our separate streaming destination for audiences.
                 </p>
               </div>
             </div>

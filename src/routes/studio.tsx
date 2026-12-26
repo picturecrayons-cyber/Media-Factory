@@ -7,6 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
+import { OwnerLoopRevenue } from "@/components/bridge/owner-loop-revenue";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
@@ -51,6 +52,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} />
       <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <FilmStatusCards actor={actor} />
+      <OwnerLoopRevenue userId={actor.userId} />
       <RevenueCatalogue audience="studio" />
       <ManageList
         label="Manage your studio"

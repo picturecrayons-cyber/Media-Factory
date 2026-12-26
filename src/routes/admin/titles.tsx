@@ -200,7 +200,7 @@ function TitlesBody() {
               <Field label="Authorization" value={publication?.publication ? human(publication.publication.authorizationStatus) : "No publication row"} />
               <Field label="Published" value={publication?.publication?.published ? "Yes" : "No / not recorded"} />
               <Field label="Listed" value={publication?.publication?.listed ? "Yes" : "No / not recorded"} />
-              <Field label="Included with plan" value={publication?.publication?.includedWithPlan ? "Yes" : "Not recorded"} />
+              <Field label="Loop access" value="TVOD rent ₹99" />
               <Field label="Territories" value={publication?.publication?.territories?.join(", ") || "Not recorded"} />
               <Field label="Languages" value={publication?.publication?.languages?.join(", ") || "Not recorded"} />
               <Field label="Models" value={publication?.publication?.exploitationModels?.join(", ") || "Not recorded"} />

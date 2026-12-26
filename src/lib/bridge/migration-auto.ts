@@ -5,6 +5,7 @@ import {
   type MigrationStatus,
   type RegisteredMigration,
 } from "./migration-registry-core";
+import { isAutoApplyMigration } from "./migration-auto-core";
 
 /**
  * Automatic application of registered migrations.
@@ -153,7 +154,8 @@ async function applyOne(
 }
 
 /**
- * Apply every pending registered migration, in registry order.
+ * Apply every pending auto-eligible registered migration, in registry order.
+ * Manual-only candidates remain in the registry for the authenticated desk.
  * Throws on the first failure (earlier migrations in the pass stay
  * applied — each is its own transaction); the caller logs and retries
  * after a cooldown, and the manual desk remains as a fallback.
@@ -161,13 +163,14 @@ async function applyOne(
 export async function applyPendingRegisteredMigrations(
   sql: Sql,
 ): Promise<AutoMigrationResult> {
+  const autoApplyMigrations = MIGRATION_REGISTRY.filter(isAutoApplyMigration);
   const snapshot = await readSchemaSnapshot(sql);
   const result: AutoMigrationResult = {
-    checked: MIGRATION_REGISTRY.length,
+    checked: autoApplyMigrations.length,
     appliedNow: [],
     alreadyApplied: [],
   };
-  for (const migration of MIGRATION_REGISTRY) {
+  for (const migration of autoApplyMigrations) {
     if (assessFromSnapshot(migration, snapshot).applied) {
       result.alreadyApplied.push(migration.id);
       continue;

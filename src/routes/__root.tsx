@@ -23,7 +23,7 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "Crayons Bridge — your film, a confirmed stage, worldwide buyers. Content that meets our criteria, after review and agreement, streams on Crayons Loop and is offered for licence to buyers and investors worldwide. Story ₹999/submission.",
+          "Crayons Bridge — your film, a confirmed stage, worldwide buyers. Film submission, worldwide licensing to buyers and investors, production and media services. Story ₹999/submission.",
       },
       { property: "og:type", content: "website" },
       { property: "og:site_name", content: "Crayons Bridge" },
@@ -34,7 +34,7 @@ export const Route = createRootRoute({
       {
         property: "og:description",
         content:
-          "Bridge is the confirmed streaming stage for content that meets our criteria: Crayons Loop for viewers, licence sales to buyers and investors worldwide. Jananam 1947 · Pranayam 1947 · Malayalakkara Residency.",
+          "Bridge is the film hub for worldwide licensing: licence sales to buyers and investors worldwide, production and media services. Jananam 1947 · Pranayam 1947 · Malayalakkara Residency.",
       },
       { property: "og:url", content: "https://bridge.crayonspictures.in/" },
       {
@@ -51,7 +51,7 @@ export const Route = createRootRoute({
       {
         property: "og:image:alt",
         content:
-          "Crayons Bridge — Your film. A confirmed stage. Worldwide buyers. Story ₹999/submission, finished film review, watch on CrayonsLoop ₹99/48h, with posters for Jananam 1947, Pranayam 1947 and Malayalakkara Residency.",
+          "Crayons Bridge — Your film. A confirmed stage. Worldwide buyers. Story ₹999/submission, finished film review and worldwide licensing, with posters for Jananam 1947, Pranayam 1947 and Malayalakkara Residency.",
       },
       { name: "twitter:card", content: "summary_large_image" },
       {
@@ -61,7 +61,7 @@ export const Route = createRootRoute({
       {
         name: "twitter:description",
         content:
-          "A confirmed stage for your film: Loop streaming plus licence sales to buyers and investors worldwide, after review and agreement.",
+          "A confirmed stage for your film: licence sales to buyers and investors worldwide, after review and agreement.",
       },
       {
         name: "twitter:image",

@@ -61,6 +61,9 @@ export type BridgeTitle = {
   countryOfOrigin: string | null;
   releaseDate: string | null;
   credits: Array<{ role: string; name: string }>;
+  originalTitle?: string | null;
+  longSynopsis?: string | null;
+  genres?: string[];
   createdAt: string;
   updatedAt: string;
   archivedAt?: string | null;

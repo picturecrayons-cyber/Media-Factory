@@ -4,7 +4,7 @@ import { PublicShell } from "@/components/bridge/public-catalogue";
 export const Route = createFileRoute("/pricing")({
   head: () => ({ meta: [
     { title: "Pricing | Crayons Bridge" },
-    { name: "description", content: "Story / Concept ₹999 per submission. Finished film review-based. Media services quote on enquiry. Crayons Loop rent ₹99, plans ₹499 and ₹1,499." },
+    { name: "description", content: "Story / Concept ₹999 per submission. Finished film review-based. Media services quote on enquiry. Buyers and investors reviewed access." },
   ] }),
   component: Pricing,
 });
@@ -20,7 +20,7 @@ const CARDS = [
   {
     price: "Review-based",
     name: "Finished Film",
-    body: "One clean submission, no submission fee. After review and agreement: Crayons Loop public, buyers and investors private.",
+    body: "One clean submission, no submission fee. After review and agreement, offered for worldwide licensing to buyers and investors.",
     cta: "Submit a film",
     href: "/signup",
   },
@@ -60,12 +60,13 @@ function Pricing() {
         ))}
       </div>
       <section className="mt-12 rounded-3xl bg-brand-navy p-8 text-white">
-        <h2 className="font-display text-2xl font-semibold">Watching on Crayons Loop</h2>
+        <h2 className="font-display text-2xl font-semibold">Watching films?</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-white/70">
-          Rent a released film for ₹99 / 48 hours, or take a plan — 3 Months ₹499, 1 Year ₹1,499.
-          Films marked “Included with plan” are covered; ₹99 rentals stay separate.
+          Crayons Loop is our separate streaming destination for audiences. A plan unlocks
+          trailers there; films are rented separately for ₹99 / 48 hours — a subscription
+          does not include films.
         </p>
-        <a href="https://crayonsloop.in/plans" target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-brand-navy">
+        <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-brand-navy">
           Visit Crayons Loop ↗
         </a>
       </section>
