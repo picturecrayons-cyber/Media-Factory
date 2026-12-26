@@ -83,55 +83,112 @@ async function requireDitOperator(userId: string) {
   }
   const sql = await getSql();
   const roles = await sql<DitRoleRow>`
-    select membership_role
-    from bridge_organization_memberships
-    where organization_id = ${actor.organizationId}
-      and user_id = ${actor.userId}
-      and status = 'active'
+    select m.membership_role
+    from bridge_organization_memberships m
+    join bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+    where m.organization_id = ${actor.organizationId}
+      and m.user_id = ${actor.userId}
+      and m.status = 'active'
     limit 1
   `;
-  if (!roles[0] || !["owner", "admin", "producer", "dit"].includes(roles[0].membership_role)) {
-    throw new Error("An active Studio owner, admin, producer or DIT membership is required");
+  if (!roles[0]) {
+    throw new Error("An active membership in an active Studio organisation is required for DIT operations");
+  }
+  const providerRoles = await sql<{ provider_role: string }>`
+    select provider_role from bridge_service_provider_roles
+    where organization_id = ${actor.organizationId}
+      and user_id = ${actor.userId}
+      and revoked_at is null
+  `;
+  const legacyMembershipAllowed = !!roles[0] && ["owner", "admin", "producer"].includes(roles[0].membership_role);
+  const explicitDitGrant = providerRoles.some((role) => role.provider_role === "DIT_OPERATOR");
+  if (!legacyMembershipAllowed && !explicitDitGrant) {
+    throw new Error("An active Studio membership or explicit DIT Operator grant is required");
   }
   return actor;
 }
 
-async function requireStudioTitle(sql: Awaited<ReturnType<typeof getSql>>, titleId: string, organizationId: string) {
-  const rows = await sql<{ id: string; name: string }>`
-    select id, name
-    from bridge_titles
-    where id = ${titleId}
-      and owner_account_type = 'studio'
+async function requireProjectAssignment(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  titleId: string,
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+) {
+  const access = await sql<{ allowed: boolean }>`
+    select (
+      t.owner_user_id = ${actor.userId}
+      or exists (
+        select 1 from bridge_service_dit_project_assignments a
+        where a.title_id = t.id
+          and a.provider_organization_id = ${actor.organizationId}::uuid
+          and a.assigned_user_id = ${actor.userId}
+          and a.revoked_at is null
+      )
+    ) as allowed
+    from bridge_titles t
+    where t.id = ${titleId}
+      and t.owner_account_type = 'studio'
       and (
-        owner_organization_id = ${organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
+        (t.owner_user_id = ${actor.userId} and (
+          t.owner_organization_id = ${actor.organizationId}::uuid
+          or (t.owner_organization_id is null and exists (
             select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
+            where owner_profile.user_id = t.owner_user_id
               and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${organizationId}
-          )
+              and owner_profile.organization_id = ${actor.organizationId}::uuid
+          ))
+        ))
+        or exists (
+          select 1 from bridge_service_dit_project_assignments a
+          join bridge_organizations provider_org on provider_org.id = a.provider_organization_id and provider_org.status = 'active'
+          join bridge_organization_memberships provider_membership on provider_membership.organization_id = a.provider_organization_id and provider_membership.user_id = a.assigned_user_id and provider_membership.status = 'active'
+          where a.title_id = t.id and a.provider_organization_id = ${actor.organizationId}::uuid and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
         )
       )
+      and t.submission_type = 'finished_film'
+      and t.merged_into_title_id is null
+    limit 1
+  `;
+  if (!access[0]?.allowed) throw new Error("Project Owner approval and an active project assignment are required for DIT access");
+}
+
+async function requireStudioTitle(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  titleId: string,
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+) {
+  await requireProjectAssignment(sql, titleId, actor);
+  const rows = await sql<{ id: string; name: string }>`
+    select id, name from bridge_titles
+    where id = ${titleId}
+      and owner_account_type = 'studio'
       and submission_type = 'finished_film'
       and merged_into_title_id is null
+      and (owner_user_id = ${actor.userId} or exists (
+        select 1 from bridge_service_dit_project_assignments a
+        where a.title_id = bridge_titles.id and a.provider_organization_id = ${actor.organizationId}::uuid
+          and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
+      ))
     limit 1
   `;
   if (!rows[0]) throw new Error("Finished film was not found in the active Studio organization");
   return rows[0];
 }
 
-async function requireSession(sql: Awaited<ReturnType<typeof getSql>>, sessionId: string, organizationId: string) {
+async function requireSession(
+  sql: Awaited<ReturnType<typeof getSql>>,
+  sessionId: string,
+  actor: Awaited<ReturnType<typeof requireVerifiedActor>>,
+) {
   const rows = await sql<SessionRow>`
     select id, title_id, organization_id, camera_unit, camera_label, card_label, shoot_date,
       source_volume, source_root, source_manifest_sha256, source_file_count, source_total_bytes,
       status, signoff_note, created_at, signed_off_at
     from bridge_dit_ingest_sessions
-    where id = ${sessionId}::uuid and organization_id = ${organizationId}
+    where id = ${sessionId}::uuid and organization_id = ${actor.organizationId}::uuid
     limit 1
   `;
   if (!rows[0]) throw new Error("DIT ingest session was not found");
+  await requireProjectAssignment(sql, rows[0].title_id, actor);
   return rows[0];
 }
 
@@ -142,28 +199,118 @@ function audit(tx: Parameters<Parameters<Awaited<ReturnType<typeof getSql>>["tra
   `;
 }
 
+
+const assignDitProjectInput = z.object({
+  titleId: z.string().min(8).max(160),
+  userId: z.string().trim().min(1).max(160),
+});
+
+export const assignDitProjectOperator = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(assignDitProjectInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
+      throw new Error("Verified Studio Project Owner access is required");
+    }
+    const sql = await getSql();
+    const title = await sql<{ id: string; owner_user_id: string }>`
+      select id, owner_user_id from bridge_titles
+      where id = ${data.titleId}
+        and owner_account_type = 'studio'
+        and (owner_organization_id = ${actor.organizationId}::uuid or owner_organization_id is null)
+        and submission_type = 'finished_film'
+        and merged_into_title_id is null
+      limit 1
+    `;
+    if (!title[0] || title[0].owner_user_id !== actor.userId) {
+      throw new Error("Only the actual Project Owner may approve a DIT project assignment");
+    }
+    const targets = await sql<{ user_id: string; organization_id: string }>`
+      select p.user_id, m.organization_id
+      from bridge_profiles p
+      join bridge_organization_memberships m on m.user_id = p.user_id and m.status = 'active'
+      join bridge_organizations o on o.id = m.organization_id and o.status = 'active'
+      join bridge_service_provider_roles r on r.user_id = p.user_id and r.organization_id = m.organization_id
+        and r.provider_role = 'DIT_OPERATOR' and r.revoked_at is null
+      where p.user_id = ${data.userId} and p.account_type = 'studio'
+      order by m.organization_id limit 2
+    `;
+    if (targets.length !== 1) throw new Error("DIT Operator must belong to exactly one active provider Studio with an active DIT_OPERATOR grant");
+    const providerOrganizationId = targets[0].organization_id;
+    await sql.transaction(async (tx) => {
+      await tx`
+        insert into bridge_service_dit_project_assignments (
+          title_id, provider_organization_id, assigned_user_id, approved_by_project_owner
+        ) values (${data.titleId}, ${providerOrganizationId}::uuid, ${data.userId}, ${actor.userId})
+        on conflict (title_id, assigned_user_id) where revoked_at is null do nothing
+      `;
+      await audit(tx, actor.userId, "dit.project_operator_assigned", data.titleId, {
+        providerOrganizationId, assignedUserId: data.userId,
+        projectOwnerApproval: true,
+      });
+    });
+    return { titleId: data.titleId, assignedUserId: data.userId, status: "ASSIGNED" as const };
+  });
+
+export const revokeDitProjectOperatorAssignment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(assignDitProjectInput)
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.accountType !== "studio" || actor.internalRole || !actor.organizationId) {
+      throw new Error("Verified Studio Project Owner access is required");
+    }
+    const sql = await getSql();
+    await sql.transaction(async (tx) => {
+      const owned = await tx<{ owner_user_id: string }>`
+        select owner_user_id from bridge_titles
+        where id = ${data.titleId}
+          and owner_account_type = 'studio'
+          and (owner_organization_id = ${actor.organizationId}::uuid or owner_organization_id is null)
+          and submission_type = 'finished_film'
+          and merged_into_title_id is null
+        for update
+      `;
+      if (!owned[0] || owned[0].owner_user_id !== actor.userId) {
+        throw new Error("Only the actual Project Owner may revoke a DIT assignment");
+      }
+      await tx`
+        update bridge_service_dit_project_assignments
+        set revoked_at = now()
+        where title_id = ${data.titleId}
+          and assigned_user_id = ${data.userId}
+          and revoked_at is null
+      `;
+      await audit(tx, actor.userId, "dit.project_operator_assignment_revoked", data.titleId, {
+        assignedUserId: data.userId,
+      });
+    });
+    return { titleId: data.titleId, assignedUserId: data.userId, status: "REVOKED" as const };
+  });
+
 export const getDitWorkspace = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const titles = await sql<{ id: string; name: string; status: string; year: number | null }>`
-      select id, name, status, year
+    const titles = await sql<{ id: string; name: string; status: string; year: number | null; is_project_owner: boolean }>`
+      select id, name, status, year, (owner_user_id = ${actor.userId}) as is_project_owner
       from bridge_titles
       where owner_account_type = 'studio'
         and (
-        owner_organization_id = ${actor.organizationId}
-        or (
-          owner_organization_id is null
-          and exists (
-            select 1 from bridge_profiles owner_profile
-            where owner_profile.user_id = bridge_titles.owner_user_id
-              and owner_profile.account_type = 'studio'
-              and owner_profile.organization_id = ${actor.organizationId}
+          (owner_user_id = ${actor.userId} and (owner_organization_id = ${actor.organizationId}::uuid or owner_organization_id is null))
+          or exists (
+            select 1 from bridge_service_dit_project_assignments a
+            join bridge_organizations provider_org on provider_org.id = a.provider_organization_id and provider_org.status = 'active'
+            join bridge_organization_memberships provider_membership on provider_membership.organization_id = a.provider_organization_id and provider_membership.user_id = a.assigned_user_id and provider_membership.status = 'active'
+            where a.title_id = bridge_titles.id and a.provider_organization_id = ${actor.organizationId}::uuid
+              and a.assigned_user_id = ${actor.userId} and a.revoked_at is null
           )
         )
-      )
         and submission_type = 'finished_film'
         and merged_into_title_id is null
       order by updated_at desc
@@ -175,7 +322,20 @@ export const getDitWorkspace = createServerFn({ method: "GET" })
         s.source_manifest_sha256, s.source_file_count, s.source_total_bytes, s.status,
         s.signoff_note, s.created_at, s.signed_off_at
       from bridge_dit_ingest_sessions s
-      where s.organization_id = ${actor.organizationId}
+      where s.organization_id = ${actor.organizationId}::uuid
+        and (
+          exists (select 1 from bridge_titles t where t.id = s.title_id and t.owner_user_id = ${actor.userId})
+          or exists (
+            select 1 from bridge_service_dit_project_assignments a
+            join bridge_organizations provider_org on provider_org.id = a.provider_organization_id and provider_org.status = 'active'
+            join bridge_organization_memberships provider_membership on provider_membership.organization_id = a.provider_organization_id
+              and provider_membership.user_id = a.assigned_user_id and provider_membership.status = 'active'
+            where a.title_id = s.title_id
+              and a.provider_organization_id = ${actor.organizationId}::uuid
+              and a.assigned_user_id = ${actor.userId}
+              and a.revoked_at is null
+          )
+        )
       order by s.created_at desc
       limit 50
     `;
@@ -223,7 +383,7 @@ export const createDitIngestSession = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const title = await requireStudioTitle(sql, data.titleId, actor.organizationId!);
+    const title = await requireStudioTitle(sql, data.titleId, actor);
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
     const totals = ditManifestTotals(files);
@@ -263,7 +423,7 @@ export const requestDitFileUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
     const { bridgeEnv, signUpload } = await loadDitOciStorage();
@@ -334,7 +494,7 @@ export const verifyDitFileUpload = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
 
     const { bridgeEnv, verifyObject, verifyObjectSha256, sealVerifiedObject } = await loadDitOciStorage();
@@ -442,7 +602,7 @@ export const recordDitCopyVerification = createServerFn({ method: "POST" })
     assertNotDevUser(context.userId);
     const actor = await requireDitOperator(context.userId);
     const sql = await getSql();
-    const session = await requireSession(sql, data.sessionId, actor.organizationId!);
+    const session = await requireSession(sql, data.sessionId, actor);
     if (session.status === "SIGNED_OFF") throw new Error("A signed-off DIT session is locked");
     const files = normalizeDitFiles(data.manifest.files);
     const digest = ditManifestDigest(files);
@@ -521,6 +681,7 @@ export const signOffDitIngestSession = createServerFn({ method: "POST" })
         for update
       `;
       if (!rows[0]) throw new Error("DIT ingest session was not found");
+      await requireProjectAssignment(tx as unknown as Awaited<ReturnType<typeof getSql>>, rows[0].title_id, actor);
       if (rows[0].status === "SIGNED_OFF") throw new Error("DIT ingest session is already signed off");
       const copies = await tx<{ copy_type: string; verified: boolean }>`
         select copy_type, verified from bridge_dit_copy_verifications

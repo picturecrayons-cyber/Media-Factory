@@ -29,6 +29,7 @@ export interface AutoMigrationResult {
   checked: number;
   appliedNow: string[];
   alreadyApplied: string[];
+  manualOnly: string[];
 }
 
 interface SchemaSnapshot {
@@ -166,8 +167,13 @@ export async function applyPendingRegisteredMigrations(
     checked: MIGRATION_REGISTRY.length,
     appliedNow: [],
     alreadyApplied: [],
+    manualOnly: [],
   };
   for (const migration of MIGRATION_REGISTRY) {
+    if (migration.autoApply === false) {
+      result.manualOnly.push(migration.id);
+      continue;
+    }
     if (assessFromSnapshot(migration, snapshot).applied) {
       result.alreadyApplied.push(migration.id);
       continue;

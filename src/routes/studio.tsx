@@ -14,11 +14,12 @@ import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { MyChannelStatus } from "@/components/bridge/my-channel-status";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
+import { ProductionServicesDesk } from "@/components/bridge/production-services-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-type StudioSection = "titles" | "productions" | "dit" | null;
+type StudioSection = "titles" | "productions" | "dit" | "services" | null;
 
 const comingSoonModules = [
   ["Schedule", "Shared production and delivery calendar."],
@@ -60,6 +61,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
           { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
           { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
+          { title: "Production Services", description: "Manage cameras, lenses, equipment rental requests and provider team access.", action: () => setSection("services") },
           { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
           { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
         ]}
@@ -69,7 +71,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       {section ? (
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
+            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : section === "dit" ? "DIT Agent" : "Production Services"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 
@@ -101,6 +103,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           ) : null}
 
           {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
+          {section === "services" ? <ProductionServicesDesk actor={actor} /> : null}
         </section>
       ) : null}
     </div>

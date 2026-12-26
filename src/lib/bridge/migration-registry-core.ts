@@ -18,6 +18,10 @@ import {
   STORY_CREDITS_MIGRATION_ID,
   STORY_CREDITS_MIGRATION_STATEMENTS,
 } from "./story-credits-migration-core.ts";
+import {
+  PRODUCTION_SERVICES_MIGRATION_ID,
+  PRODUCTION_SERVICES_MIGRATION_STATEMENTS,
+} from "./production-services-migration-core.ts";
 
 export interface MigrationVerifySpec {
   tables: readonly string[];
@@ -46,6 +50,8 @@ export interface MigrationVerifySpec {
 
 export interface RegisteredMigration {
   id: string;
+  /** When false, deployment startup must leave this migration for an explicit Super Admin apply. */
+  autoApply?: boolean;
   label: string;
   /** What goes live once this is applied. */
   feature: string;
@@ -520,7 +526,56 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       policies: [],
     },
   },
-];
+  {
+    id: PRODUCTION_SERVICES_MIGRATION_ID,
+    autoApply: false,
+    label: "Production Services Marketplace",
+    feature: "Crayons Bridge equipment inventory, provider bookings and Project Owner-approved DIT assignments",
+    statements: PRODUCTION_SERVICES_MIGRATION_STATEMENTS,
+    verify: {
+      tables: [
+        "bridge_service_provider_roles",
+        "bridge_service_equipment",
+        "bridge_service_equipment_photos",
+        "bridge_service_bookings",
+        "bridge_service_booking_events",
+        "bridge_service_booking_assignments",
+        "bridge_service_dit_project_assignments",
+      ],
+      columns: [
+        ["bridge_service_provider_roles", "organization_id"],
+        ["bridge_service_equipment", "id"],
+        ["bridge_service_equipment_photos", "id"],
+        ["bridge_service_bookings", "id"],
+        ["bridge_service_booking_events", "id"],
+        ["bridge_service_booking_assignments", "id"],
+        ["bridge_service_dit_project_assignments", "id"],
+      ],
+      indexes: [
+        "bridge_service_provider_roles_user_idx",
+        "bridge_service_equipment_provider_status_idx",
+        "bridge_service_equipment_photos_item_idx",
+        "bridge_service_bookings_customer_idx",
+        "bridge_service_bookings_provider_idx",
+        "bridge_service_bookings_equipment_window_idx",
+        "bridge_service_booking_events_booking_idx",
+        "bridge_service_booking_assignments_active_uq",
+        "bridge_service_booking_assignments_user_idx",
+        "bridge_service_dit_project_assignments_active_uq",
+        "bridge_service_dit_project_assignments_user_idx",
+      ],
+      policies: [
+        ["bridge_service_provider_roles", "deny_anon_authenticated_bridge_service_provider_roles"],
+        ["bridge_service_equipment", "deny_anon_authenticated_bridge_service_equipment"],
+        ["bridge_service_equipment_photos", "deny_anon_authenticated_bridge_service_equipment_photos"],
+        ["bridge_service_bookings", "deny_anon_authenticated_bridge_service_bookings"],
+        ["bridge_service_booking_events", "deny_anon_authenticated_bridge_service_booking_events"],
+        ["bridge_service_booking_assignments", "deny_anon_authenticated_bridge_service_booking_assignments"],
+        ["bridge_service_dit_project_assignments", "deny_anon_authenticated_bridge_service_dit_project_assignments"],
+      ],
+    },
+  },
+]; 
 
 export const MIGRATION_IDS = MIGRATION_REGISTRY.map((m) => m.id);
 
@@ -596,5 +651,5 @@ export function isSafeMigrationStatement(statement: string): boolean {
   if (/^drop\s+(table|column|index|schema|database)\b/.test(s)) return false;
   if (/\bdrop\s+column\b/.test(s)) return false;
   if (/^drop\s+policy\s+if\s+exists\b/.test(s)) return true;
-  return /^(create table if not exists|create (unique )?index if not exists|alter table|revoke|grant|create policy|comment on)\b/.test(s);
+  return /^(create table if not exists|create (unique )?index if not exists|create or replace function|create trigger|drop trigger if exists|alter table|revoke|grant|create policy|comment on)\b/.test(s);
 }
