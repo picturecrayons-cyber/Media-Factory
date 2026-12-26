@@ -13,35 +13,13 @@ export const Route = createFileRoute("/")({ component: Home });
 // honest badges only: featured titles are "licensing enquiries open"
 // until rights/legal/QC actually clear (slider PR #1308 carries the
 // live gate-state badge and can replace the featured section below).
-const FEATURED = [
-  {
-    title: "Jananam 1947 Pranayam Thudarunnu",
-    slug: "jananam-1947-pranayam-thudarunnu",
-    meta: "Malayalam · 2024 · Drama",
-    poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
-    focal: "50% 30%",
-    trailerAvailable: true,
-  },
-  {
-    title: "Pranayam 1947",
-    slug: "pranayam-1947",
-    meta: "Telugu · Drama",
-    poster: "/api/public/featured-poster?slug=pranayam-1947&variant=vertical",
-    focal: "50% 38%",
-    trailerAvailable: true,
-  },
-  {
-    title: "Malayalakkara Residency",
-    slug: "malayalakkara-residency",
-    meta: "Malayalam · 2014 · Comedy",
-    // Verified owner artwork via the allowlisted featured-poster route,
-    // vertical variant for 2:3 slots (static 480x720 posters pixelate).
-    poster: "/api/public/featured-poster?slug=malayalakkara-residency&variant=vertical" as
-      string | null,
-    focal: "58% 42%",
-    trailerAvailable: true,
-  },
-];
+const SELECTED_FILM_GALLERY = [
+  { title: "Vaathil", language: "Hindi · Kannada" },
+  { title: "Anjaam Vedham", language: "Hindi · Kannada" },
+  { title: "Jamalinte Punjiri", language: "Hindi · Kannada" },
+  { title: "Valathu Vashathe Kallan", language: "Hindi · Kannada" },
+  { title: "Koodal", language: "Hindi · Kannada" },
+] as const;
 
 const SERVICES = [
   "Master & artwork",
@@ -161,7 +139,7 @@ function Home() {
 
       <main>
         <section className="bg-brand-navy text-white">
-          <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10 lg:pb-24 lg:pt-20">
+          <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-1 lg:gap-10 lg:pb-24 lg:pt-20">
             <div className="order-2 lg:order-1">
               <p className="bridge-launch-badge">Now launching</p>
               <p className="mt-5 text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
@@ -192,41 +170,7 @@ function Home() {
                 </Link>
               </div>
             </div>
-            <div
-              className="order-1 grid grid-cols-3 gap-2.5 sm:gap-3 lg:order-2"
-              aria-hidden="true"
-            >
-              {FEATURED.map((film, i) => (
-                <div
-                  key={film.title}
-                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
-                >
-                  <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
-                    {film.title}
-                  </span>
-                  {film.poster ? (
-                    <img
-                      src={film.poster}
-                      alt=""
-                      width={480}
-                      height={720}
-                      sizes="(max-width: 640px) 33vw, 220px"
-                      style={{ objectPosition: film.focal }}
-                      className="absolute inset-0 block h-full w-full object-cover"
-                      loading="eager"
-                      fetchPriority={i === 0 ? "high" : "auto"}
-                      decoding="async"
-                    />
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4">
-                      <span className="font-display text-lg font-semibold leading-tight">
-                        {film.title}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
+
           </div>
         </section>
 
@@ -331,79 +275,46 @@ function Home() {
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Featured films
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-cyan">Crayons Bridge</p>
+                <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                  Selected Film Gallery
                 </h2>
                 <p className="mt-2 text-white/60">
-                  On the Bridge stage — licensing enquiries open to buyers worldwide. Terms
-                  confirmed during enquiry.
+                  Selected titles from Crayons Bridge · Hindi &amp; Kannada
                 </p>
               </div>
-              <Link
-                to="/signup"
-                search={{ role: "buyer" }}
-                className="text-sm font-semibold text-brand-cyan hover:underline"
+              <a
+                href="https://bridge.crayonspictures.in/contact?audience=buyer"
+                className="inline-flex min-h-11 items-center rounded-full border border-white/25 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
               >
-                Request buyer access →
-              </Link>
+                Buyer enquiry
+              </a>
             </div>
-            <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
-              {FEATURED.map((film) => (
-                <article
-                  key={film.title}
-                  className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
-                >
-                  {film.poster ? (
-                    <div className="relative aspect-[2/3] overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy sm:aspect-[4/5]">
-                      <span className="absolute inset-0 grid place-items-center p-6 text-center font-display text-2xl font-semibold leading-tight text-white/80">
-                        {film.title}
-                      </span>
-                      <img
-                        src={film.poster}
-                        alt={`${film.title} poster`}
-                        width={480}
-                        height={720}
-                        sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
-                        style={{ objectPosition: film.focal }}
-                        className="absolute inset-0 block h-full w-full object-cover"
-                        loading="lazy"
-                        decoding="async"
-                      />
+            <div className="mt-9 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 lg:gap-5">
+              {SELECTED_FILM_GALLERY.map((film) => (
+                <details key={film.title} className="group overflow-hidden rounded-2xl bg-white/[0.06] ring-1 ring-white/10">
+                  <summary className="list-none cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white [&::-webkit-details-marker]:hidden">
+                    <div className="relative flex aspect-[2/3] items-end overflow-hidden bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4 sm:p-5">
+                      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_20%,rgba(255,255,255,0.16),transparent_58%)]" aria-hidden="true" />
+                      <div className="relative">
+                        <span className="mb-2 block text-[9px] font-semibold uppercase tracking-[0.2em] text-white/55">Selected Film</span>
+                        <span className="block font-display text-lg font-semibold leading-tight text-white sm:text-xl">{film.title}</span>
+                        <span className="mt-3 block text-[10px] text-white/55">Official poster pending verification</span>
+                      </div>
+                      <span className="absolute right-3 top-3 rounded-full border border-white/25 bg-black/25 px-2.5 py-1 text-[10px] font-semibold text-white/80">View poster</span>
                     </div>
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-6 sm:aspect-[4/5]">
-                      <span className="font-display text-3xl font-semibold leading-tight">
-                        {film.title}
-                      </span>
+                  </summary>
+                  <div className="border-t border-white/10 p-4">
+                    <div className="mx-auto flex aspect-[2/3] max-w-[240px] items-end rounded-xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-5">
+                      <div>
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/55">Poster artwork not yet verified</p>
+                        <p className="mt-3 font-display text-2xl font-semibold leading-tight text-white">{film.title}</p>
+                      </div>
                     </div>
-                  )}
-                  <div className="p-6">
-                    <h3 className="font-display text-2xl font-semibold leading-snug">
-                      {film.title}
-                    </h3>
-                    <p className="mt-1 text-sm text-white/60">{film.meta}</p>
-                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
-                      Licensing enquiries open
-                    </span>
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      {film.trailerAvailable ? (
-                      <a
-                        href="https://crayonsloop.in/plans"
-                        className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                      >
-                        ▶ Watch trailer with plan
-                      </a>
-                      ) : null}
-                      <Link
-                        to="/contact"
-                        search={{ film: film.title }}
-                        className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
-                      >
-                        Licensing enquiry →
-                      </Link>
-                    </div>
+                    <h3 className="mt-3 text-base font-semibold">{film.title}</h3>
+                    <p className="mt-1 text-sm text-white/60">{film.language}</p>
                   </div>
-                </article>
+                </details>
               ))}
             </div>
           </div>
@@ -439,109 +350,30 @@ function Home() {
               <p className="mt-2 text-sm leading-6 text-muted">Edit, colour, sound, subtitles, mastering, QC and delivery.</p>
             </div>
           </div>
-          <div className="mt-10 rounded-2xl border border-line bg-surface p-6 sm:p-8">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h3 className="font-display text-2xl font-semibold">Selected film catalogue</h3>
-                <p className="mt-1 text-sm text-muted">Selected titles marketed by Crayons Bridge. Hindi and Kannada versions are listed as available.</p>
-              </div>
-              <Link to="/contact" search={{ audience: "buyer" }} className="text-sm font-semibold text-accent hover:underline">Buyer enquiry →</Link>
-            </div>
-            <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              {["Vaathil", "Swapna Sundari", "Anjaam Vedham", "Jamalinte Punjiri"].map((title) => (
-                <li key={title} className="flex items-center justify-between gap-3 border-b border-line py-3 text-sm">
-                  <span className="font-medium">{title}</span>
-                  <span className="shrink-0 text-muted">Hindi · Kannada</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+
         </section>
 
-        <section id="services" className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
-          <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-            Media services
-          </h2>
-          <p className="mt-2 text-muted">
-            From set to screen — storage, DIT and post, scoped and priced per project. Quote on
-            enquiry, no surprises.
-          </p>
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {FLAGSHIP_SERVICES.map((service) => (
-              <article
-                key={service.name}
-                className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7"
-              >
-                <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                  Quote on enquiry
-                </span>
-                <h3 className="mt-5 font-display text-2xl font-semibold">{service.name}</h3>
-                <p className="mt-2 leading-7 text-muted">{service.line}</p>
-                <ul className="mt-4 flex-1 space-y-2 text-sm">
-                  {service.points.map((point) => (
-                    <li key={point} className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
-                      />
-                      {point}
-                    </li>
-                  ))}
-                </ul>
-                <Link to="/contact" search={{ service: service.service }} className="mt-7">
-                  <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                    Request quote
-                  </Button>
-                </Link>
-              </article>
-            ))}
-          </div>
-          <ul className="mt-10 grid gap-x-10 gap-y-4 text-lg sm:grid-cols-2 lg:grid-cols-3">
-            {SERVICES.map((s) => (
-              <li key={s} className="flex items-center gap-3 border-b border-line pb-4">
-                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-accent" />
-                {s}
-              </li>
-            ))}
-          </ul>
-          <div className="mt-14 flex flex-col items-start justify-between gap-6 rounded-3xl bg-[#0b1220] p-8 text-white sm:flex-row sm:items-center lg:p-10">
-            <div className="flex items-center gap-5">
-              <img
-                src="/brand/crayons-loop-logo.png"
-                alt="Crayons Loop"
-                className="max-h-14 w-28 object-contain"
-                loading="lazy"
-              />
-              <div>
-                <h2 className="font-display text-2xl font-semibold">Crayons Loop</h2>
-                <p className="mt-1 text-white/60">
-                  One destination on the Bridge stage — our own streaming home, alongside worldwide
-                  buyer licensing.
-                </p>
-              </div>
+        <section id="services" className="mx-auto max-w-6xl px-5 py-14 sm:px-6 lg:py-16">
+          <div className="flex flex-col gap-4 rounded-3xl border border-line bg-surface p-7 sm:flex-row sm:items-center sm:justify-between sm:p-9">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted">Production support</p>
+              <h2 className="mt-2 font-display text-3xl font-semibold tracking-tight">Production &amp; media services</h2>
+              <p className="mt-2 max-w-2xl leading-7 text-muted">Planning, DIT, storage, post-production, QC and delivery — scoped to each project and quoted before payment.</p>
             </div>
-            <a
-              href="https://crayonsloop.in/"
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#0b1220] hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
-            >
-              Visit Crayons Loop ↗
-            </a>
+            <div className="flex shrink-0 flex-wrap gap-3">
+              <Link to="/services"><Button className="h-11 rounded-full px-6 font-semibold">Explore services</Button></Link>
+              <Link to="/contact" search={{ service: "production" }}><Button variant="outline" className="h-11 rounded-full px-6 font-semibold">Discuss a project</Button></Link>
+            </div>
           </div>
-          <div className="mt-16 text-center">
-            <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Your stage is waiting.
-            </h2>
-            <Link to="/signup" className="mt-7 inline-block">
-              <Button className="h-12 rounded-full px-8 text-base font-semibold">
-                Create account
-              </Button>
-            </Link>
-            <p className="mx-auto mt-5 max-w-xl text-xs leading-5 text-muted">
-              Access and fulfilment are subject to eligibility, review, availability and applicable
-              agreements.
-            </p>
+          <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-line pt-7">
+            <div>
+              <h2 className="font-display text-2xl font-semibold">Buyers &amp; investors</h2>
+              <p className="mt-1 text-sm text-muted">Private catalogue and opportunities are available only after account review.</p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Link to="/signup" search={{ role: "buyer" }} className="text-sm font-semibold text-accent hover:underline">Buyer access →</Link>
+              <Link to="/contact" search={{ audience: "investor" }} className="text-sm font-semibold text-accent hover:underline">Investor access →</Link>
+            </div>
           </div>
         </section>
       </main>
