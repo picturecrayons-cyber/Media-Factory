@@ -355,6 +355,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       published: boolean | null;
       playback_path: string | null;
       qc_approved: boolean;
+      legal_approved: boolean;
+      artwork_verified: boolean;
       legal_grant_ids: string[] | null;
       ott_preparation_status: string | null;
       packaging_status: string | null;
@@ -372,6 +374,21 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                  and q.reviewer_findings->0->>'masterKey'=b.master_key
                  and q.reviewer_findings->0->>'posterKey'=b.poster_key
              ) as qc_approved,
+             exists(
+               select 1 from bridge_legal_cases lc2
+               where lc2.title_id=b.id and lc2.status='APPROVED'
+             ) as legal_approved,
+             exists(
+               select 1 from bridge_assets a
+               where a.title_id=b.id
+                 and a.kind in ('poster','poster_vertical')
+                 and a.storage_provider='OCI'
+                 and nullif(trim(a.storage_bucket),'') is not null
+                 and nullif(trim(a.verified_object_key),'') is not null
+                 and a.storage_verified_at is not null
+                 and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+                 and coalesce(a.byte_size,0) > 0
+             ) as artwork_verified,
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
                from bridge_legal_cases lc
@@ -486,6 +503,10 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           language: r.language,
           hasMaster: Boolean(r.master_key),
           hasPoster: Boolean(r.poster_key),
+          // Read-only Publishing metadata preview signals. No object
+          // key, bucket or checksum is exposed to the client.
+          metadataVerified: Boolean(r.qc_approved && r.legal_approved),
+          artworkVerified: Boolean(r.artwork_verified),
           ready: isReady,
           testTitle,
           blockers,

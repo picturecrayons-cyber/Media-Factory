@@ -7,6 +7,7 @@ import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assig
 import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { creditNames, metadataFieldState } from "@/lib/bridge/title-metadata";
 
 export const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
@@ -84,6 +85,9 @@ type PublicationReadinessItem = {
   slug: string;
   ready: boolean;
   blockers: string[];
+  metadataVerified?: boolean;
+  artworkVerified?: boolean;
+  hasPoster?: boolean;
   publication: {
     authorizationStatus: string;
     published: boolean;
@@ -93,6 +97,50 @@ type PublicationReadinessItem = {
 };
 
 type PublishRequestItem = { titleId: string; titleName: string; requestedAt: string | null; note: string | null };
+
+/**
+ * Read-only public-metadata preview for Publishing. Shows exactly what
+ * the signed Loop catalogue may project, with Missing / Unverified /
+ * Verified per field. Artwork is never rendered or signed here: it is
+ * "Verified" only with strict OCI provenance (verified key +
+ * timestamp + SHA-256, checked server-side), otherwise Unverified.
+ */
+function MetadataPreview({ title, readiness }: { title: BridgeTitle; readiness?: PublicationReadinessItem }) {
+  const verified = Boolean(readiness?.metadataVerified);
+  const description = title.longSynopsis?.trim() || title.synopsis?.trim() || "";
+  const rows: Array<{ label: string; value: string; state: ReturnType<typeof metadataFieldState> }> = [
+    { label: "Description", value: description, state: metadataFieldState(Boolean(description), verified) },
+    { label: "Original title", value: title.originalTitle ?? "", state: metadataFieldState(Boolean(title.originalTitle), verified) },
+    { label: "Director", value: creditNames(title.credits, "Director").join(", "), state: metadataFieldState(creditNames(title.credits, "Director").length > 0, verified) },
+    { label: "Producer", value: creditNames(title.credits, "Producer").join(", "), state: metadataFieldState(creditNames(title.credits, "Producer").length > 0, verified) },
+    { label: "Cast", value: creditNames(title.credits, "Cast").join(", "), state: metadataFieldState(creditNames(title.credits, "Cast").length > 0, verified) },
+    { label: "Genres", value: (title.genres ?? []).join(", "), state: metadataFieldState((title.genres ?? []).length > 0, verified) },
+    {
+      label: "Artwork",
+      value: readiness?.artworkVerified ? "OCI provenance verified" : readiness?.hasPoster ? "Poster present, provenance not verified" : "",
+      state: metadataFieldState(Boolean(readiness?.hasPoster), Boolean(readiness?.artworkVerified)),
+    },
+  ];
+  return (
+    <details className="mt-2 rounded-xl border border-line bg-elevated/50 p-3">
+      <summary className="cursor-pointer text-xs font-semibold">Public metadata preview (read-only)</summary>
+      <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+        {rows.map((row) => (
+          <div key={row.label} className="flex flex-wrap items-baseline gap-2">
+            <dt className="font-semibold">{row.label}:</dt>
+            <dd className="min-w-0 text-muted">{row.value || "—"}</dd>
+            <span className={row.state === "verified" ? "font-semibold text-emerald-500" : row.state === "missing" ? "font-semibold text-accent" : "font-semibold text-amber-500"}>
+              {row.state === "verified" ? "Verified" : row.state === "missing" ? "Missing" : "Unverified"}
+            </span>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-[11px] text-muted">
+        Only verified metadata is projected to Loop. Artwork provenance above is a verification signal: an already-authorized poster stays available on Loop while provenance is Unverified, and no artwork is rendered or signed in this preview.
+      </p>
+    </details>
+  );
+}
 
 export function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[] }) {
   const queryClient = useQueryClient();
@@ -264,6 +312,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 ) : null}
               </div>
             </div>
+            <MetadataPreview title={title} readiness={readiness} />
             {blocked ? (
               <>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">

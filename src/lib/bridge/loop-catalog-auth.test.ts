@@ -38,6 +38,9 @@ const publishedRow: Record<string, unknown> = {
   access_tier: "TVOD",
   tvod_rental_price: 99,
   poster_available: true,
+  poster_verified: true,
+  backdrop_available: true,
+  backdrop_verified: false,
   // Internal data that must never reach Loop:
   rights_grant_id: "grant-secret",
   revenue_split_percent: 80,
@@ -145,4 +148,58 @@ test("catalogue output is TVOD-only ₹99 even with legacy SVOD metadata", () =>
   assert.equal(row.tvod_rental_price, 99);
   assert.equal(row.included_with_plan, false);
   assert.deepEqual(row.exploitation_models, ["TVOD"]);
+});
+
+test("verified Bridge metadata projects director/producer/cast/genres/original title", () => {
+  const [row] = projectLoopCatalogRows([{
+    ...publishedRow,
+    description: null,
+    bridge_synopsis: "Verified synopsis.",
+    original_title: "Jananam 1947 Pranayam Thudarunnu",
+    genres: ["Drama"],
+    credits: [
+      { job: "Director", name: "Abijith Asokan" },
+      { role: "Producer", name: "Producer One" },
+      { role: "Cast", name: "Cast One" },
+    ],
+    metadata_verified: true,
+  }]);
+  assert.equal(row.description, "Verified synopsis.");
+  assert.equal(row.director, "Abijith Asokan");
+  assert.equal(row.producer, "Producer One");
+  assert.deepEqual(row.cast, ["Cast One"]);
+  assert.deepEqual(row.genres, ["Drama"]);
+  assert.equal(row.original_title, "Jananam 1947 Pranayam Thudarunnu");
+  assert.equal(row.poster_available, true);
+  // Backdrop availability follows the authorized catalogue row even
+  // without strict OCI provenance; provenance is the separate admin
+  // Verified/Unverified signal, not a public-availability gate.
+  assert.equal(row.backdrop_available, true);
+});
+
+test("unverified metadata is withheld but authorized artwork stays available", () => {
+  const [row] = projectLoopCatalogRows([{
+    ...publishedRow,
+    description: "Unverified copy",
+    bridge_synopsis: "Unverified synopsis",
+    original_title: "Unverified title",
+    genres: ["Drama"],
+    credits: [{ job: "Director", name: "Abijith Asokan" }],
+    metadata_verified: false,
+    poster_verified: false,
+  }]);
+  assert.equal(row.description, null);
+  assert.equal(row.director, null);
+  assert.equal(row.producer, null);
+  assert.deepEqual(row.cast, []);
+  assert.deepEqual(row.genres, []);
+  assert.equal(row.original_title, null);
+  // Existing authorized poster (Jananam shape: poster_available true,
+  // provenance unverified) must not disappear from the public
+  // catalogue; admin preview still reports it Unverified.
+  assert.equal(row.poster_available, true);
+  assert.equal(row.backdrop_available, true);
+  for (const internal of ["metadata_verified", "poster_verified", "backdrop_verified", "bridge_synopsis", "long_synopsis"]) {
+    assert.equal(internal in row, false, `${internal} must not leak`);
+  }
 });
