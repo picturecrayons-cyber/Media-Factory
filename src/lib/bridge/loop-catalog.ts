@@ -29,7 +29,8 @@ export const LOOP_CATALOG_FIELDS = [
   "id", "bridge_title_id", "slug", "title", "synopsis", "description",
   "content_type", "language", "year", "duration_minutes", "maturity_rating",
   "director", "is_original", "original_badge", "status", "listed", "published",
-  "featured", "access_tier", "tvod_rental_price", "poster_available",
+  "featured", "access_tier", "tvod_rental_price", "included_with_plan",
+  "exploitation_models", "poster_available",
   "backdrop_available", "trailer_available",
 ] as const;
 
@@ -62,6 +63,15 @@ export function projectLoopCatalogRows(
     .map((row) => {
       const safe: Record<string, unknown> = {};
       for (const field of LOOP_CATALOG_FIELDS) safe[field] = row[field] ?? null;
+      // TVOD-only (founder decision 2026-12-26): Include in plan is
+      // removed. Whatever legacy SVOD / included-with-plan metadata a
+      // row carries, the catalogue output is always ₹99 TVOD rent and
+      // never plan-included. A Loop plan still gates the trailer in
+      // Loop; it does not unlock the full film.
+      safe.access_tier = "TVOD";
+      safe.tvod_rental_price = 99;
+      safe.included_with_plan = false;
+      safe.exploitation_models = ["TVOD"];
       return safe;
     });
 }

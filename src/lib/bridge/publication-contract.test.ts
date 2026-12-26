@@ -385,38 +385,40 @@ test("publish fills Loop catalogue trailer, backdrop and ₹99 rent", async () =
   assert.ok(loopTitle.values.includes(99));
 });
 
-test("hybrid TVOD+SVOD publication keeps ₹99 rental and marks included with plan", async () => {
+test("TVOD+SVOD publication is rejected: Include in plan is removed", async () => {
   const hybridGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
   const hybridTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
   const h = harness([hybridGrant], true, false, undefined, true, hybridTerms);
-  const result = await h.authorize({ context, data: { ...data, exploitationModels: ["TVOD", "SVOD"] } });
-  assert.equal((result as { status: string }).status, "AUTHORIZED");
-  const loopTitle = h.writes.find((w) => w.query.includes("insert into loop_titles"));
-  assert.ok(loopTitle);
-  assert.ok(loopTitle.values.includes(99));
-  assert.ok(loopTitle.values.some((v) => typeof v === "string" && v.includes('"included_with_plan":true')));
-  const publication = h.writes.find((w) => w.query.includes("insert into bridge_loop_publications"));
-  assert.ok(publication?.values.some((v) => Array.isArray(v) && v.join(",") === "TVOD,SVOD"));
-});
-
-test("SVOD plan inclusion fails closed without SVOD rights scope", async () => {
-  const h = harness([grant]);
   await assert.rejects(
     h.authorize({ context, data: { ...data, exploitationModels: ["TVOD", "SVOD"] } }),
-    /Distribution Authorization Blocked/,
+    /TVOD only/,
   );
   assert.equal(h.writes.length, 0);
 });
 
-test("include in plan records SVOD addendum and keeps TVOD tier + ₹99", async () => {
+test("legacy SVOD metadata publishes TVOD-only at ₹99, not included with plan", async () => {
+  // A grant/terms recorded under the old plan addendum still cover TVOD;
+  // signed data is preserved, but output is TVOD-only.
+  const legacyGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
+  const legacyTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
+  const h = harness([legacyGrant], true, false, undefined, true, legacyTerms);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+  const loopTitle = h.writes.find((w) => w.query.includes("insert into loop_titles"));
+  assert.ok(loopTitle);
+  assert.ok(loopTitle.values.includes(99));
+  assert.ok(loopTitle.values.some((v) => typeof v === "string" && v.includes('"included_with_plan":false')));
+  assert.ok(!loopTitle.values.some((v) => typeof v === "string" && v.includes('"included_with_plan":true')));
+  const publication = h.writes.find((w) => w.query.includes("insert into bridge_loop_publications"));
+  assert.ok(publication?.values.some((v) => Array.isArray(v) && v.join(",") === "TVOD"));
+  assert.ok(!publication?.values.some((v) => Array.isArray(v) && v.includes("SVOD")));
+});
+
+test("include in plan server action is disabled and writes nothing", async () => {
   const h = harness([grant]);
-  const result = await h.includeInPlan({ context, data: { bridgeTitleId: "title-1", ownerApprovalConfirmed: true } });
-  assert.equal((result as { includedWithPlan: boolean }).includedWithPlan, true);
-  const grantUpdate = h.writes.find((w) => w.query.includes("update bridge_rights_grants"));
-  assert.ok(grantUpdate?.values.some((v) => typeof v === "string" && v.includes("SVOD_PLAN_ADDENDUM") && v.includes("ownerApprovalConfirmed")));
-  const loopUpdate = h.writes.find((w) => w.query.includes("update loop_titles"));
-  assert.ok(loopUpdate);
-  assert.match(loopUpdate.query, /access_tier='TVOD'/);
-  assert.ok(loopUpdate.values.includes(99));
-  assert.ok(loopUpdate.values.some((v) => typeof v === "string" && v.includes('"included_with_plan":true')));
+  await assert.rejects(
+    h.includeInPlan({ context, data: { bridgeTitleId: "title-1", ownerApprovalConfirmed: true } }),
+    /Include in plan is removed/,
+  );
+  assert.equal(h.writes.length, 0);
 });
