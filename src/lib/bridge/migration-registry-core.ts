@@ -49,6 +49,12 @@ export interface RegisteredMigration {
   label: string;
   /** What goes live once this is applied. */
   feature: string;
+  /**
+   * false keeps a registered candidate available to the authenticated
+   * manual migration desk while preventing first-request Production
+   * auto-application. Omitted means eligible for automatic application.
+   */
+  autoApply?: boolean;
   statements: readonly string[];
   verify: MigrationVerifySpec;
 }
@@ -397,6 +403,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   },
   {
     id: "20261219160000_bridge_paid_plans",
+    autoApply: false,
     label: "Paid plan marking",
     feature: "Super Admin mark offline-paid users (amount + GST) with PAID badge",
     statements: [
@@ -427,6 +434,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   },
   {
     id: "20261219180000_bridge_licence_schedule_fix",
+    autoApply: false,
     label: "Licence schedule fix",
     feature: "Send licence proposals to owners (bulk Do next) without schedule error",
     statements: [
@@ -483,6 +491,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   },
   {
     id: "20261220100000_bridge_streaming_copy_kind",
+    autoApply: false,
     label: "Streaming copy asset kind",
     feature: "Upload a smaller streaming copy per film; Loop playback prefers it over the heavy master (0-cost smooth streaming)",
     statements: [
@@ -505,6 +514,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   },
   {
     id: "20261220160000_bridge_paid_plan_reference",
+    autoApply: false,
     label: "Offline payment reference",
     feature: "Offline paid-plan records carry a unique payment reference + source (never a fake Razorpay record)",
     statements: [

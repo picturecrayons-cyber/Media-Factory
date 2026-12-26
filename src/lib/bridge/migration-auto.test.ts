@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   autoMigrationRetryDue,
+  isAutoApplyMigration,
   pendingMigrationIds,
   shouldAutoApplyMigrations,
 } from "./migration-auto-core.ts";
@@ -27,6 +28,23 @@ test("auto-apply runs in production only, with a kill switch", () => {
     shouldAutoApplyMigrations({ BRIDGE_AUTO_MIGRATIONS: "on" }),
     true,
   );
+});
+
+test("post-snapshot candidate migrations stay manual-only but remain registered", () => {
+  const manualOnlyIds = [
+    "20261219160000_bridge_paid_plans",
+    "20261219180000_bridge_licence_schedule_fix",
+    "20261220100000_bridge_streaming_copy_kind",
+    "20261220160000_bridge_paid_plan_reference",
+  ];
+  for (const id of manualOnlyIds) {
+    const migration = findMigration(id);
+    assert.ok(migration, `${id} must remain available to the migration desk`);
+    assert.equal(isAutoApplyMigration(migration), false, `${id} must not auto-apply`);
+  }
+  const established = findMigration("20261219113000_bridge_organization_billing_profile");
+  assert.ok(established);
+  assert.equal(isAutoApplyMigration(established), true);
 });
 
 test("pending ids keep registry order", () => {
