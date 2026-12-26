@@ -60,10 +60,10 @@ function Account() {
                       <Link to="/admin"><Button>Open Admin</Button></Link>
                     ) : null}
                     {actor.internalRole === "legal_reviewer" ? (
-                      <Link to="/admin/workstations?tab=Rights"><Button>Open Legal Reviews</Button></Link>
+                      <Link to="/admin/workstations" search={{ tab: "Rights" }}><Button>Open Legal Reviews</Button></Link>
                     ) : null}
                     {actor.internalRole === "qc_reviewer" ? (
-                      <Link to="/admin/workstations?tab=QC"><Button>Open QC Reviews</Button></Link>
+                      <Link to="/admin/workstations" search={{ tab: "QC" }}><Button>Open QC Reviews</Button></Link>
                     ) : null}
                     {actor.internalRole === "super_admin" ? (
                       <Link to="/cms"><Button variant="outline">Open CMS</Button></Link>

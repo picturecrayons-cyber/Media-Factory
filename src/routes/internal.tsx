@@ -58,7 +58,7 @@ function LegalHome({ actor }: { actor: BridgeActor }) {
     <div className="space-y-4">
       <p className="text-sm text-muted">Only legal review tasks assigned to this internal role are shown here.</p>
       <NotificationsPanel actor={actor} />
-      <Link to="/admin/workstations?tab=Rights" className="inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg">
+      <Link to="/admin/workstations" search={{ tab: "Rights" }} className="inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg">
         Open pending legal reviews →
       </Link>
     </div>

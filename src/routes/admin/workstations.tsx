@@ -7,7 +7,7 @@ import { BridgeShell } from "@/components/bridge/shell";
 import { StoryConceptDesk } from "@/components/bridge/story-concept-desk";
 import { hasPermission } from "@/lib/bridge/rbac";
 import type { BridgeActor } from "@/lib/bridge/session";
-import { listAdminWorkstations, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
+import { listAdminWorkstations, listLegalReviewQueue, listQcReviewQueue, reviewAdminTitle, setBuyerPublicationGate } from "@/lib/bridge/admin-workstations";
 import { buyerGateDisplayState, buyerReleaseExclusion, missingBuyerGateEvidence, type BuyerGate } from "@/lib/bridge/buyer-release-gates";
 import { listDuplicateReviews, openDuplicateReview, decideDuplicateReview } from "@/lib/bridge/duplicate-reconciliation";
 import { classifyAsset, assetKindIssues, formatBytes, summarizeTitleAssets, VERIFICATION_LABELS } from "@/lib/bridge/asset-reconciliation";
@@ -29,8 +29,8 @@ const STATUS_LABELS: Record<string, string> = {
   IN_NEGOTIATION: "In Negotiation", LICENSED: "Licensed", DELIVERED: "Delivered",
 };
 
-function LegalReviewerQueue({ data }: { data: any }) {
-  const legalQueue = data.titles.filter((title: any) => title.status === "RIGHTS_REVIEW");
+function LegalReviewerQueue({ data }: { data: { titles: Array<{ id: string; name: string; language: string; status: string }> } }) {
+  const legalQueue = data.titles;
   return (
     <section className="space-y-4">
       <header>
@@ -54,8 +54,8 @@ function LegalReviewerQueue({ data }: { data: any }) {
   );
 }
 
-function QcReviewerQueue({ data }: { data: any }) {
-  const qcQueue = data.titles.filter((title: any) => title.status === "QC_REVIEW");
+function QcReviewerQueue({ data }: { data: { titles: Array<{ id: string; name: string; language: string; status: string }> } }) {
+  const qcQueue = data.titles;
   return (
     <section className="space-y-4">
       <header><p className="text-xs font-semibold uppercase tracking-wide text-muted">QC Review</p><h2 className="font-display text-xl font-semibold">Pending technical reviews</h2></header>
@@ -82,7 +82,18 @@ function AdminWorkstations() {
 
 function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const qc = useQueryClient();
-  const query = useQuery({ queryKey: ["admin-workstations"], queryFn: () => listAdminWorkstations() });
+  const legalReviewer = actor.internalRole === "legal_reviewer";
+  const qcReviewer = actor.internalRole === "qc_reviewer";
+  const reviewerQuery = useQuery({
+    queryKey: ["reviewer-queue", actor.internalRole],
+    queryFn: () => legalReviewer ? listLegalReviewQueue() : listQcReviewQueue(),
+    enabled: legalReviewer || qcReviewer,
+  });
+  const adminQuery = useQuery({
+    queryKey: ["admin-workstations"],
+    queryFn: () => listAdminWorkstations(),
+    enabled: !legalReviewer && !qcReviewer,
+  });
   const review = useMutation({
     mutationFn: reviewAdminTitle,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-workstations"] }),
@@ -94,12 +105,17 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const search = Route.useSearch();
   const [activeTab, setActiveTab] = useState<Tab>(search.tab ?? "Titles");
 
-  const data = query.data;
-  if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
-  if (query.isError || !data) return <div className="rounded-2xl border border-line bg-surface p-8 text-sm">Unable to load the Bridge operational backend.</div>;
+  if (legalReviewer || qcReviewer) {
+    if (reviewerQuery.isLoading) return <div className="p-8 text-sm text-muted">Loading review queue…</div>;
+    if (reviewerQuery.isError || !reviewerQuery.data) return <div className="rounded-2xl border border-line bg-surface p-8 text-sm">Unable to load the assigned review queue.</div>;
+    return legalReviewer
+      ? <LegalReviewerQueue data={reviewerQuery.data} />
+      : <QcReviewerQueue data={reviewerQuery.data} />;
+  }
 
-  if (actor.internalRole === "legal_reviewer") return <LegalReviewerQueue data={data} />;
-  if (actor.internalRole === "qc_reviewer") return <QcReviewerQueue data={data} />;
+  const data = adminQuery.data;
+  if (adminQuery.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
+  if (adminQuery.isError || !data) return <div className="rounded-2xl border border-line bg-surface p-8 text-sm">Unable to load the Bridge operational backend.</div>;
 
   const titleName = new Map(data.titles.map((t: any) => [t.id, t.name]));
   const qcQueue = data.titles.filter((t: any) => t.status === "QC_REVIEW");
