@@ -173,8 +173,9 @@ function Home() {
                 Worldwide buyers.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
-                Submit a film or story. We review it, then take it to Crayons Loop, buyers and
-                investors.
+                Submit a film or story for review. Titles that clear rights, legal and technical checks may be
+                presented on Crayons Loop; eligible opportunities can be shared privately with
+                approved buyers and investors.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
                 <Link to="/signup" search={{ role: "creator" }}>
@@ -255,8 +256,8 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One clean submission. After review and agreement: Loop public, buyers and investors
-                private.
+                One submission for review. Public Loop release and private buyer or investor circulation are
+                considered only after the required rights, legal, technical and commercial checks.
               </p>
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
@@ -335,8 +336,8 @@ function Home() {
                   Featured films
                 </h2>
                 <p className="mt-2 text-white/60">
-                  On the Bridge stage — licensing enquiries open to buyers worldwide. Terms
-                  confirmed during enquiry.
+                  Selected titles are presented for licensing enquiries. Availability, rights and terms are
+                  confirmed individually; a listing is not a licence or release approval.
                 </p>
               </div>
               <Link
@@ -383,7 +384,7 @@ function Home() {
                     </h3>
                     <p className="mt-1 text-sm text-white/60">{film.meta}</p>
                     <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
-                      Licensing enquiries open
+                      Enquiries welcome · subject to rights review
                     </span>
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                       {film.trailerAvailable ? (
