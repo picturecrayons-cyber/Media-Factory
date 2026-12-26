@@ -5,8 +5,9 @@ import { ActorBadge, FilmStepper } from "@/components/bridge/ia-clarity";
 import { filmFlowSteps, filmWaitingOn } from "@/lib/bridge/ia-clarity";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, includePublishedTitleInPlan, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
+import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
+import { creditNames, metadataFieldState } from "@/lib/bridge/title-metadata";
 
 export const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
@@ -84,16 +85,62 @@ type PublicationReadinessItem = {
   slug: string;
   ready: boolean;
   blockers: string[];
+  metadataVerified?: boolean;
+  artworkVerified?: boolean;
+  hasPoster?: boolean;
   publication: {
     authorizationStatus: string;
     published: boolean;
     listed: boolean;
     exploitationModels?: string[];
-    includedWithPlan?: boolean;
   } | null;
 };
 
 type PublishRequestItem = { titleId: string; titleName: string; requestedAt: string | null; note: string | null };
+
+/**
+ * Read-only public-metadata preview for Publishing. Shows exactly what
+ * the signed Loop catalogue may project, with Missing / Unverified /
+ * Verified per field. Artwork is never rendered or signed here: it is
+ * "Verified" only with strict OCI provenance (verified key +
+ * timestamp + SHA-256, checked server-side), otherwise Unverified.
+ */
+function MetadataPreview({ title, readiness }: { title: BridgeTitle; readiness?: PublicationReadinessItem }) {
+  const verified = Boolean(readiness?.metadataVerified);
+  const description = title.longSynopsis?.trim() || title.synopsis?.trim() || "";
+  const rows: Array<{ label: string; value: string; state: ReturnType<typeof metadataFieldState> }> = [
+    { label: "Description", value: description, state: metadataFieldState(Boolean(description), verified) },
+    { label: "Original title", value: title.originalTitle ?? "", state: metadataFieldState(Boolean(title.originalTitle), verified) },
+    { label: "Director", value: creditNames(title.credits, "Director").join(", "), state: metadataFieldState(creditNames(title.credits, "Director").length > 0, verified) },
+    { label: "Producer", value: creditNames(title.credits, "Producer").join(", "), state: metadataFieldState(creditNames(title.credits, "Producer").length > 0, verified) },
+    { label: "Cast", value: creditNames(title.credits, "Cast").join(", "), state: metadataFieldState(creditNames(title.credits, "Cast").length > 0, verified) },
+    { label: "Genres", value: (title.genres ?? []).join(", "), state: metadataFieldState((title.genres ?? []).length > 0, verified) },
+    {
+      label: "Artwork",
+      value: readiness?.artworkVerified ? "OCI provenance verified" : readiness?.hasPoster ? "Poster present, provenance not verified" : "",
+      state: metadataFieldState(Boolean(readiness?.hasPoster), Boolean(readiness?.artworkVerified)),
+    },
+  ];
+  return (
+    <details className="mt-2 rounded-xl border border-line bg-elevated/50 p-3">
+      <summary className="cursor-pointer text-xs font-semibold">Public metadata preview (read-only)</summary>
+      <dl className="mt-2 grid gap-1 text-xs sm:grid-cols-2">
+        {rows.map((row) => (
+          <div key={row.label} className="flex flex-wrap items-baseline gap-2">
+            <dt className="font-semibold">{row.label}:</dt>
+            <dd className="min-w-0 text-muted">{row.value || "—"}</dd>
+            <span className={row.state === "verified" ? "font-semibold text-emerald-500" : row.state === "missing" ? "font-semibold text-accent" : "font-semibold text-amber-500"}>
+              {row.state === "verified" ? "Verified" : row.state === "missing" ? "Missing" : "Unverified"}
+            </span>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 text-[11px] text-muted">
+        Only verified metadata is projected to Loop. Artwork provenance above is a verification signal: an already-authorized poster stays available on Loop while provenance is Unverified, and no artwork is rendered or signed in this preview.
+      </p>
+    </details>
+  );
+}
 
 export function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[] }) {
   const queryClient = useQueryClient();
@@ -107,8 +154,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
   }>>({});
   const [runningId, setRunningId] = useState<string | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
-  const [planConfirm, setPlanConfirm] = useState<Record<string, boolean>>({});
-  const [planMessage, setPlanMessage] = useState<string | null>(null);
 
   async function refreshPublicationState() {
     await Promise.all([
@@ -171,22 +216,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
       await refreshPublicationState();
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Loop publication failed");
-    } finally {
-      setRunningId(null);
-    }
-  }
-
-  async function includeInPlan(titleId: string) {
-    if (!planConfirm[titleId]) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    setPlanMessage(null);
-    try {
-      await includePublishedTitleInPlan({ data: { bridgeTitleId: titleId, ownerApprovalConfirmed: true } });
-      setPlanMessage("Included with Loop plan ✓ — plan members can watch; ₹99 rental stays for others.");
-      await refreshPublicationState();
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Plan inclusion failed");
     } finally {
       setRunningId(null);
     }
@@ -255,13 +284,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                     <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
                       View on Loop
                     </a>
-                    {readiness?.publication?.includedWithPlan ? (
-                      <span className="text-xs font-semibold text-emerald-500">Included with plan ✓ · Rent ₹99</span>
-                    ) : (
-                      <Button type="button" size="sm" disabled={runningId !== null} onClick={() => setPlanConfirm((c) => ({ ...c, [title.id]: c[title.id] ?? false }))}>
-                        Include in plan
-                      </Button>
-                    )}
+                    <span className="text-xs font-semibold text-emerald-500">Rent ₹99</span>
                     <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void unpublish(title.id)}>
                       {runningId === title.id ? "Unpublishing…" : "Unpublish"}
                     </Button>
@@ -277,24 +300,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                     {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
                   </Button>
                 )}
-                {published && !readiness?.publication?.includedWithPlan && title.id in planConfirm ? (
-              <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
-                <p className="text-sm font-semibold">Include {title.name} with Loop plans?</p>
-                <p className="text-xs text-muted">Plan members watch included (SVOD). Viewers without a plan still rent for ₹99 / 48 hours. Same licence window, territory, language and 80:20 split.</p>
-                <label className="flex items-start gap-2 text-xs text-muted">
-                  <input type="checkbox" checked={Boolean(planConfirm[title.id])}
-                    onChange={(event) => setPlanConfirm((c) => ({ ...c, [title.id]: event.target.checked }))} />
-                  <span>Rights owner has approved adding SVOD plan inclusion for this film on Crayons Loop.</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" disabled={runningId !== null || !planConfirm[title.id]} onClick={() => void includeInPlan(title.id)}>
-                    {runningId === title.id ? "Including…" : "Confirm — include in plan"}
-                  </Button>
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null}
-                    onClick={() => setPlanConfirm((c) => { const n = { ...c }; delete n[title.id]; return n; })}>Cancel</Button>
-                </div>
-              </div>
-            ) : null}
             {blocked ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
                     Re-check gates
@@ -307,6 +312,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 ) : null}
               </div>
             </div>
+            <MetadataPreview title={title} readiness={readiness} />
             {blocked ? (
               <>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
@@ -365,7 +371,6 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
         );
       })}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
-      {planMessage ? <p className="text-xs font-semibold text-emerald-500">{planMessage}</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
   );
@@ -407,35 +412,71 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         const status = ownersQ.data?.titles.find((item) => item.titleId === title.id);
         const form = forms[title.id] ?? { email: status?.pendingEmail ?? status?.ownerEmail ?? "", name: status?.pendingName ?? status?.ownerName ?? "", company: status?.ownerCompany ?? "" };
         const set = (patch: Partial<typeof form>) => setForms((current) => ({ ...current, [title.id]: { ...form, ...patch } }));
+        // A stored owner UUID is not proof that a usable Bridge account exists.
+        // listTitleOwnerStatus left-joins bridge_profiles; a missing email means
+        // the referenced account cannot be verified and must not hide recovery UI.
+        const ownerRecordPresent = Boolean(status?.ownerUserId);
+        const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail);
+        const ownerAssigned = ownerAccountExists;
+        const ownerVerified = ownerAssigned && Boolean(status?.emailVerified);
+        const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED", "VALID", "APPROVED", "AUTHORIZED", "ACTIVE"].includes((status?.licenceStatus ?? "").toUpperCase());
+        // Pending invitations remain resendable even if an orphaned owner UUID exists.
+        const invitePending = Boolean(status?.pendingEmail);
+        const ownerRecordUnresolved = ownerRecordPresent && !ownerAccountExists;
+        const assignmentComplete = ownerAssigned || ownerAccepted;
+        // Fail closed: never offer Resend while status is loading/unavailable
+        // (stale pendingEmail may remain) or once assignment is complete.
+        const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete;
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
+              <div className="min-w-0">
                 <p className="text-sm font-semibold">{title.name}</p>
                 <p className="text-xs text-muted">
                   {status?.ownerEmail
-                    ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") + (status.emailVerified ? " · verified" : " · unverified")
-                    : "No owner account assigned yet"}
-                  {status?.pendingEmail
-                    ? " · Invite pending: " + (status.pendingName ?? "—") + " · " + status.pendingEmail
-                    : ""}
+                    ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "")
+                    : invitePending
+                      ? "Invite pending: " + (status?.pendingName ?? "—") + " · " + status?.pendingEmail
+                      : ownerAccepted
+                        ? "Owner acceptance recorded"
+                        : ownerRecordUnresolved
+                          ? "Owner record has no matching Bridge account — assignment recovery is available"
+                          : ownerAssigned
+                            ? "Owner account assigned"
+                            : "No owner account assigned yet"}
                   {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
                 </p>
               </div>
-              {status?.pendingEmail ? (
+              {canResendInvite ? (
                 <Button type="button" size="sm" variant="outline" disabled={busyId !== null} onClick={() => void assign(title, true)}>
                   {busyId === title.id ? "Sending…" : "Resend invite"}
                 </Button>
               ) : null}
             </div>
-            <div className="grid gap-2 sm:grid-cols-4">
-              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner email" value={form.email} onChange={(e) => set({ email: e.target.value })} />
-              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
-              <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Company (optional)" value={form.company} onChange={(e) => set({ company: e.target.value })} />
-              <Button type="button" size="sm" disabled={busyId !== null} onClick={() => void assign(title)}>
-                {busyId === title.id ? "Assigning…" : "Assign / Invite owner"}
-              </Button>
-            </div>
+            {ownersQ.isPending ? (
+              <p className="text-xs text-muted">Checking the existing owner record…</p>
+            ) : ownersQ.isError ? (
+              <p role="alert" className="text-xs text-amber-600">Owner status could not be checked. Assignment is paused to prevent duplicate invitations.</p>
+            ) : assignmentComplete ? (
+              <p className="text-xs font-medium text-emerald-600">
+                {ownerVerified
+                  ? "✓ Owner account verified — assignment complete. No further owner action required."
+                  : ownerAccepted
+                    ? "✓ Owner acceptance is already recorded. No new invitation or acceptance request is needed."
+                    : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
+              </p>
+            ) : invitePending ? (
+              <p className="text-xs text-muted">An invitation is already open. Resend it only if the owner did not receive it.</p>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-4">
+                <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner email" value={form.email} onChange={(e) => set({ email: e.target.value })} />
+                <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Owner name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+                <input className="rounded-lg border border-line bg-elevated/50 px-3 py-2 text-sm" placeholder="Company (optional)" value={form.company} onChange={(e) => set({ company: e.target.value })} />
+                <Button type="button" size="sm" disabled={busyId !== null} onClick={() => void assign(title)}>
+                  {busyId === title.id ? "Assigning…" : "Assign / Invite owner"}
+                </Button>
+              </div>
+            )}
           </div>
         );
       })}
