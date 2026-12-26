@@ -45,6 +45,7 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/admin/workstations?tab=Titles" title="Film submissions" detail="New titles received from creators and studios · QC · Rights" />
             <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
             <Command href="/admin/mastering" title="Mastering" detail="Free internal tool · streaming copy for smooth Loop playback" />
+            <Command href="/admin/downloader" title="StreamVista Downloader" detail="Authorized media retrieval · file size · SHA-256 verification" />
             <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
             <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
             <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
