@@ -27,7 +27,7 @@ function Internal() {
   return (
     <RequireBridge allow="internal">
       {(actor) => (
-        <BridgeShell actor={actor} title="Distribution & Operations Desk">
+        <BridgeShell actor={actor} title={actor.internalRole === "legal_reviewer" ? "Legal Review Desk" : actor.internalRole === "qc_reviewer" ? "QC Review Desk" : "Internal Desk"}>
           <div className="bridge-dashboard">
           {actor.internalRole === "legal_reviewer" ? (
             <LegalHome actor={actor} />
@@ -54,25 +54,14 @@ function Internal() {
 }
 
 function LegalHome({ actor }: { actor: BridgeActor }) {
-  const cards = [
-    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
-    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
-    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
-    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
-    { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },
-    { title: "Account", description: "Manage your account.", to: "/account" },
-  ];
   return (
-    <>
-    <NotificationsPanel actor={actor} />
-    <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {cards.map((card) => (
-        <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-          <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-        </Link>
-      ))}
-    </section>
-    </>
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Only legal review tasks assigned to this internal role are shown here.</p>
+      <NotificationsPanel actor={actor} />
+      <Link to="/admin/workstations?tab=Rights" className="inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg">
+        Open pending legal reviews →
+      </Link>
+    </div>
   );
 }
 

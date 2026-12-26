@@ -29,6 +29,49 @@ const STATUS_LABELS: Record<string, string> = {
   IN_NEGOTIATION: "In Negotiation", LICENSED: "Licensed", DELIVERED: "Delivered",
 };
 
+function LegalReviewerQueue({ data }: { data: any }) {
+  const legalQueue = data.titles.filter((title: any) => title.status === "RIGHTS_REVIEW");
+  return (
+    <section className="space-y-4">
+      <header>
+        <p className="text-xs font-semibold uppercase tracking-wide text-muted">Legal Review</p>
+        <h2 className="font-display text-xl font-semibold">Pending legal decisions</h2>
+        <p className="text-sm text-muted">Review ownership evidence and signed agreements. QC and publishing decisions remain separate.</p>
+      </header>
+      {legalQueue.length ? legalQueue.map((title: any) => (
+        <article key={title.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4">
+          <div className="min-w-0">
+            <h3 className="font-semibold">{title.name}</h3>
+            <p className="text-xs text-muted">{title.language} · Rights review pending</p>
+          </div>
+          <Link to={"/title/$id" as any} params={{ id: title.id } as any} search={{ stage: "Business" } as any}
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg">
+            Review documents →
+          </Link>
+        </article>
+      )) : <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">No pending legal reviews.</p>}
+    </section>
+  );
+}
+
+function QcReviewerQueue({ data }: { data: any }) {
+  const qcQueue = data.titles.filter((title: any) => title.status === "QC_REVIEW");
+  return (
+    <section className="space-y-4">
+      <header><p className="text-xs font-semibold uppercase tracking-wide text-muted">QC Review</p><h2 className="font-display text-xl font-semibold">Pending technical reviews</h2></header>
+      {qcQueue.length ? qcQueue.map((title: any) => (
+        <article key={title.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4">
+          <strong>{title.name}</strong>
+          <Link to={"/title/$id" as any} params={{ id: title.id } as any} search={{ stage: "QC" } as any}
+            className="inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg">
+            Review master →
+          </Link>
+        </article>
+      )) : <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">No pending QC reviews.</p>}
+    </section>
+  );
+}
+
 function AdminWorkstations() {
   return (
     <RequireBridge allow="internal">
@@ -54,6 +97,9 @@ function WorkstationBody({ actor }: { actor: BridgeActor }) {
   const data = query.data;
   if (query.isLoading) return <div className="p-8 text-sm text-muted">Loading Admin…</div>;
   if (query.isError || !data) return <div className="rounded-2xl border border-line bg-surface p-8 text-sm">Unable to load the Bridge operational backend.</div>;
+
+  if (actor.internalRole === "legal_reviewer") return <LegalReviewerQueue data={data} />;
+  if (actor.internalRole === "qc_reviewer") return <QcReviewerQueue data={data} />;
 
   const titleName = new Map(data.titles.map((t: any) => [t.id, t.name]));
   const qcQueue = data.titles.filter((t: any) => t.status === "QC_REVIEW");

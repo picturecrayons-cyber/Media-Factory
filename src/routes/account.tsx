@@ -26,11 +26,11 @@ function Account() {
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Account</span>
-                    <span className="text-sm font-medium">{actor.accountType.replaceAll("_", " ")}</span>
+                    <span className="text-sm font-medium">{isInternal ? "Internal staff" : actor.accountType.replaceAll("_", " ")}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Organization</span>
-                    <span className="text-sm font-medium">{actor.organizationName ?? "—"}</span>
+                    <span className="text-sm font-medium">{isInternal ? "—" : actor.organizationName ?? "—"}</span>
                   </div>
                   <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
                     <span className="text-sm text-muted">Verification</span>
@@ -45,7 +45,7 @@ function Account() {
                 ) : null}
               </section>
 
-              {actor.accountType === "independent_creator" || actor.accountType === "studio" ? (
+              {!isInternal && (actor.accountType === "independent_creator" || actor.accountType === "studio") ? (
                 <OrganizationProfileSection accountPrefill={{ displayName: actor.displayName, email: actor.email, organizationName: actor.organizationName }} />
               ) : null}
 
@@ -58,6 +58,12 @@ function Account() {
                   <div className="mt-4 flex flex-wrap gap-3">
                     {actor.internalRole === "admin" || actor.internalRole === "super_admin" ? (
                       <Link to="/admin"><Button>Open Admin</Button></Link>
+                    ) : null}
+                    {actor.internalRole === "legal_reviewer" ? (
+                      <Link to="/admin/workstations?tab=Rights"><Button>Open Legal Reviews</Button></Link>
+                    ) : null}
+                    {actor.internalRole === "qc_reviewer" ? (
+                      <Link to="/admin/workstations?tab=QC"><Button>Open QC Reviews</Button></Link>
                     ) : null}
                     {actor.internalRole === "super_admin" ? (
                       <Link to="/cms"><Button variant="outline">Open CMS</Button></Link>
