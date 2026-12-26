@@ -92,14 +92,13 @@ async function getCatalog(serviceCode: string) {
   return rows[0];
 }
 
-async function getTaxRate() {
-  const sql = await getSql();
-  const rows = await sql.query<{ id: string; rate_percent: number }>(
-    "select id,rate_percent from public.bridge_tax_rates where active=true and currency='INR' and effective_from<=now() and (effective_to is null or effective_to>now()) order by effective_from desc limit 1",
-    [],
-  );
-  if (!rows[0]) throw new Error("TAX_CONFIGURATION_REQUIRED");
-  return rows[0];
+/**
+ * Tax must never be guessed from a generic active INR row.
+ * bridge_tax_rates currently has no service classification column, so
+ * quote creation stays closed until an approved service-to-tax mapping exists.
+ */
+async function getTaxRate(_serviceCodes: string[]) {
+  throw new Error("TAX_CONFIGURATION_REQUIRED: explicit service tax classification is not configured");
 }
 
 function quantityFor(method: string, requestedQuantity: number) {
@@ -312,7 +311,7 @@ export const createServiceQuote = createServerFn({ method: "POST" })
 
     const estimatedCost = lines.reduce((sum, x) => sum + x.costBasisPaise, 0);
     const estimatedMargin = subtotal - estimatedCost;
-    const tax = await getTaxRate();
+    const tax = await getTaxRate(lines.map((line) => line.serviceCode));
     const taxPaise = Math.round(subtotal * Number(tax.rate_percent) / 100);
     const total = subtotal + taxPaise;
 
