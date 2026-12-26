@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   inventory:
-    if: \${{ inputs.confirm_production_bucket == 'bucket-20260526-1544' }}
+    if: ${{ inputs.confirm_production_bucket == 'bucket-20260526-1544' }}
     environment: bridge-production-storage-readonly
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -34,8 +34,8 @@ jobs:
           cache: npm
       - name: Validate exact target and safety cap
         env:
-          CONFIRM_BUCKET: \${{ inputs.confirm_production_bucket }}
-          MAX_OBJECTS: \${{ inputs.max_objects }}
+          CONFIRM_BUCKET: ${{ inputs.confirm_production_bucket }}
+          MAX_OBJECTS: ${{ inputs.max_objects }}
         run: |
           test "$CONFIRM_BUCKET" = "bucket-20260526-1544"
           case "$MAX_OBJECTS" in ''|*[!0-9]*) echo "max_objects must be numeric"; exit 1 ;; esac
@@ -47,15 +47,15 @@ jobs:
         run: node --check scripts/oci-production-file-inventory.mjs
       - name: Run OCI and Bridge database read-only inventory
         env:
-          OCI_TENANCY_OCID: \${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
-          OCI_USER_OCID: \${{ secrets.PRODUCTION_OCI_USER_OCID }}
-          OCI_FINGERPRINT: \${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
-          OCI_PRIVATE_KEY: \${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
+          OCI_TENANCY_OCID: ${{ secrets.PRODUCTION_OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.PRODUCTION_OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.PRODUCTION_OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.PRODUCTION_OCI_PRIVATE_KEY }}
           OCI_REGION: ap-mumbai-1
-          OCI_NAMESPACE: \${{ secrets.PRODUCTION_OCI_NAMESPACE }}
+          OCI_NAMESPACE: ${{ secrets.PRODUCTION_OCI_NAMESPACE }}
           OCI_BUCKET_NAME: bucket-20260526-1544
-          OCI_INVENTORY_MAX_OBJECTS: \${{ inputs.max_objects }}
-          BRIDGE_DATABASE_READONLY_URL: \${{ secrets.BRIDGE_DATABASE_READONLY_URL }}
+          OCI_INVENTORY_MAX_OBJECTS: ${{ inputs.max_objects }}
+          BRIDGE_DATABASE_READONLY_URL: ${{ secrets.BRIDGE_DATABASE_READONLY_URL }}
         run: node scripts/oci-production-file-inventory.mjs
       - name: Upload file-level CSV and summary
         if: success()
