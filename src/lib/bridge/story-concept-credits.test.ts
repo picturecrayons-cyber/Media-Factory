@@ -9,6 +9,8 @@ import {
   storyConceptCreatorFeePaise,
   storyConceptFeePendingConfirmation,
   storyConceptPaymentState,
+  storyConceptTaxConfiguration,
+  storyConceptTaxPaise,
   STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE,
 } from "./story-concept-credits.ts";
 import {
@@ -18,27 +20,23 @@ import {
 } from "./razorpay-crypto.ts";
 
 describe("story concept creator fee config", () => {
-  it("defaults to the confirmed ₹999 price", () => {
-    assert.equal(storyConceptCreatorFeePaise({}), 99_900);
-    assert.equal(STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE, 99_900);
+  it("uses the approved ₹1,499 base price and does not accept client/environment overrides", () => {
+    assert.equal(storyConceptCreatorFeePaise(), 149_900);
+    assert.equal(STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE, 149_900);
     assert.equal(storyConceptFeePendingConfirmation(), false);
-    assert.equal(formatInrPaise(99_900), "₹999");
+    assert.equal(formatInrPaise(149_900), "₹1,499");
   });
 
-  it("server env overrides the price from the single config point", () => {
-    const env = { STORY_CONCEPT_CREATOR_FEE_PAISE: "149900" };
-    assert.equal(storyConceptCreatorFeePaise(env), 149_900);
-    assert.equal(storyConceptFeePendingConfirmation(), false);
+  it("keeps checkout tax-gated until verified rate and evidence exist", () => {
+    assert.deepEqual(storyConceptTaxConfiguration({}), { ready: false, rateBps: null, evidenceRef: null });
+    assert.equal(storyConceptTaxConfiguration({ STORY_CONCEPT_GST_RATE_BPS: "1800", STORY_CONCEPT_GST_EVIDENCE_REF: "CA-REF-1234" }).ready, false);
+    assert.deepEqual(storyConceptTaxConfiguration({ STORY_CONCEPT_GST_VERIFIED: "true", STORY_CONCEPT_GST_RATE_BPS: "1800", STORY_CONCEPT_GST_EVIDENCE_REF: "CA-REF-1234" }), { ready: true, rateBps: 1800, evidenceRef: "CA-REF-1234" });
   });
 
-  it("rejects tampered/invalid configured amounts back to the default", () => {
-    for (const bad of ["0", "-100", "abc", "10.5", "99999999999"]) {
-      assert.equal(
-        storyConceptCreatorFeePaise({ STORY_CONCEPT_CREATOR_FEE_PAISE: bad }),
-        99_900,
-        bad,
-      );
-    }
+  it("calculates tax only from an explicitly supplied verified rate", () => {
+    assert.equal(storyConceptTaxPaise(149_900, 1800), 26_982);
+    assert.equal(storyConceptTaxPaise(149_900, 0), 0);
+    assert.throws(() => storyConceptTaxPaise(-1, 1800));
   });
 });
 

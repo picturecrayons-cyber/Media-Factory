@@ -319,3 +319,29 @@ div[class~="fixed"][class~="top-0"] {
   .bridge-dashboard .bridge-card,
   .bridge-dashboard article { transition: border-color .15s ease; }
 }
+
+
+/* Lightweight public surfaces: keep the premium finish, remove continuous motion. */
+.bridge-page,
+.bridge-hero-poster,
+.bridge-hero-poster-delayed,
+.bridge-badge-pop,
+.bridge-success-check,
+.bridge-reveal,
+.bridge-skeleton,
+[role="tabpanel"] { animation: none !important; }
+.bridge-card,
+.bridge-poster,
+.bridge-panel,
+.bridge-stat,
+main img { transition: border-color .15s ease !important; }
+.bridge-card:hover,
+.bridge-poster:hover,
+.bridge-panel:hover,
+.bridge-stat:hover,
+main a:hover img,
+main article:hover img { transform: none !important; box-shadow: none !important; }
+.bridge-skeleton { background-image: none; background-color: #f3f8fb; }
+.bridge-brandmark .bridge-logo,
+.bridge-brandmark__sheen::after,
+.bridge-launch-badge::before { animation: none !important; }

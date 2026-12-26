@@ -1,21 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { OG_SHARE_IMAGE_BASE64 } from "@/lib/bridge/og-share-images.server";
 
-// Public 1200x630 share card for WhatsApp / social previews.
-//   /api/public/og.jpg?v=20261219                       -> Bridge slate card
-//   /api/public/og.jpg?film=pranayam-1947&v=20261219    -> per-film card
-// Artwork is embedded base64 (see og-share-images.server.ts) so no binary
-// asset or storage lookup is needed; the ?v= version busts scraper caches
-// (WhatsApp caches og:image aggressively) when the artwork changes.
-const FILM_ALIASES = new Map([
-  ["jananam", "jananam-1947"],
-  ["jananam-1947", "jananam-1947"],
-  ["jananam-1947-pranayam-thudarunnu", "jananam-1947"],
-  ["pranayam", "pranayam-1947"],
-  ["pranayam-1947", "pranayam-1947"],
-  ["malayalakkara", "malayalakkara-residency"],
-  ["malayalakkara-residency", "malayalakkara-residency"],
-]);
+// Public Bridge share card. Film-specific artwork is not served from Bridge:
+// consumer film discovery and approved public artwork belong on Crayons Loop.
+// A generic Bridge slate card cannot disclose a private or not-yet-published title.
 
 const decoded = new Map<string, Uint8Array<ArrayBuffer>>();
 
@@ -31,12 +19,8 @@ function imageBytes(key: string): Uint8Array<ArrayBuffer> {
 }
 
 function ogResponse(request: Request, includeBody: boolean): Response {
-  const film = (new URL(request.url).searchParams.get("film") ?? "")
-    .toLowerCase()
-    .trim();
-  // Unknown/absent film falls back to the slate card so a shared link
-  // always renders a thumbnail instead of a broken image.
-  const key = FILM_ALIASES.get(film) ?? "main";
+  // Ignore legacy ?film= values. Bridge never exposes per-title OG artwork.
+  const key = "main";
   const bytes = imageBytes(key);
   const etag = `"og-20261219-${key}"`;
   const headers = {

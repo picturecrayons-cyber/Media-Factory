@@ -3,14 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const home = readFileSync(new URL("../../routes/index.tsx", import.meta.url), "utf8");
 const css = readFileSync(new URL("../../styles.css", import.meta.url), "utf8");
-test("mobile home: no blank reveal, honest trailer, poster fill eager", () => {
+test("public Bridge home keeps private title catalogue off the page", () => {
   assert.doesNotMatch(css, /bridge-reveal-in \{ from \{ opacity: 0/);
-  assert.equal((home.match(/trailerAvailable: false/g) ?? []).length, 0);
-  assert.equal((home.match(/trailerAvailable: true/g) ?? []).length, 3);
-  assert.match(home, /\{film\.trailerAvailable \? \(/);
-  assert.match(home, /absolute inset-0 block h-full w-full object-cover/);
-  // Hero posters stay eager (first paint); the featured section below the
-  // fold is lazy so it never competes with the hero (media-load-speed).
-  assert.match(home, /loading="eager"\n\s+fetchPriority=\{i === 0 \? "high" : "auto"\}/);
-  assert.match(home, /loading="lazy"\n\s+decoding="async"/);
+  assert.doesNotMatch(home, /const FEATURED|jananam-1947-pranayam-thudarunnu|pranayam-1947|malayalakkara-residency/);
+  assert.match(home, /Films on Loop\. Business on Bridge\./);
+  assert.match(home, /Submissions, rights reviews, buyer discussions and commercial terms inside authorised workspaces/);
+  assert.match(home, /Private rights and buyer workspace/);
 });

@@ -5,36 +5,53 @@
  * and shared by the server functions. Studio accounts keep their existing
  * (unpaid) access; independent creators pay per submission.
  *
- * PRICE: single config point. ₹999 per submission, confirmed by Abijith
- * (2026-12-19). `STORY_CONCEPT_CREATOR_FEE_PAISE` (server env) can override
- * it — do not scatter hardcoded amounts elsewhere; always read
- * the fee through storyConceptCreatorFeePaise() on the server and pass the
- * resulting amount to the client. The client never sets the price.
+ * PRICE: approved commercial price ₹1,499 + applicable GST per submission.
+ * The server owns the base price. Tax remains fail-closed until a verified
+ * rate and Finance/CA evidence are explicitly configured server-side.
  */
 
 export const STORY_CONCEPT_PAYMENT_PURPOSE = "story_concept_submission";
 
-/** ₹999 per submission, confirmed by Abijith (2026-12-19). */
-export const STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE = 99_900;
+/** Approved Story / Concept introductory curation price: ₹1,499 per submission + applicable GST. */
+export const STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE = 149_900;
 
-export function storyConceptCreatorFeePaise(
-  env: Record<string, string | undefined> = typeof process !== "undefined"
-    ? process.env
-    : {},
-): number {
-  const raw = env.STORY_CONCEPT_CREATOR_FEE_PAISE?.trim();
-  if (raw) {
-    const parsed = Number(raw);
-    if (Number.isSafeInteger(parsed) && parsed > 0 && parsed <= 10_000_000) {
-      return parsed;
-    }
-  }
+export function storyConceptCreatorFeePaise(): number {
   return STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE;
 }
 
-/** Price confirmed by Abijith (₹999, 2026-12-19); no longer pending. */
+/**
+ * Tax is deliberately unavailable by default. Checkout is enabled only
+ * after Finance verifies the applicable GST treatment and supplies a
+ * server-only rate plus its supporting evidence reference.
+ */
+export interface StoryConceptTaxConfiguration {
+  ready: boolean;
+  rateBps: number | null;
+  evidenceRef: string | null;
+}
+
+export function storyConceptTaxConfiguration(
+  env: Record<string, string | undefined> = typeof process !== "undefined" ? process.env : {},
+): StoryConceptTaxConfiguration {
+  const rateRaw = env.STORY_CONCEPT_GST_RATE_BPS?.trim();
+  const rateBps = rateRaw && /^\d+$/.test(rateRaw) ? Number(rateRaw) : NaN;
+  const evidenceRef = env.STORY_CONCEPT_GST_EVIDENCE_REF?.trim() ?? "";
+  const verified = env.STORY_CONCEPT_GST_VERIFIED?.trim().toLowerCase() === "true";
+  const validRate = Number.isSafeInteger(rateBps) && rateBps >= 0 && rateBps <= 10_000;
+  const ready = verified && validRate && evidenceRef.length >= 8;
+  return { ready, rateBps: ready ? rateBps : null, evidenceRef: ready ? evidenceRef : null };
+}
+
+/** The base price is approved; tax applicability remains separately gated. */
 export function storyConceptFeePendingConfirmation(): boolean {
   return false;
+}
+
+export function storyConceptTaxPaise(basePaise: number, rateBps: number): number {
+  if (!Number.isSafeInteger(basePaise) || basePaise < 0 || !Number.isSafeInteger(rateBps) || rateBps < 0 || rateBps > 10_000) {
+    throw new Error("Invalid Story / Concept tax calculation input");
+  }
+  return Math.round((basePaise * rateBps) / 10_000);
 }
 
 export function formatInrPaise(amountPaise: number): string {

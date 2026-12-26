@@ -68,8 +68,24 @@ export const Route = createFileRoute("/api/public/featured-poster")({
           if (!titleId) {
             return new Response(null, { status: 404 });
           }
-
+          // A Bridge poster is public only after the same canonical
+          // rights/legal/QC and Loop-publication gate has succeeded.
+          // A marketing allowlist is not publication authorisation.
           const sql = await getSql();
+          const publication = await sql<{ published: boolean }>`
+            select exists (
+              select 1
+              from public.public_loop_catalog() plc
+              where plc.bridge_title_id = ${titleId}
+            ) as published
+          `.catch(() => [] as Array<{ published: boolean }>);
+          if (!publication[0]?.published) {
+            return new Response(null, {
+              status: 404,
+              headers: { "Cache-Control": "private, no-store" },
+            });
+          }
+
           const rows = await sql<{
             id: string;
             s3_key: string;
