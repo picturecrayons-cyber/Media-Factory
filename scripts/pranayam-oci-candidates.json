@@ -1,0 +1,62 @@
+[
+  {
+    "assetId": "7774c9101eec2d41ea861e4cc3baa782",
+    "kind": "thumbnail",
+    "expectedBytes": 7176192,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/thumbnail/1795002902135-DSC08207.JPG.verified/7774c9101eec2d41ea861e4cc3baa782"
+  },
+  {
+    "assetId": "9492bf24cc3d0c1d05ffc560568c859a",
+    "kind": "poster_horizontal",
+    "expectedBytes": 7045120,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/poster_horizontal/1795002840326-DSC07719.JPG.verified/9492bf24cc3d0c1d05ffc560568c859a"
+  },
+  {
+    "assetId": "9556bb32d15f3bc8733011d13b312368",
+    "kind": "poster_vertical",
+    "expectedBytes": 17459946,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/poster_vertical/1795002568382-Pranayam_POSTER_02_.jpg.verified/9556bb32d15f3bc8733011d13b312368"
+  },
+  {
+    "assetId": "2fb53320188fbabc5537e551b688ff23",
+    "kind": "poster_vertical_legacy_candidate",
+    "expectedBytes": null,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/poster_vertical/1792573407313-Pranayam_POSTER_03_A.jpg"
+  },
+  {
+    "assetId": "43392ebad9478db1cd9b302602d417e9",
+    "kind": "master_mov_candidate",
+    "expectedBytes": null,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/master/1794355113189-PRANAYAM_1947_FULL_MOVIE_TELUGU__H.264_FINAL_FILM_HUB_5.1_2..mov"
+  },
+  {
+    "assetId": "cd920a6fe3b79f938a4322f0aa643ee9",
+    "kind": "master_mp4_candidate",
+    "expectedBytes": 2492665200,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/master/1793859906062-PRANAYAM_1947_FULL_MOVIE_TELUGU__H.264_FINAL_FILM_HUB_5.1_2..mp4"
+  },
+  {
+    "assetId": "e35db96f4222c7d0f94e8b9da2e5797e",
+    "kind": "master_mp4_legacy_candidate",
+    "expectedBytes": null,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/master/1793767788240-PRANAYAM_1947_FULL_MOVIE_TELUGU__H.264_FINAL_FILM_HUB_5.1_2..mp4"
+  },
+  {
+    "assetId": "94f88838c2587cd069bc3906adb6e719",
+    "kind": "master_mp4_candidate",
+    "expectedBytes": 2492665200,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/master/1793733223612-PRANAYAM_1947_FULL_MOVIE_TELUGU__H.264_FINAL_FILM_HUB_5.1_2..mp4"
+  },
+  {
+    "assetId": "834238b116350824b6f0f7c688b154e4",
+    "kind": "trailer_screener",
+    "expectedBytes": 442006698,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/screener/1793733038773-PRANAYAM_1947_TRAILER_mp4-h.264-aac-UHD.mp4.verified/834238b116350824b6f0f7c688b154e4"
+  },
+  {
+    "assetId": "fa57976bebfd4bf8275ea8ee85fbdbdd",
+    "kind": "trailer_legacy_candidate",
+    "expectedBytes": null,
+    "objectKey": "bridge/QPfeeFlbAbYxIx6qUsTqRz4n3daSWYee/f15e0a5385aaf8365f6ad730de747da0/screener/1793732961042-PRANAYAM_1947_TRAILER_mp4-h.264-aac-UHD.mp4"
+  }
+]
