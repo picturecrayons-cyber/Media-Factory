@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import { getPublicSiteContent, updateHomepageContent } from "@/lib/bridge/site-content";
+import { getLoopHomeEditorial, updateLoopHomeEditorial, type LoopHomeEditorialConfig } from "@/lib/bridge/loop-home-editorial";
 
 export const Route = createFileRoute("/admin-cms")({ component: BridgeCms });
 
@@ -15,7 +16,7 @@ function BridgeCms() {
         const isAdmin = actor.internalRole === "admin" || actor.internalRole === "super_admin";
         return (
           <BridgeShell actor={actor} title="Website CMS">
-            {isAdmin ? <CmsEditor /> : (
+            {isAdmin ? <><CmsEditor /><LoopHomeEditorialEditor /></> : (
               <section className="rounded-3xl border border-line bg-surface p-8">
                 <h2 className="font-display text-2xl font-semibold">Admin access required</h2>
                 <p className="mt-2 text-sm text-muted">Public website content is restricted to Bridge administrators.</p>
@@ -97,6 +98,52 @@ function CmsEditor() {
         <SaveEditActions editing={editing} saving={saving} saveLabel="Save homepage" onEdit={() => setEditing(true)} />
         <a href="/" target="_blank" rel="noreferrer" className="text-sm font-semibold text-accent hover:underline">View public site ↗</a>
       </div>
+    </form>
+  );
+}
+
+
+function LoopHomeEditorialEditor() {
+  const configQ = useQuery({ queryKey: ["loop-home-editorial"], queryFn: () => getLoopHomeEditorial() });
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (configQ.data) setDraft(JSON.stringify(configQ.data, null, 2));
+  }, [configQ.data]);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    setStatus(null);
+    try {
+      const config = JSON.parse(draft) as LoopHomeEditorialConfig;
+      await updateLoopHomeEditorial({ data: config });
+      await configQ.refetch();
+      setStatus("Loop Home editorial settings saved. Only currently Bridge-authorised public titles are accepted.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Could not save Loop Home settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (configQ.isPending) return <p className="mt-8 text-sm text-muted">Loading Loop Home editorial settings…</p>;
+  if (configQ.isError) return <p className="mt-8 text-sm text-accent">Loop Home editorial settings are unavailable until the Testing migration is applied.</p>;
+
+  return (
+    <form onSubmit={(e) => void save(e)} className="mt-8 max-w-3xl rounded-3xl border border-line bg-surface p-6 sm:p-8">
+      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">Crayons Loop · Editorial</p>
+      <h2 className="mt-1 font-display text-2xl font-semibold">Home page shelves</h2>
+      <p className="mt-2 text-sm text-muted">Choose hero and shelf ordering for titles already approved in Bridge. This does not grant rights, publish a title, or grant playback. Revoked or expired titles are removed automatically when the public catalogue is read.</p>
+      <label className="mt-5 block text-sm font-medium">
+        Editorial configuration (JSON)
+        <textarea value={draft} onChange={(e) => setDraft(e.target.value)} rows={16} spellCheck={false} className="mt-2 w-full rounded-xl border border-line-strong bg-elevated px-3 py-3 font-mono text-xs" />
+      </label>
+      <p className="mt-2 text-xs text-muted">Shelf kinds: recent, genre, language, title_ids. Use title slugs for hero and title_ids selections. Do not use Trending or Top 10 without verified ranking data.</p>
+      {status ? <p role="status" className="mt-4 text-sm text-muted">{status}</p> : null}
+      <div className="mt-5"><button type="submit" disabled={saving} className="rounded-xl bg-accent px-5 py-3 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Saving…" : "Save Loop Home settings"}</button></div>
     </form>
   );
 }
