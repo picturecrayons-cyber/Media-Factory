@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import { assertPermission, canAccessAdminWorkstations } from "./rbac";
+import { assertPermission, canAccessAdminWorkstations, canReadLegalReviewData, canReadQcReviewData } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { auditActorMetadata, auditTitleMetadata, grantCoversTitleLanguage, requireDecisionReason } from "./audit-reconciliation";
@@ -15,6 +15,45 @@ async function actorFor(userId: string) {
   assertNotDevUser(userId);
   return requireVerifiedActor(userId);
 }
+
+
+// Reviewer queue readers are deliberately separate from the broad Admin workstation.
+// They expose only title IDs, names, languages and current review status.
+export const listLegalReviewQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await actorFor(context.userId);
+    if (actor.internalRole === "legal_reviewer" ? !canReadLegalReviewData(actor) : !canAccessAdminWorkstations(actor)) {
+      throw new Error("Forbidden");
+    }
+    const sql = await getSql();
+    const titles = await sql<{ id: string; name: string; language: string; status: string }>`
+      select id, name, language, status
+      from bridge_titles
+      where status = 'RIGHTS_REVIEW'
+      order by updated_at desc
+      limit 200
+    `;
+    return { titles };
+  });
+
+export const listQcReviewQueue = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const actor = await actorFor(context.userId);
+    if (actor.internalRole === "qc_reviewer" ? !canReadQcReviewData(actor) : !canAccessAdminWorkstations(actor)) {
+      throw new Error("Forbidden");
+    }
+    const sql = await getSql();
+    const titles = await sql<{ id: string; name: string; language: string; status: string }>`
+      select id, name, language, status
+      from bridge_titles
+      where status = 'QC_REVIEW'
+      order by updated_at desc
+      limit 200
+    `;
+    return { titles };
+  });
 
 export const listAdminWorkstations = createServerFn({ method: "GET" })
   .middleware([authMiddleware])

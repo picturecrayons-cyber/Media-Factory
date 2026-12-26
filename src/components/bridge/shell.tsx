@@ -17,8 +17,16 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/admin/publishing", label: "Publishing" },
     { to: "/admin/channels", label: "Channels" },
   ];
+  if (actor.internalRole === "legal_reviewer") return [
+    { to: "/internal", label: "Legal Desk" },
+    { to: "/account", label: "Account" },
+  ];
+  if (actor.internalRole === "qc_reviewer") return [
+    { to: "/internal?desk=qc", label: "QC Desk" },
+    { to: "/account", label: "Account" },
+  ];
   if (actor.internalRole) return [
-    { to: "/internal", label: "Desk" },
+    { to: "/internal", label: "Internal Desk" },
     { to: "/deliveries", label: "Deliveries" },
     { to: "/account", label: "Account" },
   ];
@@ -127,7 +135,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
       <main className="bridge-page mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
-          <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
+          <p className="text-xs text-muted">{actor.internalRole ? actor.internalRole.replaceAll("_", " ") : actor.organizationName || actor.displayName}</p>
         </div>
         {children}
       </main>

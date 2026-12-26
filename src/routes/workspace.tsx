@@ -10,7 +10,15 @@ export const Route = createFileRoute("/workspace")({ component: Workspace });
 function Workspace() {
   const [query,setQuery]=useState("");
   const search=useMemo(()=>query.trim(),[query]);
-  return <RequireBridge allow="workspace">{(actor)=>{
+  return <RequireBridge allow="internal">{(actor)=>{
+    if (actor.internalRole === "legal_reviewer") {
+      return <BridgeShell actor={actor} title="Legal Review Desk">
+        <div className="space-y-4">
+          <p className="text-sm text-muted">Your role has access to legal review tasks only.</p>
+          <Link to="/internal" className="inline-flex min-h-11 items-center rounded-full bg-fg px-5 text-sm font-semibold text-bg">Open Legal Desk →</Link>
+        </div>
+      </BridgeShell>;
+    }
     const canCreate=hasPermission(actor,"title.create");
     return <BridgeShell actor={actor} title="Titles">
       <div className="space-y-5">
