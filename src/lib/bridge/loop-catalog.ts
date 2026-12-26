@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { projectVerifiedPublicMetadata } from "./title-metadata.ts";
 
 // Signed, read-only Loop catalogue contract.
 //
@@ -28,7 +29,8 @@ export const LOOP_CATALOG_REQUEST_BODY = JSON.stringify({
 export const LOOP_CATALOG_FIELDS = [
   "id", "bridge_title_id", "slug", "title", "synopsis", "description",
   "content_type", "language", "year", "duration_minutes", "maturity_rating",
-  "director", "is_original", "original_badge", "status", "listed", "published",
+  "director", "producer", "cast", "genres", "credits", "original_title",
+  "is_original", "original_badge", "status", "listed", "published",
   "featured", "access_tier", "tvod_rental_price", "included_with_plan",
   "exploitation_models", "poster_available",
   "backdrop_available", "trailer_available",
@@ -63,6 +65,33 @@ export function projectLoopCatalogRows(
     .map((row) => {
       const safe: Record<string, unknown> = {};
       for (const field of LOOP_CATALOG_FIELDS) safe[field] = row[field] ?? null;
+      // Verified public metadata only. The catalogue route enriches each
+      // authorized row with the canonical Bridge metadata (credits in
+      // {role,name} or legacy {job,name} shape, genres, original title,
+      // synopsis) plus metadata_verified, derived from PASSED QC +
+      // APPROVED legal. Unverified/missing fields stay null/[]; the raw
+      // enrichment fields themselves are never in the allowlist.
+      const metadata = projectVerifiedPublicMetadata({
+        metadataVerified: row.metadata_verified,
+        description: row.description,
+        longSynopsis: row.long_synopsis,
+        synopsis: row.bridge_synopsis ?? row.synopsis,
+        originalTitle: row.original_title,
+        genres: row.genres,
+        credits: row.credits,
+      });
+      safe.description = metadata.description;
+      safe.original_title = metadata.original_title;
+      safe.director = metadata.director;
+      safe.producer = metadata.producer;
+      safe.cast = metadata.cast;
+      safe.genres = metadata.genres;
+      safe.credits = metadata.credits;
+      // Artwork is exposed only with strict OCI provenance (verified
+      // key + timestamp + SHA-256, checked server-side in the route).
+      // A bare poster/backdrop path is unverified media: withhold it.
+      safe.poster_available = row.poster_available === true && row.poster_verified === true;
+      safe.backdrop_available = row.backdrop_available === true && row.backdrop_verified === true;
       // TVOD-only (founder decision 2026-12-26): Include in plan is
       // removed. Whatever legacy SVOD / included-with-plan metadata a
       // row carries, the catalogue output is always ₹99 TVOD rent and

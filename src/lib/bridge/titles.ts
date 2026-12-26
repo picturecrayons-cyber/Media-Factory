@@ -19,6 +19,7 @@ import {
 import { submitTitleForQc } from "./title-submission";
 import { isObviousTestTitle } from "./test-title";
 import { classifyDeletionObjects, type DeletionObjectRef } from "./archived-title-deletion";
+import { normalizeCredits, normalizeGenres } from "./title-metadata";
 
 type TitleRow = {
   id: string;
@@ -40,7 +41,10 @@ type TitleRow = {
   content_type: string;
   country_of_origin: string | null;
   release_date: string | Date | null;
-  credits: Array<{ role: string; name: string }>;
+  credits: Array<{ role?: string; job?: string; name: string }>;
+  original_title?: string | null;
+  long_synopsis?: string | null;
+  genres?: unknown;
   created_at: string | Date;
   updated_at: string | Date;
   archived_at?: string | Date | null;
@@ -72,7 +76,11 @@ export function mapTitle(r: TitleRow): BridgeTitle {
     contentType: r.content_type,
     countryOfOrigin: r.country_of_origin,
     releaseDate: r.release_date ? asIso(r.release_date) : null,
-    credits: r.credits,
+    // Legacy records store credits as {job,name}; normalise to {role,name}.
+    credits: normalizeCredits(r.credits),
+    originalTitle: r.original_title ?? null,
+    longSynopsis: r.long_synopsis ?? null,
+    genres: normalizeGenres(r.genres),
     createdAt: asIso(r.created_at),
     updatedAt: asIso(r.updated_at),
     archivedAt: r.archived_at ? asIso(r.archived_at) : null,
@@ -213,6 +221,12 @@ export const createTitle = createServerFn({ method: "POST" })
       director: z.string().max(160).optional(),
       producer: z.string().max(200).optional(),
       cast: z.array(z.string().min(1).max(160)).max(100).optional(),
+      genres: z.array(z.string().min(1).max(80)).max(20).optional(),
+      credits: z.array(z.object({
+        role: z.string().min(1).max(80).optional(),
+        job: z.string().min(1).max(80).optional(),
+        name: z.string().min(1).max(200),
+      }).refine((c) => Boolean(c.role ?? c.job), "credit role or job is required")).max(200).optional(),
       territories: z.array(z.string().min(2).max(80)).min(1).max(250).optional(),
       rightsLanguages: z.array(z.string().min(2).max(40)).min(1).max(20).optional(),
       media: z.array(z.string().min(2).max(40)).min(1).max(20).optional(),
@@ -282,17 +296,20 @@ export const createTitle = createServerFn({ method: "POST" })
         insert into bridge_titles (
           id, slug, name, name_ml, owner_user_id, owner_account_type, status,
           synopsis, language, year, runtime_minutes, licensing_fee_paise,
-          content_type, country_of_origin, release_date, credits, owner_organization_id
+          content_type, country_of_origin, release_date, credits, owner_organization_id,
+          original_title, genres
         ) values (
           ${id}, ${slug}, ${data.name}, ${data.nameMl ?? null}, ${actor.userId}, ${actor.accountType},
           ${"DRAFT"}, ${data.synopsis ?? ""}, ${data.language ?? "Malayalam"},
           ${data.year ?? null}, ${data.runtimeMinutes ?? null}, ${data.licensingFeePaise ?? 0},
           ${loopStageType(data.contentType)}, ${data.countryOfOrigin ?? null},
-          ${data.releaseDate ?? null}, ${JSON.stringify([
+          ${data.releaseDate ?? null}, ${JSON.stringify(normalizeCredits([
             ...(data.director ? [{ role: "Director", name: data.director }] : []),
             ...(data.producer ? [{ role: "Producer", name: data.producer }] : []),
             ...(data.cast ?? []).map((name) => ({ role: "Cast", name })),
-          ])}::jsonb, ${actor.accountType === "studio" ? actor.organizationId ?? null : null}
+            ...(data.credits ?? []),
+          ]))}::jsonb, ${actor.accountType === "studio" ? actor.organizationId ?? null : null},
+          ${data.originalTitle?.trim() || null}, ${JSON.stringify(normalizeGenres(data.genres))}::jsonb
         )
       `;
 
@@ -502,6 +519,13 @@ export const updateTitle = createServerFn({ method: "POST" })
       runtimeMinutes: z.number().int().min(1).max(600).nullable().optional(),
       licensingFeePaise: z.number().int().min(0).max(2_000_000_000).optional(),
       contentType: z.string().min(1).max(80).optional(),
+      originalTitle: z.string().max(160).nullable().optional(),
+      genres: z.array(z.string().min(1).max(80)).max(20).optional(),
+      credits: z.array(z.object({
+        role: z.string().min(1).max(80).optional(),
+        job: z.string().min(1).max(80).optional(),
+        name: z.string().min(1).max(200),
+      }).refine((c) => Boolean(c.role ?? c.job), "credit role or job is required")).max(200).optional(),
     }),
   )
   .handler(async ({ context, data }) => {
@@ -532,6 +556,9 @@ export const updateTitle = createServerFn({ method: "POST" })
         runtime_minutes = ${data.runtimeMinutes === undefined ? title.runtimeMinutes : data.runtimeMinutes},
         licensing_fee_paise = ${data.licensingFeePaise ?? title.licensingFeePaise},
         content_type = ${data.contentType ? loopStageType(data.contentType) : title.contentType},
+        original_title = ${data.originalTitle === undefined ? title.originalTitle ?? null : data.originalTitle?.trim() || null},
+        genres = ${JSON.stringify(data.genres === undefined ? title.genres ?? [] : normalizeGenres(data.genres))}::jsonb,
+        credits = ${JSON.stringify(data.credits === undefined ? title.credits : normalizeCredits(data.credits))}::jsonb,
         updated_at = now()
       where id = ${title.id}
     `;
