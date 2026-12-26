@@ -23,7 +23,7 @@ export const listLegalReviewQueue = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await actorFor(context.userId);
-    if (!canReadLegalReviewData(actor) || (!canAccessAdminWorkstations(actor) && actor.internalRole !== "legal_reviewer")) {
+    if (actor.internalRole === "legal_reviewer" ? !canReadLegalReviewData(actor) : !canAccessAdminWorkstations(actor)) {
       throw new Error("Forbidden");
     }
     const sql = await getSql();
@@ -41,7 +41,7 @@ export const listQcReviewQueue = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await actorFor(context.userId);
-    if (!canReadQcReviewData(actor) || (!canAccessAdminWorkstations(actor) && actor.internalRole !== "qc_reviewer")) {
+    if (actor.internalRole === "qc_reviewer" ? !canReadQcReviewData(actor) : !canAccessAdminWorkstations(actor)) {
       throw new Error("Forbidden");
     }
     const sql = await getSql();
