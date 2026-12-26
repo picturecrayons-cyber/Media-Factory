@@ -1,0 +1,56 @@
+name: StreamVista Processing Worker
+
+on:
+  pull_request:
+    paths:
+      - "workers/streamvista-processing/**"
+      - "src/lib/bridge/mastering.ts"
+      - ".github/workflows/streamvista-processing-worker.yml"
+      - "supabase/migrations/*streamvista_processing*.sql"
+  push:
+    branches:
+      - main
+    paths:
+      - "workers/streamvista-processing/**"
+      - "src/lib/bridge/mastering.ts"
+      - "supabase/migrations/*streamvista_processing*.sql"
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    name: Typecheck, unit tests, audit and Docker image build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: workers/streamvista-processing/package.json
+      - name: Install worker dependencies
+        working-directory: workers/streamvista-processing
+        run: npm install
+      - name: TypeScript
+        working-directory: workers/streamvista-processing
+        run: npm run typecheck
+      - name: Unit tests
+        working-directory: workers/streamvista-processing
+        run: npm test
+      - name: Production dependency audit
+        working-directory: workers/streamvista-processing
+        run: npm audit --omit=dev
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build Testing worker image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: workers/streamvista-processing/Dockerfile
+          push: false
+          tags: streamvista-processing-worker:testing-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

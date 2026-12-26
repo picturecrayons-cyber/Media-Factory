@@ -1,16 +1,17 @@
 import { createHash } from "node:crypto";
-import { resolveCanonicalSupabaseUrl } from "../supabase-url.ts";
+import { resolveBridgeSupabaseUrl } from "../supabase-url.ts";
 
 function trimKey(value: string | undefined): string | undefined {
   const trimmed = value?.trim();
   return trimmed || undefined;
 }
 
-// Use the same URL aliases as the browser client. If both are configured,
-// resolveCanonicalSupabaseUrl fails closed when they identify different projects.
-const supabaseUrl = resolveCanonicalSupabaseUrl(
-  process.env.VITE_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_URL,
+// The server verifier enforces the same Preview/Production project boundary
+// as the browser client before it sends any bearer token to Supabase Auth.
+const supabaseUrl = resolveBridgeSupabaseUrl(
+  [process.env.VITE_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_URL],
+  process.env.VERCEL_ENV,
+  process.env.BRIDGE_DATABASE_TARGET,
 );
 
 const supabasePublishableKey =
@@ -36,11 +37,6 @@ export type VerifiedUser = {
   user_metadata?: Record<string, unknown>;
 };
 
-// Every server function verifies the bearer token with a network round-trip
-// to Supabase Auth; a title page fires 5-8 of them. Cache successful
-// verifications briefly (keyed by token hash, never the token) and dedupe
-// concurrent verifications of the same token. Trade-off: a revoked token may
-// be accepted for up to the TTL on a warm instance.
 const VERIFY_CACHE_TTL_MS = 30_000;
 const verifyCache = new Map<string, { user: VerifiedUser; expiresAt: number }>();
 const verifyInFlight = new Map<string, Promise<VerifiedUser | null>>();
@@ -66,15 +62,12 @@ export async function getSessionUser(bearerToken?: string): Promise<VerifiedUser
 }
 
 async function verifySessionUserUncached(bearerToken: string): Promise<VerifiedUser | null> {
-
   try {
     const headers = new Headers();
     if (!supabaseUrl || !supabasePublishableKey) return null;
     headers.set("apikey", supabasePublishableKey);
     headers.set("Authorization", `Bearer ${bearerToken}`);
-
     const response = await fetch(`${supabaseUrl}/auth/v1/user`, { headers });
-
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         throw new UnauthorizedError("Supabase authentication session is invalid or expired.");
@@ -87,7 +80,6 @@ async function verifySessionUserUncached(bearerToken: string): Promise<VerifiedU
       email_confirmed_at?: string | null;
       user_metadata?: Record<string, unknown>;
     };
-
     if (!user.id) return null;
     return {
       id: user.id,
@@ -107,7 +99,6 @@ export async function requireUser(bearerToken?: string): Promise<VerifiedUser> {
   if (!user) throw new UnauthorizedError("Valid Supabase authentication session required.");
   return user;
 }
-
 export async function requireUserId(bearerToken?: string): Promise<string> {
   const user = await requireUser(bearerToken);
   return user.id;

@@ -1,0 +1,23 @@
+{
+  "name": "@streamvista/processing-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx worker.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test worker.test.ts"
+  },
+  "dependencies": {
+    "oci-common": "2.150.0",
+    "oci-objectstorage": "2.150.0",
+    "postgres": "3.4.11"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  }
+}

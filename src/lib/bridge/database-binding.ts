@@ -62,6 +62,10 @@ export function resolveBridgeDatabaseUrl(env: DatabaseBindingEnv): string | unde
     throw new Error("A valid STAGING Supabase URL is required to verify the Preview database binding.");
   }
 
+  if (expectedRef !== "jbymleftneggcgutlcqu") {
+    throw new Error("Bridge Preview database binding is not the owner-approved Testing Supabase project.");
+  }
+
   let parsed: URL;
   try {
     parsed = new URL(selected.trim());
