@@ -760,10 +760,20 @@ export const Route = createFileRoute("/api/loop/media")({
                   liveContentType: live.contentType,
                 })
               ) {
-                // Fall through to streaming below (slow beats no
-                // playback): a recorded/live type or size mismatch
-                // must not dead-end a paid rental as MediaError 4.
-                throw new Error("PAR object does not match verified asset record");
+                // Size mismatch = changed/truncated object: fail
+                // closed, never stream it for a paid rental.
+                const recordedSize = Number(asset.byte_size);
+                if (
+                  Number.isFinite(recordedSize) &&
+                  recordedSize > 0 &&
+                  live.byteSize !== recordedSize
+                ) {
+                  return new Response(null, { status: 502 });
+                }
+                // Type-only mismatch (OCI octet-stream vs recorded
+                // video type): fall through to streaming below, which
+                // serves the role-proven type (slow beats MediaError 4).
+                throw new Error("PAR object type does not match verified asset record");
               }
               const signed = await signDownload({
                 key: objectKey,
