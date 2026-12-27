@@ -23,6 +23,8 @@ export interface LoopBusinessUser {
   planActive: boolean;
   planExpiresAt: string | null;
   rentals: number;
+  voucherRedeemed?: boolean | null;
+  voucherRedemptions?: number | null;
   paidPaise: number;
   streamingSeconds: number | null;
   completedFilms: number;
@@ -78,6 +80,8 @@ export interface LoopBusiness {
     rentalRevenuePaise: number;
     activeRentals: number;
     uniqueViewers: number;
+    renters?: number;
+    startedViewers?: number;
     streamingSeconds: number | null;
     completions: number;
     watchlistSaves: number | null;
