@@ -153,6 +153,7 @@ function LoopBusinessBody() {
                 [`${stuck.waitingAtPlan} waiting at plan step`, stuck.waitingAtPlan],
                 [`${stuck.planNoRent} plan active, not rented`, stuck.planNoRent],
                 [`${stuck.rentedNotWatched} rented, not watched yet`, stuck.rentedNotWatched],
+                [`${stuck.rentedUnknown} rented, watching unknown`, stuck.rentedUnknown],
                 [`${stuck.watching + stuck.completed} watching / completed`, stuck.watching + stuck.completed],
               ].filter(([, count]) => Number(count) > 0).map(([label]) => (
                 <span key={String(label)} className="inline-flex rounded-full border border-bg/30 px-3 py-1.5 text-xs font-semibold">

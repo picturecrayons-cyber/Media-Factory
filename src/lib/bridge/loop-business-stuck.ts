@@ -11,6 +11,7 @@ export type LoopStuckStage =
   | "plan-expired"
   | "plan-no-rent"
   | "rented-not-watched"
+  | "rented-unknown"
   | "watching"
   | "completed";
 
@@ -53,14 +54,19 @@ export function loopStuckStatus(user: LoopBusinessUser): LoopStuckStatus {
       tone: "progress",
     };
   }
+  if (user.rentals > 0 && user.streamingSeconds === null) {
+    return {
+      stage: "rented-unknown",
+      label: "Rented — watching unknown (streaming not tracked yet)",
+      detail: `Watch progress is not available, so whether they watched cannot be confirmed either way.${failedNote}`,
+      tone: "waiting",
+    };
+  }
   if (user.rentals > 0) {
     return {
       stage: "rented-not-watched",
       label: "Rented — not started watching yet",
-      detail:
-        user.streamingSeconds === null
-          ? "Streaming is not tracked yet, so watching cannot be confirmed either way."
-          : `No watch progress recorded. Whether they pressed Watch and hit buffering, or never pressed it, is not tracked yet — reason unknown.${failedNote}`,
+      detail: `No watch progress recorded. Whether they pressed Watch and hit buffering, or never pressed it, is not tracked yet — reason unknown.${failedNote}`,
       tone: "waiting",
     };
   }
@@ -104,6 +110,7 @@ export interface LoopStuckCounts {
   waitingAtPlan: number;
   planNoRent: number;
   rentedNotWatched: number;
+  rentedUnknown: number;
   watching: number;
   completed: number;
 }
@@ -114,6 +121,7 @@ export function loopStuckCounts(users: LoopBusinessUser[]): LoopStuckCounts {
     waitingAtPlan: 0,
     planNoRent: 0,
     rentedNotWatched: 0,
+    rentedUnknown: 0,
     watching: 0,
     completed: 0,
   };
@@ -128,6 +136,9 @@ export function loopStuckCounts(users: LoopBusinessUser[]): LoopStuckCounts {
         break;
       case "rented-not-watched":
         counts.rentedNotWatched += 1;
+        break;
+      case "rented-unknown":
+        counts.rentedUnknown += 1;
         break;
       case "watching":
         counts.watching += 1;

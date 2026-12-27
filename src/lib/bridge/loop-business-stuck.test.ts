@@ -50,10 +50,9 @@ test("plan active without rental, watching, and completed stages", () => {
 
 test("unknown voucher state and untracked streaming are labelled unknown, never invented", () => {
   assert.match(loopStuckStatus({ ...base, voucherRedeemed: null }).label, /voucher state unknown/);
-  assert.match(
-    loopStuckStatus({ ...base, rentals: 1, streamingSeconds: null }).detail,
-    /not tracked yet/,
-  );
+  const untracked = loopStuckStatus({ ...base, rentals: 1, streamingSeconds: null });
+  assert.equal(untracked.stage, "rented-unknown");
+  assert.match(untracked.label, /watching unknown/);
 });
 
 test("failed payments render only when the payload carries them", () => {
@@ -75,7 +74,7 @@ test("stage counts sum to the user total", () => {
   const counts = loopStuckCounts(users);
   assert.equal(counts.total, 5);
   assert.equal(
-    counts.waitingAtPlan + counts.planNoRent + counts.rentedNotWatched + counts.watching + counts.completed,
+    counts.waitingAtPlan + counts.planNoRent + counts.rentedNotWatched + counts.rentedUnknown + counts.watching + counts.completed,
     counts.total,
   );
   assert.equal(counts.rentedNotWatched, 1);
