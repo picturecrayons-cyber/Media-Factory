@@ -180,3 +180,29 @@ test("streaming copy: smooth 720p preferred over buffering 1080p, order-free", a
   // Only heavy copies: lightest suitable still serves.
   assert.equal(pickStreamingAsset([p1080], runtime)?.id, "p1080");
 });
+
+test("streaming probe plan: listed 720p registers from listing size, absent keys skipped", async () => {
+  const { streamingProbePlan, probeErrorStatus } = await import("./asset-provenance.ts");
+  const exact = [
+    "bridge/o/t/streaming_copy/streaming_copy_720p.mp4",
+    "bridge/o/t/streaming_copy/streaming_copy_480p.mp4",
+    "bridge/o/t/streaming_copy/streaming_copy_1080p.mp4",
+  ];
+  const listed = [
+    { name: exact[0], size: 2_002_245_103 },
+    { name: exact[2], size: 6_202_102_349 },
+  ];
+  // Complete listing: only listed objects, with exact sizes, no HEAD needed.
+  assert.deepEqual(streamingProbePlan(exact, listed, true), [
+    { key: exact[0], listedByteSize: 2_002_245_103 },
+    { key: exact[2], listedByteSize: 6_202_102_349 },
+  ]);
+  // Incomplete listing: exact keys still HEAD-probed (null size), listed keep size.
+  assert.deepEqual(streamingProbePlan(exact, listed, false), [
+    { key: exact[0], listedByteSize: 2_002_245_103 },
+    { key: exact[1], listedByteSize: null },
+    { key: exact[2], listedByteSize: 6_202_102_349 },
+  ]);
+  assert.equal(probeErrorStatus(new Error("OCI object verification failed (404)")), 404);
+  assert.equal(probeErrorStatus(new Error("boom")), null);
+});

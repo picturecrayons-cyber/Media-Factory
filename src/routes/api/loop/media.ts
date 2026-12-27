@@ -22,7 +22,9 @@ import {
   assetObjectKey,
   isPublicTrailerAsset,
   isSuitableStreamingAsset,
+  probeErrorStatus,
   rankStreamingCopyObjects,
+  streamingProbePlan,
   streamingCopyProbeKeys,
   streamingCopyProbePrefixes,
   isPublishableAsset,
@@ -405,40 +407,53 @@ export const Route = createFileRoute("/api/loop/media")({
               // through to the master below.
               const probeBucket = bridgeEnv.ociBucket();
               let registered: AssetRow | null = null;
+              let probeListedCount = 0;
+              let probeListingComplete = false;
               if (probeBucket) {
                 // Exact keys first, then any rendition object listed
                 // under the title-scoped prefixes (timestamped upload
                 // names included), newest 1080p copy first.
-                const listedKeys: string[] = [];
+                const listedObjects: Array<{ name: string; size: number }> = [];
+                let listingComplete = true;
                 for (const prefix of streamingCopyProbePrefixes(
                   publication.owner_user_id,
                   input.bridgeTitleId,
                 )) {
                   try {
                     const listed = await listObjectsByPrefix(prefix, probeBucket, 100);
-                    listedKeys.push(
-                      ...rankStreamingCopyObjects(listed).map((object) => object.name),
-                    );
+                    // A full page may be truncated: exact keys beyond it
+                    // must still be HEAD-probed.
+                    if (listed.length >= 100) listingComplete = false;
+                    listedObjects.push(...rankStreamingCopyObjects(listed));
                   } catch (listError) {
+                    listingComplete = false;
                     console.error("[bridge] streaming rendition listing failed", {
                       errorType:
                         listError instanceof Error ? listError.name : "unknown",
+                      status: probeErrorStatus(listError),
                     });
                   }
                 }
-                const probeKeys = [
-                  ...new Set([
-                    ...streamingCopyProbeKeys(
-                      publication.owner_user_id,
-                      input.bridgeTitleId,
-                    ),
-                    ...listedKeys,
-                  ]),
-                ];
-                for (const probeKey of probeKeys) {
+                // Listed objects register from the authenticated listing
+                // size (no second HEAD); absent exact keys are skipped
+                // when listing is complete instead of burning ~1s each
+                // on 404 HEADs before playback (Jananam 720p, 2026-12-27).
+                probeListedCount = listedObjects.length;
+                probeListingComplete = listingComplete;
+                const probePlan = streamingProbePlan(
+                  streamingCopyProbeKeys(
+                    publication.owner_user_id,
+                    input.bridgeTitleId,
+                  ),
+                  listedObjects,
+                  listingComplete,
+                );
+                for (const { key: probeKey, listedByteSize } of probePlan) {
                   if (candidates.some((row) => row.s3_key === probeKey)) continue;
                   try {
-                    const live = await verifyObject(probeKey, undefined, probeBucket);
+                    const live = listedByteSize
+                      ? { byteSize: listedByteSize }
+                      : await verifyObject(probeKey, undefined, probeBucket);
                     const probeRow: AssetRow = {
                       id: randomBytes(16).toString("hex"),
                       kind: "streaming_copy",
@@ -507,6 +522,9 @@ export const Route = createFileRoute("/api/loop/media")({
                     console.error("[bridge] streaming rendition probe failed", {
                       errorType:
                         probeError instanceof Error ? probeError.name : "unknown",
+                      status: probeErrorStatus(probeError),
+                      object: probeKey.split("/").pop() ?? null,
+                      listed: listedByteSize !== null,
                     });
                   }
                 }
@@ -516,6 +534,8 @@ export const Route = createFileRoute("/api/loop/media")({
                 candidateRows: candidates.length,
                 trustedRows: trusted.length,
                 byteSize: registered ? Number(registered.byte_size) || null : null,
+                listedCount: probeListedCount,
+                listingComplete: probeListingComplete,
               });
               if (registered) {
                 assetRows = [registered];
