@@ -68,7 +68,7 @@ function LoopBusinessBody() {
     const needle = search.trim().toLowerCase();
     return all.filter((u) => {
       if (filter === "active" && !u.planActive) return false;
-      if (filter === "no-plan" && u.planActive) return false;
+      if (filter === "no-plan" && u.planKey) return false;
       if (filter === "rented" && u.rentals === 0) return false;
       if (!needle) return true;
       return [u.name, u.email ?? "", u.phone ?? ""].some((v) => v.toLowerCase().includes(needle));
@@ -107,12 +107,12 @@ function LoopBusinessBody() {
   const startedUsers = data.users.filter((u) => (u.streamingSeconds ?? 0) > 0).length;
   const voucherWaiting = data.users.filter((u) => !u.planActive && u.voucherRedeemed === false).length;
   const funnel = [
-    { label: "Profiles created", value: t.users },
+    { label: "Profiles created", value: t.profiles },
     { label: "Active plan", value: t.activeSubscribers },
     { label: "Rented a film", value: rentedUsers },
     { label: "Started watching", value: startedUsers },
   ];
-  const funnelMax = Math.max(1, t.users);
+  const funnelMax = Math.max(1, t.profiles);
 
   return (
     <div className="space-y-5">
@@ -181,7 +181,7 @@ function LoopBusinessBody() {
           {funnel.map((step, index) => (
             <li key={step.label} className="grid grid-cols-[9.5rem_1fr_3rem] items-center gap-3 text-sm sm:grid-cols-[12rem_1fr_4rem]">
               <span className="font-medium"><span className="mr-1.5 text-muted">{index + 1}.</span>{step.label}</span>
-              <span className="h-3 overflow-hidden rounded-full bg-elevated" role="img" aria-label={`${step.label}: ${step.value} of ${t.users}`}>
+              <span className="h-3 overflow-hidden rounded-full bg-elevated" role="img" aria-label={`${step.label}: ${step.value} of ${t.profiles}`}>
                 <span className="block h-full rounded-full bg-accent transition-all" style={{ width: `${Math.max(step.value ? 4 : 0, (step.value / funnelMax) * 100)}%` }} />
               </span>
               <strong className="text-right tabular-nums">{step.value}</strong>
@@ -285,7 +285,7 @@ function LoopBusinessBody() {
                 <strong className="block truncate text-sm">{payment.label}</strong>
                 <span className="block truncate text-xs text-muted">
                   {payment.userName}{payment.userEmail ? ` · ${payment.userEmail}` : ""} · {dateTime(payment.at)}
-                  {payment.promo ? " · Welcome voucher" : ""}
+                  {payment.promo ? " · Welcome voucher" : ` · ${payment.id}`}
                 </span>
               </div>
               <strong className="shrink-0 tabular-nums">{money(payment.amountPaise)}</strong>
