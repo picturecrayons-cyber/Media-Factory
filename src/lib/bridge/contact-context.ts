@@ -42,12 +42,13 @@ export function resolveContactContext(search: Record<string, unknown>): ContactC
       : product.audiences.includes("investor")
         ? "OTHER"
         : "PRODUCER";
-    return {
-      category,
-      enquiryType: product.enquiryType,
-      label: product.name,
-      message: `${product.name} quote request: ${product.benefit} Please scope it and reply with price and next steps (project details to confirm).`,
-    };
+    const message =
+      product.priceStatus === "review_required"
+        ? `${product.name} access request: ${product.benefit} Please review our account for access (company, platform/territories and focus to confirm).`
+        : product.priceStatus === "free_submission"
+          ? `${product.name}: ${product.benefit} Please share the submission requirements and next steps (title details to confirm).`
+          : `${product.name} quote request: ${product.benefit} Please scope it and reply with price and next steps (project details to confirm).`;
+    return { category, enquiryType: product.enquiryType, label: product.name, message };
   }
 
   const film = clean(search.film, 120);

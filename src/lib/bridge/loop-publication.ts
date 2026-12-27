@@ -1178,7 +1178,12 @@ export const getOwnLoopPublishReadiness = createServerFn({ method: "GET" })
             and q.reviewer_findings->0->>'masterKey' = b.master_key
             and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_approved,
         exists(select 1 from bridge_legal_cases lc
-          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+          join bridge_rights_grants rg on rg.id::text = lc.evidence->0->>'grantId'
+          where lc.title_id = b.id and lc.status = 'APPROVED'
+            and rg.title_id = b.id and rg.status = 'VALID'
+            and rg.territories @> '["WORLDWIDE"]'::jsonb
+            and rg.languages @> jsonb_build_array(b.language)
+            and rg.window_start <= now() and rg.window_end > now()) as legal_approved,
         g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
         l.published,
         req.action as request_action, req.created_at as request_at, req.metadata as request_metadata
@@ -1261,7 +1266,12 @@ export const getTitleGateSummary = createServerFn({ method: "GET" })
             and q.reviewer_findings->0->>'masterKey' = b.master_key
             and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_current,
         exists(select 1 from bridge_legal_cases lc
-          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+          join bridge_rights_grants rg on rg.id::text = lc.evidence->0->>'grantId'
+          where lc.title_id = b.id and lc.status = 'APPROVED'
+            and rg.title_id = b.id and rg.status = 'VALID'
+            and rg.territories @> '["WORLDWIDE"]'::jsonb
+            and rg.languages @> jsonb_build_array(b.language)
+            and rg.window_start <= now() and rg.window_end > now()) as legal_approved,
         exists(select 1 from bridge_rights_grants g
           where g.title_id = b.id and g.status = 'VALID'
             and g.territories @> '["WORLDWIDE"]'::jsonb
@@ -1332,7 +1342,12 @@ export const getTitlePublishGates = createServerFn({ method: "GET" })
             and q.reviewer_findings->0->>'masterKey' = b.master_key
             and q.reviewer_findings->0->>'posterKey' = b.poster_key) as qc_approved,
         exists(select 1 from bridge_legal_cases lc
-          where lc.title_id = b.id and lc.status = 'APPROVED') as legal_approved,
+          join bridge_rights_grants rg on rg.id::text = lc.evidence->0->>'grantId'
+          where lc.title_id = b.id and lc.status = 'APPROVED'
+            and rg.title_id = b.id and rg.status = 'VALID'
+            and rg.territories @> '["WORLDWIDE"]'::jsonb
+            and rg.languages @> jsonb_build_array(b.language)
+            and rg.window_start <= now() and rg.window_end > now()) as legal_approved,
         g.ott_preparation_status, g.packaging_status, g.curation_status, g.delivery_status,
         (l.published and p.window_start <= now() and p.window_end > now()) as published
       from bridge_titles b

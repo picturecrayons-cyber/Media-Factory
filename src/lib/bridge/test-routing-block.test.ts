@@ -31,6 +31,8 @@ test("every routing write path enforces the exclusion server-side", () => {
   assert.match(channels, /Not channel-eligible/, "buyer/investor listing blocked server-side");
   assert.match(channels, /channelEligibility\(/, "already-listed test titles hidden from private catalogue");
   assert.match(channels, /isHiddenFromChannelBoard/, "test rows hidden from routing desk");
+  assert.match(channels, /g\.languages @> jsonb_build_array\(b\.language\)/, "channel rights must match the title language");
+  assert.match(channels, /join bridge_rights_grants g on g\.id::text = lc\.evidence->0->>'grantId'/, "channel legal approval must reference a rights grant");
 
   const invites = read("src/lib/bridge/invite-mapping.ts");
   assert.match(invites, /assertTitlesMappable/, "audience/role-invite mapping eligibility guard");
@@ -40,8 +42,11 @@ test("every routing write path enforces the exclusion server-side", () => {
 
   const loop = read("src/lib/bridge/loop-publication.ts");
   assert.match(loop, /testTitleRoutingBlock\(title\.name\)/, "Loop publish preflight blocked");
+  assert.match(loop, /join bridge_rights_grants rg on rg\.id::text = lc\.evidence->0->>'grantId'/, "Loop legal approval must reference the matching active grant");
+  assert.match(loop, /rg\.languages @> jsonb_build_array\(b\.language\)/, "Loop legal approval must match the title language");
 
   const notifications = read("src/lib/bridge/notifications.ts");
+  assert.match(notifications, /g\.languages @> jsonb_build_array\(b\.language\)/, "ready-to-route notifications must match the title language");
   assert.match(notifications, /readyToRoute\.filter\(\(r\) => !isObviousTestTitle\(r\.name\)\)/, "no ready-to-route queue item");
   assert.match(notifications, /submissions\.filter\(\(r\) => !isObviousTestTitle\(r\.name\)\)/, "no review-and-route queue item");
 

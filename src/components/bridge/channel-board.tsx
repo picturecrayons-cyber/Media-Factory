@@ -127,7 +127,7 @@ export function ChannelBoard() {
               <p className="text-xs text-muted">
                 {title.language}{title.year ? ` · ${title.year}` : ""} · {title.status.replaceAll("_", " ")} ·
                 Owner: {title.ownerName ?? title.ownerEmail ?? title.ownerAccountType} ·
-                Complete {title.completenessPercent}%
+                Metadata complete {title.completenessPercent}%
                 {title.missing.length ? ` · Missing: ${title.missing.join(", ")}` : ""}
               </p>
               <p className="mt-1 text-xs text-muted">
