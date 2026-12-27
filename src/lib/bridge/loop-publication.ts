@@ -410,21 +410,38 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
 
     return {
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
-              {
+        const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        // Pre-publication there is no publication row yet, so derive the
+        // candidate exactly as runLoopPublicationPreflight does: a VALID
+        // grant covering WORLDWIDE TVOD in the title's original language
+        // over its own explicit window. Without this, readiness always
+        // reported false rights/legal/window blockers for unpublished
+        // films, even with a VALID grant + legal approval on file.
+        const candidateGrant = r.loop_title_id
+          ? null
+          : titleGrants.find((grant) =>
+              grant.window_start && grant.window_end &&
+              findCoveringRightsGrant([grant], {
                 destination: "CRAYONS_LOOP",
-                territories: r.territories || [],
-                languages: r.languages || [],
-                exploitationModels: loopExploitationModels(r.exploitation_models).length
-                  ? loopExploitationModels(r.exploitation_models)
-                  : ["TVOD"],
-                windowStart: iso(r.window_start),
-                windowEnd: iso(r.window_end),
-              },
-            )
-          : null;
+                territories: ["WORLDWIDE"],
+                languages: [r.language],
+                exploitationModels: ["TVOD"],
+                windowStart: iso(grant.window_start),
+                windowEnd: iso(grant.window_end),
+              }),
+            ) ?? null;
+        const coveringGrant = r.loop_title_id
+          ? findCoveringRightsGrant(titleGrants, {
+              destination: "CRAYONS_LOOP",
+              territories: r.territories || [],
+              languages: r.languages || [],
+              exploitationModels: loopExploitationModels(r.exploitation_models).length
+                ? loopExploitationModels(r.exploitation_models)
+                : ["TVOD"],
+              windowStart: iso(r.window_start),
+              windowEnd: iso(r.window_end),
+            })
+          : candidateGrant;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
@@ -440,10 +457,12 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const publicationWindowEnded = Boolean(
           r.window_end && new Date(r.window_end).getTime() <= Date.now(),
         );
+        const windowStart = r.loop_title_id ? r.window_start : candidateGrant?.window_start;
+        const windowEnd = r.loop_title_id ? r.window_end : candidateGrant?.window_end;
         const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
+          windowStart && windowEnd &&
+          new Date(windowStart).getTime() <= Date.now() &&
+          new Date(windowEnd).getTime() > Date.now(),
         );
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
