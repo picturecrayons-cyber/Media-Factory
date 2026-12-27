@@ -408,6 +408,38 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       from bridge_rights_grants where status = 'VALID'
     `;
 
+    // authorizeLoopPublication also requires an approved, owner-accepted,
+    // currently active title licence matching the grant. Readiness must
+    // include it, or a VALID grant without a licence would look ready
+    // and then fail authorization.
+    const activeLicences = await sql<{ title_id: string; rights_grant_id: string }>`
+      select title_id, rights_grant_id from bridge_title_licenses
+      where status in ('APPROVED','AUTHORIZED')
+        and owner_accepted_at is not null and approved_at is not null and approved_by is not null
+        and agreement_document_id is not null
+        and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+        and approved_term_type='FIXED_TERM'
+        and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+        and exclusivity='NON_EXCLUSIVE'
+        and effective_at <= now() and expires_at > now()
+        and exists (
+          select 1 from bridge_legal_evidence_reviews r
+          where r.title_id=bridge_title_licenses.title_id
+            and r.source_kind='creator_document'
+            and r.document_id=bridge_title_licenses.agreement_document_id
+            and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+        and exists (
+          select 1 from bridge_title_document_links dl
+          join bridge_legal_evidence_reviews r
+            on r.title_id=dl.title_id and r.document_id=dl.document_id
+          where dl.title_id=bridge_title_licenses.title_id
+            and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+            and r.source_kind='creator_document'
+            and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+    `;
+
     return {
       titles: rows.map((r) => {
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
@@ -469,9 +501,14 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
         const testTitle = isObviousTestTitle(r.name);
+        const licenceActive = Boolean(
+          coveringGrant &&
+          activeLicences.some((licence) => licence.title_id === r.id && licence.rights_grant_id === coveringGrant.id),
+        );
         const isReady =
           !testTitle &&
           Boolean(coveringGrant) &&
+          licenceActive &&
           publicationWindowOpen &&
           legalApproved &&
           commercialTermsValid &&
@@ -491,6 +528,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (testTitle) blockers.push("Test/internal title — excluded from Loop, Buyers and Investors routing");
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
+        if (!licenceActive)
+          blockers.push("No Bridge-approved owner-consented title licence is active for this grant");
         if (!publicationWindowOpen)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
