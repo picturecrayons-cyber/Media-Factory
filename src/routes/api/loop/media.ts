@@ -808,14 +808,21 @@ export const Route = createFileRoute("/api/loop/media")({
               // a PAR no longer-lived than that token cannot outlive the
               // authorization that produced it.
               const tokenCapMs =
-                input.role === "MASTER" && entitlementExpiresAtMs === null
-                  ? Math.min(
-                      typeof input.exp === "number" && input.exp > 0
-                        ? input.exp * 1000
-                        : Date.now() + 300_000,
-                      Date.now() + 300_000,
-                    )
+                input.role === "MASTER" &&
+                entitlementExpiresAtMs === null &&
+                typeof input.exp === "number" &&
+                input.exp * 1000 > Date.now()
+                  ? Math.min(input.exp * 1000, Date.now() + 300_000)
                   : null;
+              if (
+                input.role === "MASTER" &&
+                entitlementExpiresAtMs === null &&
+                tokenCapMs === null
+              ) {
+                // No verified expiry to cap a direct URL: proxy-stream
+                // instead of starting a fresh PAR window (Codex P2).
+                throw new Error("No verified expiry for direct delivery");
+              }
               const expiresInSeconds = parTtlSeconds(input.role, [
                 entitlementExpiresAtMs ?? tokenCapMs,
                 publication.window_end
