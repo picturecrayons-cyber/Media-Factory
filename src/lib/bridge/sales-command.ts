@@ -148,8 +148,14 @@ export function buildSalesChannels(input: {
   storyPendingReview: number;
   blockedFilms: number;
   liveFilms: number;
+  /** Buyer/investor channel access requests waiting for approval. */
+  channelAccessPending?: number;
+  /** Open per-title buyer/investor enquiries on private channels. */
+  channelEnquiriesOpen?: number;
 }): SalesChannel[] {
   const { loop, pipeline, story, storyPendingReview, blockedFilms, liveFilms } = input;
+  const channelAccessPending = input.channelAccessPending ?? 0;
+  const channelEnquiriesOpen = input.channelEnquiriesOpen ?? 0;
   const buyerLeads = pipeline.openByType
     .filter((t) => t.type === "BUYER_ACCESS" || t.type === "FILM_LICENSING")
     .reduce((n, t) => n + t.count, 0);
@@ -182,11 +188,15 @@ export function buildSalesChannels(input: {
     {
       id: "buyers",
       title: "Buyers & licensing",
-      line: buyerLeads > 0 ? `${buyerLeads} open buyer / licensing enquiries` : "No open buyer enquiries yet",
-      action: buyerLeads > 0 ? "Reply to the oldest buyer lead first" : "Buyer access is free and reviewed — share the Bridge buyers page",
-      href: "/admin/enquiries",
-      button: "Open enquiries",
-      hot: buyerLeads > 0,
+      line: channelAccessPending > 0
+        ? `${channelAccessPending} buyer/investor access waiting approval${channelEnquiriesOpen > 0 ? ` · ${channelEnquiriesOpen} title enquiries open` : ""}`
+        : buyerLeads > 0 ? `${buyerLeads} open buyer / licensing enquiries` : "No open buyer enquiries yet",
+      action: channelAccessPending > 0
+        ? "Approve or reject access — buyers cannot buy until approved"
+        : buyerLeads > 0 ? "Reply to the oldest buyer lead first" : "Buyer access is free and reviewed — share the Bridge buyers page",
+      href: channelAccessPending > 0 ? "/admin/channels" : "/admin/enquiries",
+      button: channelAccessPending > 0 ? "Decide access" : "Open enquiries",
+      hot: buyerLeads > 0 || channelAccessPending > 0,
     },
     {
       id: "story",

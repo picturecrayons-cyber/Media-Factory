@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { hierarchy } from "@/components/bridge/ia-clarity";
 import { listBusinessEnquiries } from "@/lib/bridge/business-enquiries";
+import { listChannelBoard } from "@/lib/bridge/channel-listings";
 import { getLoopBusiness } from "@/lib/bridge/loop-business";
 import { loopStuckCounts } from "@/lib/bridge/loop-business-stuck";
 import {
@@ -65,6 +66,12 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
     retry: false,
     staleTime: 30_000,
   });
+  const channelQ = useQuery({
+    queryKey: ["channel-board"],
+    queryFn: () => withTimeout(() => listChannelBoard()),
+    retry: false,
+    staleTime: 30_000,
+  });
   const storyPendingQ = useQuery({
     queryKey: ["next-actions-story"],
     queryFn: () => withTimeout(() => listPendingStoryConcepts()),
@@ -96,6 +103,12 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
     storyPendingReview,
     blockedFilms: blocked.length,
     liveFilms,
+    channelAccessPending: (channelQ.data?.accessRequests ?? []).filter(
+      (r: { status: string }) => r.status === "pending",
+    ).length,
+    channelEnquiriesOpen: (channelQ.data?.enquiries ?? []).filter(
+      (e: { status: string }) => e.status !== "closed",
+    ).length,
   });
   const moneyPaise = (loop?.totals.totalRevenuePaise ?? 0) + story.capturedPaise;
   const moneyKnown = Boolean(loop) || storyPaymentsQ.isSuccess;
@@ -103,7 +116,8 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
     pipeline.byStage.NEW +
     pipeline.byStage.QUALIFIED +
     (stuck?.waitingAtPlan ?? 0) +
-    story.paidAwaitingSubmission;
+    story.paidAwaitingSubmission +
+    (channelQ.data?.accessRequests ?? []).filter((r: { status: string }) => r.status === "pending").length;
 
   return (
     <div className="space-y-4">
@@ -119,7 +133,7 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
               {loop
                 ? `Loop ${formatInr(loop.totals.totalRevenuePaise)} gross · ${loop.totals.rentals} rentals · ${loop.totals.activeSubscribers} active plans`
                 : "Loop figures unavailable right now"}
-              {storyPaymentsQ.isSuccess ? ` · Story ${formatInr(story.capturedPaise)} captured` : ""}
+              {storyPaymentsQ.isSuccess ? ` · Story ${formatInr(story.capturedPaise)} captured (recent 100)` : ""}
             </p>
           </span>
           <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">
@@ -130,7 +144,7 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
           <Stat label="Open leads" value={enquiriesQ.isSuccess ? String(pipeline.open) : "—"} detail={enquiriesQ.isSuccess ? `${pipeline.byStage.NEW} new · ${pipeline.byStage.QUALIFIED} qualified` : "enquiries unavailable"} />
           <Stat label="Loop users" value={loop ? String(loop.totals.users) : "—"} detail={stuck ? `${stuck.waitingAtPlan} waiting at plan step` : "Loop unavailable"} />
           <Stat label="Story paid" value={storyPaymentsQ.isSuccess ? String(story.capturedCount) : "—"} detail={story.paidAwaitingSubmission > 0 ? `${story.paidAwaitingSubmission} paid, not submitted` : `${storyPendingReview} waiting review`} />
-          <Stat label="Films live" value={String(liveFilms)} detail={blocked.length ? `${blocked.length} blocked by gates` : "no blocked films"} />
+          <Stat label="Films live" value={String(liveFilms)} detail={blocked.length ? `${blocked.length} production films blocked by gates` : "production slate clear"} />
         </div>
       </section>
 
@@ -169,7 +183,7 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
             </div>
             {pipeline.openByType.length > 0 ? (
               <p className="mt-3 text-xs text-muted">
-                Open by type: {pipeline.openByType.map((t) => `${t.label} ${t.count}`).join(" · ")}
+                Open by type: {pipeline.openByType.map((t) => `${t.label} ${t.count}`).join(" · ")} · latest 250 enquiries
               </p>
             ) : null}
             {pipeline.hotLeads.length > 0 ? (
