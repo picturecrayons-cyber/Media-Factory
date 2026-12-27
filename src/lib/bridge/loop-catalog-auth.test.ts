@@ -203,3 +203,11 @@ test("unverified metadata is withheld but authorized artwork stays available", (
     assert.equal(internal in row, false, `${internal} must not leak`);
   }
 });
+
+test("skip_markers pass through only when Bridge supplied verified ranges", () => {
+  const markers = [{ kind: "intro", start_seconds: 12, end_seconds: 48 }];
+  const [withMarkers] = projectLoopCatalogRows([{ ...publishedRow, skip_markers: markers }]);
+  assert.deepEqual(withMarkers.skip_markers, markers);
+  const [without] = projectLoopCatalogRows([{ ...publishedRow }]);
+  assert.equal(without.skip_markers, null);
+});

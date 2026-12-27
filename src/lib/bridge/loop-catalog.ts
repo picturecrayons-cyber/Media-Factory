@@ -30,6 +30,9 @@ export const LOOP_CATALOG_FIELDS = [
   "id", "bridge_title_id", "slug", "title", "synopsis", "description",
   "content_type", "language", "year", "duration_minutes", "maturity_rating",
   "director", "producer", "cast", "genres", "credits", "original_title",
+  // Verified playback skip ranges only; null until Bridge records real
+  // ranges for a title — Loop parses supplied markers, never invents.
+  "skip_markers",
   "is_original", "original_badge", "status", "listed", "published",
   "featured", "access_tier", "tvod_rental_price", "included_with_plan",
   "exploitation_models", "poster_available",
