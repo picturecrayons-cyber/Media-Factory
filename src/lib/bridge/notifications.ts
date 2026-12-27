@@ -5,7 +5,11 @@ import { assertNotDevUser } from "./guards";
 import { hasPermission } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { isObviousTestTitle } from "./test-title";
-import { reconcileOwnerNotifications, type OwnerTitleWorkflow } from "./owner-notification-reconciliation";
+import {
+  isStaleIncludedWithPlanNotification,
+  reconcileOwnerNotifications,
+  type OwnerTitleWorkflow,
+} from "./owner-notification-reconciliation";
 
 export type RoleNotification = {
   id: string;
@@ -270,6 +274,9 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
       where recipient_user_id=${actor.userId}
       order by created_at desc limit 50`.catch(() => []);
     for (const row of inbox) {
+      // Pre-2026-12-26 include-in-plan rows are false under the current
+      // subscription-first + ₹99 TVOD model; never surface them again.
+      if (isStaleIncludedWithPlanNotification(row)) continue;
       items.push({
         id: row.id,
         category: row.category,

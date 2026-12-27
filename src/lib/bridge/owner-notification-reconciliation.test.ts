@@ -100,6 +100,40 @@ test("unrelated inbox items and titles without a current licence remain visible"
   assert.deepEqual(rows.map((row) => row.id), ["other", "unknown"]);
 });
 
+test("stale included-with-plan notification is hidden under the TVOD model", () => {
+  const stale = {
+    ...base,
+    id: "included-plan",
+    title: "Included with Crayons Loop plan: Jananam 1947 Pranayam Thudarunnu",
+    message:
+      "Your film is now included with Crayons Loop subscription plans (SVOD) on the same licence window and 80:20 split. The ₹99/48-hour rental remains for viewers without a plan.",
+  };
+  // Hidden with a current workflow, and also when no workflow row matches
+  // (the stored row predates the 2026-12-26 include-in-plan removal).
+  assert.equal(reconcileOwnerNotifications([stale], [accepted]).length, 0);
+  assert.equal(
+    reconcileOwnerNotifications([{ ...stale, source_type: null, source_id: null }], []).length,
+    0,
+  );
+});
+
+test("correct TVOD and not-included notifications stay visible", () => {
+  const tvod = {
+    ...base,
+    id: "tvod",
+    title: "Live on Crayons Loop: Jananam 1947 Pranayam Thudarunnu",
+    message: "Viewers rent the film for ₹99 for 48 hours after an active plan.",
+  };
+  const notIncluded = {
+    ...base,
+    id: "not-included",
+    title: "Plan update: Jananam 1947 Pranayam Thudarunnu",
+    message: "The film is not included with the subscription plan; rental stays ₹99/48 hours.",
+  };
+  const rows = reconcileOwnerNotifications([tvod, notIncluded], []);
+  assert.deepEqual(rows.map((row) => row.id), ["tvod", "not-included"]);
+});
+
 test("approved licences do not replay old owner action reminders", () => {
   const rows = reconcileOwnerNotifications([base], [
     { ...accepted, licenseStatus: "APPROVED", chainOfTitleOwnerActionRequired: true },

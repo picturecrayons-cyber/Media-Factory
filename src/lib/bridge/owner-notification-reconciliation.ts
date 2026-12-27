@@ -68,6 +68,30 @@ export function getOwnerAgreementNextStep(
   };
 }
 
+/**
+ * Include-in-plan was removed on 2026-12-26: a Loop subscription unlocks
+ * trailers only and every film rents separately (₹99/48h TVOD). Stored
+ * inbox rows created before that change still claim a film is "included
+ * with Crayons Loop plan (SVOD)", which is now false and confuses owners
+ * on the Studio dashboard. Hide those rows at display time only — the
+ * stored notification/audit record is never deleted or mutated. A row
+ * that correctly says a film is NOT included stays visible.
+ */
+export function isStaleIncludedWithPlanNotification(row: {
+  title: string;
+  message: string;
+}): boolean {
+  const text = `${row.title} ${row.message}`;
+  if (/not included|no longer included|removed from (?:the )?(?:subscription )?plan/i.test(text)) {
+    return false;
+  }
+  return (
+    /included with (?:the )?crayons loop (?:subscription )?plans?\b/i.test(text) ||
+    /included with (?:the )?(?:subscription )?plans? \(svod\)/i.test(text) ||
+    /now included with [^.]*subscription/i.test(text)
+  );
+}
+
 function isOwnerAction(notification: OwnerInboxNotification): boolean {
   const text = `${notification.title} ${notification.message}`;
   if (NON_LICENCE_ASSET_REQUEST.test(text)) return false;
@@ -89,6 +113,7 @@ export function reconcileOwnerNotifications(
 ): OwnerInboxNotification[] {
   const byTitle = new Map(workflows.map((workflow) => [workflow.titleId, workflow]));
   const visible = rows.filter((row) => {
+    if (isStaleIncludedWithPlanNotification(row)) return false;
     if (row.source_type !== "bridge_title" || !row.source_id) return true;
     const workflow = byTitle.get(row.source_id);
     if (!workflow) return true;
