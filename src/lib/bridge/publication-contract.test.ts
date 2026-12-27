@@ -7,6 +7,7 @@ import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
 import * as publishGates from "./publish-gates.ts";
+import * as releaseGates from "./release-gates.ts";
 import * as assetProvenance from "./asset-provenance.ts";
 import * as testTitle from "./test-title.ts";
 
@@ -128,6 +129,7 @@ function harness(
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
     "./publish-gates": publishGates,
+    "./release-gates": releaseGates,
     "./asset-provenance": assetProvenance,
     "./oci-object-storage.server": {
       verifyObject: async (key: string) => ({

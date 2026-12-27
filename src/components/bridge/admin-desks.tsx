@@ -9,6 +9,7 @@ import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublish
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { creditNames, metadataFieldState } from "@/lib/bridge/title-metadata";
 import { PUBLISHING_STATE_LABEL, publishingUiState, type PublicationQueryState } from "@/lib/bridge/publishing-ui-state";
+import { OWNER_ACCEPTED_LEGAL_PENDING_LABEL, ownerAcceptedLegalPending, releaseGateRows, type ReleaseGates } from "@/lib/bridge/release-gates";
 
 export const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
@@ -89,6 +90,7 @@ type PublicationReadinessItem = {
   metadataVerified?: boolean;
   artworkVerified?: boolean;
   hasPoster?: boolean;
+  gates?: ReleaseGates;
   publication: {
     authorizationStatus: string;
     published: boolean;
@@ -282,6 +284,7 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
           preflightBlocked: Boolean(result && !result.eligible),
         });
         const statusKnown = uiState !== "checking" && uiState !== "unavailable";
+        const gates = readiness?.gates;
         const blocked = uiState === "blocked";
         const blockerReasons = result && !result.eligible ? result.reasons : (readiness?.blockers ?? []);
         return (
@@ -340,6 +343,25 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
                 ) : null}
               </div>
             </div>
+            {statusKnown && gates ? (
+              <div className="mt-2 space-y-2">
+                {ownerAcceptedLegalPending(gates, published) ? (
+                  <p className="inline-block rounded-full border border-amber-500/50 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600">
+                    {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}
+                  </p>
+                ) : null}
+                <ul aria-label={"Release gates — " + title.name} className="grid gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                  {releaseGateRows(gates).map((gate) => (
+                    <li key={gate.key} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/50 px-2 py-1">
+                      <span className="text-muted">{gate.label}</span>
+                      <span className={gate.passed ? "font-semibold text-emerald-500" : "font-semibold text-amber-500"}>
+                        {gate.passed ? "✓ " : ""}{gate.stateLabel}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {published ? null : <MetadataPreview title={title} readiness={readiness} />}
             {blocked ? (
               <>
@@ -454,11 +476,13 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail);
         const ownerAssigned = ownerAccountExists;
         const ownerVerified = ownerAssigned && Boolean(status?.emailVerified);
-        const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED", "VALID", "APPROVED", "AUTHORIZED", "ACTIVE"].includes((status?.licenceStatus ?? "").toUpperCase());
+        const licenceStatus = (status?.licenceStatus ?? "").toUpperCase();
+        const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED"].includes(licenceStatus);
+        const legalApproved = ["APPROVED", "AUTHORIZED"].includes(licenceStatus);
         // Pending invitations remain resendable even if an orphaned owner UUID exists.
         const invitePending = Boolean(status?.pendingEmail);
         const ownerRecordUnresolved = ownerRecordPresent && !ownerAccountExists;
-        const assignmentComplete = ownerAssigned || ownerAccepted;
+        const assignmentComplete = ownerAssigned || ownerAccepted || legalApproved;
         // Fail closed: never offer Resend while status is loading/unavailable
         // (stale pendingEmail may remain) or once assignment is complete.
         const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete;
@@ -467,8 +491,14 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
             <details key={title.id} className="group border-t border-line pt-3">
               <summary className="cursor-pointer list-none text-sm text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
                 ✓ <span className="font-semibold text-fg">{title.name}</span> — owner assignment complete
+                {ownerAccepted ? <span className="font-bold text-amber-600"> · {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}</span> : null}
                 {status?.ownerName ? ` · ${status.ownerName}` : ""} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
               </summary>
+              {ownerAccepted ? (
+                <p className="mt-2 text-xs font-semibold text-amber-600">
+                  {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}. Rights-grant validity, artwork provenance, QC, playback and publication authorization remain separate gates.
+                </p>
+              ) : null}
               <p className="mt-2 text-xs text-muted">
                 {status?.ownerEmail ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") : "Owner acceptance recorded"}
                 {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
@@ -512,13 +542,30 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
             ) : ownersQ.isError ? (
               <p role="alert" className="text-xs text-amber-600">Owner status could not be checked. Assignment is paused to prevent duplicate invitations.</p>
             ) : assignmentComplete ? (
-              <p className="text-xs font-medium text-emerald-600">
-                {ownerVerified
-                  ? "✓ Owner account verified — assignment complete. No further owner action required."
-                  : ownerAccepted
-                    ? "✓ Owner acceptance is already recorded. No new invitation or acceptance request is needed."
-                    : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
-              </p>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-emerald-600">
+                  {ownerAccepted
+                    ? "✓ Owner acceptance recorded."
+                    : legalApproved
+                      ? "✓ Bridge licence approval recorded."
+                      : ownerVerified
+                        ? "✓ Owner account verified — assignment complete."
+                        : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
+                </p>
+                {ownerAccepted ? (
+                  <p className="text-xs font-semibold text-amber-600">
+                    OWNER ACCEPTED — LEGAL REVIEW PENDING. Rights-grant validity and publication authorization remain separate gates.
+                  </p>
+                ) : legalApproved ? (
+                  <p className="text-xs text-muted">
+                    Legal approval is recorded. Artwork provenance, QC and delivery gates must still pass before publication.
+                  </p>
+                ) : ownerVerified ? (
+                  <p className="text-xs text-muted">
+                    Owner assignment is complete; licence acceptance and Bridge legal approval are separate steps.
+                  </p>
+                ) : null}
+              </div>
             ) : invitePending ? (
               <p className="text-xs text-muted">An invitation is already open. Resend it only if the owner did not receive it.</p>
             ) : (

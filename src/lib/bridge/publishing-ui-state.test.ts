@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { publishingUiState } from "./publishing-ui-state.ts";
+// Release-gate tests ride along here so CI runs them without editing the
+// single-line npm test list in package.json (same-line conflict with #1605).
+import "./release-gates.test.ts";
 
 test("loading readiness never offers publish, even for a published film", () => {
   assert.equal(
