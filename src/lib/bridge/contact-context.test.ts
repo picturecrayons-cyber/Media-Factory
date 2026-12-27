@@ -26,3 +26,19 @@ test("film and audience CTAs carry context; junk fails closed", () => {
   assert.equal(resolveContactContext({ product: "nope", audience: "admin" }), undefined);
   assert.equal(resolveContactContext({}), undefined);
 });
+
+test("partner channels scope honestly with no invented rates or guarantees", () => {
+  const partner = resolveContactContext({ audience: "partner" });
+  assert.equal(partner?.enquiryType, "DISTRIBUTION_PARTNERSHIP");
+  assert.match(partner?.message ?? "", /terms in writing/);
+  assert.match(partner?.message ?? "", /does not guarantee/);
+  const sponsor = resolveContactContext({ audience: "sponsor" });
+  assert.equal(sponsor?.label, "Brand / sponsor partnership");
+  assert.match(sponsor?.message ?? "", /does not buy QC, Legal, rights or publication/);
+  const territory = resolveContactContext({ audience: "territory" });
+  assert.equal(territory?.category, "DISTRIBUTOR");
+  assert.match(territory?.message ?? "", /terms in writing/);
+  for (const ctx of [partner, sponsor, territory]) {
+    assert.doesNotMatch(ctx?.message ?? "", /\d+\s*%|₹|guaranteed earnings|quote request|reply with price/i);
+  }
+});

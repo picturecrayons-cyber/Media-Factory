@@ -68,5 +68,18 @@ export function resolveContactContext(search: Record<string, unknown>): ContactC
   if (audience === "investor") {
     return { category: "OTHER", enquiryType: "OTHER", label: "Investor access", message: "Investor access request: we would like reviewed access to private film investment opportunities mapped by Bridge (investment focus and ticket size to confirm)." };
   }
+  // Revenue partner channels (2026-12-27): referral, sponsor and territory
+  // leads reuse the existing business-enquiry queue. No commission rate,
+  // sponsor price or earnings are promised here — terms are confirmed in
+  // writing before any referral or partnership is accepted.
+  if (audience === "partner") {
+    return { category: "OTHER", enquiryType: "DISTRIBUTION_PARTNERSHIP", label: "Referral partner", message: "Referral partner enquiry: I can introduce film owners, creators or buyers to Crayons Bridge (who I can introduce and my relationship to them to confirm). Please confirm referral terms in writing before I make any introduction. I understand a referral does not guarantee acceptance, licensing or earnings, and QC, Legal and rights review still apply." };
+  }
+  if (audience === "sponsor") {
+    return { category: "OTHER", enquiryType: "OTHER", label: "Brand / sponsor partnership", message: "Brand / sponsor partnership enquiry: we are interested in sponsoring a Bridge / Loop release or programme (brand, category, budget range and timing to confirm). Please share scoped options and confirm terms in writing. I understand sponsorship does not buy QC, Legal, rights or publication approval." };
+  }
+  if (audience === "territory") {
+    return { category: "DISTRIBUTOR", enquiryType: "DISTRIBUTION_PARTNERSHIP", label: "Festival / market / territory partner", message: "Festival, market and territory partner enquiry: we represent titles or buyers for licensing in our territories (territories, platforms, festival/market presence and current slate to confirm). Please confirm representation and licensing terms in writing before any title is offered." };
+  }
   return undefined;
 }

@@ -1,6 +1,7 @@
 import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { BrandMark } from "@/components/bridge/shell";
+import { PartnerChannels } from "@/components/bridge/public-catalogue";
 import { Button } from "@/components/ui/button";
 import { SignedOut } from "@/lib/auth/gates";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
@@ -136,6 +137,9 @@ function Home() {
             </a>
             <a href="/pricing" className="hover:text-fg">
               Pricing
+            </a>
+            <a href="/pricing#partners" className="hover:text-fg">
+              Partners
             </a>
           </nav>
           <SignedOut>
@@ -522,6 +526,7 @@ function Home() {
               Visit Crayons Loop ↗
             </a>
           </div>
+          <PartnerChannels />
           <div className="mt-16 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
               Your stage is waiting.
