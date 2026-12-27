@@ -212,9 +212,9 @@ function Home() {
             </article>
           </div>
           <p className="mt-6 text-sm text-muted">
-            Investor?{" "}
+            Investor? Reviewed access, no access fee.{" "}
             <Link to="/contact" search={{ audience: "investor" }} className="font-semibold text-accent hover:underline">
-              Request reviewed investor access →
+              Request Investor Access →
             </Link>
           </p>
         </section>
