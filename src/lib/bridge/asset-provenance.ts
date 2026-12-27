@@ -223,3 +223,33 @@ export function pickStreamingAsset<T extends ProvenanceAsset>(
 ): T | null {
   return rows.find((row) => isSuitableStreamingAsset(row, runtimeMinutes)) ?? null;
 }
+
+/**
+ * Deterministic OCI keys for a streaming rendition produced outside the
+ * Bridge uploader (e.g. the founder's own ffmpeg encode on Oracle,
+ * 2026-12-27: Jananam 1080p ~6.2 GB uploaded straight to OCI). Playback
+ * HEAD-probes these exact keys only when no registered streaming_copy
+ * row is suitable, registers a suitable object in bridge_assets, and
+ * then prefers it like any uploaded copy. Segments are restricted so a
+ * title/owner id can never traverse into another title's prefix.
+ */
+export function streamingCopyProbeKeys(
+  ownerUserId: string | null | undefined,
+  titleId: string | null | undefined,
+): string[] {
+  const segment = (value: string | null | undefined) =>
+    Boolean(value && /^[A-Za-z0-9._-]+$/.test(value) && value !== "." && value !== "..");
+  if (!segment(titleId)) return [];
+  const keys: string[] = [];
+  if (segment(ownerUserId)) {
+    keys.push(
+      `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy_1080p.mp4`,
+      `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy.mp4`,
+    );
+  }
+  keys.push(
+    `bridge-private/${titleId}/streaming_copy_1080p.mp4`,
+    `bridge-private/${titleId}/streaming_copy.mp4`,
+  );
+  return [...new Set(keys)];
+}

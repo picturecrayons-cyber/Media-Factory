@@ -114,3 +114,22 @@ test("streaming copy: suitable bitrate preferred, trailer/heavy copy never poses
   assert.equal(pickStreamingAsset([{ ...copy, legal_hold: true }], runtime), null);
   assert.equal(pickStreamingAsset([], runtime), null);
 });
+
+test("streaming copy probe keys: exact rendition keys, no traversal", async () => {
+  const { streamingCopyProbeKeys } = await import("./asset-provenance.ts");
+  assert.deepEqual(streamingCopyProbeKeys("owner1", "title1"), [
+    "bridge/owner1/title1/streaming_copy/streaming_copy_1080p.mp4",
+    "bridge/owner1/title1/streaming_copy/streaming_copy.mp4",
+    "bridge-private/title1/streaming_copy_1080p.mp4",
+    "bridge-private/title1/streaming_copy.mp4",
+  ]);
+  assert.deepEqual(streamingCopyProbeKeys(null, "title1"), [
+    "bridge-private/title1/streaming_copy_1080p.mp4",
+    "bridge-private/title1/streaming_copy.mp4",
+  ]);
+  assert.deepEqual(streamingCopyProbeKeys("owner1", "../other"), []);
+  assert.deepEqual(streamingCopyProbeKeys("a/b", "title1"), [
+    "bridge-private/title1/streaming_copy_1080p.mp4",
+    "bridge-private/title1/streaming_copy.mp4",
+  ]);
+});
