@@ -284,6 +284,7 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
           preflightBlocked: Boolean(result && !result.eligible),
         });
         const statusKnown = uiState !== "checking" && uiState !== "unavailable";
+        const gates = readiness?.gates;
         const blocked = uiState === "blocked";
         const blockerReasons = result && !result.eligible ? result.reasons : (readiness?.blockers ?? []);
         return (
@@ -342,15 +343,15 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
                 ) : null}
               </div>
             </div>
-            {statusKnown && readiness?.gates ? (
+            {statusKnown && gates ? (
               <div className="mt-2 space-y-2">
-                {ownerAcceptedLegalPending(readiness.gates, published) ? (
+                {ownerAcceptedLegalPending(gates, published) ? (
                   <p className="inline-block rounded-full border border-amber-500/50 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600">
                     {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}
                   </p>
                 ) : null}
                 <ul aria-label={"Release gates — " + title.name} className="grid gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
-                  {releaseGateRows(readiness.gates).map((gate) => (
+                  {releaseGateRows(gates).map((gate) => (
                     <li key={gate.key} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/50 px-2 py-1">
                       <span className="text-muted">{gate.label}</span>
                       <span className={gate.passed ? "font-semibold text-emerald-500" : "font-semibold text-amber-500"}>
