@@ -89,14 +89,13 @@ export function parObjectMatchesAsset(input: {
     if (liveType === recordedType) return true;
     // OCI uploads often land as application/octet-stream while the
     // verified record carries the real video type (Jananam rendition,
-    // 2026-12-27). The recorded type proves the role and the exact
-    // byte size already matched above, so direct delivery may proceed;
-    // a genuine role mismatch (text/html, image/*) still fails.
-    return (
-      recordedType.startsWith("video/") &&
-      (liveType === "application/octet-stream" ||
-        liveType === "binary/octet-stream")
-    );
+    // 2026-12-27). A PAR redirect would hand the browser that generic
+    // type straight from OCI and playback dies with MediaError 4, so
+    // generic live types must NOT mint a PAR: returning false makes
+    // the caller fall through to proxy streaming, which serves the
+    // recorded video type. Exact size was already checked above, and
+    // a genuine role mismatch (text/html, image/*) also fails here.
+    return false;
   }
   return liveType.startsWith("video/");
 }
