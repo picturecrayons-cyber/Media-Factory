@@ -190,11 +190,12 @@ export function isPublicTrailerAsset(
  *
  * Suitability is bitrate-based against the title runtime so a trailer
  * can never pose as the film and a second heavy master gains nothing:
- * 2.5–20 Mbps (1080p H.265 ~8 Mbps, H.264 ~12 Mbps; the floor keeps
- * a trailer/teaser file from ever passing as the full film). Without a runtime,
+ * 1.2–20 Mbps (1080p ~8 Mbps, 720p ~2-3 Mbps for slow connections;
+ * the floor keeps a trailer/teaser file from ever passing as the
+ * full film — Jananam's 170 MB trailer is ~0.2 Mbps over 106 min). Without a runtime,
  * fall back to an absolute 300 MB–12 GB window.
  */
-export const STREAMING_COPY_MIN_MBPS = 2.5;
+export const STREAMING_COPY_MIN_MBPS = 1.2;
 export const STREAMING_COPY_MAX_MBPS = 20;
 
 export function isSuitableStreamingAsset(

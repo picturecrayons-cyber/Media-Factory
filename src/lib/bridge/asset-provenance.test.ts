@@ -97,6 +97,8 @@ test("streaming copy: suitable bitrate preferred, trailer/heavy copy never poses
   const runtime = 106; // Jananam
   const copy = { ...base, id: "sc1", kind: "streaming_copy", s3_key: "titles/t1/streaming.mp4.verified/sc1", byte_size: 6 * gb };
   assert.equal(isSuitableStreamingAsset(copy, runtime), true); // ~8 Mbps
+  // 720p slow-connection copy (~2.5 Mbps) also qualifies.
+  assert.equal(isSuitableStreamingAsset({ ...copy, byte_size: 2 * gb }, runtime), true);
   // Trailer-sized upload in the streaming slot is rejected by bitrate.
   assert.equal(isSuitableStreamingAsset({ ...copy, byte_size: 170 * 1024 * 1024 }, runtime), false);
   // A second heavy master gains nothing.
