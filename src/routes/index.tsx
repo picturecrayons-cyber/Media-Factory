@@ -8,12 +8,16 @@ import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/")({ component: Home });
 
-// Simple homepage (cleanup 2026-12-27): hero → Start here → Featured
-// films → one services strip + one partners strip → Loop banner →
+// Simple homepage (cleanup 2026-12-27): hero → Start here → licensing
+// stage → one services strip + one partners strip → Loop banner →
 // final CTA. Each offer appears once; prices up front; honest badges
-// only. Jananam is the only title live on Crayons Loop today — the
-// other featured titles are coming soon and must not be marketed as
-// watchable. Public content renders immediately (no blank
+// only. Jananam is the only featured title whose rights, legal and QC
+// have actually cleared (VALID worldwide Malayalam TVOD grant, legal
+// APPROVED, QC PASSED), so it alone carries the cleared badge.
+// Pranayam 1947 (Telugu grant/legal pending) and Malayalakkara
+// Residency (chain-of-title/legal pending) stay enquiry-open and
+// Coming soon — never marketed as rights-cleared or watchable.
+// Public content renders immediately (no blank
 // blank first paint hiding home from crawlers/share previews);
 // a signed-in visitor is still redirected to their workspace once
 // the session resolves.
@@ -223,13 +227,29 @@ function Home() {
           <div className="mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:py-20">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
-                <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-                  Featured films
-                </h2>
-                <p className="mt-2 text-white/60">
-                  On the Bridge stage — licensing enquiries open to buyers worldwide. Terms
-                  confirmed during enquiry.
+                <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
+                  Licensing stage · Worldwide buyers
                 </p>
+                <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+                  Titles on the licensing stage
+                </h2>
+                <p className="mt-2 max-w-2xl text-white/60">
+                  Rights and QC status checked title by title. A cleared badge appears only where
+                  rights, legal and QC have actually cleared — every other title is open for
+                  enquiry, with availability and terms confirmed in writing.
+                </p>
+                <ul className="mt-5 flex flex-wrap gap-2" aria-label="How Bridge licensing works">
+                  {["Rights checked", "QC reviewed", "Worldwide buyers", "Terms in writing"].map(
+                    (chip) => (
+                      <li
+                        key={chip}
+                        className="rounded-full bg-white/[0.08] px-3 py-1.5 text-xs font-semibold text-white/80 ring-1 ring-white/10"
+                      >
+                        {chip}
+                      </li>
+                    ),
+                  )}
+                </ul>
               </div>
               <a
                 href="/for-buyers"
@@ -282,8 +302,16 @@ function Home() {
                       </Link>
                     </h3>
                     <p className="mt-1 text-sm text-white/60">{film.meta}</p>
-                    <span className="mt-4 inline-block rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-brand-sky">
-                      {film.liveOnLoop ? "Now on Crayons Loop" : "Coming soon"} · Licensing enquiries open
+                    <span
+                      className={`mt-4 inline-block rounded-full px-3 py-1.5 text-xs font-bold ring-1 ${
+                        film.liveOnLoop
+                          ? "bg-emerald-400/15 text-emerald-300 ring-emerald-300/30"
+                          : "bg-white/10 text-brand-sky ring-white/10"
+                      }`}
+                    >
+                      {film.liveOnLoop
+                        ? "✓ Rights cleared · QC passed · Now on Crayons Loop"
+                        : "Licensing enquiries open · Coming soon on Loop"}
                     </span>
                     <div className="mt-5 flex flex-wrap items-center gap-3">
                       {film.liveOnLoop ? (
@@ -311,8 +339,12 @@ function Home() {
             <div className="mt-10 rounded-2xl bg-white/[0.06] p-6 ring-1 ring-white/10 sm:p-8">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                 <div>
-                  <h3 className="font-display text-2xl font-semibold">Selected film catalogue</h3>
-                  <p className="mt-1 text-sm text-white/60">Selected titles marketed by Crayons Bridge — licensing enquiries open.</p>
+                  <h3 className="font-display text-2xl font-semibold">
+                    More titles open for buyer enquiry
+                  </h3>
+                  <p className="mt-1 text-sm text-white/60">
+                    Availability, rights and terms confirmed during enquiry.
+                  </p>
                 </div>
                 <a href="/for-buyers" className="text-sm font-semibold text-brand-cyan hover:underline">Buyer enquiry →</a>
               </div>
