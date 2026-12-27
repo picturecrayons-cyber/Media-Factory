@@ -776,6 +776,11 @@ export const Route = createFileRoute("/api/loop/media")({
               byteSize: Number(asset.byte_size) || null,
               streamingPreferred,
               hasRange: Boolean(range),
+              parRequested: wantsParRedirect(
+                input.role,
+                request.headers.get("x-bridge-delivery"),
+              ),
+              hasEntitlementExpiry: entitlementExpiresAtMs !== null,
             });
           }
           // Direct OCI delivery for master/trailer: proxying every byte
@@ -790,19 +795,29 @@ export const Route = createFileRoute("/api/loop/media")({
             wantsParRedirect(
               input.role,
               request.headers.get("x-bridge-delivery"),
-            ) &&
-            // No signed rental expiry: never mint an uncapped master
-            // PAR that could outlive the rental. Fall through to
-            // proxy streaming, where every range re-presents the
-            // signed Loop token. Loop now sends the expiry, so the
-            // normal path still direct-delivers capped by rental end.
-            (input.role !== "MASTER" || entitlementExpiresAtMs !== null)
+            )
           ) {
             try {
               // Cap the PAR by rental + publication expiry: a direct URL
-              // must not keep authorizing reads after either ends.
+              // must not keep authorizing reads after either ends. When
+              // Loop sent no rental expiry, cap by the signed token's own
+              // 5-minute expiry instead of silently proxy-streaming every
+              // byte through two Vercel functions (~7 Mbps chain vs the
+              // 7.8 Mbps Jananam rendition = buffering, 2026-12-27). The
+              // token was minted only after Loop verified the rental, so
+              // a PAR no longer-lived than that token cannot outlive the
+              // authorization that produced it.
+              const tokenCapMs =
+                input.role === "MASTER" && entitlementExpiresAtMs === null
+                  ? Math.min(
+                      typeof input.exp === "number" && input.exp > 0
+                        ? input.exp * 1000
+                        : Date.now() + 300_000,
+                      Date.now() + 300_000,
+                    )
+                  : null;
               const expiresInSeconds = parTtlSeconds(input.role, [
-                entitlementExpiresAtMs,
+                entitlementExpiresAtMs ?? tokenCapMs,
                 publication.window_end
                   ? new Date(String(publication.window_end)).getTime()
                   : null,
@@ -895,6 +910,13 @@ export const Route = createFileRoute("/api/loop/media")({
                   );
                 }
               }
+              console.info("[bridge] loop media delivery mode", {
+                mode: "par-redirect",
+                role: input.role,
+                kind: asset.kind ?? null,
+                byteSize: live.byteSize,
+                contentTypeOverride: Boolean(contentTypeOverride),
+              });
               return Response.json(
                 {
                   delivery: "redirect",
