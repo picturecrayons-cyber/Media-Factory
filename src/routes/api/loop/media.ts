@@ -849,8 +849,12 @@ export const Route = createFileRoute("/api/loop/media")({
                 contentTypeOverride,
               );
               if (contentTypeOverride) {
+                // OCI documents response-header overrides for PAR
+                // GET requests; HeadObject has no such parameter, so
+                // probe with a one-byte GET range, not HEAD.
                 const probe = await fetch(deliveryUrl, {
-                  method: "HEAD",
+                  method: "GET",
+                  headers: { range: "bytes=0-0" },
                   redirect: "error",
                   signal: AbortSignal.timeout(15_000),
                 });
@@ -858,23 +862,22 @@ export const Route = createFileRoute("/api/loop/media")({
                   .split(";")[0]
                   .trim()
                   .toLowerCase();
-                const probeSize = Number(
-                  probe.headers.get("content-length") || "",
+                const probeRangeTotal = Number(
+                  (probe.headers.get("content-range") || "").split("/")[1] ||
+                    "",
                 );
+                const overrideHonoured =
+                  probe.status === 206 &&
+                  probeType === contentTypeOverride &&
+                  probeRangeTotal === live.byteSize;
+                await probe.body?.cancel();
                 console.info("[bridge] PAR content-type override probe", {
                   role: input.role,
                   kind: asset.kind ?? null,
                   byteSize: live.byteSize,
-                  overrideHonoured:
-                    probe.ok &&
-                    probeType === contentTypeOverride &&
-                    probeSize === live.byteSize,
+                  overrideHonoured,
                 });
-                if (
-                  !probe.ok ||
-                  probeType !== contentTypeOverride ||
-                  probeSize !== live.byteSize
-                ) {
+                if (!overrideHonoured) {
                   throw new Error(
                     "PAR content-type override not honoured by OCI",
                   );
