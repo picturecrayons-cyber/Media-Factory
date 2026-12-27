@@ -108,7 +108,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
               <p className="text-sm font-semibold">Loop licence</p>
               <span className="rounded-full border border-line px-2 py-1 text-xs">{lic.status === "SUSPENDED" ? "Paused" : lic.status === "EXPIRED" ? "Expired" : lic.status === "REVOKED" ? "Withdrawn" : lic.status === "REJECTED" ? "Not approved" : getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).workspaceLabel}</span>
             </div>
-            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / 20% Loop</p>
+            <p className="text-sm text-muted">Digital TVOD · {lic.exclusivity.toLowerCase().replaceAll("_", " ")} · {Number(lic.revenue_share_percent)}% rights-holder share / {100 - Number(lic.revenue_share_percent)}% Loop</p>
             <p className="text-xs text-muted">Territory: {lic.territories.join(", ")} · Language: {lic.languages.join(", ")}</p>
             <p className="text-xs text-muted">Term: {lic.effective_at} to {lic.expires_at}</p>
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? (

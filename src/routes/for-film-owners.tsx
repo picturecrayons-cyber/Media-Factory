@@ -11,6 +11,7 @@ export const Route = createFileRoute("/for-film-owners")({
     description="Submit your film once. Bridge handles the review and takes it to the right audience, notifying you at each step."
     audience="For independent filmmakers, producers and film owners. Submitting does not publish your film — Bridge reviews it first and notifies you."
     cta="Discuss a film submission"
+    ctaSearch={{ product: "finished_film_submission" }}
     sections={[
       { title: "One organised title record", body: "Keep title information, language, release details and supporting assets together through the review workflow." },
       { title: "Your documents stay private", body: "Share the documents Bridge asks for in your private workspace. They are never shown publicly." },

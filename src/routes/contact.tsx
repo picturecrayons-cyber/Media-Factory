@@ -1,7 +1,7 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { BrandMark } from "@/components/bridge/shell";
+import { PublicShell } from "@/components/bridge/public-catalogue";
 import { submitBusinessEnquiry } from "@/lib/bridge/business-enquiries";
 import { getOwnFormPrefill } from "@/lib/bridge/form-prefill-api";
 import { applyFormPrefill, hasPrefillValues, type FormPrefill } from "@/lib/bridge/form-prefill";
@@ -43,8 +43,10 @@ function Contact() {
   const search = Route.useSearch();
   const context = resolveContactContext(search);
   const [form, setForm] = useState<ContactForm>({
-    category: context?.category ?? "PRODUCER",
-    enquiryType: context?.enquiryType ?? "FILM_SUBMISSION",
+    // Neutral generic defaults: an unscoped visitor is not assumed to
+    // be a producer submitting a film.
+    category: context?.category ?? "OTHER",
+    enquiryType: context?.enquiryType ?? "OTHER",
     contactName: "",
     email: "", companyName: "", phone: "", country: "India",
     message: context?.message ?? "", website: "",
@@ -110,16 +112,19 @@ function Contact() {
   }
 
   return (
-    <main className="min-h-screen bg-white p-5 text-fg sm:p-8">
-      <section className="mx-auto w-full max-w-3xl rounded-3xl border border-line bg-surface p-6 sm:p-10">
-        <div className="flex items-center justify-between gap-4"><BrandMark /><Link to="/" className="text-sm font-semibold text-accent">← Home</Link></div>
-        <p className="mt-8 text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC Pvt Ltd</p>
+    <PublicShell bare>
+      <section className="mx-auto my-8 w-full max-w-3xl rounded-3xl border border-line bg-surface p-6 sm:my-12 sm:p-10">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">StreamVista OPC Pvt Ltd</p>
         <h1 className="mt-3 font-display text-4xl font-semibold">Talk to Crayons Bridge</h1>
         <p className="mt-3 max-w-xl text-sm leading-7 text-muted">Send an enquiry to the Bridge team. We will respond to you directly.</p>
-        {context ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Enquiry scoped for: <strong>{context.label}</strong> — details below are prefilled, edit anything before sending.</p> : null}
+        {context ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Enquiry for: <strong>{context.label}</strong> — details below are prefilled, edit anything before sending.</p> : null}
         {prefilled ? <p role="status" className="mt-6 rounded-xl border border-line bg-white p-3 text-xs text-muted">Prefilled from your signed-in account — edit anything that should be different for this enquiry.</p> : null}
         <form onSubmit={(event) => void onSubmit(event)} className="mt-8 space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
+            {/* When the visitor already chose a scoped next step, the
+                category/type selects only repeat that choice — hide
+                them and keep the scoped values in the submission. */}
+            {context ? null : (<>
             <label className="block text-sm font-medium">I am a
               <select required value={form.category} onChange={(e) => update("category", e.target.value as ContactForm["category"])} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3">
                 {ACCOUNT_TYPES.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
@@ -130,6 +135,7 @@ function Contact() {
                 {ENQUIRY_TYPES.map(([value,label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
+            </>)}
             <label className="block text-sm font-medium">Name
               <input required minLength={2} maxLength={120} autoComplete="name" value={form.contactName} onChange={(e) => update("contactName", e.target.value)} className="mt-2 h-11 w-full rounded-xl border border-line-strong bg-white px-3" />
             </label>
@@ -157,6 +163,6 @@ function Contact() {
           <div className="flex flex-wrap items-center gap-4"><Button type="submit" disabled={busy}>{busy ? "Submitting…" : "Submit enquiry"}</Button><span className="text-xs text-muted">Your details are visible only to authorised Bridge staff.</span></div>
         </form>
       </section>
-    </main>
+    </PublicShell>
   );
 }

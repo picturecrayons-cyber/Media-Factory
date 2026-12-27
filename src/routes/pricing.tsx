@@ -25,7 +25,7 @@ function Pricing() {
     {
       price: `${storyFeeQ.data.feeLabel} / submission`,
       name: "Story / Concept",
-      body: "Fixed price. One payment, one submission credit. Reviewed for original series, film or documentary, then mapped privately to buyers.",
+      body: "Fixed price. One payment, one submission credit. Reviewed for original series, film or documentary, then shared privately with buyers.",
       cta: "Submit a story",
       href: "/signup?role=creator",
     },
@@ -79,7 +79,7 @@ function Pricing() {
       <section aria-label="How payment works" className="mt-10 rounded-3xl border border-line bg-surface p-6 sm:p-8">
         <h2 className="font-display text-xl font-semibold">How payment works</h2>
         <ol className="mt-4 grid gap-4 text-sm leading-6 text-muted sm:grid-cols-3">
-          <li><strong className="text-fg">1. Enquire free.</strong> Tell us the film or service you need — scoped prefill, no payment.</li>
+          <li><strong className="text-fg">1. Enquire free.</strong> Tell us the film or service you need — the form is already filled in for what you chose, and enquiring is free.</li>
           <li><strong className="text-fg">2. Approve the quote.</strong> Media services are quoted per project; you approve before anything is charged.</li>
           <li><strong className="text-fg">3. Pay only then.</strong> Story submission is the one fixed fee, paid inside your account for one credit.</li>
         </ol>

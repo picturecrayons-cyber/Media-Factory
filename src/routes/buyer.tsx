@@ -70,12 +70,27 @@ function Buyer() {
 function BuyerHome({ actor }: { actor: BridgeActor }) {
   const userId = actor.userId;
   const [workspace, setWorkspace] = useState<"discover" | "listing" | "licenses" | null>(null);
+  const [showMore, setShowMore] = useState(false);
   const cards = [
     { title: "Discover Titles", description: "Browse titles currently available to buyers.", tab: "discover" as const },
     { title: "My Requests", description: "Review your buyer listing workspace.", tab: "listing" as const },
-    { title: "Licensing & Offers", description: "View licensing options and captured entitlements.", tab: "licenses" as const },
-    { title: "Agreements", description: "Open your licensing records.", tab: "licenses" as const },
+    { title: "Licensing & Agreements", description: "View licensing options, agreements and captured entitlements.", tab: "licenses" as const },
   ];
+  // Opening a workspace replaces home (creator/studio pattern) instead
+  // of appending below the whole dashboard.
+  if (workspace) {
+    return (
+      <div className="bridge-dashboard mx-auto max-w-6xl">
+        <section className="space-y-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">{workspace === "discover" ? "Discover Titles" : workspace === "listing" ? "My Requests" : "Licensing & Agreements"}</h2>
+            <button type="button" onClick={() => setWorkspace(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+          </div>
+          <BuyerBody userId={userId} initialTab={workspace} />
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
@@ -83,32 +98,31 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
         detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
         actionLabel="Discover titles" onAction={() => setWorkspace("discover")} />
       <MappedTitlesForMe heading="Mapped for you" actor={actor} />
-      <RevenueCatalogue audience="buyer" />
-      <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => (
-          <button key={card.title} type="button" onClick={() => setWorkspace(card.tab)}
-            className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </button>
-        ))}
-        <Link to="/deliveries" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-          <strong>Deliveries</strong><p className="mt-1 text-sm text-muted">View authorized media deliveries.</p>
-        </Link>
-        <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-          <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
-        </Link>
-      </section>
-      <OriginalConceptsForBuyer actor={actor} />
-      <div className="mt-6"><PrivateListings channel="buyer" actor={actor} /></div>
-      {workspace ? (
-        <section className="mt-6 space-y-3" aria-live="polite">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">{workspace === "discover" ? "Discover Titles" : workspace === "listing" ? "My Requests" : "Licensing & Agreements"}</h2>
-            <button type="button" onClick={() => setWorkspace(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
-          </div>
-          <BuyerBody userId={userId} initialTab={workspace} />
+      <div className="mt-6">
+        <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
+          className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
+          {showMore ? "Hide more ↑" : "More — services, concepts & account ↓"}
+        </button>
+      </div>
+      {showMore ? (<>
+        <RevenueCatalogue audience="buyer" />
+        <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {cards.map((card) => (
+            <button key={card.title} type="button" onClick={() => setWorkspace(card.tab)}
+              className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+              <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+            </button>
+          ))}
+          <Link to="/deliveries" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+            <strong>Deliveries</strong><p className="mt-1 text-sm text-muted">View authorized media deliveries.</p>
+          </Link>
+          <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+            <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your buyer account.</p>
+          </Link>
         </section>
-      ) : null}
+        <OriginalConceptsForBuyer actor={actor} />
+        <div className="mt-6"><PrivateListings channel="buyer" actor={actor} /></div>
+      </>) : null}
     </div>
   );
 }

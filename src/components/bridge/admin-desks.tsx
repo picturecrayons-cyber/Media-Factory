@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ActorBadge, FilmStepper } from "@/components/bridge/ia-clarity";
+import { ActorBadge, DoneCollapse, FilmStepper } from "@/components/bridge/ia-clarity";
 import { filmFlowSteps, filmWaitingOn } from "@/lib/bridge/ia-clarity";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
@@ -261,7 +261,13 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
         <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Submissions inbox — Publish to Loop</h3>
         <span className="text-[11px] text-muted">Rights, QC and legal gates are checked before publishing</span>
       </div>
-      {titles.map((title) => {
+      {(() => {
+        const isPublishedTitle = (title: BridgeTitle) =>
+          Boolean(publications.find((item) => item.id === title.id)?.publication?.published) ||
+          Boolean(results[title.id]?.authorized);
+        const activeTitles = titles.filter((title) => !isPublishedTitle(title));
+        const publishedTitles = titles.filter((title) => isPublishedTitle(title));
+        const renderTitle = (title: BridgeTitle) => {
         const result = results[title.id];
         const readiness = publications.find((item) => item.id === title.id);
         const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
@@ -313,30 +319,28 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
                       {runningId === title.id ? "Unpublishing…" : "Unpublish"}
                     </Button>
                   </>
+                ) : blocked ? (
+                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void run(title.id)}>
+                    {runningId === title.id ? "Checking gates…" : "Re-check gates"}
+                  </Button>
                 ) : (
                   <Button
                     type="button"
                     size="sm"
-                    disabled={runningId !== null || blocked}
-                    title={blocked ? blockerReasons.join(" ") : undefined}
+                    disabled={runningId !== null}
                     onClick={() => void run(title.id)}
                   >
                     {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
                   </Button>
                 )}
-            {blocked ? (
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                    Re-check gates
-                  </Button>
-                ) : null}
                 {requests.some((request) => request.titleId === title.id) && statusKnown && !published ? (
-                  <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)}>
+                  <button type="button" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)} className="text-xs font-semibold text-muted underline-offset-4 hover:text-fg hover:underline disabled:opacity-50">
                     Reject request
-                  </Button>
+                  </button>
                 ) : null}
               </div>
             </div>
-            <MetadataPreview title={title} readiness={readiness} />
+            {published ? null : <MetadataPreview title={title} readiness={readiness} />}
             {blocked ? (
               <>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
@@ -393,7 +397,14 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
             ) : null}
           </div>
         );
-      })}
+        };
+        return (<>
+          {activeTitles.map(renderTitle)}
+          <DoneCollapse count={publishedTitles.length} label="published on Loop">
+            {publishedTitles.map(renderTitle)}
+          </DoneCollapse>
+        </>);
+      })()}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
       {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
     </section>
@@ -451,6 +462,25 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         // Fail closed: never offer Resend while status is loading/unavailable
         // (stale pendingEmail may remain) or once assignment is complete.
         const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete;
+        if (assignmentComplete && !ownersQ.isPending && !ownersQ.isError) {
+          return (
+            <details key={title.id} className="group border-t border-line pt-3">
+              <summary className="cursor-pointer list-none text-sm text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
+                ✓ <span className="font-semibold text-fg">{title.name}</span> — owner assignment complete
+                {status?.ownerName ? ` · ${status.ownerName}` : ""} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
+              </summary>
+              <p className="mt-2 text-xs text-muted">
+                {status?.ownerEmail ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") : "Owner acceptance recorded"}
+                {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}
+                {" · "}{ownerVerified
+                  ? "Owner account verified. No further owner action required."
+                  : ownerAccepted
+                    ? "Owner acceptance is already recorded. No new invitation or acceptance request is needed."
+                    : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
+              </p>
+            </details>
+          );
+        }
         return (
           <div key={title.id} className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">

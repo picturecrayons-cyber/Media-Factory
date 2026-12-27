@@ -27,52 +27,55 @@ function Investor() {
 
 function InvestorHome({ actor }: { actor: BridgeActor }) {
   const userId = actor.userId;
-  const [showPortfolio, setShowPortfolio] = useState(false);
-  const [showOpportunities, setShowOpportunities] = useState(false);
+  const [section, setSection] = useState<"portfolio" | "opportunities" | null>(null);
+  const [showMore, setShowMore] = useState(false);
   const cards = [
-    { title: "Portfolio", description: "View investments assigned to this account.", active: true },
-    { title: "Investment Opportunities", description: "Private listings for approved investors.", active: true },
-    { title: "Financial Reports", description: "Verified financial reports are not connected yet.", active: false },
-    { title: "Performance", description: "Performance analytics are not connected yet.", active: false },
-    { title: "Documents", description: "Investor document workspace is not connected yet.", active: false },
+    { title: "Portfolio", description: "View investments assigned to this account.", section: "portfolio" as const },
+    { title: "Investment Opportunities", description: "Private listings for approved investors.", section: "opportunities" as const },
   ];
+  // Opening a section replaces home instead of appending below it.
+  if (section) {
+    return (
+      <div className="bridge-dashboard mx-auto max-w-6xl">
+        <section className="space-y-3" aria-live="polite">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-xl font-semibold">{section === "opportunities" ? "Investment Opportunities" : "Portfolio"}</h2>
+            <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
+          </div>
+          {section === "opportunities"
+            ? <PrivateListings channel="investor" actor={actor} />
+            : <InvestorBody userId={userId} />}
+        </section>
+      </div>
+    );
+  }
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Review opportunities mapped for you below. When you express interest it goes to Bridge; replies return in Notifications above."
-        actionLabel="See opportunities" onAction={() => setShowOpportunities(true)} />
+        actionLabel="See opportunities" onAction={() => setSection("opportunities")} />
       <MappedTitlesForMe heading="Investment opportunities mapped for you" actor={actor} />
-      <RevenueCatalogue audience="investor" />
-      <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {cards.map((card) => (
-          <button key={card.title} type="button" disabled={!card.active} onClick={() => card.title === "Investment Opportunities" ? setShowOpportunities(true) : setShowPortfolio(true)}
-            className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition enabled:hover:border-accent disabled:cursor-not-allowed disabled:opacity-70">
-            <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-          </button>
-        ))}
-        <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-          <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
-        </Link>
-      </section>
-      {showOpportunities ? (
-        <section className="mt-6 space-y-3" aria-live="polite">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">Investment Opportunities</h2>
-            <button type="button" onClick={() => setShowOpportunities(false)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
-          </div>
-          <PrivateListings channel="investor" actor={actor} />
+      <div className="mt-6">
+        <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
+          className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
+          {showMore ? "Hide more ↑" : "More — portfolio, services & account ↓"}
+        </button>
+      </div>
+      {showMore ? (<>
+        <RevenueCatalogue audience="investor" />
+        <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {cards.map((card) => (
+            <button key={card.title} type="button" onClick={() => setSection(card.section)}
+              className="min-h-28 rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+              <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+            </button>
+          ))}
+          <Link to="/account" className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+            <strong>Account</strong><p className="mt-1 text-sm text-muted">Manage your investor account.</p>
+          </Link>
         </section>
-      ) : null}
-      {showPortfolio ? (
-        <section className="mt-6 space-y-3" aria-live="polite">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">Portfolio</h2>
-            <button type="button" onClick={() => setShowPortfolio(false)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
-          </div>
-          <InvestorBody userId={userId} />
-        </section>
-      ) : null}
+      </>) : null}
     </div>
   );
 }

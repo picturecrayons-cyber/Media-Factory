@@ -10,7 +10,8 @@ export const Route = createFileRoute("/media-storage")({
     title="Organise the media assets behind every film delivery."
     description="Crayons Bridge supports structured media storage and transfer workflows for masters, proxies, artwork, subtitles, audio and delivery packages."
     audience="Storage capacity, retention, recovery objectives, transfer limits and pricing depend on the selected service configuration and are confirmed before an order. This page does not promise a specific capacity or SLA."
-    cta="Enquire About Media Storage"
+    cta="Enquire about media storage"
+    ctaSearch={{ service: "cloud-storage" }}
     sections={[
       { title: "Master and source assets", body: "Keep accepted source masters and supporting media organised under the relevant title and access controls." },
       { title: "Proxy and review files", body: "Separate review-friendly derivatives from authoritative master assets and preserve asset lineage." },
