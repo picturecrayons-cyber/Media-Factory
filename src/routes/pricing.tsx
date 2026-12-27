@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { PublicShell } from "@/components/bridge/public-catalogue";
+import { PartnerChannels, PublicShell } from "@/components/bridge/public-catalogue";
 import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/pricing")({
@@ -85,6 +85,7 @@ function Pricing() {
         </ol>
         <p className="mt-4 text-sm text-muted">Payment never buys QC, Legal, rights or publication approval — those reviews stay independent.</p>
       </section>
+      <PartnerChannels />
       <section className="mt-10 rounded-3xl bg-brand-navy p-8 text-white">
         <h2 className="font-display text-2xl font-semibold">Watching films?</h2>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-white/70">

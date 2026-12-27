@@ -38,6 +38,7 @@ export function PublicShell({ eyebrow, title, intro, children }: {
           </div>
           <nav aria-label="Footer links" className="flex flex-wrap justify-center gap-x-6 gap-y-2">
             <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hover:text-fg">Crayons Loop ↗</a>
+            <a href="/pricing#partners" className="hover:text-fg">Partners</a>
             <Link to="/privacy" className="hover:text-fg">Privacy</Link>
             <Link to="/terms" className="hover:text-fg">Terms</Link>
             <Link to="/contact" className="hover:text-fg">Contact</Link>
@@ -45,6 +46,64 @@ export function PublicShell({ eyebrow, title, intro, children }: {
         </div>
       </footer>
     </div>
+  );
+}
+
+
+// Zero-incremental-cost revenue partner channels (2026-12-27). Every card
+// lands on the existing scoped business-enquiry form — no new payment,
+// account or paid tool. No commission rate or sponsor price is shown:
+// terms are confirmed in writing before anything is accepted.
+const PARTNER_CHANNELS = [
+  {
+    audience: "partner",
+    badge: "No fee to enquire",
+    name: "Refer a film or buyer",
+    body: "Film owners, creators and sales partners: introduce a title owner or a buyer to Bridge. If a referred deal closes, it is under referral terms confirmed with you in writing first — a referral never guarantees acceptance or earnings.",
+    cta: "Become a referral partner",
+  },
+  {
+    audience: "sponsor",
+    badge: "Scoped per brand",
+    name: "Brand & sponsor partnerships",
+    body: "Sponsor a film release or programme with Bridge and Crayons Loop. Packages are scoped to your brand and timing, with terms confirmed in writing. Sponsorship never buys QC, Legal, rights or publication approval.",
+    cta: "Sponsor enquiry",
+  },
+  {
+    audience: "territory",
+    badge: "Worldwide licensing",
+    name: "Festival, market & territory partners",
+    body: "Sales agents and distributors: represent Bridge titles, or bring territory buyers, for festival, market and licensing deals. Representation and licensing terms are confirmed in writing before any title is offered.",
+    cta: "Territory partner enquiry",
+  },
+] as const;
+
+export function PartnerChannels() {
+  return (
+    <section id="partners" aria-label="Earn with Bridge" className="mt-14 scroll-mt-24">
+      <h2 className="font-display text-2xl font-semibold">Earn with Bridge</h2>
+      <p className="mt-1 max-w-2xl text-sm leading-6 text-muted">
+        Three more ways money moves through Bridge — referrals, sponsorship and territory
+        licensing. Enquiring is free, and every commercial term is confirmed in writing
+        before anything is accepted. No earnings are guaranteed.
+      </p>
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {PARTNER_CHANNELS.map((c) => (
+          <article key={c.audience} className="flex flex-col rounded-3xl border border-line bg-surface p-6">
+            <p className="text-xs font-semibold uppercase tracking-wide text-accent">{c.badge}</p>
+            <h3 className="mt-2 font-display text-xl font-semibold">{c.name}</h3>
+            <p className="mt-2 flex-1 text-sm leading-6 text-muted">{c.body}</p>
+            <Link
+              to="/contact"
+              search={{ audience: c.audience }}
+              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent"
+            >
+              {c.cta}
+            </Link>
+          </article>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -123,6 +182,7 @@ export function ServiceGroups() {
           </div>
         </section>
       ))}
+      <PartnerChannels />
     </>
   );
 }
