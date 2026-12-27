@@ -92,7 +92,7 @@ function LoopBusinessBody() {
         <Kpi label="Total revenue (gross)" value={money(t.totalRevenuePaise)} detail={`Plans ${money(t.subscriptionRevenuePaise)} · Rentals ${money(t.rentalRevenuePaise)}`} />
         <Kpi label="Subscriptions" value={String(t.activeSubscribers) + " active"} detail={`${t.subscriptionsSold} sold · ${t.promoSubscriptions} welcome voucher${t.promoRedemptions !== null ? ` · ${t.promoRedemptions} redemptions` : ""}`} />
         <Kpi label="Film rentals" value={String(t.rentals)} detail={`${t.activeRentals} active now · ₹99 / 48 hours`} />
-        <Kpi label="Streaming time" value={streamTime(t.streamingSeconds)} detail={data.streamingAvailable ? "Position reached across films" : "Watch-progress table not applied yet"} />
+        <Kpi label="Streaming time" value={streamTime(t.streamingSeconds)} detail={data.streamingAvailable ? "Position reached · records from next play after 27 Dec tracking fix" : "Watch-progress table not applied yet"} />
         <Kpi label="Catalogue" value={String(t.publishedTitles) + " live"} detail={`${t.catalogueTitles} titles in Loop projection`} />
         <Kpi label="Revenue / user" value={t.users ? money(Math.round(t.totalRevenuePaise / t.users)) : "—"} detail="Gross, before fees and tax" />
         <Kpi label="Updated" value={dateTime(data.generatedAt)} detail="Live read from Loop production" />
@@ -155,7 +155,10 @@ function LoopBusinessBody() {
                         {user.planKey === "sub_1y" ? "1 Year" : "3 Months"} · until {date(user.planExpiresAt)}
                       </span>
                     ) : (
-                      <span className="text-muted">{user.planKey ? "Expired" : "No plan"}</span>
+                      <span className="text-muted">
+                        {user.planKey ? "Expired" : "No plan"}
+                        {user.voucherRedeemed === false ? " · voucher not redeemed yet" : user.voucherRedeemed ? " · voucher redeemed" : ""}
+                      </span>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">{user.rentals}</td>
@@ -195,7 +198,9 @@ function LoopBusinessBody() {
                 <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.max(2, film.rentalRevenuePaise / maxFilmRevenue * 100)}%` }} />
               </div>
               <p className="mt-2 text-xs text-muted">
-                Viewers {film.uniqueViewers} · Streaming {streamTime(film.streamingSeconds)} · Completed {film.completions}
+                Viewers {film.uniqueViewers}
+                {film.startedViewers !== undefined ? ` (started ${film.startedViewers} · renters ${film.renters ?? 0})` : ""}
+                {" "}· Streaming {streamTime(film.streamingSeconds)} · Completed {film.completions}
                 {film.watchlistSaves !== null ? ` · My List saves ${film.watchlistSaves}` : ""}
               </p>
             </article>
