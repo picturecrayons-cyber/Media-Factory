@@ -9,6 +9,7 @@ import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublish
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { creditNames, metadataFieldState } from "@/lib/bridge/title-metadata";
 import { PUBLISHING_STATE_LABEL, publishingUiState, type PublicationQueryState } from "@/lib/bridge/publishing-ui-state";
+import { OWNER_ACCEPTED_LEGAL_PENDING_LABEL, ownerAcceptedLegalPending, releaseGateRows, type ReleaseGates } from "@/lib/bridge/release-gates";
 
 export const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
@@ -89,6 +90,7 @@ type PublicationReadinessItem = {
   metadataVerified?: boolean;
   artworkVerified?: boolean;
   hasPoster?: boolean;
+  gates?: ReleaseGates;
   publication: {
     authorizationStatus: string;
     published: boolean;
@@ -340,6 +342,25 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
                 ) : null}
               </div>
             </div>
+            {statusKnown && readiness?.gates ? (
+              <div className="mt-2 space-y-2">
+                {ownerAcceptedLegalPending(readiness.gates, published) ? (
+                  <p className="inline-block rounded-full border border-amber-500/50 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600">
+                    {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}
+                  </p>
+                ) : null}
+                <ul aria-label={"Release gates — " + title.name} className="grid gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                  {releaseGateRows(readiness.gates).map((gate) => (
+                    <li key={gate.key} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/50 px-2 py-1">
+                      <span className="text-muted">{gate.label}</span>
+                      <span className={gate.passed ? "font-semibold text-emerald-500" : "font-semibold text-amber-500"}>
+                        {gate.passed ? "✓ " : ""}{gate.stateLabel}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             {published ? null : <MetadataPreview title={title} readiness={readiness} />}
             {blocked ? (
               <>
@@ -469,8 +490,14 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
             <details key={title.id} className="group border-t border-line pt-3">
               <summary className="cursor-pointer list-none text-sm text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
                 ✓ <span className="font-semibold text-fg">{title.name}</span> — owner assignment complete
+                {ownerAccepted ? <span className="font-bold text-amber-600"> · {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}</span> : null}
                 {status?.ownerName ? ` · ${status.ownerName}` : ""} — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>
               </summary>
+              {ownerAccepted ? (
+                <p className="mt-2 text-xs font-semibold text-amber-600">
+                  {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}. Rights-grant validity, artwork provenance, QC, playback and publication authorization remain separate gates.
+                </p>
+              ) : null}
               <p className="mt-2 text-xs text-muted">
                 {status?.ownerEmail ? "Owner: " + (status.ownerName ?? "—") + " · " + status.ownerEmail + (status.ownerCompany ? " · " + status.ownerCompany : "") : "Owner acceptance recorded"}
                 {status?.licenceStatus ? " · Licence: " + status.licenceStatus.replaceAll("_", " ") : ""}

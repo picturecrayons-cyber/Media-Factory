@@ -11,6 +11,7 @@ import { writeAudit } from "./audit";
 import { isObviousTestTitle } from "./test-title";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { buildPublishChecklist } from "./publish-gates";
+import { deriveReleaseGates } from "./release-gates";
 import { testTitleRoutingBlock } from "./test-title";
 import {
   assetMatchesTitlePointer,
@@ -440,6 +441,17 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         )
     `;
 
+    // Read-only owner-acceptance signal for the separate release-gate
+    // display. Matches the licence_accepted predicate used below
+    // (status OWNER_ACCEPTED/APPROVED/AUTHORIZED), plus a recorded
+    // owner_accepted_at. Owner acceptance is NOT legal approval and
+    // does not affect readiness, blockers or authorization.
+    const ownerAcceptedLicences = await sql<{ title_id: string }>`
+      select distinct title_id from bridge_title_licenses
+      where owner_accepted_at is not null
+         or status in ('OWNER_ACCEPTED','APPROVED','AUTHORIZED')
+    `;
+
     return {
       titles: rows.map((r) => {
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
@@ -565,6 +577,18 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           // key, bucket or checksum is exposed to the client.
           metadataVerified: Boolean(r.qc_approved && r.legal_approved),
           artworkVerified: Boolean(r.artwork_verified),
+          // Separate release gates, derived only from values already
+          // computed above. Display-only: isReady/blockers and backend
+          // publication authorization are unchanged.
+          gates: deriveReleaseGates({
+            ownerAccepted: ownerAcceptedLicences.some((licence) => licence.title_id === r.id),
+            legalApproved,
+            rightsGrantValid: Boolean(coveringGrant),
+            artworkProvenanceVerified: Boolean(r.artwork_verified),
+            qcApproved: Boolean(r.qc_approved),
+            published: Boolean(r.published) && !publicationWindowEnded,
+            playbackPath: r.playback_path,
+          }),
           ready: isReady,
           testTitle,
           blockers,
