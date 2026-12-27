@@ -131,11 +131,11 @@ export function PartnerChannels() {
   );
 }
 
-// /services has one job: request a quote for a filmmaker service.
-// Charges are stated once in one line; buyer/investor/partner offers
-// live on /pricing and /for-buyers, not repeated here. Badges only
-// where the price is fixed (Story fee, Free) — everything else is
-// quote-on-enquiry, stated once in the line below.
+// /services has one job: sell the next step. Two priced actions up top
+// (Story fee, free Finished Film), then every quote service as one compact
+// row — no pricing-policy block, no repeated "Quote on enquiry" badges, no
+// buyer/investor sections (those live on /pricing and /for-buyers). The
+// honest terms are stated once, in one short line at the bottom.
 export function ServiceGroups() {
   // Same server-authoritative fee as checkout; ₹999 is only the initial
   // paint so the price is visible immediately, then the server value wins.
@@ -147,44 +147,64 @@ export function ServiceGroups() {
     retry: 1,
   });
   const products = REVENUE_PRODUCTS.filter((p) => p.audiences.includes("creator"));
+  const finishedFilm = products.find((p) => p.priceStatus === "free_submission");
+  const quoteServices = products.filter((p) => p.priceStatus !== "free_submission");
   return (
     <>
-      <p className="mt-6 max-w-3xl text-sm leading-6 text-muted">
-        Story / Concept {storyFeeQ.data.feeLabel} per submission · Finished film submission
-        free · every other service is quote on enquiry — you see and approve the quote before
-        paying anything. Payment never buys QC, Legal, rights or publication approval; those
-        reviews stay independent.
-      </p>
-      <section aria-label="Services for filmmakers and studios" className="mt-8">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <article className="flex flex-col rounded-3xl border border-accent/40 bg-surface p-6">
-            <p className="text-xs font-semibold uppercase tracking-wide text-accent">{storyFeeQ.data.feeLabel} / submission · fixed price</p>
-            <h2 className="mt-2 font-display text-xl font-semibold">Story / Concept submission</h2>
-            <p className="mt-2 flex-1 text-sm leading-6 text-muted">One payment, one submission credit. We review it, then share it privately with buyers. Create your account and pay inside — the fee does not transfer any rights.</p>
-            <Link to="/signup" search={{ role: "creator" }} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg hover:opacity-90">
-              Submit a story
+      <section aria-label="Start here" className="mt-10 grid gap-4 sm:grid-cols-2">
+        <article className="flex flex-col rounded-3xl border border-accent/40 bg-surface p-6">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">{storyFeeQ.data.feeLabel} / submission · fixed price</p>
+          <h2 className="mt-2 font-display text-xl font-semibold">Story / Concept submission</h2>
+          <p className="mt-2 flex-1 text-sm leading-6 text-muted">One payment, one submission credit. We review it, then share it privately with buyers.</p>
+          <Link to="/signup" search={{ role: "creator" }} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg hover:opacity-90">
+            Submit a story
+          </Link>
+        </article>
+        {finishedFilm ? (
+          <article className="flex flex-col rounded-3xl border border-line bg-surface p-6">
+            <p className="text-xs font-semibold uppercase tracking-wide text-accent">Free submission</p>
+            <h2 className="mt-2 font-display text-xl font-semibold">Finished Film submission</h2>
+            <p className="mt-2 flex-1 text-sm leading-6 text-muted">Submit your film for review, then worldwide licensing to buyers and investors.</p>
+            <Link
+              to="/signup"
+              search={{ role: "creator" }}
+              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent"
+            >
+              Submit a film
             </Link>
           </article>
-          {products.map((p) => (
-            <article key={p.code} className="flex flex-col rounded-3xl border border-line bg-surface p-6">
-              {p.priceStatus === "free_submission" ? (
-                <p className="text-xs font-semibold uppercase tracking-wide text-accent">Free submission</p>
-              ) : null}
-              <h2 className="mt-2 font-display text-xl font-semibold">{p.name}</h2>
-              <p className="mt-2 flex-1 text-sm leading-6 text-muted">{p.benefit}</p>
-              {p.stages ? <p className="mt-3 text-xs text-muted">{p.stages.join(" → ")}</p> : null}
+        ) : null}
+      </section>
+
+      <section aria-label="Media services" className="mt-12">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-display text-2xl font-semibold">Media services</h2>
+          <p className="text-sm font-medium text-muted">Quote first · no payment to enquire</p>
+        </div>
+        <ul className="mt-5 divide-y divide-line rounded-3xl border border-line bg-surface px-5 sm:px-6">
+          {quoteServices.map((p) => (
+            <li key={p.code} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-6">
+              <div className="min-w-0 flex-1">
+                <h3 className="font-display text-base font-semibold">{p.name}</h3>
+                <p className="mt-0.5 text-sm leading-6 text-muted">{p.benefit}</p>
+              </div>
               <Link
                 to="/contact"
                 search={{ product: p.code }}
-                className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent"
+                className="inline-flex min-h-11 shrink-0 items-center justify-center self-start rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent sm:self-center"
               >
-                {p.priceStatus === "free_submission" ? "Read submission requirements" : "Request quote"}
+                Request quote
               </Link>
-            </article>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
-      <p className="mt-10 text-sm text-muted">
+
+      <p className="mt-8 max-w-3xl text-sm leading-6 text-muted">
+        Every quote is confirmed in writing before payment. QC, Legal and rights reviews stay
+        independent — payment never buys approval.
+      </p>
+      <p className="mt-3 text-sm text-muted">
         Buying films? <a href="/for-buyers" className="font-semibold text-accent hover:underline">Buyer access →</a>
         {" · "}Investing or partnering? <a href="/pricing#partners" className="font-semibold text-accent hover:underline">See pricing &amp; partners →</a>
       </p>
