@@ -346,3 +346,49 @@ export function rankStreamingCopyObjects<T extends { name: string; timeCreated?:
       return String(b.timeCreated ?? "").localeCompare(String(a.timeCreated ?? ""));
     });
 }
+
+/**
+ * Probe plan for externally produced renditions (Jananam 720p,
+ * 2026-12-27): the authenticated title-scoped listing already proves
+ * existence and exact byte size, so a listed object registers from the
+ * listing size without a second HEAD (HEAD probes were failing for the
+ * uploaded 720p/480p while listing and PAR delivery worked, so the
+ * heavy 1080p kept serving). When every prefix listed completely,
+ * exact keys absent from the listing do not exist — probing them only
+ * added ~1s of 404 HEAD latency each before playback could start.
+ * When listing is incomplete/failed, exact keys are HEAD-probed as
+ * before. Delivery still HEAD/PAR-probes the exact size before any
+ * direct URL is minted.
+ */
+export function streamingProbePlan(
+  exactKeys: readonly string[],
+  listedObjects: readonly { name: string; size: number }[],
+  listingComplete: boolean,
+): Array<{ key: string; listedByteSize: number | null }> {
+  const listedSize = new Map(
+    listedObjects
+      .filter((object) => Number.isSafeInteger(object.size) && object.size > 0)
+      .map((object) => [object.name, object.size]),
+  );
+  if (listingComplete) {
+    return [...listedSize.entries()].map(([key, size]) => ({
+      key,
+      listedByteSize: size,
+    }));
+  }
+  const plan: Array<{ key: string; listedByteSize: number | null }> = [];
+  const seen = new Set<string>();
+  for (const key of [...exactKeys, ...listedSize.keys()]) {
+    if (seen.has(key)) continue;
+    seen.add(key);
+    plan.push({ key, listedByteSize: listedSize.get(key) ?? null });
+  }
+  return plan;
+}
+
+/** Safe probe-failure detail for logs: HTTP status only, never keys/secrets. */
+export function probeErrorStatus(error: unknown): number | null {
+  const message = error instanceof Error ? error.message : "";
+  const match = message.match(/\((\d{3})\)/);
+  return match ? Number(match[1]) : null;
+}
