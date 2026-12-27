@@ -61,6 +61,7 @@ export function ServiceGroups() {
     queryKey: ["public-story-fee"],
     queryFn: () => getPublicStoryConceptFee(),
     initialData: { feePaise: 99900, feeLabel: "₹999", currency: "INR" },
+    initialDataUpdatedAt: 0,
     retry: 1,
   });
   const charges = [
