@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createFileRoute } from "@tanstack/react-router";
 import { getSql } from "@/lib/db";
 import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loop-media-auth";
@@ -16,6 +17,8 @@ import { bridgeEnv } from "@/lib/bridge/env";
 import {
   assetObjectKey,
   isPublicTrailerAsset,
+  isSuitableStreamingAsset,
+  streamingCopyProbeKeys,
   isPublishableAsset,
   pickStreamingAsset,
   isReferencedArchivedAsset,
@@ -363,6 +366,106 @@ export const Route = createFileRoute("/api/loop/media")({
             if (picked) {
               assetRows = [picked];
               streamingPreferred = true;
+            } else if (publication.owner_user_id) {
+              // Rendition produced outside the Bridge uploader (founder
+              // ffmpeg encode on Oracle, Jananam 1080p 2026-12-27) lands
+              // in OCI without a bridge_assets row. All publication /
+              // rights / QC / legal / entitlement gates above have
+              // already passed, so HEAD-probe the exact deterministic
+              // rendition keys, register a suitable copy (exact byte
+              // size from OCI, owner as creator so the trusted check
+              // passes next time), and prefer it over the ~50 Mbps
+              // master. An existing row for the same key is never
+              // resurrected, and any probe/registration failure falls
+              // through to the master below.
+              const probeBucket = bridgeEnv.ociBucket();
+              let registered: AssetRow | null = null;
+              if (probeBucket) {
+                for (const probeKey of streamingCopyProbeKeys(
+                  publication.owner_user_id,
+                  input.bridgeTitleId,
+                )) {
+                  if (candidates.some((row) => row.s3_key === probeKey)) continue;
+                  try {
+                    const live = await verifyObject(probeKey, undefined, probeBucket);
+                    const probeRow: AssetRow = {
+                      id: randomBytes(16).toString("hex"),
+                      kind: "streaming_copy",
+                      s3_key: probeKey,
+                      verified_object_key: null,
+                      storage_provider: null,
+                      storage_bucket: null,
+                      storage_verified_at: null,
+                      checksum_sha256: null,
+                      byte_size: live.byteSize,
+                      content_type: "video/mp4",
+                      storage_business_state: "ACTIVE",
+                      restore_state: "READY",
+                      legal_hold: false,
+                      commercial_hold: false,
+                      archived_at: null,
+                      created_by: publication.owner_user_id,
+                      uploader_internal: false,
+                    };
+                    if (!isSuitableStreamingAsset(probeRow, publication.runtime_minutes)) continue;
+                    const inserted = await sql<{ id: string }>`
+                      insert into bridge_assets (id, title_id, kind, s3_key, content_type, byte_size, created_by)
+                      select ${probeRow.id}, ${input.bridgeTitleId}, 'streaming_copy', ${probeKey}, 'video/mp4', ${live.byteSize}, ${publication.owner_user_id}
+                      where not exists (
+                        select 1 from bridge_assets
+                        where title_id = ${input.bridgeTitleId} and kind = 'streaming_copy' and s3_key = ${probeKey}
+                      )
+                      returning id
+                    `;
+                    if (inserted[0]?.id) {
+                      await sql`
+                        insert into bridge_audit_logs (actor_user_id, action, entity_type, entity_id, metadata)
+                        values (${publication.owner_user_id}, 'asset.streaming_copy_registered', 'bridge_asset', ${probeRow.id},
+                          ${JSON.stringify({ titleId: input.bridgeTitleId, kind: "streaming_copy", byteSize: live.byteSize, via: "loop_playback_rendition_probe" })}::jsonb)
+                      `;
+                      registered = probeRow;
+                    } else {
+                      const existing = await sql<AssetRow>`
+                        select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
+                               checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold, created_by,
+                               (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+                        from bridge_assets
+                        where title_id = ${input.bridgeTitleId} and kind = 'streaming_copy' and s3_key = ${probeKey}
+                        limit 1
+                      `;
+                      if (
+                        existing[0] &&
+                        isSuitableStreamingAsset(existing[0], publication.runtime_minutes)
+                      ) {
+                        registered = existing[0];
+                      }
+                    }
+                    if (registered) break;
+                  } catch (probeError) {
+                    console.error("[bridge] streaming rendition probe failed", {
+                      errorType:
+                        probeError instanceof Error ? probeError.name : "unknown",
+                    });
+                  }
+                }
+              }
+              if (registered) {
+                assetRows = [registered];
+                streamingPreferred = true;
+              } else if (publication.master_key) {
+                assetRows = await sql<AssetRow>`
+              select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
+                     checksum_sha256, byte_size, content_type, storage_business_state, restore_state, legal_hold, commercial_hold,
+                     (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+              from bridge_assets
+              where title_id = ${input.bridgeTitleId} and kind = 'master'
+                and (s3_key = ${publication.master_key} or verified_object_key = ${publication.master_key}
+                  or s3_key || '.verified/' || id::text = ${publication.master_key})
+              order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc limit 20
+            `;
+              } else {
+                return Response.json({ error: "Requested asset is not available" }, { status: 404 });
+              }
             } else if (publication.master_key) {
               assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
@@ -657,7 +760,20 @@ export const Route = createFileRoute("/api/loop/media")({
                   liveContentType: live.contentType,
                 })
               ) {
-                return new Response(null, { status: 502 });
+                // Size mismatch = changed/truncated object: fail
+                // closed, never stream it for a paid rental.
+                const recordedSize = Number(asset.byte_size);
+                if (
+                  Number.isFinite(recordedSize) &&
+                  recordedSize > 0 &&
+                  live.byteSize !== recordedSize
+                ) {
+                  return new Response(null, { status: 502 });
+                }
+                // Type-only mismatch (OCI octet-stream vs recorded
+                // video type): fall through to streaming below, which
+                // serves the role-proven type (slow beats MediaError 4).
+                throw new Error("PAR object type does not match verified asset record");
               }
               const signed = await signDownload({
                 key: objectKey,
@@ -694,12 +810,21 @@ export const Route = createFileRoute("/api/loop/media")({
           const roleTypeOk = input.role === "POSTER" || input.role === "BACKDROP"
             ? upstreamType.startsWith("image/")
             : upstreamType.startsWith("video/");
-          if (!upstreamType || (expectedType && upstreamType !== expectedType) || (!expectedType && !roleTypeOk)) {
+          const expectedRoleOk = input.role === "POSTER" || input.role === "BACKDROP"
+            ? expectedType.startsWith("image/")
+            : expectedType.startsWith("video/");
+          // OCI uploads often land as application/octet-stream while
+          // the asset record carries the real video type (or the
+          // reverse). Either side proving the role type is enough;
+          // serve that type so nosniff does not kill playback.
+          // A genuine role mismatch (image for master) still fails.
+          if (!roleTypeOk && !expectedRoleOk) {
             await upstream.body.cancel();
             return new Response(null, { status: 502 });
           }
+          const servedType = roleTypeOk ? upstreamType : expectedType;
           const headers = new Headers({
-            "Content-Type": upstreamType,
+            "Content-Type": servedType,
             "Cache-Control": "private, no-store",
             "Vary": "Authorization",
             "Accept-Ranges": "bytes",

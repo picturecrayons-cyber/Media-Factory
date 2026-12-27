@@ -85,6 +85,18 @@ export function parObjectMatchesAsset(input: {
     .trim()
     .toLowerCase();
   if (!liveType) return false;
-  if (recordedType) return liveType === recordedType;
+  if (recordedType) {
+    if (liveType === recordedType) return true;
+    // OCI uploads often land as application/octet-stream while the
+    // verified record carries the real video type (Jananam rendition,
+    // 2026-12-27). The recorded type proves the role and the exact
+    // byte size already matched above, so direct delivery may proceed;
+    // a genuine role mismatch (text/html, image/*) still fails.
+    return (
+      recordedType.startsWith("video/") &&
+      (liveType === "application/octet-stream" ||
+        liveType === "binary/octet-stream")
+    );
+  }
   return liveType.startsWith("video/");
 }
