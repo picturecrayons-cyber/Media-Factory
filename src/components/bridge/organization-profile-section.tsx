@@ -179,79 +179,95 @@ export function OrganizationProfileSection({
   const completeness = query.data.completeness;
   const payoutOnFile = Boolean(profile?.payoutAccountNumberMasked);
   const payoutChangeNeedsConfirm = Boolean(payoutOnFile || profile?.payoutUpiMasked);
+  const verificationLabel =
+    profile?.verificationStatus === "not_submitted" || !profile
+      ? "Not submitted"
+      : profile.verificationStatus.replaceAll("_", " ");
+  const nextStep = query.data.workflow.find((step) => step.state === "next");
+  const workflowDone = query.data.workflow.filter((step) => step.state === "done").length;
+  const completenessItems = [
+    ...completeness.agreement,
+    ...completeness.invoice,
+    ...completeness.payout,
+  ];
+  const completenessDone = completenessItems.filter((item) => item.done).length;
+  const showRegistrationNumber = ["llp", "private_limited", "public_limited"].includes(form.entityType);
 
   return (
-    <section className="space-y-6 border-t border-line pt-8">
+    <section className="space-y-5 border-t border-line pt-6">
       <div>
-        <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">
-          Organisation / banner
-        </p>
-        <p className="mt-2 text-sm text-muted">
-          The production house, proprietorship or company behind this account. These details are
-          used for licence agreements, invoices, revenue statements and payout. They are private:
-          buyers, investors and other creators never see them.
-        </p>
-        <p className="mt-2 text-sm font-medium">
-          Organisation verification:{" "}
-          {profile?.verificationStatus === "not_submitted" || !profile
-            ? "Not submitted (draft preparation only)"
-            : profile.verificationStatus.replaceAll("_", " ")}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-semibold">Organisation</h2>
+          <span className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium capitalize">
+            Verification: {verificationLabel}
+          </span>
+        </div>
         <p className="mt-1 text-sm text-muted">
-          Account verification and organisation verification are separate. Saving a draft does
-          not submit or approve legal or financial details.
+          Private — used for agreements, invoices and payout. Buyers and investors never see this.
         </p>
         {association ? (
-          <div className="mt-4 rounded-2xl border border-line bg-surface p-4 text-sm">
-            <p className="font-semibold">
-              ✓ Associated as authorised owner — {association.legalName}
-            </p>
-            <p className="mt-1 text-muted">
+          <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm font-medium">
+            ✓ Associated as authorised owner — {association.legalName}
+            <span className="block font-normal text-muted">
               {association.status === "active"
                 ? "Organisation association is active."
-                : "Association is recorded subject to documentary verification. No duplicate organisation was created."}
-            </p>
-          </div>
+                : "Recorded subject to documentary verification. No duplicate organisation was created."}
+            </span>
+          </p>
         ) : null}
-        <ol className="mt-4 space-y-2 text-sm">
-          {query.data.workflow.map((step) => (
-            <li key={step.key} className={step.state === "waiting" ? "text-muted" : "font-medium"}>
-              {step.state === "done" ? "✓" : step.state === "next" ? "→" : "○"} {step.label}
-              {step.state === "next" ? <span className="text-muted"> — do this next</span> : null}
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <div className="grid gap-4 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-3">
-        {(
-          [
-            ["For licence agreement", completeness.agreement],
-            ["For invoice / statement", completeness.invoice],
-            ["For revenue payout", completeness.payout],
-          ] as const
-        ).map(([title, items]) => (
-          <div key={title}>
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</p>
-            <ul className="mt-2 space-y-1 text-sm">
-              {items.map((item) => (
-                <li key={item.key} className={item.done ? "text-fg" : "text-muted"}>
-                  {item.done ? "✓" : "○"} {item.label}
-                </li>
-              ))}
-            </ul>
+        {nextStep ? (
+          <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
+            <span className="font-semibold">👉 Do this next:</span> {nextStep.label}
+          </p>
+        ) : null}
+        <details className="mt-3 rounded-2xl border border-line bg-surface p-4">
+          <summary className="cursor-pointer text-sm font-medium">
+            Verification checklist — {workflowDone}/{query.data.workflow.length} steps ·{" "}
+            {completenessDone}/{completenessItems.length} details ready
+          </summary>
+          <ol className="mt-3 space-y-1.5 text-sm">
+            {query.data.workflow.map((step) => (
+              <li key={step.key} className={step.state === "waiting" ? "text-muted" : "font-medium"}>
+                {step.state === "done" ? "✓" : step.state === "next" ? "→" : "○"} {step.label}
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-xs text-muted">
+            Saving a draft does not submit or approve legal or financial details.
+          </p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            {(
+              [
+                ["For licence agreement", completeness.agreement],
+                ["For invoice / statement", completeness.invoice],
+                ["For revenue payout", completeness.payout],
+              ] as const
+            ).map(([title, items]) => (
+              <div key={title}>
+                <p className="text-xs font-semibold uppercase tracking-wider text-muted">{title}</p>
+                <ul className="mt-2 space-y-1 text-sm">
+                  {items.map((item) => (
+                    <li key={item.key} className={item.done ? "text-fg" : "text-muted"}>
+                      {item.done ? "✓" : "○"} {item.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
           </div>
-        ))}
+        </details>
       </div>
 
       <form
-        className="space-y-6"
+        className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate("draft");
         }}
       >
-        <fieldset disabled={!isEditing} className="space-y-6 disabled:opacity-70">
+        <fieldset disabled={!isEditing} className="space-y-5 disabled:opacity-70">
+        <div>
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">1 · Organisation details</p>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Banner / production house name">
             <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} />
@@ -266,9 +282,11 @@ export function OrganizationProfileSection({
           <Field label="Legal name" hint="Exact name for agreements and invoices">
             <input className={inputClass} value={form.legalName} onChange={(e) => set("legalName", e.target.value)} />
           </Field>
-          <Field label="CIN / LLP registration no." hint="For LLP and companies">
-            <input className={inputClass} value={form.registrationNumber} onChange={(e) => set("registrationNumber", e.target.value)} />
-          </Field>
+          {showRegistrationNumber ? (
+            <Field label="CIN / LLP registration no.">
+              <input className={inputClass} value={form.registrationNumber} onChange={(e) => set("registrationNumber", e.target.value)} />
+            </Field>
+          ) : null}
           <Field label="Authorised signatory name">
             <input className={inputClass} value={form.signatoryName} onChange={(e) => set("signatoryName", e.target.value)} />
           </Field>
@@ -276,7 +294,13 @@ export function OrganizationProfileSection({
             <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} />
           </Field>
         </div>
+        </div>
 
+        <details open={!completeness.invoiceReady} className="rounded-2xl border border-line p-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
+            2 · Address &amp; billing {completeness.invoiceReady ? "✓" : ""}
+          </summary>
+          <div className="mt-4 space-y-4">
         <Field label="Registered address">
           <textarea className={`${inputClass} h-auto py-3`} rows={3} value={form.registeredAddress} onChange={(e) => set("registeredAddress", e.target.value)} />
         </Field>
@@ -294,8 +318,14 @@ export function OrganizationProfileSection({
             <input className={inputClass} type="email" value={form.billingEmail} onChange={(e) => set("billingEmail", e.target.value)} />
           </Field>
         </div>
+          </div>
+        </details>
 
-        <div className="space-y-4 rounded-2xl border border-line p-4">
+        <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
+            3 · GST &amp; PAN
+          </summary>
+          <div className="mt-4 space-y-4">
           <label className="flex items-center gap-3 text-sm font-medium">
             <input
               type="checkbox"
@@ -318,10 +348,14 @@ export function OrganizationProfileSection({
               <input className={inputClass} value={form.pan} onChange={(e) => set("pan", e.target.value.toUpperCase())} placeholder="ABCDE1234F" />
             </Field>
           </div>
-        </div>
+          </div>
+        </details>
 
-        <div className="space-y-4 rounded-2xl border border-line p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider text-muted">Revenue payout bank</p>
+        <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
+            4 · Payout bank {completeness.payoutReady ? "✓" : ""}
+          </summary>
+          <div className="mt-4 space-y-4">
           {payoutOnFile ? (
             <p className="text-sm text-muted">
               Account on file: {profile?.payoutAccountNumberMasked}
@@ -363,7 +397,8 @@ export function OrganizationProfileSection({
               I confirm this payout bank change. Bridge admin will be notified before the next payout.
             </label>
           ) : null}
-        </div>
+          </div>
+        </details>
 
         </fieldset>
 
@@ -391,10 +426,9 @@ export function OrganizationProfileSection({
       </form>
 
       <div className="space-y-4 rounded-2xl border border-line p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">ID / KYC documents</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted">5 · ID / KYC documents</p>
         <p className="text-sm text-muted">
-          PDF or image, up to 10 MB. Private storage; only you and Bridge Super Admin can open them.
-          Uploading prepares evidence; it does not submit a draft.
+          PDF or image, up to 10 MB. Private — only you and Bridge Super Admin can open them.
         </p>
         <ul className="space-y-1 text-sm">
           {requiredDocuments.map((type) => {

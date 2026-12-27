@@ -16,30 +16,31 @@ function Account() {
         const isInternal = Boolean(actor.internalRole);
         return (
           <BridgeShell actor={actor} title="Account">
-            <div className="max-w-2xl space-y-8">
+            <div className="max-w-2xl space-y-6">
               <section>
-                <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Profile</p>
-                <div className="mt-4 divide-y divide-line border-y border-line">
-                  <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
-                    <span className="text-sm text-muted">Email</span>
-                    <span className="text-sm font-medium">{actor.email}</span>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted">Profile</p>
+                  <span className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-medium">
+                    {actor.emailVerified ? "✓ Email verified" : "Email verification required"}
+                  </span>
+                </div>
+                <div className="mt-3 grid gap-x-6 gap-y-3 rounded-2xl border border-line bg-surface p-4 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted">Email</p>
+                    <p className="break-all text-sm font-medium">{actor.email}</p>
                   </div>
-                  <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
-                    <span className="text-sm text-muted">Account</span>
-                    <span className="text-sm font-medium">{actor.accountType.replaceAll("_", " ")}</span>
+                  <div className="min-w-0">
+                    <p className="text-xs text-muted">Organisation</p>
+                    <p className="text-sm font-medium">{actor.organizationName ?? "—"}</p>
                   </div>
-                  <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
-                    <span className="text-sm text-muted">Organization</span>
-                    <span className="text-sm font-medium">{actor.organizationName ?? "—"}</span>
-                  </div>
-                  <div className="grid gap-1 py-4 sm:grid-cols-[140px_1fr]">
-                    <span className="text-sm text-muted">Verification</span>
-                    <span className="text-sm font-medium">{actor.emailVerified ? "Verified" : "Verification required"}</span>
+                  <div>
+                    <p className="text-xs text-muted">Account</p>
+                    <p className="text-sm font-medium capitalize">{actor.accountType.replaceAll("_", " ")}</p>
                   </div>
                 </div>
 
                 {!actor.emailVerified ? (
-                  <div className="mt-5">
+                  <div className="mt-4">
                     <ResendVerify />
                   </div>
                 ) : null}
