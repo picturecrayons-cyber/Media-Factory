@@ -10,6 +10,7 @@ import {
   verifyObject,
 } from "@/lib/bridge/oci-object-storage.server";
 import {
+  parseSignedEntitlementExpiry,
   parObjectMatchesAsset,
   parResponseContentTypeOverride,
   parTtlSeconds,
@@ -48,6 +49,10 @@ type MediaRequest = {
   role: MediaRole;
   userId: string | null;
   territory: string;
+  // Signed Loop claims forwarded by the Loop proxy: token expiry and,
+  // for MASTER, the rental expiry Loop verified before minting.
+  exp?: number;
+  entitlementExpiresAt?: string | number | null;
 };
 
 function covers(values: unknown, expected: string, wildcards: string[] = []) {
@@ -100,6 +105,13 @@ export const Route = createFileRoute("/api/loop/media")({
 
         const range = parseSingleByteRange(request.headers.get("range"));
         if (range === undefined) return Response.json({ error: "Invalid byte range" }, { status: 416 });
+        // Reason-only denial log (no ids/keys/secrets): silent 403/404
+        // returns made the Jananam master failure invisible in runtime
+        // logs while trailer delivery logged fine (2026-12-27).
+        const deny = (status: number, error: string, reason: string) => {
+          console.warn("[bridge] loop media denied", { role: input.role, reason });
+          return Response.json({ error }, { status });
+        };
 
         try {
           const sql = await getSql();
@@ -161,13 +173,13 @@ export const Route = createFileRoute("/api/loop/media")({
             !publication.window_start ||
             new Date(String(publication.window_start)).getTime() > now ||
             (publication.window_end && new Date(String(publication.window_end)).getTime() <= now)
-          ) return Response.json({ error: "Bridge publication is not active" }, { status: 403 });
+          ) return deny(403, "Bridge publication is not active", "publication_inactive");
 
           if (
             !covers(publication.territories, input.territory, ["WORLDWIDE", "GLOBAL", "ALL", "*"]) ||
             !covers(publication.languages, publication.language, ["ALL", "*"]) ||
             !covers(publication.exploitation_models, "TVOD")
-          ) return Response.json({ error: "Publication does not authorize this territory or access model" }, { status: 403 });
+          ) return deny(403, "Publication does not authorize this territory or access model", "publication_scope");
 
           const grants = await sql<{
             id: string;
@@ -193,7 +205,7 @@ export const Route = createFileRoute("/api/loop/media")({
             windowStart: new Date(publication.window_start).toISOString(),
             windowEnd: publication.window_end ? new Date(publication.window_end).toISOString() : null,
           });
-          if (!grant) return Response.json({ error: "Current Bridge rights grant does not cover playback" }, { status: 403 });
+          if (!grant) return deny(403, "Current Bridge rights grant does not cover playback", "rights_grant");
 
           // One round-trip for every remaining gate: these were six
           // sequential queries and, with the Loop/Bridge function hops,
@@ -288,39 +300,33 @@ export const Route = createFileRoute("/api/loop/media")({
             gate?.packaging_status !== "COMPLETE" ||
             gate?.curation_status !== "APPROVED" ||
             gate?.delivery_status !== "READY"
-          ) return Response.json({ error: "Bridge QC, Legal or release certification is incomplete" }, { status: 403 });
+          ) return deny(403, "Bridge QC, Legal or release certification is incomplete", "qc_legal_gate");
           }
 
           let entitlementExpiresAtMs: number | null = null;
           if (input.role === "MASTER") {
-            const accessRows = await sql<{
-              bridge_user_id: string | null;
-              entitlement_expires_at: string | Date | null;
-            }>`
-              select
-                (select bridge_user_id from bridge_loop_identity_links
-                  where auth_user_id = ${input.userId}::uuid and verified_at is not null
-                  limit 1) as bridge_user_id,
-                (select expires_at from loop_user_tvod_entitlements
-                  where user_id = ${input.userId}::uuid
-                    and title_id = ${input.loopTitleId}
-                    and access_type = 'RENTAL'
-                    and status = 'ACTIVE'
-                    and expires_at > now()
-                  limit 1) as entitlement_expires_at
-            `;
-            if (!accessRows[0]?.bridge_user_id) return Response.json({ error: "Verified Loop identity link required" }, { status: 403 });
-            // TVOD-only (founder decision 2026-12-26): the full film
-            // requires an active ₹99 rental entitlement. A Loop plan /
-            // subscription alone never unlocks it, even if legacy SVOD
-            // metadata exists on the publication or grant. Subscription
-            // and rental records themselves are preserved untouched;
-            // the plan still gates the trailer in Loop.
-            const entitlementExpiry = accessRows[0]?.entitlement_expires_at ?? null;
-            if (!entitlementExpiry) return Response.json({
-              error: "Active rental entitlement required",
-            }, { status: 403 });
-            entitlementExpiresAtMs = new Date(String(entitlementExpiry)).getTime();
+            // Loop verified auth, single-device claim and the active
+            // ₹99 rental in the Loop Production DB before minting this
+            // signed token (5-minute expiry, 60-second signature
+            // window). Rechecking identity/entitlement in Bridge's
+            // legacy loop_* tables read a stale copy after Loop moved
+            // to its own production DB and silently 403'd entitled
+            // playback before the streaming-rendition probe could
+            // register the 1080p copy (Jananam, 2026-12-27).
+            // Publication/rights/QC/legal/asset gates above and below
+            // remain Bridge-authoritative. A signed rental expiry,
+            // when Loop sends one, must still be active and caps PAR.
+            if (
+              input.entitlementExpiresAt !== undefined &&
+              input.entitlementExpiresAt !== null
+            ) {
+              entitlementExpiresAtMs = parseSignedEntitlementExpiry(
+                input.entitlementExpiresAt,
+              );
+              if (!entitlementExpiresAtMs) {
+                return deny(403, "Active rental entitlement required", "signed_entitlement_expired");
+              }
+            }
           }
 
           type AssetRow = {
@@ -624,7 +630,7 @@ export const Route = createFileRoute("/api/loop/media")({
             (!isPublishableAsset(asset) && !isReferencedArchivedAsset(asset, effectivePointer)) ||
             (asset.storage_bucket && asset.storage_bucket !== bucket) ||
             (asset.checksum_sha256 && !/^[a-f0-9]{64}$/i.test(asset.checksum_sha256))
-          ) return Response.json({ error: "Verified OCI asset is unavailable" }, { status: 404 });
+          ) return deny(404, "Verified OCI asset is unavailable", streamingPreferred ? "streaming_asset_unavailable" : "asset_unavailable");
 
           // Poster derivative: Loop cards must not download a multi-MB
           // print original (Jananam's verified vertical poster is

@@ -151,3 +151,33 @@ export function withParContentTypeOverride(
   url.searchParams.set("httpResponseContentType", overrideContentType);
   return url.toString();
 }
+
+/**
+ * Loop mints the signed MASTER playback token only after verifying the
+ * viewer's session, single-device claim and active ₹99 rental in the
+ * Loop Production database, then forwards the claims to Bridge under
+ * the shared-secret signature (60-second replay window). Bridge must
+ * not recheck that rental in its own legacy loop_* tables: rentals
+ * now live in the separate Loop Production DB, so the Bridge-side
+ * copy is stale and silently 403'd entitled playback before the
+ * streaming-rendition probe ever ran (Jananam, 2026-12-27: no
+ * bridge_assets streaming_copy row, old MOV master still mapped).
+ * The signed entitlement expiry, when Loop sends it, still caps the
+ * PAR lifetime so a direct URL never outlives the rental.
+ */
+export function parseSignedEntitlementExpiry(
+  value: unknown,
+  nowMs: number = Date.now(),
+): number | null {
+  const ms =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Date.parse(value)
+        : NaN;
+  if (!Number.isFinite(ms)) return null;
+  // Active rental only, and never absurdly far out (48h rental +
+  // clock skew); anything else is not a usable signed expiry.
+  if (ms <= nowMs || ms > nowMs + 7 * 24 * 60 * 60 * 1000) return null;
+  return ms;
+}

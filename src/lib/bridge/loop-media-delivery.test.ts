@@ -152,3 +152,20 @@ test("PAR content-type override only for generic live type with recorded video t
     "https://example.com/p/abc",
   );
 });
+
+test("signed entitlement expiry parses only active, sane rental expiries", async () => {
+  const { parseSignedEntitlementExpiry } = await import(
+    "./loop-media-delivery.ts"
+  );
+  const now = 1_700_000_000_000;
+  assert.equal(
+    parseSignedEntitlementExpiry(new Date(now + 48 * 3_600_000).toISOString(), now),
+    now + 48 * 3_600_000,
+  );
+  assert.equal(parseSignedEntitlementExpiry(now + 3_600_000, now), now + 3_600_000);
+  assert.equal(parseSignedEntitlementExpiry(now - 1, now), null);
+  assert.equal(parseSignedEntitlementExpiry(now + 30 * 24 * 3_600_000, now), null);
+  assert.equal(parseSignedEntitlementExpiry("not-a-date", now), null);
+  assert.equal(parseSignedEntitlementExpiry(undefined, now), null);
+  assert.equal(parseSignedEntitlementExpiry(null, now), null);
+});
