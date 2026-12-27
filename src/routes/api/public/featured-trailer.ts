@@ -3,7 +3,17 @@ import {
   parseSingleByteRange,
   verifyLoopMediaSignature,
 } from "@/lib/bridge/loop-media-auth";
-import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
+import {
+  fetchObjectResponse,
+  signDownload,
+  verifyObject,
+} from "@/lib/bridge/oci-object-storage.server";
+import {
+  parObjectMatchesAsset,
+  parResponseContentTypeOverride,
+  wantsParRedirect,
+  withParContentTypeOverride,
+} from "@/lib/bridge/loop-media-delivery";
 import {
   assetObjectKey,
   isPublicTrailerAsset,
@@ -134,7 +144,108 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             !ALLOWED_VIDEO_TYPES.has(assetType) ||
             Number(asset.byte_size) > MAX_TRAILER_BYTES
           ) {
+            // Reason-only log (no object key): a silent 404 here showed
+            // in Loop as "Trailer couldn't start" with no trace
+            // (Malayalakkara, 2026-12-27).
+            console.warn("[bridge] featured trailer unavailable", {
+              slug,
+              reason: !asset ? "no_public_trailer_asset" : "asset_rejected",
+              candidateRows: rows.length,
+              candidateKinds: rows.map((row) => row.kind),
+            });
             return new Response(null, { status: 404 });
+          }
+
+          // Direct OCI delivery (Malayalakkara, 2026-12-27): proxying
+          // trailer bytes OCI -> Bridge function -> Loop function ->
+          // phone capped throughput and held functions until the 300s
+          // platform timeout. Jananam's published trailer already
+          // ranges directly from OCI via a short-lived PAR; do the
+          // same here when Loop asks. All gates above (allowlist,
+          // signed plan request, public-trailer asset) already passed;
+          // the PAR lives 15 minutes, matching Loop's trailer token.
+          // Any PAR failure falls through to the proxy path below.
+          if (
+            wantsParRedirect(
+              "TRAILER",
+              request.headers.get("x-bridge-delivery"),
+            )
+          ) {
+            try {
+              const live = await verifyObject(asset.s3_key);
+              if (
+                !parObjectMatchesAsset({
+                  role: "TRAILER",
+                  recordedByteSize: asset.byte_size,
+                  recordedContentType: asset.content_type,
+                  liveByteSize: live.byteSize,
+                  liveContentType: live.contentType,
+                }) ||
+                live.byteSize > MAX_TRAILER_BYTES
+              ) {
+                throw new Error("PAR object does not match trailer record");
+              }
+              const signed = await signDownload({
+                key: asset.s3_key,
+                expiresIn: 15 * 60,
+              });
+              const contentTypeOverride = parResponseContentTypeOverride({
+                recordedContentType: asset.content_type,
+                liveContentType: live.contentType,
+              });
+              const deliveryUrl = withParContentTypeOverride(
+                signed.url,
+                contentTypeOverride,
+              );
+              if (contentTypeOverride) {
+                const probe = await fetch(deliveryUrl, {
+                  method: "GET",
+                  headers: { range: "bytes=0-0" },
+                  redirect: "error",
+                  signal: AbortSignal.timeout(15_000),
+                });
+                const probeType = (probe.headers.get("content-type") || "")
+                  .split(";")[0]
+                  .trim()
+                  .toLowerCase();
+                const probeRangeTotal = Number(
+                  (probe.headers.get("content-range") || "").split("/")[1] ||
+                    "",
+                );
+                const overrideHonoured =
+                  probe.status === 206 &&
+                  probeType === contentTypeOverride &&
+                  probeRangeTotal === live.byteSize;
+                await probe.body?.cancel();
+                if (!overrideHonoured) {
+                  throw new Error(
+                    "PAR content-type override not honoured by OCI",
+                  );
+                }
+              }
+              console.info("[bridge] featured trailer delivery", {
+                slug,
+                mode: "par-redirect",
+                byteSize: live.byteSize,
+              });
+              return new Response(null, {
+                status: 302,
+                headers: {
+                  Location: deliveryUrl,
+                  "Cache-Control": "private, no-store",
+                  "Referrer-Policy": "no-referrer",
+                },
+              });
+            } catch (parError) {
+              console.warn(
+                "[bridge] featured trailer PAR unavailable, streaming",
+                {
+                  slug,
+                  errorType:
+                    parError instanceof Error ? parError.name : "unknown",
+                },
+              );
+            }
           }
 
           const etag = `"trailer-${asset.id}-${asset.byte_size}"`;
@@ -155,6 +266,10 @@ export const Route = createFileRoute("/api/public/featured-trailer")({
             range || undefined,
           );
           if ((!upstream.ok && upstream.status !== 206) || !upstream.body) {
+            console.warn("[bridge] featured trailer upstream failed", {
+              slug,
+              upstreamStatus: upstream.status,
+            });
             await upstream.body?.cancel();
             return new Response(null, {
               status: upstream.status === 416 ? 416 : 502,
