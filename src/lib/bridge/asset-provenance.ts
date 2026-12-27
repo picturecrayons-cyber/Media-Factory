@@ -273,9 +273,29 @@ export function pickStreamingAsset<T extends ProvenanceAsset>(
  * then prefers it like any uploaded copy. Segments are restricted so a
  * title/owner id can never traverse into another title's prefix.
  */
+/**
+ * Uploader segment from the title master key (`bridge/<uploader>/<title>/…`).
+ * Externally encoded renditions land beside the master they were encoded
+ * from, and the uploader segment is not always the title owner id
+ * (Jananam 720p, 2026-12-27: listing the owner/private prefixes found only
+ * the registered 1080p, while 720p sat under the master prefix).
+ */
+export function masterKeyUploaderSegment(
+  masterKey: string | null | undefined,
+  titleId: string | null | undefined,
+): string | null {
+  if (!masterKey || !titleId) return null;
+  const parts = masterKey.split("/");
+  if (parts.length < 4 || parts[0] !== "bridge" || parts[2] !== titleId) return null;
+  return /^[A-Za-z0-9._-]+$/.test(parts[1]) && parts[1] !== "." && parts[1] !== ".."
+    ? parts[1]
+    : null;
+}
+
 export function streamingCopyProbeKeys(
   ownerUserId: string | null | undefined,
   titleId: string | null | undefined,
+  masterKey?: string | null,
 ): string[] {
   const segment = (value: string | null | undefined) =>
     Boolean(value && /^[A-Za-z0-9._-]+$/.test(value) && value !== "." && value !== "..");
@@ -287,6 +307,15 @@ export function streamingCopyProbeKeys(
       `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy_480p.mp4`,
       `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy_1080p.mp4`,
       `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy.mp4`,
+    );
+  }
+  const uploader = masterKeyUploaderSegment(masterKey, titleId);
+  if (uploader && uploader !== ownerUserId) {
+    keys.push(
+      `bridge/${uploader}/${titleId}/streaming_copy/streaming_copy_720p.mp4`,
+      `bridge/${uploader}/${titleId}/streaming_copy/streaming_copy_480p.mp4`,
+      `bridge/${uploader}/${titleId}/streaming_copy/streaming_copy_1080p.mp4`,
+      `bridge/${uploader}/${titleId}/streaming_copy/streaming_copy.mp4`,
     );
   }
   keys.push(
@@ -302,6 +331,7 @@ export function streamingCopyProbeKeys(
 export function streamingCopyProbePrefixes(
   ownerUserId: string | null | undefined,
   titleId: string | null | undefined,
+  masterKey?: string | null,
 ): string[] {
   const segment = (value: string | null | undefined) =>
     Boolean(value && /^[A-Za-z0-9._-]+$/.test(value) && value !== "." && value !== "..");
@@ -310,8 +340,12 @@ export function streamingCopyProbePrefixes(
   if (segment(ownerUserId)) {
     prefixes.push(`bridge/${ownerUserId}/${titleId}/streaming_copy/`);
   }
+  const uploader = masterKeyUploaderSegment(masterKey, titleId);
+  if (uploader && uploader !== ownerUserId) {
+    prefixes.push(`bridge/${uploader}/${titleId}/streaming_copy/`);
+  }
   prefixes.push(`bridge-private/${titleId}/`);
-  return prefixes;
+  return [...new Set(prefixes)];
 }
 
 /**

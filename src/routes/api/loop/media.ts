@@ -418,6 +418,7 @@ export const Route = createFileRoute("/api/loop/media")({
                 for (const prefix of streamingCopyProbePrefixes(
                   publication.owner_user_id,
                   input.bridgeTitleId,
+                  publication.master_key,
                 )) {
                   try {
                     const listed = await listObjectsByPrefix(prefix, probeBucket, 100);
@@ -438,14 +439,16 @@ export const Route = createFileRoute("/api/loop/media")({
                 // size (no second HEAD); absent exact keys are skipped
                 // when listing is complete instead of burning ~1s each
                 // on 404 HEADs before playback (Jananam 720p, 2026-12-27).
-                probeListedCount = listedObjects.length;
+                const rankedListed = rankStreamingCopyObjects(listedObjects);
+                probeListedCount = rankedListed.length;
                 probeListingComplete = listingComplete;
                 const probePlan = streamingProbePlan(
                   streamingCopyProbeKeys(
                     publication.owner_user_id,
                     input.bridgeTitleId,
+                    publication.master_key,
                   ),
-                  listedObjects,
+                  rankedListed,
                   listingComplete,
                 );
                 for (const { key: probeKey, listedByteSize } of probePlan) {
