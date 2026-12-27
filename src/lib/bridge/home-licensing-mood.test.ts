@@ -18,7 +18,7 @@ test("licensing stage mood without faking rights/QC clearance", () => {
   assert.equal((home.match(/liveOnLoop: false/g) ?? []).length, 2);
   assert.match(home, /film\.liveOnLoop\s*\?\s*"✓ Rights cleared · QC passed/);
   // Legal-pending titles stay enquiry-open / Coming soon, never cleared.
-  assert.match(home, /Licensing enquiries open · Coming soon on Loop/);
+  assert.match(home, /Licensing enquiries open · Buyer dashboard/);
   assert.match(home, /cleared badge appears only where/);
   // Selected catalogue makes no unverified availability/marketing claim.
   assert.match(home, /More titles open for buyer enquiry/);
