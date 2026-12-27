@@ -48,6 +48,7 @@ function AdminBody({ actor }: { actor: any }) {
             <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
             <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
             <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
+            <Command href="/admin/loop-business" title="Loop Business" detail="Loop users · subscriptions · revenue · streaming · film analytics" />
             <Command href="/admin/invitations" title="Invitations & Mapping" detail="Invite people, map titles to Buyers / Investors" />
             <Command href="/admin/users" title="Users & Access" detail="Internal users, roles, organisation verification" />
             <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
