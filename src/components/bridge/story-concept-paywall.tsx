@@ -7,6 +7,7 @@ import {
   getStoryConceptAccess,
   verifyStoryConceptPayment,
 } from "@/lib/bridge/story-concept-api";
+import { withStoryConceptAccessTimeout } from "@/lib/bridge/story-concept-credits";
 
 type RzResponse = {
   razorpay_order_id: string;
@@ -55,8 +56,12 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
 
   const accessQ = useQuery({
     queryKey: ["story-concept-access"],
-    queryFn: () => getStoryConceptAccess(),
-    retry: 1,
+    // Bound the check: a hung request must surface the retryable error
+    // below, never sit on "Checking submission access…" forever. No
+    // automatic retry — it would only double the wait; Retry is manual.
+    queryFn: () => withStoryConceptAccessTimeout(getStoryConceptAccess()),
+    retry: 0,
+    staleTime: 30_000,
   });
 
   const pay = useMutation({

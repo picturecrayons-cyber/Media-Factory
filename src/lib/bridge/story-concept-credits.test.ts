@@ -6,7 +6,10 @@ import {
   formatInrPaise,
   isStoryConceptSubmission,
   storyConceptAccess,
+  storyConceptAccessEnabled,
   storyConceptCreatorFeePaise,
+  storyConceptNeedsCreditLookup,
+  withStoryConceptAccessTimeout,
   storyConceptFeePendingConfirmation,
   storyConceptPaymentState,
   STORY_CONCEPT_CREATOR_FEE_DEFAULT_PAISE,
@@ -152,5 +155,58 @@ describe("payment verification used for credit grant", () => {
       }),
       false,
     );
+  });
+});
+
+describe("story concept access check cannot hang studio accounts", () => {
+  it("only independent creators need a credit lookup", () => {
+    assert.equal(
+      storyConceptNeedsCreditLookup({ accountType: "independent_creator" }),
+      true,
+    );
+    assert.equal(storyConceptNeedsCreditLookup({ accountType: "studio" }), false);
+    assert.equal(
+      storyConceptNeedsCreditLookup({
+        accountType: "independent_creator",
+        internalRole: "super_admin",
+      }),
+      false,
+    );
+    assert.equal(storyConceptNeedsCreditLookup({ accountType: "buyer" }), false);
+  });
+
+  it("missing credits table blocks creators only, never studio", () => {
+    assert.equal(
+      storyConceptAccessEnabled({
+        featureEnabled: true,
+        needsCreditLookup: false,
+        creditsTableReady: false,
+      }),
+      true,
+    );
+    assert.equal(
+      storyConceptAccessEnabled({
+        featureEnabled: true,
+        needsCreditLookup: true,
+        creditsTableReady: false,
+      }),
+      false,
+    );
+    assert.equal(
+      storyConceptAccessEnabled({
+        featureEnabled: false,
+        needsCreditLookup: false,
+        creditsTableReady: true,
+      }),
+      false,
+    );
+  });
+
+  it("a hung access check times out into a retryable error", async () => {
+    await assert.rejects(
+      withStoryConceptAccessTimeout(new Promise(() => undefined), 10),
+      /timed out/,
+    );
+    assert.equal(await withStoryConceptAccessTimeout(Promise.resolve("ok"), 10), "ok");
   });
 });

@@ -21,7 +21,9 @@ import {
 import {
   formatInrPaise,
   storyConceptAccess,
+  storyConceptAccessEnabled,
   storyConceptCreatorFeePaise,
+  storyConceptNeedsCreditLookup,
   storyConceptFeePendingConfirmation,
   storyConceptPaymentState,
   STORY_CONCEPT_PAYMENT_PURPOSE,
@@ -461,23 +463,33 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
-    const sql = await getSql();
     let creditsAvailable = 0;
     let creditsTableReady = true;
-    try {
-      const rows = await sql<{ count: number }>`
-        select count(*)::int as count from bridge_story_concept_credits
-        where user_id = ${actor.userId} and status = 'available'
-      `;
-      creditsAvailable = rows[0]?.count ?? 0;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!/bridge_story_concept_credits|does not exist|undefined_table/i.test(msg)) {
-        throw err;
+    // Studio/internal accounts submit on existing access and forbidden
+    // accounts cannot submit either way: neither waits on the credits
+    // table. Only independent creators need their credit balance.
+    const needsCreditLookup = storyConceptNeedsCreditLookup({
+      accountType: actor.accountType,
+      internalRole: actor.internalRole,
+    });
+    if (needsCreditLookup) {
+      const sql = await getSql();
+      try {
+        const rows = await sql<{ count: number }>`
+          select count(*)::int as count from bridge_story_concept_credits
+          where user_id = ${actor.userId} and status = 'available'
+        `;
+        creditsAvailable = rows[0]?.count ?? 0;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!/bridge_story_concept_credits|does not exist|undefined_table/i.test(msg)) {
+          throw err;
+        }
+        // Migration not applied yet: fail closed for creators. Reporting
+        // enabled here would open Razorpay checkout for a credit that
+        // cannot be granted.
+        creditsTableReady = false;
       }
-      // Migration not applied yet: fail closed. Reporting enabled here
-      // would open Razorpay checkout for a credit that cannot be granted.
-      creditsTableReady = false;
     }
     const access = storyConceptAccess({
       accountType: actor.accountType,
@@ -486,7 +498,11 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
     });
     const feePaise = storyConceptCreatorFeePaise();
     return {
-      enabled: STORY_CONCEPT_ENABLED && creditsTableReady,
+      enabled: storyConceptAccessEnabled({
+        featureEnabled: STORY_CONCEPT_ENABLED,
+        needsCreditLookup,
+        creditsTableReady,
+      }),
       accountType: actor.accountType,
       mode: access.mode,
       canSubmit: access.canSubmit,
