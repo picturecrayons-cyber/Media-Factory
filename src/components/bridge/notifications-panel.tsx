@@ -22,7 +22,13 @@ const VISIBLE_COUNT = 2;
 // (publish requests, QC/rights/legal pending, waiting acceptances, new
 // submissions) that clear when the underlying action is done.
 // Real records only, scoped server-side to the signed-in account/role.
-export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
+export function NotificationsPanel({ actor, hideActionItems = false }: {
+  actor: BridgeActor;
+  /** Only for homes with a real action card that already surfaces the
+   *  top action item (creator) — everywhere else action-needed items
+   *  must show here, or a signature/enquiry action is invisible. */
+  hideActionItems?: boolean;
+}) {
   const qc = useQueryClient();
   const [showAll, setShowAll] = useState(false);
   const inbox = useQuery({
@@ -53,11 +59,10 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
   });
 
   const allItems = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items);
-  // Creator action items are surfaced once in the dashboard action card.
-  const items = actor.internalRole ? allItems : allItems.filter((item) => !isActionNeeded(item));
+  const items = hideActionItems ? allItems.filter((item) => !isActionNeeded(item)) : allItems;
   const unread = unreadCount(items.filter((item) => item.markable));
-  const actionCount = actor.internalRole ? items.filter((item) => isActionNeeded(item)).length : 0;
-  const badge = actor.internalRole ? actionCount : actionCount > 0 ? actionCount : unread;
+  const actionCount = items.filter((item) => isActionNeeded(item)).length;
+  const badge = actionCount > 0 ? actionCount : unread;
   // Completed/read notifications leave the front (Abijith, 2026-12-19):
   // only action-needed and unread stay prominent; the rest collapse
   // into one muted line, tap to open. Nothing is deleted.
@@ -77,7 +82,7 @@ export function NotificationsPanel({ actor }: { actor: BridgeActor }) {
           Notifications
           {badge > 0 ? (
             <span className="bridge-badge-pop rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
-              {actor.internalRole || actionCount > 0 ? `${badge} need action` : `${badge} new`}
+              {actionCount > 0 ? `${badge} need action` : `${badge} new`}
             </span>
           ) : (
             <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">

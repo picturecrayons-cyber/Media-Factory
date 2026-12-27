@@ -78,12 +78,26 @@ export function OwnerLoopRevenue({ userId }: { userId: string }) {
     return <section className="mb-6 rounded-2xl border border-line bg-surface p-5"><h2 className="font-display text-xl font-semibold">Crayons Loop earnings</h2><p className="mt-2 text-sm text-muted">We could not load your verified Loop earnings. Your films and payment records have not been changed.</p><button type="button" onClick={() => void dashboardQ.refetch()} className="mt-3 rounded-full border border-line px-4 py-2 text-sm font-semibold">Try again</button></section>;
   }
 
+  const filmsLive = dashboardQ.data?.films.length ?? 0;
   return (
-    <section aria-label="Crayons Loop films and earnings" className="mb-6 space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Owner dashboard</p><h2 className="font-display text-2xl font-semibold">Your films on Crayons Loop</h2><p className="mt-1 text-sm text-muted">Published titles and captured rental receipts from your own films.</p></div>
-        <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">{dashboardQ.data?.films.length ?? 0} title(s) live</span>
+    <section aria-label="Crayons Loop films and earnings" className="mb-6 rounded-2xl border border-line bg-surface p-4">
+      {/* Front is one line; chart, receipts and payment IDs live
+          behind View earnings, never on the dashboard front. */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg font-semibold">Your films on Crayons Loop</h2>
+          <p className="mt-1 text-sm text-muted">
+            {dashboardQ.data?.available === false
+              ? "Loop publication status is temporarily unavailable. No title is assumed to be live."
+              : `${filmsLive} film${filmsLive === 1 ? "" : "s"} live · Captured ${totalsIncomplete ? "Incomplete" : money(capturedTotal)} · Your share ${totalsIncomplete ? "Incomplete" : money(ownerGross)}${totalsIncomplete ? " — totals incomplete, see View earnings" : ""}`}
+          </p>
+        </div>
       </div>
+      <details className="group mt-3">
+        <summary className="cursor-pointer list-none text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
+          View earnings <span className="group-open:hidden">↓</span><span className="hidden group-open:inline">↑</span>
+        </summary>
+        <div className="mt-4 space-y-4">
 
       {dashboardQ.data?.available === false ? (
         <div className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">Loop publication status is temporarily unavailable. No title is assumed to be live.</div>
@@ -132,6 +146,8 @@ export function OwnerLoopRevenue({ userId }: { userId: string }) {
         </div>
         <p className="border-t border-line px-4 py-3 text-xs text-muted">Gross shares are not a payout statement. Refunds, chargebacks, payment fees and tax must be reconciled before settlement. Payments without a verified historical split are excluded from share totals and shown as pending verification.</p>
       </div>
+        </div>
+      </details>
     </section>
   );
 }

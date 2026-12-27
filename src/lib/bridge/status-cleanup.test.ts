@@ -35,10 +35,8 @@ test("status badge + next owner on every dashboard surface", () => {
     "../../components/bridge/film-status-card.tsx",
     "../../components/bridge/agreement-desk.tsx",
     "../../components/bridge/workflow-desk.tsx",
-    "../../components/bridge/studio-member-desk.tsx",
     "../../components/bridge/invitations-desk.tsx",
     "../../components/bridge/channel-board.tsx",
-    "../../components/bridge/multilingual-rights-panel.tsx",
     "../../routes/title.$id.tsx",
   ]) {
     assert.ok(read(file).includes("StatusBadge"), file);

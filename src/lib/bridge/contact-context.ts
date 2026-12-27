@@ -65,6 +65,9 @@ export function resolveContactContext(search: Record<string, unknown>): ContactC
   if (audience === "buyer") {
     return { category: "BUYER", enquiryType: "BUYER_ACCESS", label: "Buyer access", message: "Buyer access request: we acquire films for our platform and would like reviewed access to the private Bridge catalogue (platform, territories and genres to confirm)." };
   }
+  if (audience === "studio") {
+    return { category: "STUDIO", enquiryType: "OTHER", label: "Studio workspace", message: "Studio workspace enquiry: we are a production studio and would like to bring our catalogue and delivery workflow to Crayons Bridge (studio details, catalogue size and current projects to confirm)." };
+  }
   if (audience === "investor") {
     return { category: "OTHER", enquiryType: "OTHER", label: "Investor access", message: "Investor access request: we would like reviewed access to private film investment opportunities mapped by Bridge (investment focus and ticket size to confirm)." };
   }

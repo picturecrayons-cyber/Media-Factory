@@ -23,6 +23,8 @@ test("film and audience CTAs carry context; junk fails closed", () => {
   assert.equal(film?.enquiryType, "FILM_LICENSING");
   assert.match(film?.message ?? "", /Jananam 1947/);
   assert.equal(resolveContactContext({ audience: "investor" })?.label, "Investor access");
+  assert.equal(resolveContactContext({ audience: "studio" })?.category, "STUDIO");
+  assert.equal(resolveContactContext({ audience: "buyer" })?.enquiryType, "BUYER_ACCESS");
   assert.equal(resolveContactContext({ product: "nope", audience: "admin" }), undefined);
   assert.equal(resolveContactContext({}), undefined);
 });

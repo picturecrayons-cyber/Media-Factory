@@ -10,7 +10,8 @@ export const Route = createFileRoute("/for-studios")({
     title="Bring your studio catalogue and delivery workflow into one workspace."
     description="Crayons Bridge supports production houses with studio-scoped title records, team workflows, media preparation, evidence collection and licensing coordination."
     audience="Studio access and team permissions are subject to account verification and organisation membership. A studio record does not itself establish title ownership."
-    cta="Discuss a Studio Workspace"
+    cta="Discuss a studio workspace"
+    ctaSearch={{ audience: "studio" }}
     sections={[
       { title: "Studio-scoped catalogue", body: "Organise titles under the verified studio organisation and keep ownership records distinct from individual accounts." },
       { title: "Production and submission flow", body: "Coordinate title submissions, team responsibilities and supporting production information." },

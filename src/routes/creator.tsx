@@ -66,7 +66,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           )}
         </div>
       </section>
-      <NotificationsPanel actor={actor} />
+      <NotificationsPanel actor={actor} hideActionItems />
       <FilmStatusCards actor={actor} />
       <OwnerLoopRevenue userId={actor.userId} />
       <div className="mt-6">
