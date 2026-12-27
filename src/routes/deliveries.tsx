@@ -4,6 +4,7 @@ import { useState } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listTitles } from "@/lib/bridge/titles";
+import { isObviousTestTitle } from "@/lib/bridge/test-title";
 import { canManageDeliveryJobs, canViewOwnDeliveryStatus, hasPermission, workspaceHome } from "@/lib/bridge/rbac";
 import type { Actor } from "@/lib/bridge/rbac";
 import { VENDOR_JOB_TYPES, type VendorJobType } from "@/lib/delivery/vendor-jobs";
@@ -24,6 +25,13 @@ const LABELS: Record<VendorJobType, string> = {
   dcp_request: "DCP package request",
   human_qc: "Human QC",
 };
+
+/** Test/internal and archived titles never clutter Deliveries — real
+ * films only. Records are hidden here, not deleted; Library cleanup in
+ * Super Admin owns archive/permanent deletion. */
+function visibleDeliveryTitles<T extends { name: string; archivedAt?: string | null }>(titles: T[]): T[] {
+  return titles.filter((t) => !t.archivedAt && !isObviousTestTitle(t.name));
+}
 
 function Deliveries() {
   return (
@@ -82,13 +90,13 @@ function VendorJobs({ actor }: { actor: Actor }) {
     onSuccess: async () => { setTitleId(""); setNote(""); setError(""); await refresh(); },
     onError: (reason) => setError(reason instanceof Error ? reason.message : "Delivery request failed"),
   });
-  const jobs = jobsQuery.data?.jobs ?? [];
+  const jobs = (jobsQuery.data?.jobs ?? []).filter((job: { titleName?: string }) => !job.titleName || !isObviousTestTitle(job.titleName));
   const titlesQuery = useQuery({
     queryKey: ["bridge-titles", actor.userId],
     queryFn: () => listTitles(),
     enabled: canManage,
   });
-  const titles = titlesQuery.data?.titles ?? [];
+  const titles = visibleDeliveryTitles(titlesQuery.data?.titles ?? []);
 
   return (
     <section className="mb-6 rounded-2xl border border-line bg-surface p-5 sm:p-6">
@@ -243,7 +251,7 @@ function DeliveryJobActions({
 
 function DeliveryList({ internal, actor }: { internal: boolean; actor: Actor }) {
   const q = useQuery({ queryKey: ["bridge-titles", actor.userId], queryFn: () => listTitles() });
-  const titles = q.data?.titles ?? [];
+  const titles = visibleDeliveryTitles(q.data?.titles ?? []);
   if (q.isError) return <p role="alert">Delivery data is unavailable. Refresh to retry.</p>;
   if (q.isPending) return <p className="text-sm text-muted">Loading deliveries…</p>;
   return (
