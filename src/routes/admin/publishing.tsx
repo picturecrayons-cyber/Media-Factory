@@ -16,7 +16,10 @@ function PublishingBody() {
   const { titles, publications, requests, publicationsQ } = useProductionFilms();
   // Fail closed: Publish is unavailable until the authoritative
   // publication-readiness query has loaded successfully.
-  const publicationQueryState = publicationsQ.isPending ? "loading" : publicationsQ.isError ? "error" : "ready";
+  // A background refetch also counts as unknown: cached readiness may
+  // be stale (e.g. another admin just published), so Publish stays
+  // unavailable until the refetch settles.
+  const publicationQueryState = publicationsQ.isPending || publicationsQ.isFetching ? "loading" : publicationsQ.isError ? "error" : "ready";
   return (
     <ReleasePreflight
       titles={titles}
