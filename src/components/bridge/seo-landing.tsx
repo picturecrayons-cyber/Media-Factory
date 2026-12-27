@@ -13,6 +13,10 @@ export type SeoLandingProps = {
   /** Scoped enquiry context so the contact form opens already filled
    *  in for this page's audience/service — never a blank generic form. */
   ctaSearch?: { audience?: string; service?: string; product?: string };
+  /** Direct destination (e.g. the buyer dashboard) instead of the contact form. */
+  ctaHref?: string;
+  secondaryCta?: string;
+  secondaryHref?: string;
 };
 
 // SEO landings use the one public shell (same header/footer/nav as
@@ -27,7 +31,14 @@ export function SeoLandingPage(props: SeoLandingProps) {
           <p className="mt-5 max-w-3xl text-base leading-8 text-muted sm:text-lg">{props.description}</p>
           <p className="mt-4 max-w-3xl text-sm leading-7 text-muted">{props.audience}</p>
           <div className="mt-8 flex flex-wrap gap-3">
-            <Link to="/contact" search={props.ctaSearch ?? {}}><Button className="rounded-full px-6">{props.cta}</Button></Link>
+            {props.ctaHref ? (
+              <a href={props.ctaHref}><Button className="rounded-full px-6">{props.cta}</Button></a>
+            ) : (
+              <Link to="/contact" search={props.ctaSearch ?? {}}><Button className="rounded-full px-6">{props.cta}</Button></Link>
+            )}
+            {props.secondaryCta && props.secondaryHref ? (
+              <a href={props.secondaryHref} className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent">{props.secondaryCta}</a>
+            ) : null}
             <Link to="/" className="inline-flex items-center px-3 text-sm font-semibold text-muted hover:text-fg">Explore Crayons Bridge</Link>
           </div>
         </div>
