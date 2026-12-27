@@ -190,3 +190,56 @@ export function creditStatusAfterSubmission(
 ): StoryConceptCreditStatus {
   return status === "available" ? "consumed" : status;
 }
+
+/**
+ * Only independent creators need a credit-balance lookup. Studio/internal
+ * accounts submit on their existing access and buyer/investor accounts are
+ * forbidden either way, so the access check must not wait on (or fail with)
+ * the credits table for them — that query hanging left Studio accounts
+ * stuck on "Checking submission access…" with no way forward.
+ */
+export function storyConceptNeedsCreditLookup(opts: {
+  accountType: string;
+  internalRole?: string | null;
+}): boolean {
+  return !opts.internalRole && opts.accountType === "independent_creator";
+}
+
+/**
+ * Feature availability for the access response. A missing credits table
+ * fails closed only for creators who would pay for a credit that cannot be
+ * granted; Studio/internal submission does not touch that table.
+ */
+export function storyConceptAccessEnabled(opts: {
+  featureEnabled: boolean;
+  needsCreditLookup: boolean;
+  creditsTableReady: boolean;
+}): boolean {
+  return opts.featureEnabled && (!opts.needsCreditLookup || opts.creditsTableReady);
+}
+
+/** Bound the client access check so a hung request becomes a retryable error. */
+export async function withStoryConceptAccessTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs = 20_000,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                "Checking submission access timed out. Please check your connection and retry.",
+              ),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
