@@ -197,6 +197,27 @@ export function isPublicTrailerAsset(
  */
 export const STREAMING_COPY_MIN_MBPS = 1.2;
 export const STREAMING_COPY_MAX_MBPS = 20;
+/**
+ * Smooth-playback target (2026-12-27): Jananam's 1080p copy at ~7.8 Mbps
+ * still buffered on the founder's connection, so a rendition at or
+ * under this rate (720p ~2.8 Mbps, 480p ~1.4 Mbps) is preferred over a
+ * heavier suitable copy whenever one exists. The heavier copy stays
+ * registered as fallback; nothing is deleted or replaced.
+ */
+export const STREAMING_COPY_SMOOTH_MAX_MBPS = 4;
+
+/** Average bitrate of a streaming copy over the title runtime. */
+export function streamingAssetMbps(
+  asset: ProvenanceAsset | undefined | null,
+  runtimeMinutes: number | null | undefined,
+): number | null {
+  const runtime = Number(runtimeMinutes);
+  const byteSize = Number(asset?.byte_size);
+  if (!Number.isFinite(runtime) || runtime <= 0 || !Number.isFinite(byteSize) || byteSize <= 0) {
+    return null;
+  }
+  return (byteSize * 8) / (runtime * 60) / 1_000_000;
+}
 
 export function isSuitableStreamingAsset(
   asset: ProvenanceAsset | undefined | null,
@@ -209,20 +230,38 @@ export function isSuitableStreamingAsset(
   // never stand in for the film, whatever its filename or size
   // (Jananam's screener is its 170 MB trailer).
   if (kind !== "streaming_copy") return false;
-  const runtime = Number(runtimeMinutes);
-  if (Number.isFinite(runtime) && runtime > 0) {
-    const mbps = (byteSize * 8) / (runtime * 60) / 1_000_000;
+  const mbps = streamingAssetMbps(asset, runtimeMinutes);
+  if (mbps !== null) {
     return mbps >= STREAMING_COPY_MIN_MBPS && mbps <= STREAMING_COPY_MAX_MBPS;
   }
   return byteSize >= 300 * 1024 * 1024 && byteSize <= 12 * 1024 * 1024 * 1024;
 }
 
-/** Pick a suitable explicit streaming copy, if one exists. */
+/**
+ * Pick a suitable explicit streaming copy, if one exists. Smooth
+ * playback first: the highest-bitrate copy at or under the smooth
+ * target wins (720p over 480p, both over a buffering 1080p); when
+ * every suitable copy is heavier than the target, the lightest one
+ * wins. Row order never decides quality.
+ */
 export function pickStreamingAsset<T extends ProvenanceAsset>(
   rows: readonly T[],
   runtimeMinutes: number | null | undefined,
 ): T | null {
-  return rows.find((row) => isSuitableStreamingAsset(row, runtimeMinutes)) ?? null;
+  const suitable = rows.filter((row) => isSuitableStreamingAsset(row, runtimeMinutes));
+  if (suitable.length === 0) return null;
+  const rated = suitable.map((row) => ({
+    row,
+    mbps: streamingAssetMbps(row, runtimeMinutes),
+  }));
+  const smooth = rated
+    .filter((entry) => entry.mbps !== null && entry.mbps <= STREAMING_COPY_SMOOTH_MAX_MBPS)
+    .sort((a, b) => (b.mbps ?? 0) - (a.mbps ?? 0));
+  if (smooth[0]) return smooth[0].row;
+  const lightest = rated
+    .filter((entry) => entry.mbps !== null)
+    .sort((a, b) => (a.mbps ?? 0) - (b.mbps ?? 0));
+  return lightest[0]?.row ?? suitable[0];
 }
 
 /**
@@ -244,11 +283,15 @@ export function streamingCopyProbeKeys(
   const keys: string[] = [];
   if (segment(ownerUserId)) {
     keys.push(
+      `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy_720p.mp4`,
+      `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy_480p.mp4`,
       `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy_1080p.mp4`,
       `bridge/${ownerUserId}/${titleId}/streaming_copy/streaming_copy.mp4`,
     );
   }
   keys.push(
+    `bridge-private/${titleId}/streaming_copy_720p.mp4`,
+    `bridge-private/${titleId}/streaming_copy_480p.mp4`,
     `bridge-private/${titleId}/streaming_copy_1080p.mp4`,
     `bridge-private/${titleId}/streaming_copy.mp4`,
   );
@@ -272,8 +315,9 @@ export function streamingCopyProbePrefixes(
 }
 
 /**
- * Rank listed rendition objects: explicit 1080p streaming copy first,
- * then newest. Only .mp4 objects naming a streaming copy qualify, and
+ * Rank listed rendition objects: explicit 720p smooth copy first, then
+ * 480p, then 1080p, then newest. Only .mp4 objects naming a streaming
+ * copy qualify, and
  * sealed `.verified/` copies are left to their registered rows.
  */
 export function rankStreamingCopyObjects<T extends { name: string; timeCreated?: string | null }>(
@@ -289,9 +333,16 @@ export function rankStreamingCopyObjects<T extends { name: string; timeCreated?:
     )
     .slice()
     .sort((a, b) => {
-      const a1080 = /streaming_copy_1080p\.mp4$/i.test(a.name) ? 0 : 1;
-      const b1080 = /streaming_copy_1080p\.mp4$/i.test(b.name) ? 0 : 1;
-      if (a1080 !== b1080) return a1080 - b1080;
+      const rank = (name: string) =>
+        /streaming_copy_720p\.mp4$/i.test(name)
+          ? 0
+          : /streaming_copy_480p\.mp4$/i.test(name)
+            ? 1
+            : /streaming_copy_1080p\.mp4$/i.test(name)
+              ? 2
+              : 3;
+      const byRank = rank(a.name) - rank(b.name);
+      if (byRank !== 0) return byRank;
       return String(b.timeCreated ?? "").localeCompare(String(a.timeCreated ?? ""));
     });
 }

@@ -120,17 +120,25 @@ test("streaming copy: suitable bitrate preferred, trailer/heavy copy never poses
 test("streaming copy probe keys: exact rendition keys, no traversal", async () => {
   const { streamingCopyProbeKeys } = await import("./asset-provenance.ts");
   assert.deepEqual(streamingCopyProbeKeys("owner1", "title1"), [
+    "bridge/owner1/title1/streaming_copy/streaming_copy_720p.mp4",
+    "bridge/owner1/title1/streaming_copy/streaming_copy_480p.mp4",
     "bridge/owner1/title1/streaming_copy/streaming_copy_1080p.mp4",
     "bridge/owner1/title1/streaming_copy/streaming_copy.mp4",
+    "bridge-private/title1/streaming_copy_720p.mp4",
+    "bridge-private/title1/streaming_copy_480p.mp4",
     "bridge-private/title1/streaming_copy_1080p.mp4",
     "bridge-private/title1/streaming_copy.mp4",
   ]);
   assert.deepEqual(streamingCopyProbeKeys(null, "title1"), [
+    "bridge-private/title1/streaming_copy_720p.mp4",
+    "bridge-private/title1/streaming_copy_480p.mp4",
     "bridge-private/title1/streaming_copy_1080p.mp4",
     "bridge-private/title1/streaming_copy.mp4",
   ]);
   assert.deepEqual(streamingCopyProbeKeys("owner1", "../other"), []);
   assert.deepEqual(streamingCopyProbeKeys("a/b", "title1"), [
+    "bridge-private/title1/streaming_copy_720p.mp4",
+    "bridge-private/title1/streaming_copy_480p.mp4",
     "bridge-private/title1/streaming_copy_1080p.mp4",
     "bridge-private/title1/streaming_copy.mp4",
   ]);
@@ -155,4 +163,20 @@ test("streaming copy discovery: prefixes scoped, 1080p newest first", async () =
     "bridge-private/title1/streaming_copy_1080p.mp4",
     "bridge/owner1/title1/streaming_copy/111-film.mp4",
   ]);
+});
+
+test("streaming copy: smooth 720p preferred over buffering 1080p, order-free", async () => {
+  const { pickStreamingAsset, streamingAssetMbps } = await import("./asset-provenance.ts");
+  const runtime = 106; // Jananam
+  const mk = (id, bytes) => ({ ...base, id, kind: "streaming_copy", s3_key: `titles/t1/${id}.mp4`, byte_size: bytes });
+  const p1080 = mk("p1080", 6_202_102_349); // ~7.8 Mbps, buffering
+  const p720 = mk("p720", 2_200_000_000); // ~2.8 Mbps
+  const p480 = mk("p480", 1_100_000_000); // ~1.4 Mbps
+  assert.ok(streamingAssetMbps(p1080, runtime) > 7);
+  assert.equal(pickStreamingAsset([p1080, p720], runtime)?.id, "p720");
+  assert.equal(pickStreamingAsset([p720, p1080], runtime)?.id, "p720");
+  assert.equal(pickStreamingAsset([p480, p720, p1080], runtime)?.id, "p720");
+  assert.equal(pickStreamingAsset([p480, p1080], runtime)?.id, "p480");
+  // Only heavy copies: lightest suitable still serves.
+  assert.equal(pickStreamingAsset([p1080], runtime)?.id, "p1080");
 });
