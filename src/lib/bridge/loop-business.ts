@@ -21,7 +21,12 @@ export interface LoopBusinessUser {
   profileComplete: boolean;
   planKey: string | null;
   planActive: boolean;
+  // Source of the current active plan (Loop BI API 2026-12-27); absent on
+  // older payloads, in which case the split is unavailable, never guessed.
+  planSource?: "paid" | "voucher" | null;
   planExpiresAt: string | null;
+  expiredSubscriptions?: number;
+  rentalAmountUnknownCount?: number;
   rentals: number;
   voucherRedeemed?: boolean | null;
   voucherRedemptions?: number | null;
@@ -38,6 +43,24 @@ export interface LoopBusinessUser {
   voucherRedeemedAt?: string | null;
 }
 
+export interface LoopBusinessPayment {
+  id: string;
+  type: "subscription" | "rental" | "payment";
+  userId?: string;
+  label: string;
+  amountPaise: number | null;
+  promo: boolean;
+  status?: "captured" | "voucher" | "failed" | "refunded" | string;
+  titleId?: string | null;
+  bridgeTitleId?: string | null;
+  feePaise?: number | null;
+  taxPaise?: number | null;
+  refundedPaise?: number | null;
+  at: string | null;
+  userName: string;
+  userEmail: string | null;
+}
+
 export interface LoopBusiness {
   generatedAt: string;
   streamingAvailable: boolean;
@@ -45,11 +68,26 @@ export interface LoopBusiness {
     users: number;
     profiles: number;
     activeSubscribers: number;
+    activePaidSubscribers?: number;
+    activeVoucherSubscribers?: number;
     subscriptionsSold: number;
     promoSubscriptions: number;
+    expiredSubscriptions?: number;
+    refundedSubscriptions?: number;
     promoRedemptions: number | null;
     rentals: number;
+    rentalRevenueUnknownCount?: number;
     activeRentals: number;
+    activePaidRentals?: number;
+    activePromoRentals?: number;
+    promoRentals?: number;
+    expiredRentals?: number;
+    expiredPaidRentals?: number;
+    expiredPromoRentals?: number;
+    refundedRentals?: number;
+    failedPayments?: number;
+    refundedPayments?: number;
+    refundedPaise?: number | null;
     subscriptionRevenuePaise: number;
     rentalRevenuePaise: number;
     totalRevenuePaise: number;
@@ -63,21 +101,22 @@ export interface LoopBusiness {
     sold: number;
     promoGranted: number;
     active: number;
+    activePaid?: number;
+    activeVoucher?: number;
+    expired?: number;
+    refunded?: number;
     revenuePaise: number;
   }>;
   users: LoopBusinessUser[];
-  recentPayments: Array<{
-    id: string;
-    type: "subscription" | "rental";
-    label: string;
-    amountPaise: number;
-    promo: boolean;
-    at: string | null;
-    userName: string;
-    userEmail: string | null;
-  }>;
+  // Uncapped payments for BI series/reconciliation (Loop BI API
+  // 2026-12-27). Absent on older payloads: fall back to recentPayments
+  // and label the 50-row cap. amountPaise null = captured amount not
+  // found in the stored webhook payload, never a guessed price.
+  payments?: LoopBusinessPayment[];
+  recentPayments: LoopBusinessPayment[];
   films: Array<{
     id: string;
+    bridgeTitleId?: string | null;
     slug: string | null;
     title: string;
     language: string | null;
@@ -85,7 +124,12 @@ export interface LoopBusiness {
     published: boolean;
     rentals: number;
     rentalRevenuePaise: number;
+    rentalRevenueUnknownCount?: number;
     activeRentals: number;
+    activePaidRentals?: number;
+    activePromoRentals?: number;
+    promoRentals?: number;
+    expiredRentals?: number;
     uniqueViewers: number;
     renters?: number;
     startedViewers?: number;
