@@ -29,6 +29,13 @@ export interface LoopBusinessUser {
   streamingSeconds: number | null;
   completedFilms: number;
   lastStreamedAt: string | null;
+  // Optional, rendered only if Loop sends them (phase-0 stuck-at tracking,
+  // 2026-12-27). Absent today: failed payments are stored in Loop but not
+  // yet surfaced in this payload, so the UI must not invent them.
+  failedPayments?: number | null;
+  lastFailedPaymentAt?: string | null;
+  lastRentalAt?: string | null;
+  voucherRedeemedAt?: string | null;
 }
 
 export interface LoopBusiness {

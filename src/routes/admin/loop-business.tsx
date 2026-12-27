@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { DeskHeader } from "@/components/bridge/ia-clarity";
 import { getLoopBusiness, type LoopBusiness, type LoopBusinessUser } from "@/lib/bridge/loop-business";
+import { loopStuckCounts, loopStuckStatus } from "@/lib/bridge/loop-business-stuck";
 
 // Separate Loop Business page in Bridge (founder 2026-12-27): Loop users,
 // subscriptions, payments, streaming time, film analytics and catalogue
@@ -13,6 +14,9 @@ import { getLoopBusiness, type LoopBusiness, type LoopBusinessUser } from "@/lib
 // Redesign 2026-12-27 (founder: "redesign veno?"): one clear read —
 // money first, then the funnel, then people, films and payments. Every
 // figure is the same live data; only hierarchy and clarity changed.
+// Stuck-at phase 0 (2026-12-27): per-user plain-language status derived
+// from data already in the payload. Attempts are not tracked anywhere yet,
+// so unknown reasons are labelled unknown, never invented.
 export const Route = createFileRoute("/admin/loop-business")({
   head: () => ({ meta: [{ name: "robots", content: "noindex, nofollow" }] }),
   component: Page,
@@ -34,7 +38,16 @@ const streamTime = (seconds: number | null) => {
 const initials = (name: string) =>
   name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("") || "L";
 
-type UserFilter = "all" | "active" | "no-plan" | "rented";
+type UserFilter = "all" | "active" | "no-plan" | "rented" | "rented-not-watched";
+
+const ago = (value: string | null) => {
+  if (!value) return "never recorded";
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+};
 
 function Page() {
   return (
@@ -70,6 +83,7 @@ function LoopBusinessBody() {
       if (filter === "active" && !u.planActive) return false;
       if (filter === "no-plan" && u.planKey) return false;
       if (filter === "rented" && u.rentals === 0) return false;
+      if (filter === "rented-not-watched" && loopStuckStatus(u).stage !== "rented-not-watched") return false;
       if (!needle) return true;
       return [u.name, u.email ?? "", u.phone ?? ""].some((v) => v.toLowerCase().includes(needle));
     });
@@ -106,9 +120,12 @@ function LoopBusinessBody() {
   const rentedUsers = data.users.filter((u) => u.rentals > 0).length;
   const startedUsers = data.users.filter((u) => (u.streamingSeconds ?? 0) > 0).length;
   const voucherWaiting = data.users.filter((u) => !u.planActive && u.voucherRedeemed === false).length;
+  const stuck = loopStuckCounts(data.users);
   const funnel = [
     { label: "Profiles created", value: t.profiles },
-    { label: "Active plan", value: t.activeSubscribers },
+    // Counted from the same user list as the stuck-at labels below, so the
+    // funnel and the per-user pills always agree.
+    { label: "Active plan", value: data.users.filter((u) => u.planActive).length },
     { label: "Rented a film", value: rentedUsers },
     { label: "Started watching", value: startedUsers },
   ];
@@ -131,15 +148,24 @@ function LoopBusinessBody() {
               {t.rentals} film rental{t.rentals === 1 ? "" : "s"} · {t.activeSubscribers} active subscriber{t.activeSubscribers === 1 ? "" : "s"} · {t.users} user{t.users === 1 ? "" : "s"}
               {" "}· Plans {money(t.subscriptionRevenuePaise)} · Rentals {money(t.rentalRevenuePaise)}
             </p>
+            <div className="mt-3 flex flex-wrap gap-2" aria-label="Where users are stuck">
+              {[
+                [`${stuck.waitingAtPlan} waiting at plan step`, stuck.waitingAtPlan],
+                [`${stuck.planNoRent} plan active, not rented`, stuck.planNoRent],
+                [`${stuck.rentedNotWatched} rented, not watched yet`, stuck.rentedNotWatched],
+                [`${stuck.watching + stuck.completed} watching / completed`, stuck.watching + stuck.completed],
+              ].filter(([, count]) => Number(count) > 0).map(([label]) => (
+                <span key={String(label)} className="inline-flex rounded-full border border-bg/30 px-3 py-1.5 text-xs font-semibold">
+                  {label}
+                </span>
+              ))}
+            </div>
             {voucherWaiting > 0 ? (
-              <p className="mt-3 inline-flex rounded-full border border-bg/30 px-3 py-1.5 text-xs font-semibold">
+              <p className="mt-2 text-xs opacity-80">
                 Next action: {voucherWaiting} user{voucherWaiting === 1 ? "" : "s"} still to redeem the Welcome voucher
+                {" "}(why not yet is not tracked — see each user below)
               </p>
-            ) : (
-              <p className="mt-3 inline-flex rounded-full border border-bg/30 px-3 py-1.5 text-xs font-semibold">
-                Every user with a voucher has redeemed it
-              </p>
-            )}
+            ) : null}
           </div>
           <div className="shrink-0 text-right">
             <button
@@ -188,6 +214,11 @@ function LoopBusinessBody() {
             </li>
           ))}
         </ol>
+        <p className="mt-3 text-xs leading-5 text-muted">
+          Stuck-at counts above count the {stuck.total} listed user{stuck.total === 1 ? "" : "s"} and match the status
+          pill on each user card. Voucher views/tries, checkout attempts, Watch presses and playback errors are not
+          tracked yet, so a stuck reason can honestly read “unknown”.
+        </p>
       </section>
 
       {/* People: one card per user, filterable, no wide table to scroll. */}
@@ -196,7 +227,7 @@ function LoopBusinessBody() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-lg font-semibold">Users</h3>
-              <p className="text-xs text-muted">{users.length} of {data.users.length} shown · plan, payment and streaming per person</p>
+              <p className="text-xs text-muted">{users.length} of {data.users.length} shown · where each person is stuck, plan, payment and streaming</p>
             </div>
             <input
               value={search}
@@ -212,6 +243,7 @@ function LoopBusinessBody() {
               ["active", "Active plan"],
               ["no-plan", "No plan"],
               ["rented", "Rented"],
+              ["rented-not-watched", "Rented, not watched"],
             ] as Array<[UserFilter, string]>).map(([value, label]) => (
               <button
                 key={value}
@@ -305,45 +337,62 @@ function LoopBusinessBody() {
 }
 
 function UserRow({ user }: { user: LoopBusinessUser }) {
+  const status = loopStuckStatus(user);
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-4">
-      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent/10 font-display text-sm font-bold text-accent">
-        {initials(user.name)}
-      </span>
-      <div className="min-w-0 flex-1 basis-48">
-        <strong className="block truncate">{user.name}</strong>
-        <span className="block truncate text-xs text-muted">
-          {user.email ?? "No email"}{user.phone ? ` · ${user.phone}` : " · mobile not added"} · Joined {date(user.joinedAt)}
+    <li className="px-5 py-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-accent/10 font-display text-sm font-bold text-accent">
+          {initials(user.name)}
         </span>
-      </div>
-      <div className="shrink-0">
-        {user.planActive ? (
-          <span className="inline-flex rounded-full bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent">
-            ✓ {user.planKey === "sub_1y" ? "1 Year" : "3 Months"} · until {date(user.planExpiresAt)}
+        <div className="min-w-0 flex-1 basis-48">
+          <strong className="block truncate">{user.name}</strong>
+          <span className="block truncate text-xs text-muted">
+            {user.email ?? "No email"}{user.phone ? ` · ${user.phone}` : " · mobile not added"}
+            {user.profileComplete ? "" : " · profile incomplete"}
           </span>
-        ) : (
-          <span className="inline-flex rounded-full bg-elevated px-3 py-1.5 text-xs font-semibold text-muted">
-            {user.planKey ? "Plan expired" : "No plan"}
-            {user.voucherRedeemed === false ? " · voucher waiting" : user.voucherRedeemed ? " · voucher redeemed" : ""}
-          </span>
-        )}
+        </div>
+        <div className="shrink-0">
+          {user.planActive ? (
+            <span className="inline-flex rounded-full bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent">
+              ✓ {user.planKey === "sub_1y" ? "1 Year" : "3 Months"} · until {date(user.planExpiresAt)}
+            </span>
+          ) : (
+            <span className="inline-flex rounded-full bg-elevated px-3 py-1.5 text-xs font-semibold text-muted">
+              {user.planKey ? "Plan expired" : "No plan"}
+              {user.voucherRedeemed === false ? " · voucher waiting" : user.voucherRedeemed ? " · voucher redeemed" : ""}
+            </span>
+          )}
+        </div>
+        <dl className="grid shrink-0 grid-cols-3 gap-4 text-right sm:gap-6">
+          <div>
+            <dt className="text-[11px] uppercase tracking-wide text-muted">Rentals</dt>
+            <dd className="font-semibold tabular-nums">{user.rentals}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] uppercase tracking-wide text-muted">Paid</dt>
+            <dd className="font-semibold tabular-nums">{money(user.paidPaise)}</dd>
+          </div>
+          <div>
+            <dt className="text-[11px] uppercase tracking-wide text-muted">Streaming</dt>
+            <dd className="font-semibold tabular-nums">{streamTime(user.streamingSeconds)}</dd>
+          </div>
+        </dl>
       </div>
-      <dl className="grid shrink-0 grid-cols-3 gap-4 text-right sm:gap-6">
-        <div>
-          <dt className="text-[11px] uppercase tracking-wide text-muted">Rentals</dt>
-          <dd className="font-semibold tabular-nums">{user.rentals}</dd>
-        </div>
-        <div>
-          <dt className="text-[11px] uppercase tracking-wide text-muted">Paid</dt>
-          <dd className="font-semibold tabular-nums">{money(user.paidPaise)}</dd>
-        </div>
-        <div>
-          <dt className="text-[11px] uppercase tracking-wide text-muted">Streaming</dt>
-          <dd className="font-semibold tabular-nums" title={user.lastStreamedAt ? `Last streamed ${dateTime(user.lastStreamedAt)}` : undefined}>
-            {streamTime(user.streamingSeconds)}
-          </dd>
-        </div>
-      </dl>
+      {/* Stuck-at: the one line that says where this person currently stands. */}
+      <p className="mt-3 flex flex-wrap items-center gap-2">
+        <span className={`inline-flex rounded-full px-3 py-1.5 text-xs font-bold ${status.tone === "done" ? "bg-accent text-white" : status.tone === "progress" ? "bg-accent/15 text-accent" : "bg-elevated text-fg"}`}>
+          {status.label}
+        </span>
+        <span className="text-xs leading-5 text-muted">{status.detail}</span>
+      </p>
+      <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+        <span>Joined <strong className="font-semibold text-fg">{date(user.joinedAt)}</strong></span>
+        <span>Last sign-in <strong className="font-semibold text-fg">{user.lastSignInAt ? `${dateTime(user.lastSignInAt)} (${ago(user.lastSignInAt)})` : "never recorded"}</strong></span>
+        <span>Last streamed <strong className="font-semibold text-fg">{user.lastStreamedAt ? `${dateTime(user.lastStreamedAt)} (${ago(user.lastStreamedAt)})` : "never"}</strong></span>
+        {user.completedFilms > 0 ? <span>Completed <strong className="font-semibold text-fg">{user.completedFilms} film{user.completedFilms === 1 ? "" : "s"}</strong></span> : null}
+        {user.lastRentalAt ? <span>Last rented <strong className="font-semibold text-fg">{dateTime(user.lastRentalAt)}</strong></span> : null}
+        {user.voucherRedeemedAt ? <span>Voucher redeemed <strong className="font-semibold text-fg">{dateTime(user.voucherRedeemedAt)}</strong></span> : null}
+      </p>
     </li>
   );
 }
