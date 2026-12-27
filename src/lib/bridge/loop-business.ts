@@ -93,22 +93,24 @@ export const getLoopBusiness = createServerFn({ method: "GET" })
     if (!secret) throw new Error("Loop business authentication is not configured");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15_000);
-    let response: Response;
+    let payload: { success?: boolean; business?: LoopBusiness };
     try {
-      response = await fetch(loopBusinessEndpoint(process.env.LOOP_BUSINESS_ENDPOINT), {
+      const response = await fetch(loopBusinessEndpoint(process.env.LOOP_BUSINESS_ENDPOINT), {
         method: "POST",
         headers: buildLoopBusinessHeaders(secret),
         body: LOOP_BUSINESS_BODY,
         cache: "no-store",
         signal: controller.signal,
       });
+      if (!response.ok) {
+        throw new Error(`Loop business data unavailable (${response.status})`);
+      }
+      // Timer stays active until the body is fully parsed, so a stalled
+      // body stream times out instead of hanging the server function.
+      payload = (await response.json()) as { success?: boolean; business?: LoopBusiness };
     } finally {
       clearTimeout(timer);
     }
-    if (!response.ok) {
-      throw new Error(`Loop business data unavailable (${response.status})`);
-    }
-    const payload = (await response.json()) as { success?: boolean; business?: LoopBusiness };
     if (payload?.success !== true || !payload.business?.totals) {
       throw new Error("Loop business response is invalid");
     }
