@@ -454,11 +454,13 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
         const ownerAccountExists = ownerRecordPresent && Boolean(status?.ownerEmail);
         const ownerAssigned = ownerAccountExists;
         const ownerVerified = ownerAssigned && Boolean(status?.emailVerified);
-        const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED", "VALID", "APPROVED", "AUTHORIZED", "ACTIVE"].includes((status?.licenceStatus ?? "").toUpperCase());
+        const licenceStatus = (status?.licenceStatus ?? "").toUpperCase();
+        const ownerAccepted = ["OWNER_ACCEPTED", "ACCEPTED", "SIGNED"].includes(licenceStatus);
+        const legalApproved = ["APPROVED", "AUTHORIZED"].includes(licenceStatus);
         // Pending invitations remain resendable even if an orphaned owner UUID exists.
         const invitePending = Boolean(status?.pendingEmail);
         const ownerRecordUnresolved = ownerRecordPresent && !ownerAccountExists;
-        const assignmentComplete = ownerAssigned || ownerAccepted;
+        const assignmentComplete = ownerAssigned || ownerAccepted || legalApproved;
         // Fail closed: never offer Resend while status is loading/unavailable
         // (stale pendingEmail may remain) or once assignment is complete.
         const canResendInvite = invitePending && !ownersQ.isPending && !ownersQ.isError && !assignmentComplete;
@@ -512,13 +514,30 @@ export function OwnerWorkflow({ titles }: { titles: BridgeTitle[] }) {
             ) : ownersQ.isError ? (
               <p role="alert" className="text-xs text-amber-600">Owner status could not be checked. Assignment is paused to prevent duplicate invitations.</p>
             ) : assignmentComplete ? (
-              <p className="text-xs font-medium text-emerald-600">
-                {ownerVerified
-                  ? "✓ Owner account verified — assignment complete. No further owner action required."
-                  : ownerAccepted
-                    ? "✓ Owner acceptance is already recorded. No new invitation or acceptance request is needed."
-                    : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
-              </p>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-emerald-600">
+                  {ownerAccepted
+                    ? "✓ Owner acceptance recorded."
+                    : legalApproved
+                      ? "✓ Bridge licence approval recorded."
+                      : ownerVerified
+                        ? "✓ Owner account verified — assignment complete."
+                        : "Owner account is already assigned. Email verification is still pending; do not create another assignment."}
+                </p>
+                {ownerAccepted ? (
+                  <p className="text-xs font-semibold text-amber-600">
+                    OWNER ACCEPTED — LEGAL REVIEW PENDING. Rights-grant validity and publication authorization remain separate gates.
+                  </p>
+                ) : legalApproved ? (
+                  <p className="text-xs text-muted">
+                    Legal approval is recorded. Artwork provenance, QC and delivery gates must still pass before publication.
+                  </p>
+                ) : ownerVerified ? (
+                  <p className="text-xs text-muted">
+                    Owner assignment is complete; licence acceptance and Bridge legal approval are separate steps.
+                  </p>
+                ) : null}
+              </div>
             ) : invitePending ? (
               <p className="text-xs text-muted">An invitation is already open. Resend it only if the owner did not receive it.</p>
             ) : (
