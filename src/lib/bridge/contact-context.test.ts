@@ -12,6 +12,10 @@ test("catalogue product CTA scopes quote, buyer and investor correctly", () => {
   assert.equal(resolveContactContext({ product: "qc_report" })?.category, "PRODUCER");
   assert.equal(resolveContactContext({ product: "buyer_access_plus" })?.enquiryType, "BUYER_ACCESS");
   assert.match(resolveContactContext({ product: "investor_access" })?.message ?? "", /Investor access/);
+  // Free / review-required items are never framed as a priced quote.
+  assert.doesNotMatch(resolveContactContext({ product: "buyer_access_plus" })?.message ?? "", /quote request|reply with price/i);
+  assert.doesNotMatch(resolveContactContext({ product: "finished_film_submission" })?.message ?? "", /quote request|reply with price/i);
+  assert.match(resolveContactContext({ product: "qc_report" })?.message ?? "", /quote request/i);
 });
 
 test("film and audience CTAs carry context; junk fails closed", () => {
