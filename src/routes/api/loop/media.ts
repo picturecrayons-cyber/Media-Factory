@@ -27,6 +27,8 @@ import {
   streamingCopyProbePrefixes,
   isPublishableAsset,
   pickStreamingAsset,
+  streamingAssetMbps,
+  STREAMING_COPY_SMOOTH_MAX_MBPS,
   isReferencedArchivedAsset,
   publishObjectKey,
 } from "@/lib/bridge/asset-provenance";
@@ -374,14 +376,22 @@ export const Route = createFileRoute("/api/loop/media")({
                 row.uploader_internal,
             );
             const picked = pickStreamingAsset(trusted, publication.runtime_minutes);
-            if (picked) {
+            const pickedMbps = streamingAssetMbps(picked, publication.runtime_minutes);
+            // A registered copy heavier than the smooth target (Jananam
+            // 1080p ~7.8 Mbps, still buffering 2026-12-27) must not stop
+            // the probe: a smaller 720p/480p rendition produced outside
+            // the uploader registers on the next entitled play and is
+            // then preferred. Until it exists, the heavy copy serves.
+            const needsSmallerRendition =
+              !picked || (pickedMbps !== null && pickedMbps > STREAMING_COPY_SMOOTH_MAX_MBPS);
+            if (picked && !needsSmallerRendition) {
               console.info("[bridge] streaming rendition picked", {
                 candidateRows: candidates.length,
                 byteSize: Number(picked.byte_size) || null,
               });
               assetRows = [picked];
               streamingPreferred = true;
-            } else if (publication.owner_user_id) {
+            } else if (publication.owner_user_id && needsSmallerRendition) {
               // Rendition produced outside the Bridge uploader (founder
               // ffmpeg encode on Oracle, Jananam 1080p 2026-12-27) lands
               // in OCI without a bridge_assets row. All publication /
@@ -449,6 +459,17 @@ export const Route = createFileRoute("/api/loop/media")({
                       uploader_internal: false,
                     };
                     if (!isSuitableStreamingAsset(probeRow, publication.runtime_minutes)) continue;
+                    // Seeking a smaller rendition than the registered
+                    // heavy copy: never register another heavy duplicate
+                    // (e.g. the bridge-private 1080p twin) in its place.
+                    const probeMbps = streamingAssetMbps(probeRow, publication.runtime_minutes);
+                    if (
+                      picked &&
+                      pickedMbps !== null &&
+                      (probeMbps === null || probeMbps >= pickedMbps)
+                    ) {
+                      continue;
+                    }
                     const inserted = await sql<{ id: string }>`
                       insert into bridge_assets (id, title_id, kind, s3_key, content_type, byte_size, created_by)
                       select ${probeRow.id}, ${input.bridgeTitleId}, 'streaming_copy', ${probeKey}, 'video/mp4', ${live.byteSize}, ${publication.owner_user_id}
@@ -499,6 +520,13 @@ export const Route = createFileRoute("/api/loop/media")({
               if (registered) {
                 assetRows = [registered];
                 streamingPreferred = true;
+              } else if (picked) {
+                console.info("[bridge] streaming rendition picked", {
+                  candidateRows: candidates.length,
+                  byteSize: Number(picked.byte_size) || null,
+                });
+                assetRows = [picked];
+                streamingPreferred = true;
               } else if (publication.master_key) {
                 assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
@@ -513,6 +541,9 @@ export const Route = createFileRoute("/api/loop/media")({
               } else {
                 return Response.json({ error: "Requested asset is not available" }, { status: 404 });
               }
+            } else if (picked) {
+              assetRows = [picked];
+              streamingPreferred = true;
             } else if (publication.master_key) {
               assetRows = await sql<AssetRow>`
               select id, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
