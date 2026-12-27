@@ -28,8 +28,10 @@ export function publishingUiState(input: {
   if (input.queryState === "loading") return "checking";
   if (input.queryState === "error" || !input.readinessPresent) return "unavailable";
   if (input.published) return "published";
-  if (input.preflightBlocked || input.blockers.length > 0) return "blocked";
+  // A fresh eligible preflight is the authoritative gate result and
+  // overrides any stale readiness blockers.
   if (input.preflightEligible) return "ready";
+  if (input.preflightBlocked || input.blockers.length > 0) return "blocked";
   return "not_published";
 }
 

@@ -408,23 +408,72 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
       from bridge_rights_grants where status = 'VALID'
     `;
 
+    // authorizeLoopPublication also requires an approved, owner-accepted,
+    // currently active title licence matching the grant. Readiness must
+    // include it, or a VALID grant without a licence would look ready
+    // and then fail authorization.
+    const activeLicences = await sql<{ title_id: string; rights_grant_id: string }>`
+      select title_id, rights_grant_id from bridge_title_licenses
+      where status in ('APPROVED','AUTHORIZED')
+        and owner_accepted_at is not null and approved_at is not null and approved_by is not null
+        and agreement_document_id is not null
+        and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+        and approved_term_type='FIXED_TERM'
+        and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+        and exclusivity='NON_EXCLUSIVE'
+        and effective_at <= now() and expires_at > now()
+        and exists (
+          select 1 from bridge_legal_evidence_reviews r
+          where r.title_id=bridge_title_licenses.title_id
+            and r.source_kind='creator_document'
+            and r.document_id=bridge_title_licenses.agreement_document_id
+            and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+        and exists (
+          select 1 from bridge_title_document_links dl
+          join bridge_legal_evidence_reviews r
+            on r.title_id=dl.title_id and r.document_id=dl.document_id
+          where dl.title_id=bridge_title_licenses.title_id
+            and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+            and r.source_kind='creator_document'
+            and r.decision='ACCEPTED_AS_EVIDENCE'
+        )
+    `;
+
     return {
       titles: rows.map((r) => {
-        const coveringGrant = r.loop_title_id
-          ? findCoveringRightsGrant(
-              grants.filter((grant) => grant.title_id === r.id),
-              {
+        const titleGrants = grants.filter((grant) => grant.title_id === r.id);
+        // Pre-publication there is no publication row yet, so derive the
+        // candidate exactly as runLoopPublicationPreflight does: a VALID
+        // grant covering WORLDWIDE TVOD in the title's original language
+        // over its own explicit window. Without this, readiness always
+        // reported false rights/legal/window blockers for unpublished
+        // films, even with a VALID grant + legal approval on file.
+        const candidateGrant = r.loop_title_id
+          ? null
+          : titleGrants.find((grant) =>
+              grant.window_start && grant.window_end &&
+              findCoveringRightsGrant([grant], {
                 destination: "CRAYONS_LOOP",
-                territories: r.territories || [],
-                languages: r.languages || [],
-                exploitationModels: loopExploitationModels(r.exploitation_models).length
-                  ? loopExploitationModels(r.exploitation_models)
-                  : ["TVOD"],
-                windowStart: iso(r.window_start),
-                windowEnd: iso(r.window_end),
-              },
-            )
-          : null;
+                territories: ["WORLDWIDE"],
+                languages: [r.language],
+                exploitationModels: ["TVOD"],
+                windowStart: iso(grant.window_start),
+                windowEnd: iso(grant.window_end),
+              }),
+            ) ?? null;
+        const coveringGrant = r.loop_title_id
+          ? findCoveringRightsGrant(titleGrants, {
+              destination: "CRAYONS_LOOP",
+              territories: r.territories || [],
+              languages: r.languages || [],
+              exploitationModels: loopExploitationModels(r.exploitation_models).length
+                ? loopExploitationModels(r.exploitation_models)
+                : ["TVOD"],
+              windowStart: iso(r.window_start),
+              windowEnd: iso(r.window_end),
+            })
+          : candidateGrant;
         const legalGrantIds = Array.isArray(r.legal_grant_ids) ? r.legal_grant_ids : [];
         const legalApproved = Boolean(coveringGrant && legalGrantIds.includes(coveringGrant.id));
         const commercialTerms = grants.find((grant) => grant.id === coveringGrant?.id)?.evidence?.[0]?.commercialTerms;
@@ -440,19 +489,26 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         const publicationWindowEnded = Boolean(
           r.window_end && new Date(r.window_end).getTime() <= Date.now(),
         );
+        const windowStart = r.loop_title_id ? r.window_start : candidateGrant?.window_start;
+        const windowEnd = r.loop_title_id ? r.window_end : candidateGrant?.window_end;
         const publicationWindowOpen = Boolean(
-          r.window_start && r.window_end &&
-          new Date(r.window_start).getTime() <= Date.now() &&
-          new Date(r.window_end).getTime() > Date.now(),
+          windowStart && windowEnd &&
+          new Date(windowStart).getTime() <= Date.now() &&
+          new Date(windowEnd).getTime() > Date.now(),
         );
         const effectiveAuthorizationStatus =
           publicationWindowEnded && ["AUTHORIZED", "LIVE"].includes((r.authorization_status || "").toUpperCase())
             ? "EXPIRED"
             : (r.authorization_status?.toUpperCase() || "PENDING");
         const testTitle = isObviousTestTitle(r.name);
+        const licenceActive = Boolean(
+          coveringGrant &&
+          activeLicences.some((licence) => licence.title_id === r.id && licence.rights_grant_id === coveringGrant.id),
+        );
         const isReady =
           !testTitle &&
           Boolean(coveringGrant) &&
+          licenceActive &&
           publicationWindowOpen &&
           legalApproved &&
           commercialTermsValid &&
@@ -472,6 +528,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (testTitle) blockers.push("Test/internal title — excluded from Loop, Buyers and Investors routing");
         if (!coveringGrant)
           blockers.push("A matching rights grant and explicit publication dimensions are required");
+        if (!licenceActive)
+          blockers.push("No Bridge-approved owner-consented title licence is active for this grant");
         if (!publicationWindowOpen)
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
