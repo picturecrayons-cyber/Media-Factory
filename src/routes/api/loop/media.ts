@@ -28,11 +28,18 @@ import {
   streamingCopyProbeKeys,
   streamingCopyProbePrefixes,
   isPublishableAsset,
+  isStreamingQuality,
   pickStreamingAsset,
+  shouldRegisterProbedStreamingAsset,
   streamingAssetMbps,
+  streamingAssetQuality,
   STREAMING_COPY_SMOOTH_MAX_MBPS,
   isReferencedArchivedAsset,
   publishObjectKey,
+} from "@/lib/bridge/asset-provenance";
+import type {
+  StreamingQuality,
+  StreamingQualityBand,
 } from "@/lib/bridge/asset-provenance";
 import {
   POSTER_DERIVATIVE_MAX_INPUT_BYTES,
@@ -57,6 +64,10 @@ type MediaRequest = {
   // for MASTER, the rental expiry Loop verified before minting.
   exp?: number;
   entitlementExpiresAt?: string | number | null;
+  // Signed rendition quality for MASTER playback (quality ladder,
+  // 2026-12-27). Absent means "auto" (smooth ≤4 Mbps preference);
+  // validated below and rejected for every non-MASTER role.
+  quality?: StreamingQuality;
 };
 
 function covers(values: unknown, expected: string, wildcards: string[] = []) {
@@ -102,6 +113,8 @@ export const Route = createFileRoute("/api/loop/media")({
           !input || typeof input.loopTitleId !== "string" || input.loopTitleId.length > 128 ||
           typeof input.bridgeTitleId !== "string" || input.bridgeTitleId.length > 128 ||
           !safeRole(input.role) || !/^[A-Z]{2}$/.test(input.territory) ||
+          (input.quality !== undefined &&
+            (input.role !== "MASTER" || !isStreamingQuality(input.quality))) ||
           (input.role === "MASTER" && (typeof input.userId !== "string" || !input.userId))
         ) {
           return Response.json({ error: "Invalid media request" }, { status: 400 });
@@ -377,23 +390,39 @@ export const Route = createFileRoute("/api/loop/media")({
                 row.created_by === publication.owner_user_id ||
                 row.uploader_internal,
             );
-            const picked = pickStreamingAsset(trusted, publication.runtime_minutes);
+            const requestedQuality: StreamingQuality = input.quality ?? "auto";
+            const picked = pickStreamingAsset(
+              trusted,
+              publication.runtime_minutes,
+              requestedQuality,
+            );
             const pickedMbps = streamingAssetMbps(picked, publication.runtime_minutes);
-            // A registered copy heavier than the smooth target (Jananam
-            // 1080p ~7.8 Mbps, still buffering 2026-12-27) must not stop
-            // the probe: a smaller 720p/480p rendition produced outside
-            // the uploader registers on the next entitled play and is
-            // then preferred. Until it exists, the heavy copy serves.
-            const needsSmallerRendition =
-              !picked || (pickedMbps !== null && pickedMbps > STREAMING_COPY_SMOOTH_MAX_MBPS);
-            if (picked && !needsSmallerRendition) {
+            const pickedQuality = streamingAssetQuality(
+              picked,
+              publication.runtime_minutes,
+            );
+            // Probe when no copy is registered, when `auto` only has a
+            // heavier-than-smooth copy (Jananam 1080p ~7.8 Mbps, still
+            // buffering 2026-12-27: a smaller 720p/480p rendition
+            // produced outside the uploader registers on the next
+            // entitled play), or when the requested quality band is
+            // not registered yet. Until a probed copy exists, the
+            // picked fallback serves; gates above are unchanged.
+            const needsRenditionProbe =
+              !picked ||
+              (requestedQuality === "auto"
+                ? pickedMbps !== null && pickedMbps > STREAMING_COPY_SMOOTH_MAX_MBPS
+                : pickedQuality !== requestedQuality);
+            if (picked && !needsRenditionProbe) {
               console.info("[bridge] streaming rendition picked", {
                 candidateRows: candidates.length,
+                requestedQuality,
+                quality: pickedQuality,
                 byteSize: Number(picked.byte_size) || null,
               });
               assetRows = [picked];
               streamingPreferred = true;
-            } else if (publication.owner_user_id && needsSmallerRendition) {
+            } else if (publication.owner_user_id && needsRenditionProbe) {
               // Rendition produced outside the Bridge uploader (founder
               // ffmpeg encode on Oracle, Jananam 1080p 2026-12-27) lands
               // in OCI without a bridge_assets row. All publication /
@@ -406,7 +435,7 @@ export const Route = createFileRoute("/api/loop/media")({
               // resurrected, and any probe/registration failure falls
               // through to the master below.
               const probeBucket = bridgeEnv.ociBucket();
-              let registered: AssetRow | null = null;
+              const registeredRows: AssetRow[] = [];
               let probeListedCount = 0;
               let probeListingComplete = false;
               if (probeBucket) {
@@ -451,8 +480,18 @@ export const Route = createFileRoute("/api/loop/media")({
                   rankedListed,
                   listingComplete,
                 );
+                // Bands already represented by trusted suitable rows;
+                // the probe adds every missing suitable band (720p AND
+                // 480p) in this one pass instead of breaking after the
+                // first registration, so a smooth fallback exists.
+                const representedQualities: (StreamingQualityBand | null)[] = trusted
+                  .filter((row) =>
+                    isSuitableStreamingAsset(row, publication.runtime_minutes),
+                  )
+                  .map((row) => streamingAssetQuality(row, publication.runtime_minutes));
                 for (const { key: probeKey, listedByteSize } of probePlan) {
                   if (candidates.some((row) => row.s3_key === probeKey)) continue;
+                  if (registeredRows.some((row) => row.s3_key === probeKey)) continue;
                   try {
                     const live = listedByteSize
                       ? { byteSize: listedByteSize }
@@ -477,14 +516,18 @@ export const Route = createFileRoute("/api/loop/media")({
                       uploader_internal: false,
                     };
                     if (!isSuitableStreamingAsset(probeRow, publication.runtime_minutes)) continue;
-                    // Seeking a smaller rendition than the registered
-                    // heavy copy: never register another heavy duplicate
-                    // (e.g. the bridge-private 1080p twin) in its place.
+                    // One copy per quality band, and never a heavy
+                    // duplicate while seeking a smaller rendition
+                    // (e.g. the bridge-private 1080p twin).
                     const probeMbps = streamingAssetMbps(probeRow, publication.runtime_minutes);
                     if (
-                      picked &&
-                      pickedMbps !== null &&
-                      (probeMbps === null || probeMbps >= pickedMbps)
+                      !shouldRegisterProbedStreamingAsset({
+                        probeMbps,
+                        requestedQuality,
+                        representedQualities,
+                        hasPicked: Boolean(picked),
+                        pickedMbps,
+                      })
                     ) {
                       continue;
                     }
@@ -503,7 +546,10 @@ export const Route = createFileRoute("/api/loop/media")({
                         values (${publication.owner_user_id}, 'asset.streaming_copy_registered', 'bridge_asset', ${probeRow.id},
                           ${JSON.stringify({ titleId: input.bridgeTitleId, kind: "streaming_copy", byteSize: live.byteSize, via: "loop_playback_rendition_probe" })}::jsonb)
                       `;
-                      registered = probeRow;
+                      registeredRows.push(probeRow);
+                      representedQualities.push(
+                        streamingAssetQuality(probeRow, publication.runtime_minutes),
+                      );
                     } else {
                       const existing = await sql<AssetRow>`
                         select id, kind, s3_key, verified_object_key, storage_provider, storage_bucket, storage_verified_at,
@@ -517,10 +563,14 @@ export const Route = createFileRoute("/api/loop/media")({
                         existing[0] &&
                         isSuitableStreamingAsset(existing[0], publication.runtime_minutes)
                       ) {
-                        registered = existing[0];
+                        registeredRows.push(existing[0]);
+                        representedQualities.push(
+                          streamingAssetQuality(existing[0], publication.runtime_minutes),
+                        );
                       }
                     }
-                    if (registered) break;
+                    // No break: keep probing so every suitable smaller
+                    // rendition (720p and 480p) registers in one pass.
                   } catch (probeError) {
                     console.error("[bridge] streaming rendition probe failed", {
                       errorType:
@@ -532,23 +582,42 @@ export const Route = createFileRoute("/api/loop/media")({
                   }
                 }
               }
+              // Re-pick over trusted + newly registered rows so the
+              // requested quality (or the smooth auto fallback) is
+              // what actually serves after registration.
+              const finalPicked = pickStreamingAsset(
+                [...trusted, ...registeredRows],
+                publication.runtime_minutes,
+                requestedQuality,
+              );
               console.info("[bridge] streaming rendition probe outcome", {
-                registered: Boolean(registered),
+                registered: registeredRows.length > 0,
+                registeredCount: registeredRows.length,
+                registeredQualities: registeredRows.map((row) =>
+                  streamingAssetQuality(row, publication.runtime_minutes),
+                ),
                 candidateRows: candidates.length,
                 trustedRows: trusted.length,
-                byteSize: registered ? Number(registered.byte_size) || null : null,
+                requestedQuality,
+                quality: streamingAssetQuality(
+                  finalPicked,
+                  publication.runtime_minutes,
+                ),
+                byteSize: finalPicked ? Number(finalPicked.byte_size) || null : null,
                 listedCount: probeListedCount,
                 listingComplete: probeListingComplete,
               });
-              if (registered) {
-                assetRows = [registered];
-                streamingPreferred = true;
-              } else if (picked) {
+              if (finalPicked) {
                 console.info("[bridge] streaming rendition picked", {
                   candidateRows: candidates.length,
-                  byteSize: Number(picked.byte_size) || null,
+                  requestedQuality,
+                  quality: streamingAssetQuality(
+                    finalPicked,
+                    publication.runtime_minutes,
+                  ),
+                  byteSize: Number(finalPicked.byte_size) || null,
                 });
-                assetRows = [picked];
+                assetRows = [finalPicked];
                 streamingPreferred = true;
               } else if (publication.master_key) {
                 assetRows = await sql<AssetRow>`
@@ -565,6 +634,12 @@ export const Route = createFileRoute("/api/loop/media")({
                 return Response.json({ error: "Requested asset is not available" }, { status: 404 });
               }
             } else if (picked) {
+              console.info("[bridge] streaming rendition picked", {
+                candidateRows: candidates.length,
+                requestedQuality,
+                quality: pickedQuality,
+                byteSize: Number(picked.byte_size) || null,
+              });
               assetRows = [picked];
               streamingPreferred = true;
             } else if (publication.master_key) {
@@ -827,6 +902,12 @@ export const Route = createFileRoute("/api/loop/media")({
             console.info("[bridge] loop media delivery", {
               role: input.role,
               kind: asset.kind ?? null,
+              requestedQuality:
+                input.role === "MASTER" ? (input.quality ?? "auto") : null,
+              quality:
+                input.role === "MASTER" && streamingPreferred
+                  ? streamingAssetQuality(asset, publication.runtime_minutes)
+                  : null,
               byteSize: Number(asset.byte_size) || null,
               streamingPreferred,
               hasRange: Boolean(range),

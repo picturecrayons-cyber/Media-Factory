@@ -206,6 +206,36 @@ export const STREAMING_COPY_MAX_MBPS = 20;
  */
 export const STREAMING_COPY_SMOOTH_MAX_MBPS = 4;
 
+/**
+ * Quality ladder (2026-12-27): Loop may request a rendition quality in
+ * the signed media request; Bridge maps registered renditions to a
+ * quality by average bitrate over the title runtime, since rows carry
+ * no height column. Jananam (106 min): 480p 990,493,496 B ≈ 1.25 Mbps,
+ * 720p 2,002,245,103 B ≈ 2.52 Mbps, 1080p 6,202,102,349 B ≈ 7.8 Mbps.
+ * `auto` keeps the smooth preference (highest copy ≤ 4 Mbps).
+ */
+export type StreamingQuality = "auto" | "480p" | "720p" | "1080p";
+export type StreamingQualityBand = Exclude<StreamingQuality, "auto">;
+
+export const STREAMING_QUALITY_480_MAX_MBPS = 1.8;
+export const STREAMING_QUALITY_720_MAX_MBPS = STREAMING_COPY_SMOOTH_MAX_MBPS;
+
+export function isStreamingQuality(value: unknown): value is StreamingQuality {
+  return value === "auto" || value === "480p" || value === "720p" || value === "1080p";
+}
+
+/** Quality band for an average bitrate; null when unrated. */
+export function streamingQualityForMbps(
+  mbps: number | null | undefined,
+): StreamingQualityBand | null {
+  if (mbps === null || mbps === undefined || !Number.isFinite(mbps) || mbps <= 0) {
+    return null;
+  }
+  if (mbps <= STREAMING_QUALITY_480_MAX_MBPS) return "480p";
+  if (mbps <= STREAMING_QUALITY_720_MAX_MBPS) return "720p";
+  return "1080p";
+}
+
 /** Average bitrate of a streaming copy over the title runtime. */
 export function streamingAssetMbps(
   asset: ProvenanceAsset | undefined | null,
@@ -217,6 +247,14 @@ export function streamingAssetMbps(
     return null;
   }
   return (byteSize * 8) / (runtime * 60) / 1_000_000;
+}
+
+/** Quality band of a rendition row over the title runtime. */
+export function streamingAssetQuality(
+  asset: ProvenanceAsset | undefined | null,
+  runtimeMinutes: number | null | undefined,
+): StreamingQualityBand | null {
+  return streamingQualityForMbps(streamingAssetMbps(asset, runtimeMinutes));
 }
 
 export function isSuitableStreamingAsset(
@@ -238,15 +276,25 @@ export function isSuitableStreamingAsset(
 }
 
 /**
- * Pick a suitable explicit streaming copy, if one exists. Smooth
- * playback first: the highest-bitrate copy at or under the smooth
- * target wins (720p over 480p, both over a buffering 1080p); when
- * every suitable copy is heavier than the target, the lightest one
- * wins. Row order never decides quality.
+ * Pick a suitable explicit streaming copy, if one exists.
+ *
+ * `auto` (default): smooth playback first — the highest-bitrate copy
+ * at or under the smooth target wins (720p over 480p, both over a
+ * buffering 1080p); when every suitable copy is heavier than the
+ * target, the lightest one wins.
+ *
+ * Explicit quality: the copy in that bitrate band wins (highest in
+ * the 480p/720p bands; lightest in the 1080p band, so a near-master
+ * duplicate never shadows the intended ~8 Mbps copy). When no copy
+ * in the requested band is registered the auto pick serves as the
+ * fallback — the caller probes/registers the requested band first,
+ * and a missing quality never dead-ends entitled playback.
+ * Row order never decides quality.
  */
 export function pickStreamingAsset<T extends ProvenanceAsset>(
   rows: readonly T[],
   runtimeMinutes: number | null | undefined,
+  quality: StreamingQuality = "auto",
 ): T | null {
   const suitable = rows.filter((row) => isSuitableStreamingAsset(row, runtimeMinutes));
   if (suitable.length === 0) return null;
@@ -254,6 +302,21 @@ export function pickStreamingAsset<T extends ProvenanceAsset>(
     row,
     mbps: streamingAssetMbps(row, runtimeMinutes),
   }));
+  if (quality !== "auto") {
+    const inBand = rated.filter(
+      (entry) => streamingQualityForMbps(entry.mbps) === quality,
+    );
+    if (inBand.length > 0) {
+      const sorted = inBand
+        .slice()
+        .sort((a, b) =>
+          quality === "1080p"
+            ? (a.mbps ?? 0) - (b.mbps ?? 0)
+            : (b.mbps ?? 0) - (a.mbps ?? 0),
+        );
+      return sorted[0].row;
+    }
+  }
   const smooth = rated
     .filter((entry) => entry.mbps !== null && entry.mbps <= STREAMING_COPY_SMOOTH_MAX_MBPS)
     .sort((a, b) => (b.mbps ?? 0) - (a.mbps ?? 0));
@@ -262,6 +325,58 @@ export function pickStreamingAsset<T extends ProvenanceAsset>(
     .filter((entry) => entry.mbps !== null)
     .sort((a, b) => (a.mbps ?? 0) - (b.mbps ?? 0));
   return lightest[0]?.row ?? suitable[0];
+}
+
+/**
+ * May a probed (listed/HEAD-verified) rendition be registered?
+ *
+ * The probe registers every suitable band that is not already
+ * represented — 720p AND 480p in one pass, so a smooth fallback
+ * exists — but at most one copy per band, and never a heavy (1080p
+ * band) copy while seeking a smaller rendition: an explicit
+ * 480p/720p request, or `auto` with only a heavier-than-smooth copy
+ * registered, must not register another heavy duplicate (e.g. the
+ * bridge-private 1080p twin). An explicit 1080p request, or no copy
+ * registered at all, may register the 1080p band alongside the
+ * smaller bands. Unrated probes (no runtime) register only when
+ * nothing is registered yet, as before.
+ */
+export function shouldRegisterProbedStreamingAsset(args: {
+  probeMbps: number | null;
+  requestedQuality: StreamingQuality;
+  /** Bands already represented by trusted rows + this probe pass. */
+  representedQualities: readonly (StreamingQualityBand | null)[];
+  hasPicked: boolean;
+  pickedMbps: number | null;
+}): boolean {
+  const band = streamingQualityForMbps(args.probeMbps);
+  if (band === null) {
+    return !args.hasPicked && args.representedQualities.length === 0;
+  }
+  if (args.representedQualities.includes(band)) return false;
+  if (band === "1080p") {
+    if (args.requestedQuality === "480p" || args.requestedQuality === "720p") {
+      return false;
+    }
+    if (
+      args.requestedQuality === "auto" &&
+      args.hasPicked &&
+      args.pickedMbps !== null &&
+      args.pickedMbps > STREAMING_COPY_SMOOTH_MAX_MBPS
+    ) {
+      return false;
+    }
+    if (
+      args.hasPicked &&
+      args.pickedMbps !== null &&
+      args.probeMbps !== null &&
+      args.probeMbps >= args.pickedMbps &&
+      args.requestedQuality !== "1080p"
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

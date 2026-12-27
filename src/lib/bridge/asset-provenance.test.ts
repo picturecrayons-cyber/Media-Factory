@@ -228,3 +228,112 @@ test("streaming probe: master-key uploader prefix included when owner differs", 
   const prefixes = streamingCopyProbePrefixes("uploader9", "title1", master);
   assert.equal(new Set(prefixes).size, prefixes.length);
 });
+
+test("quality ladder: Jananam renditions band by Mbps, explicit pick + fallback", async () => {
+  const {
+    isStreamingQuality,
+    pickStreamingAsset,
+    streamingAssetQuality,
+    streamingQualityForMbps,
+  } = await import("./asset-provenance.ts");
+  const runtime = 106; // Jananam
+  const mk = (id: string, bytes: number) => ({ ...base, id, kind: "streaming_copy", s3_key: `titles/t1/${id}.mp4`, byte_size: bytes });
+  const p480 = mk("p480", 990_493_496); // ~1.25 Mbps
+  const p720 = mk("p720", 2_002_245_103); // ~2.52 Mbps
+  const p1080 = mk("p1080", 6_202_102_349); // ~7.8 Mbps
+  assert.equal(streamingAssetQuality(p480, runtime), "480p");
+  assert.equal(streamingAssetQuality(p720, runtime), "720p");
+  assert.equal(streamingAssetQuality(p1080, runtime), "1080p");
+  // Band edges: 480p <= 1.8, 720p 1.8-4, 1080p > 4.
+  assert.equal(streamingQualityForMbps(1.8), "480p");
+  assert.equal(streamingQualityForMbps(1.81), "720p");
+  assert.equal(streamingQualityForMbps(4), "720p");
+  assert.equal(streamingQualityForMbps(4.01), "1080p");
+  assert.equal(streamingQualityForMbps(null), null);
+  assert.equal(isStreamingQuality("auto"), true);
+  assert.equal(isStreamingQuality("480p"), true);
+  assert.equal(isStreamingQuality("4k"), false);
+  assert.equal(isStreamingQuality(undefined), false);
+  assert.equal(isStreamingQuality(null), false);
+  const all = [p1080, p480, p720];
+  assert.equal(pickStreamingAsset(all, runtime, "480p")?.id, "p480");
+  assert.equal(pickStreamingAsset(all, runtime, "720p")?.id, "p720");
+  assert.equal(pickStreamingAsset(all, runtime, "1080p")?.id, "p1080");
+  // Auto keeps the smooth <=4 Mbps preference (720p over 480p/1080p).
+  assert.equal(pickStreamingAsset(all, runtime, "auto")?.id, "p720");
+  assert.equal(pickStreamingAsset(all, runtime)?.id, "p720");
+  // Requested band missing: auto fallback serves (caller probes first).
+  assert.equal(pickStreamingAsset([p720, p1080], runtime, "480p")?.id, "p720");
+  assert.equal(pickStreamingAsset([p480, p1080], runtime, "720p")?.id, "p480");
+  assert.equal(pickStreamingAsset([p480, p720], runtime, "1080p")?.id, "p720");
+  // Lightest 1080p-band copy wins over a near-master duplicate.
+  const heavy1080 = mk("heavy1080", 12_000_000_000); // ~15 Mbps
+  assert.equal(pickStreamingAsset([heavy1080, p1080], runtime, "1080p")?.id, "p1080");
+});
+
+test("quality ladder probe: registers 720p AND 480p, never a heavy duplicate", async () => {
+  const { shouldRegisterProbedStreamingAsset } = await import("./asset-provenance.ts");
+  const mbps = { p480: 1.25, p720: 2.52, p1080: 7.8 };
+  // Only heavy 1080p registered, auto seeking smaller: both smaller
+  // bands register in one pass; another 1080p twin never does.
+  const represented: Array<"480p" | "720p" | "1080p" | null> = ["1080p"];
+  for (const probeMbps of [mbps.p720, mbps.p480]) {
+    assert.equal(
+      shouldRegisterProbedStreamingAsset({
+        probeMbps, requestedQuality: "auto", representedQualities: represented,
+        hasPicked: true, pickedMbps: mbps.p1080,
+      }),
+      true,
+    );
+    represented.push(probeMbps === mbps.p720 ? "720p" : "480p");
+  }
+  assert.equal(
+    shouldRegisterProbedStreamingAsset({
+      probeMbps: 6.5, requestedQuality: "auto", representedQualities: represented,
+      hasPicked: true, pickedMbps: mbps.p1080,
+    }),
+    false,
+  );
+  // Explicit 480p with only 720p registered: register 480p, skip 1080p
+  // and a duplicate 720p band copy.
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: mbps.p480, requestedQuality: "480p", representedQualities: ["720p"],
+    hasPicked: true, pickedMbps: mbps.p720,
+  }), true);
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: mbps.p1080, requestedQuality: "480p", representedQualities: ["720p"],
+    hasPicked: true, pickedMbps: mbps.p720,
+  }), false);
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: 3.1, requestedQuality: "480p", representedQualities: ["720p"],
+    hasPicked: true, pickedMbps: mbps.p720,
+  }), false);
+  // Explicit 1080p with only 720p registered: register 1080p and the
+  // 480p fallback, skip duplicate 720p.
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: mbps.p1080, requestedQuality: "1080p", representedQualities: ["720p"],
+    hasPicked: true, pickedMbps: mbps.p720,
+  }), true);
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: mbps.p480, requestedQuality: "1080p", representedQualities: ["720p", "1080p"],
+    hasPicked: true, pickedMbps: mbps.p720,
+  }), true);
+  // Nothing registered: every band may register, one copy per band.
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: mbps.p1080, requestedQuality: "auto", representedQualities: ["720p", "480p"],
+    hasPicked: false, pickedMbps: null,
+  }), true);
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: mbps.p720, requestedQuality: "auto", representedQualities: ["720p"],
+    hasPicked: false, pickedMbps: null,
+  }), false);
+  // Unrated probe (no runtime): only when nothing is registered.
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: null, requestedQuality: "720p", representedQualities: [],
+    hasPicked: false, pickedMbps: null,
+  }), true);
+  assert.equal(shouldRegisterProbedStreamingAsset({
+    probeMbps: null, requestedQuality: "720p", representedQualities: ["720p"],
+    hasPicked: true, pickedMbps: mbps.p720,
+  }), false);
+});
