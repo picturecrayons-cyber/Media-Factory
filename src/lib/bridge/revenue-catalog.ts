@@ -43,3 +43,25 @@ export function revenueProductsFor(audience: RevenueAudience): RevenueProduct[] 
 export function revenueProductByCode(code: string): RevenueProduct | undefined {
   return REVENUE_PRODUCTS.find((p) => p.code === code);
 }
+// The five customer-facing products. Every revenue service above maps to
+// exactly one of these; Story / Concept is sold as its own fixed-fee
+// product and is not part of the quote-on-enquiry service list.
+export type CustomerProduct = {
+  code: "story_concept" | "finished_film" | "media_services" | "buyers" | "investors";
+  name: string;
+  priceNote: string;
+  benefit: string;
+  serviceCodes: string[];
+};
+
+export const CUSTOMER_PRODUCTS: CustomerProduct[] = [
+  { code: "story_concept", name: "Story / Concept", priceNote: "₹999 / submission", benefit: "Fixed price. One payment, one submission credit, mapped privately to buyers after review.", serviceCodes: [] },
+  { code: "finished_film", name: "Finished Film", priceNote: "Free submission", benefit: "No submission fee. Independent QC, Legal and rights review, then worldwide licensing.", serviceCodes: ["finished_film_submission"] },
+  { code: "media_services", name: "Media Services", priceNote: "Quote on enquiry", benefit: "Poster, QC, subtitles, dubbing, mastering, delivery, storage, DIT and post-production — scoped and quoted before you pay.", serviceCodes: ["priority_review", "featured_listing", "poster_artwork", "qc_report", "subtitles", "dubbing", "mastering_streaming_copy", "delivery_package", "storage_plan", "dit_ingest", "post_production"] },
+  { code: "buyers", name: "Buyers", priceNote: "No access fee · reviewed", benefit: "Private catalogue access and licensing enquiries after account review.", serviceCodes: ["buyer_access_plus"] },
+  { code: "investors", name: "Investors", priceNote: "No access fee · reviewed", benefit: "Private opportunities mapped to your account after review. No return is promised.", serviceCodes: ["investor_access"] },
+];
+
+export function customerProductForService(serviceCode: string): CustomerProduct | undefined {
+  return CUSTOMER_PRODUCTS.find((p) => p.serviceCodes.includes(serviceCode));
+}

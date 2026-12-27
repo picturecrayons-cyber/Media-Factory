@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REVENUE_PRODUCTS, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
+import { CUSTOMER_PRODUCTS, REVENUE_PRODUCTS, customerProductForService, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
 test("no product claims a hardcoded public rate when the server rate is authoritative", () => {
   for (const p of REVENUE_PRODUCTS) assert.notEqual(p.priceStatus, "server_rate");
@@ -40,4 +40,16 @@ test("codes are unique and lookup works", () => {
   assert.equal(new Set(REVENUE_PRODUCTS.map((p) => p.code)).size, REVENUE_PRODUCTS.length);
   assert.equal(revenueProductByCode("storage_plan")?.enquiryType, "MEDIA_STORAGE");
   assert.equal(revenueProductByCode("nope"), undefined);
+});
+
+test("five customer products map every revenue service exactly once", () => {
+  assert.deepEqual(CUSTOMER_PRODUCTS.map((p) => p.name), ["Story / Concept", "Finished Film", "Media Services", "Buyers", "Investors"]);
+  const mapped = CUSTOMER_PRODUCTS.flatMap((p) => p.serviceCodes);
+  assert.equal(new Set(mapped).size, mapped.length);
+  assert.deepEqual([...mapped].sort(), REVENUE_PRODUCTS.map((p) => p.code).sort());
+  assert.equal(customerProductForService("qc_report")?.code, "media_services");
+  assert.equal(customerProductForService("priority_review")?.code, "media_services");
+  assert.equal(customerProductForService("featured_listing")?.code, "media_services");
+  assert.equal(CUSTOMER_PRODUCTS.find((p) => p.code === "media_services")?.serviceCodes.length, 11);
+  assert.equal(customerProductForService("buyer_access_plus")?.code, "buyers");
 });

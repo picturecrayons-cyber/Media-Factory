@@ -11,7 +11,7 @@ import { assertNotDevUser } from "./guards";
 import { bridgeEnv } from "./env";
 import { paymentVerifyBody, verifyRazorpaySignature } from "./razorpay-crypto";
 import { destinationSchema, detectRequiredWork, type DetectedAsset, type RequiredWork } from "./service-pricing";
-import { calculateServiceLine, calculateRefundSplit, calculateNetProfit } from "./commercial-math";
+import { calculateServiceLine, calculateRefundSplit, calculateNetProfit, deriveMarkupUnitPricePaise, assertLineMarkupInRange } from "./commercial-math";
 
 const quoteInputSchema = z.object({
   titleId: z.string().min(8),
@@ -35,6 +35,8 @@ type CatalogRow = {
   classification: "BILLABLE" | "INCLUDED" | "INTERNAL" | "PASS_THROUGH";
   pricing_method: string;
   unit_label: string;
+  fulfillment_status: string | null;
+  availability_verified_at: string | null;
 };
 
 type RazorpayPayment = {
@@ -79,16 +81,31 @@ async function getActiveRate(serviceCode: string) {
   if (!rows[0] || rows[0].base_price_paise === null) {
     throw new Error("RATE_CONFIGURATION_REQUIRED:" + serviceCode);
   }
-  return rows[0];
+  const rate = rows[0];
+  const markupPercent = Number((rate.pricing_config ?? {}).markupPercent);
+  const costBasisPaise = Number(rate.cost_basis_paise ?? 0);
+  let derived: number;
+  try {
+    derived = deriveMarkupUnitPricePaise({ costBasisPaise, markupPercent });
+  } catch {
+    throw new Error("RATE_MARKUP_NOT_VERIFIED:" + serviceCode);
+  }
+  if (Number(rate.base_price_paise) !== derived) {
+    throw new Error("RATE_MARKUP_NOT_VERIFIED:" + serviceCode);
+  }
+  return rate;
 }
 
 async function getCatalog(serviceCode: string) {
   const sql = await getSql();
   const rows = await sql.query<CatalogRow>(
-    "select name,classification,pricing_method,unit_label from public.bridge_service_catalog where code=$1 and active=true limit 1",
+"select name,classification,pricing_method,unit_label,fulfillment_status,availability_verified_at from public.bridge_service_catalog where code=$1 and active=true limit 1",
     [serviceCode],
   );
   if (!rows[0]) throw new Error("SERVICE_NOT_ACTIVE:" + serviceCode);
+  if (rows[0].fulfillment_status !== "AVAILABLE" || !rows[0].availability_verified_at) {
+    throw new Error("FULFILMENT_NOT_VERIFIED:" + serviceCode);
+  }
   return rows[0];
 }
 
@@ -336,12 +353,14 @@ export const createServiceQuote = createServerFn({ method: "POST" })
         JSON.stringify({
           taxRateId: tax.id,
           taxRatePercent: Number(tax.rate_percent),
+          taxTreatment: "EXCLUSIVE",
+          pricingPolicy: "cost_plus_markup_100_200_ex_gst",
           rates: lines.map((x) => ({
             serviceCode: x.serviceCode,
             rateId: x.rateId,
             version: x.rateVersion,
             unitPricePaise: x.unitPricePaise,
-            costBasisPaise: x.costBasisPaise,
+            lineCostBasisPaise: x.costBasisPaise,
           })),
         }),
         subtotal,
@@ -419,13 +438,32 @@ export const acceptServiceQuote = createServerFn({ method: "POST" })
         status: string;
         total_paise: number;
         currency: string;
+        pricing_snapshot: Record<string, unknown> | null;
       }>(
-        "select id,user_id,title_id,status,total_paise,currency from public.bridge_service_quotes where id=$1 for update",
+        "select id,user_id,title_id,status,total_paise,currency,pricing_snapshot from public.bridge_service_quotes where id=$1 for update",
         [data.quoteId],
       );
       const quote = rows[0];
       if (!quote || quote.user_id !== actor.userId || quote.status !== "QUOTED") {
         throw new Error("Quote is unavailable");
+      }
+
+      const snapshot = quote.pricing_snapshot ?? {};
+      if (snapshot.taxRatePercent === undefined || snapshot.taxRatePercent === null) {
+        throw new Error("QUOTE_PRICING_NOT_VERIFIED: tax snapshot missing");
+      }
+      const quoteLines = await tx.query<{ classification: string; line_total_paise: number; cost_basis_paise: number }>(
+        "select classification,line_total_paise,cost_basis_paise from public.bridge_service_quote_lines where quote_id=$1",
+        [quote.id],
+      );
+      for (const line of quoteLines) {
+        if (line.classification === "BILLABLE" || line.classification === "PASS_THROUGH") {
+          try {
+            assertLineMarkupInRange({ lineTotalPaise: Number(line.line_total_paise), lineCostPaise: Number(line.cost_basis_paise) });
+          } catch {
+            throw new Error("QUOTE_PRICING_NOT_VERIFIED: line markup outside 100%-200% on cost");
+          }
+        }
       }
 
       const locked = await tx.query<{ id: string }>(
