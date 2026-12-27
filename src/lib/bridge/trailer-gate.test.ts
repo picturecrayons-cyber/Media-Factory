@@ -62,3 +62,27 @@ test("featured-trailer maps screener-stored trailer uploads, never private scree
   assert.match(route, /isPublicTrailerAsset/);
   assert.doesNotMatch(route, /lower\(a\.kind\) like/);
 });
+
+test("featured-trailer direct OCI delivery, proxy fallback, reason logs", () => {
+  const route = readFileSync(
+    new URL("../../routes/api/public/featured-trailer.ts", import.meta.url),
+    "utf8",
+  );
+  // Direct PAR redirect only when Loop explicitly asks; plan signature
+  // and public-trailer asset gates run before it either way.
+  assert.match(route, /wantsParRedirect\(\s*"TRAILER"/);
+  assert.match(route, /signDownload/);
+  assert.match(route, /expiresIn: 15 \* 60/);
+  assert.match(route, /status: 302/);
+  assert.ok(
+    route.indexOf("verifyLoopMediaSignature") <
+      route.indexOf("wantsParRedirect"),
+  );
+  assert.ok(
+    route.indexOf("rows.find") < route.indexOf("await signDownload"),
+  );
+  // Failure is never silent again: reason-only logs, no object key.
+  assert.match(route, /no_public_trailer_asset/);
+  assert.match(route, /featured trailer upstream failed/);
+  assert.doesNotMatch(route, /console\.(warn|info|error)\([^)]*s3_key/);
+});
