@@ -1,9 +1,11 @@
 // Public selling surfaces: service price state comes from the central product
 // catalogue and the server-controlled rate API. Do not hardcode customer rates.
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { BrandMark } from "@/components/bridge/shell";
 import { REVENUE_PRODUCTS, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
+import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 
 export function PublicShell({ eyebrow, title, intro, children }: {
   eyebrow: string; title: string; intro: string; children: ReactNode;
@@ -13,11 +15,12 @@ export function PublicShell({ eyebrow, title, intro, children }: {
       <header className="sticky top-0 z-50 border-b border-line bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-5 px-5 py-3.5 sm:px-6">
           <BrandMark />
-          <nav aria-label="Main navigation" className="flex items-center gap-5 text-sm font-medium text-muted">
+          <nav aria-label="Main navigation" className="flex flex-wrap items-center justify-end gap-x-4 gap-y-1 text-sm font-medium text-muted sm:gap-x-5">
             <Link to="/" className="hover:text-fg">Films</Link>
+            <Link to="/contact" search={{ audience: "buyer" }} className="font-semibold text-fg hover:text-accent">Buyers</Link>
             <a href="/services" className="hover:text-fg">Services</a>
             <a href="/pricing" className="hover:text-fg">Pricing</a>
-            <Link to="/contact" className="hover:text-fg">Contact</Link>
+            <Link to="/login" className="hover:text-fg">Sign in</Link>
           </nav>
         </div>
       </header>
@@ -52,17 +55,53 @@ const GROUPS: Array<{ audience: RevenueAudience; heading: string; blurb: string 
 ];
 
 export function ServiceGroups() {
+  // Same server-authoritative fee as checkout; ₹999 is only the initial
+  // paint so the price is visible immediately, then the server value wins.
+  const storyFeeQ = useQuery({
+    queryKey: ["public-story-fee"],
+    queryFn: () => getPublicStoryConceptFee(),
+    initialData: { feePaise: 99900, feeLabel: "₹999", currency: "INR" },
+    retry: 1,
+  });
+  const charges = [
+    { price: `${storyFeeQ.data.feeLabel} / submission`, label: "Story / Concept", body: "Fixed price. One payment, one submission credit." },
+    { price: "Free", label: "Finished Film submission", body: "No submission fee. Independent QC, Legal and rights review still applies." },
+    { price: "Quote first", label: "Media services", body: "No charge to enquire. You see and approve the scoped quote before any payment." },
+    { price: "No access fee", label: "Buyers & Investors", body: "Reviewed access to the private catalogue and mapped opportunities." },
+  ];
   return (
     <>
-      <section className="mt-10 rounded-2xl border border-line bg-surface p-5">
-        <h2 className="font-display text-xl font-semibold">Pricing policy</h2>
-        <p className="mt-2 text-sm leading-6 text-muted">Story / Concept pricing is provided from the server pricing payload before payment. Finished Film submission is free and remains subject to independent review. Media-service prices are shown only after an approved rate is configured; otherwise a scoped quotation is provided. Buyer and Investor access remains subject to account review and is not sold as an arbitrary access fee.</p>
+      <section aria-label="What things cost" className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {charges.map((c) => (
+          <article key={c.label} className="rounded-3xl border border-line bg-surface p-5">
+            <p className="text-sm font-bold text-accent">{c.price}</p>
+            <h2 className="mt-1 font-display text-lg font-semibold">{c.label}</h2>
+            <p className="mt-1 text-sm leading-6 text-muted">{c.body}</p>
+          </article>
+        ))}
       </section>
+      <nav aria-label="Services by audience" className="mt-8 flex flex-wrap gap-2">
+        {GROUPS.map((g) => (
+          <a key={g.audience} href={`#for-${g.audience}s`} className="inline-flex min-h-11 items-center rounded-full border border-line px-4 text-sm font-semibold hover:border-accent hover:text-accent">
+            {g.heading}
+          </a>
+        ))}
+      </nav>
       {GROUPS.map((group) => (
-        <section key={group.audience} className="mt-14">
+        <section key={group.audience} id={`for-${group.audience}s`} className="mt-14 scroll-mt-24">
           <h2 className="font-display text-2xl font-semibold">{group.heading}</h2>
           <p className="mt-1 text-sm text-muted">{group.blurb}</p>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {group.audience === "creator" ? (
+              <article className="flex flex-col rounded-3xl border border-accent/40 bg-surface p-6">
+                <p className="text-xs font-semibold uppercase tracking-wide text-accent">{storyFeeQ.data.feeLabel} / submission · fixed price</p>
+                <h3 className="mt-2 font-display text-xl font-semibold">Story / Concept submission</h3>
+                <p className="mt-2 flex-1 text-sm leading-6 text-muted">One payment, one submission credit. Reviewed, then mapped privately to buyers. Create your account and pay inside — the fee does not transfer any rights.</p>
+                <Link to="/signup" search={{ role: "creator" }} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 text-sm font-semibold text-bg hover:opacity-90">
+                  Submit a story
+                </Link>
+              </article>
+            ) : null}
             {REVENUE_PRODUCTS.filter((p) => p.audiences.includes(group.audience)).map((p) => (
               <article key={p.code} className="flex flex-col rounded-3xl border border-line bg-surface p-6">
                 <p className="text-xs font-semibold uppercase tracking-wide text-accent">

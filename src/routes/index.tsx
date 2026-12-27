@@ -128,21 +128,15 @@ function Home() {
             <a href="#films" className="hover:text-fg">
               Films
             </a>
-            <a href="#start" className="hover:text-fg">
-              Start
-            </a>
-            <a href="#production" className="hover:text-fg">
-              Production
-            </a>
+            <Link to="/contact" search={{ audience: "buyer" }} className="font-semibold text-fg hover:text-accent">
+              Buyers
+            </Link>
             <a href="/services" className="hover:text-fg">
               Services
             </a>
             <a href="/pricing" className="hover:text-fg">
               Pricing
             </a>
-            <Link to="/film-licensing" className="hover:text-fg">
-              Licensing
-            </Link>
           </nav>
           <SignedOut>
             <div className="flex items-center gap-3">
@@ -251,7 +245,7 @@ function Home() {
             </article>
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Review-based
+                Free submission
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
@@ -288,11 +282,11 @@ function Home() {
                 Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced per
                 project.
               </p>
-              <Link to="/contact" className="mt-7">
+              <a href="/services" className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  Enquire
+                  See services &amp; prices
                 </Button>
-              </Link>
+              </a>
             </article>
           </div>
           <nav

@@ -152,7 +152,7 @@ function Contact() {
           <label aria-hidden="true" className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden">Leave this field empty
             <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => update("website", e.target.value)} />
           </label>
-          {success ? <p role="status" className="rounded-xl border border-line bg-white p-4 text-sm">Your enquiry has been saved. The Bridge team can review it in the Admin Enquiries desk.</p> : null}
+          {success ? <p role="status" className="rounded-xl border border-line bg-white p-4 text-sm">Thank you — your enquiry is with the Bridge team. We will reply to your business email with the next step. No payment is taken for an enquiry.</p> : null}
           {error ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-accent">{error}</p> : null}
           <div className="flex flex-wrap items-center gap-4"><Button type="submit" disabled={busy}>{busy ? "Submitting…" : "Submit enquiry"}</Button><span className="text-xs text-muted">Your details are visible only to authorised Bridge staff.</span></div>
         </form>
