@@ -52,6 +52,18 @@ function pgliteBootstrapPlugin(): Plugin {
 // Authentication is owned exclusively by Supabase Auth. Legacy Better Auth
 // popup middleware was retired; auth callbacks are handled by the Supabase flow.
 
+/**
+ * Deployment target. Production stays Vercel (default). The Cloudflare
+ * TESTING worker build opts in explicitly:
+ *   BRIDGE_NITRO_PRESET=cloudflare-module npm run build
+ * Any other value keeps the Vercel preset, so a stray env var can never
+ * silently retarget a production build.
+ */
+const nitroPreset =
+  process.env.BRIDGE_NITRO_PRESET === "cloudflare-module"
+    ? "cloudflare-module"
+    : "vercel";
+
 // `0.0.0.0:3000` is the preview contract.
 export default defineConfig(({ command, isPreview }) => ({
   // NEXT_PUBLIC_ is an explicit public alias for Supabase browser configuration.
@@ -101,7 +113,7 @@ export default defineConfig(({ command, isPreview }) => ({
     ...(command === "build" || isPreview
       ? [
           nitro({
-            preset: "vercel",
+            preset: nitroPreset,
             rolldownConfig: {
               onLog(level: string, log: any, defaultHandler: any) {
                 if (

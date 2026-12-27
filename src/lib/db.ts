@@ -44,16 +44,20 @@ const databaseUrl = normalizePostgresUrl(
 );
 
 /**
- * Vercel serverless has no PGLite wasm data file (`/var/task/_libs/pglite.data`).
- * The Grok sandbox keeps the embedded fallback; Vercel must use real Postgres.
+ * Vercel serverless has no PGLite wasm data file (`/var/task/_libs/pglite.data`),
+ * and Cloudflare Workers (the TESTING worker sets BRIDGE_RUNTIME=cloudflare)
+ * cannot boot the embedded WASM database either. The Grok sandbox keeps the
+ * embedded fallback; both deployed runtimes must use real Postgres and fail
+ * closed without it — never a silent in-memory database.
  */
 const vercelRuntime =
-  typeof process !== "undefined" && Boolean(process.env.VERCEL);
+  typeof process !== "undefined" &&
+  (Boolean(process.env.VERCEL) || process.env.BRIDGE_RUNTIME === "cloudflare");
 const vercelWithoutPostgres = vercelRuntime && !databaseUrl;
 
 function vercelPostgresRequired(): never {
   throw new Error(
-    "DATABASE_URL or POSTGRES_URL is required on Vercel. Embedded PGLite cannot boot on serverless and is sandbox-only.",
+    "DATABASE_URL or POSTGRES_URL is required on Vercel/Cloudflare. Embedded PGLite cannot boot on serverless and is sandbox-only.",
   );
 }
 
