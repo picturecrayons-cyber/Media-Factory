@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   parObjectMatchesAsset,
+  parResponseContentTypeOverride,
   parTtlSeconds,
   wantsParRedirect,
+  withParContentTypeOverride,
 } from "./loop-media-delivery.ts";
 
 test("PAR TTL covers a viewing session for master, shorter for trailer, none for poster", () => {
@@ -53,22 +55,31 @@ test("PAR is minted only when the live object matches the verified asset", () =>
     parObjectMatchesAsset({ ...base, liveContentType: "text/html" }),
     false,
   );
-  // Generic OCI type must not mint a PAR even with a role-proven
-  // recorded video type and exact size: the browser would receive
-  // application/octet-stream direct from OCI and fail with
-  // MediaError 4 (Jananam rendition, 2026-12-27). The caller falls
-  // through to proxy streaming serving the recorded video type.
+  // Generic OCI type with a role-proven recorded video type and
+  // exact size may mint a PAR only with the httpResponseContentType
+  // override (probed by the caller before redirect); proxy streaming
+  // buffered at ~7 Mbps against the 7.8 Mbps rendition (Jananam,
+  // 2026-12-27).
   assert.equal(
     parObjectMatchesAsset({
       ...base,
       liveContentType: "application/octet-stream",
     }),
-    false,
+    true,
   );
   assert.equal(
     parObjectMatchesAsset({
       ...base,
       liveContentType: "binary/octet-stream",
+    }),
+    true,
+  );
+  // Generic live type never overrides a non-video recorded type.
+  assert.equal(
+    parObjectMatchesAsset({
+      ...base,
+      recordedContentType: "image/jpeg",
+      liveContentType: "application/octet-stream",
     }),
     false,
   );
@@ -97,5 +108,47 @@ test("PAR is minted only when the live object matches the verified asset", () =>
       liveContentType: "application/octet-stream",
     }),
     false,
+  );
+});
+
+test("PAR content-type override only for generic live type with recorded video type", () => {
+  assert.equal(
+    parResponseContentTypeOverride({
+      recordedContentType: "video/mp4",
+      liveContentType: "application/octet-stream",
+    }),
+    "video/mp4",
+  );
+  assert.equal(
+    parResponseContentTypeOverride({
+      recordedContentType: "video/mp4",
+      liveContentType: "video/mp4",
+    }),
+    null,
+  );
+  assert.equal(
+    parResponseContentTypeOverride({
+      recordedContentType: null,
+      liveContentType: "application/octet-stream",
+    }),
+    null,
+  );
+  assert.equal(
+    parResponseContentTypeOverride({
+      recordedContentType: "text/html",
+      liveContentType: "application/octet-stream",
+    }),
+    null,
+  );
+  assert.equal(
+    withParContentTypeOverride(
+      "https://objectstorage.ap-mumbai-1.oraclecloud.com/p/abc/n/ns/b/bucket/o/key.mp4",
+      "video/mp4",
+    ),
+    "https://objectstorage.ap-mumbai-1.oraclecloud.com/p/abc/n/ns/b/bucket/o/key.mp4?httpResponseContentType=video%2Fmp4",
+  );
+  assert.equal(
+    withParContentTypeOverride("https://example.com/p/abc", null),
+    "https://example.com/p/abc",
   );
 });

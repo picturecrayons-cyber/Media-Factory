@@ -89,13 +89,65 @@ export function parObjectMatchesAsset(input: {
     if (liveType === recordedType) return true;
     // OCI uploads often land as application/octet-stream while the
     // verified record carries the real video type (Jananam rendition,
-    // 2026-12-27). A PAR redirect would hand the browser that generic
-    // type straight from OCI and playback dies with MediaError 4, so
-    // generic live types must NOT mint a PAR: returning false makes
-    // the caller fall through to proxy streaming, which serves the
-    // recorded video type. Exact size was already checked above, and
-    // a genuine role mismatch (text/html, image/*) also fails here.
-    return false;
+    // 2026-12-27). That generic type may still direct-deliver, but
+    // only with the GetObject httpResponseContentType override below
+    // (parResponseContentTypeOverride) and only after the caller
+    // probes the minted PAR and sees the recorded video type come
+    // back. Without that probe the browser would receive
+    // application/octet-stream straight from OCI and playback dies
+    // with MediaError 4. Exact size was already checked above; a
+    // genuine role mismatch (text/html, image/*) still fails here.
+    return (
+      recordedType.startsWith("video/") &&
+      (liveType === "application/octet-stream" ||
+        liveType === "binary/octet-stream")
+    );
   }
   return liveType.startsWith("video/");
+}
+
+/**
+ * OCI GetObject accepts an httpResponseContentType query parameter
+ * that overrides the Content-Type response header. When the stored
+ * object type is generic (application/octet-stream, as the Jananam
+ * 1080p rendition uploaded outside Bridge is) but the verified asset
+ * record proves a video type and the exact byte size already
+ * matched, the PAR URL carries that override so the browser ranges
+ * directly from OCI as video/mp4 instead of buffering through the
+ * ~7 Mbps Loop/Bridge proxy chain (founder buffering, 2026-12-27).
+ * Returns null when no override is needed or allowed; the caller
+ * must still probe the minted PAR before redirecting, and fall
+ * through to proxy streaming if OCI does not honour the override.
+ */
+export function parResponseContentTypeOverride(input: {
+  recordedContentType: string | null | undefined;
+  liveContentType: string | null | undefined;
+}): string | null {
+  const liveType = (input.liveContentType || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  const recordedType = (input.recordedContentType || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (
+    recordedType.startsWith("video/") &&
+    (liveType === "application/octet-stream" ||
+      liveType === "binary/octet-stream")
+  ) {
+    return recordedType;
+  }
+  return null;
+}
+
+/** Append the OCI GetObject content-type override to a PAR URL. */
+export function withParContentTypeOverride(
+  parUrl: string,
+  overrideContentType: string | null,
+): string {
+  if (!overrideContentType) return parUrl;
+  const url = new URL(parUrl);
+  url.searchParams.set("httpResponseContentType", overrideContentType);
+  return url.toString();
 }

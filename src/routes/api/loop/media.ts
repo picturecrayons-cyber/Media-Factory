@@ -11,8 +11,10 @@ import {
 } from "@/lib/bridge/oci-object-storage.server";
 import {
   parObjectMatchesAsset,
+  parResponseContentTypeOverride,
   parTtlSeconds,
   wantsParRedirect,
+  withParContentTypeOverride,
 } from "@/lib/bridge/loop-media-delivery";
 import { bridgeEnv } from "@/lib/bridge/env";
 import {
@@ -818,9 +820,9 @@ export const Route = createFileRoute("/api/loop/media")({
                 ) {
                   return new Response(null, { status: 502 });
                 }
-                // Type-only mismatch (OCI octet-stream vs recorded
-                // video type): fall through to streaming below, which
-                // serves the role-proven type (slow beats MediaError 4).
+                // Genuine type mismatch: fall through to streaming
+                // below, which serves the role-proven type (slow
+                // beats MediaError 4).
                 throw new Error("PAR object type does not match verified asset record");
               }
               const signed = await signDownload({
@@ -828,10 +830,60 @@ export const Route = createFileRoute("/api/loop/media")({
                 bucket,
                 expiresIn: expiresInSeconds,
               });
+              // Stored OCI type is generic (rendition uploaded
+              // outside Bridge) but the verified record proves the
+              // video type and exact size matched above: carry the
+              // GetObject httpResponseContentType override so the
+              // browser ranges directly from OCI as video/mp4.
+              // Proxy streaming buffered (~7 Mbps chain vs 7.8 Mbps
+              // rendition, founder 2026-12-27). Probe the minted
+              // PAR first; if OCI does not honour the override,
+              // fall through to proxy streaming instead of handing
+              // the browser application/octet-stream (MediaError 4).
+              const contentTypeOverride = parResponseContentTypeOverride({
+                recordedContentType: asset.content_type,
+                liveContentType: live.contentType,
+              });
+              const deliveryUrl = withParContentTypeOverride(
+                signed.url,
+                contentTypeOverride,
+              );
+              if (contentTypeOverride) {
+                const probe = await fetch(deliveryUrl, {
+                  method: "HEAD",
+                  redirect: "error",
+                  signal: AbortSignal.timeout(15_000),
+                });
+                const probeType = (probe.headers.get("content-type") || "")
+                  .split(";")[0]
+                  .trim()
+                  .toLowerCase();
+                const probeSize = Number(
+                  probe.headers.get("content-length") || "",
+                );
+                console.info("[bridge] PAR content-type override probe", {
+                  role: input.role,
+                  kind: asset.kind ?? null,
+                  byteSize: live.byteSize,
+                  overrideHonoured:
+                    probe.ok &&
+                    probeType === contentTypeOverride &&
+                    probeSize === live.byteSize,
+                });
+                if (
+                  !probe.ok ||
+                  probeType !== contentTypeOverride ||
+                  probeSize !== live.byteSize
+                ) {
+                  throw new Error(
+                    "PAR content-type override not honoured by OCI",
+                  );
+                }
+              }
               return Response.json(
                 {
                   delivery: "redirect",
-                  url: signed.url,
+                  url: deliveryUrl,
                   expiresInSeconds,
                 },
                 { headers: { "Cache-Control": "private, no-store" } },
