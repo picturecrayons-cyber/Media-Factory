@@ -12,4 +12,18 @@ function Page() {
     </BridgeShell>)}</RequireBridge>;
 }
 
-function PublishingBody() { const { titles, publications, requests } = useProductionFilms(); return <ReleasePreflight titles={titles} publications={publications} requests={requests} />; }
+function PublishingBody() {
+  const { titles, publications, requests, publicationsQ } = useProductionFilms();
+  // Fail closed: Publish is unavailable until the authoritative
+  // publication-readiness query has loaded successfully.
+  const publicationQueryState = publicationsQ.isPending ? "loading" : publicationsQ.isError ? "error" : "ready";
+  return (
+    <ReleasePreflight
+      titles={titles}
+      publications={publications}
+      requests={requests}
+      publicationQueryState={publicationQueryState}
+      onRetryPublicationStatus={() => void publicationsQ.refetch()}
+    />
+  );
+}
