@@ -172,7 +172,7 @@ test("streaming copy: smooth 720p preferred over buffering 1080p, order-free", a
   const p1080 = mk("p1080", 6_202_102_349); // ~7.8 Mbps, buffering
   const p720 = mk("p720", 2_200_000_000); // ~2.8 Mbps
   const p480 = mk("p480", 1_100_000_000); // ~1.4 Mbps
-  assert.ok(streamingAssetMbps(p1080, runtime) > 7);
+  assert.ok((streamingAssetMbps(p1080, runtime) ?? 0) > 7);
   assert.equal(pickStreamingAsset([p1080, p720], runtime)?.id, "p720");
   assert.equal(pickStreamingAsset([p720, p1080], runtime)?.id, "p720");
   assert.equal(pickStreamingAsset([p480, p720, p1080], runtime)?.id, "p720");
