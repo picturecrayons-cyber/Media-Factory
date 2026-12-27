@@ -253,3 +253,44 @@ export function streamingCopyProbeKeys(
   );
   return [...new Set(keys)];
 }
+
+/** Title-scoped prefixes searched for an externally produced rendition. */
+export function streamingCopyProbePrefixes(
+  ownerUserId: string | null | undefined,
+  titleId: string | null | undefined,
+): string[] {
+  const segment = (value: string | null | undefined) =>
+    Boolean(value && /^[A-Za-z0-9._-]+$/.test(value) && value !== "." && value !== "..");
+  if (!segment(titleId)) return [];
+  const prefixes: string[] = [];
+  if (segment(ownerUserId)) {
+    prefixes.push(`bridge/${ownerUserId}/${titleId}/streaming_copy/`);
+  }
+  prefixes.push(`bridge-private/${titleId}/`);
+  return prefixes;
+}
+
+/**
+ * Rank listed rendition objects: explicit 1080p streaming copy first,
+ * then newest. Only .mp4 objects naming a streaming copy qualify, and
+ * sealed `.verified/` copies are left to their registered rows.
+ */
+export function rankStreamingCopyObjects<T extends { name: string; timeCreated?: string | null }>(
+  objects: readonly T[],
+): T[] {
+  return objects
+    .filter(
+      (object) =>
+        object.name.toLowerCase().endsWith(".mp4") &&
+        (/streaming_copy/i.test(object.name) ||
+          object.name.includes("/streaming_copy/")) &&
+        !object.name.includes(".verified/"),
+    )
+    .slice()
+    .sort((a, b) => {
+      const a1080 = /streaming_copy_1080p\.mp4$/i.test(a.name) ? 0 : 1;
+      const b1080 = /streaming_copy_1080p\.mp4$/i.test(b.name) ? 0 : 1;
+      if (a1080 !== b1080) return a1080 - b1080;
+      return String(b.timeCreated ?? "").localeCompare(String(a.timeCreated ?? ""));
+    });
+}

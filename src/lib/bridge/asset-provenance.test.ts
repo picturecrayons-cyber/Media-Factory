@@ -133,3 +133,24 @@ test("streaming copy probe keys: exact rendition keys, no traversal", async () =
     "bridge-private/title1/streaming_copy.mp4",
   ]);
 });
+
+test("streaming copy discovery: prefixes scoped, 1080p newest first", async () => {
+  const { rankStreamingCopyObjects, streamingCopyProbePrefixes } =
+    await import("./asset-provenance.ts");
+  assert.deepEqual(streamingCopyProbePrefixes("owner1", "title1"), [
+    "bridge/owner1/title1/streaming_copy/",
+    "bridge-private/title1/",
+  ]);
+  assert.deepEqual(streamingCopyProbePrefixes("owner1", "../x"), []);
+  const ranked = rankStreamingCopyObjects([
+    { name: "bridge-private/title1/master.mov", timeCreated: "2026-12-27T01:00:00Z" },
+    { name: "bridge/owner1/title1/streaming_copy/111-film.mp4", timeCreated: "2026-12-27T02:00:00Z" },
+    { name: "bridge-private/title1/streaming_copy_1080p.mp4", timeCreated: "2026-12-27T00:30:00Z" },
+    { name: "bridge/owner1/title1/streaming_copy/x.mp4.verified/abc", timeCreated: "2026-12-27T03:00:00Z" },
+    { name: "bridge-private/title1/poster.mp4", timeCreated: "2026-12-27T04:00:00Z" },
+  ]);
+  assert.deepEqual(ranked.map((o) => o.name), [
+    "bridge-private/title1/streaming_copy_1080p.mp4",
+    "bridge/owner1/title1/streaming_copy/111-film.mp4",
+  ]);
+});

@@ -5,6 +5,7 @@ import { parseSingleByteRange, verifyLoopMediaSignature } from "@/lib/bridge/loo
 import { findCoveringRightsGrant } from "@/lib/bridge/rights-coverage";
 import {
   fetchObjectResponse,
+  listObjectsByPrefix,
   signDownload,
   verifyObject,
 } from "@/lib/bridge/oci-object-storage.server";
@@ -18,7 +19,9 @@ import {
   assetObjectKey,
   isPublicTrailerAsset,
   isSuitableStreamingAsset,
+  rankStreamingCopyObjects,
   streamingCopyProbeKeys,
+  streamingCopyProbePrefixes,
   isPublishableAsset,
   pickStreamingAsset,
   isReferencedArchivedAsset,
@@ -381,10 +384,36 @@ export const Route = createFileRoute("/api/loop/media")({
               const probeBucket = bridgeEnv.ociBucket();
               let registered: AssetRow | null = null;
               if (probeBucket) {
-                for (const probeKey of streamingCopyProbeKeys(
+                // Exact keys first, then any rendition object listed
+                // under the title-scoped prefixes (timestamped upload
+                // names included), newest 1080p copy first.
+                const listedKeys: string[] = [];
+                for (const prefix of streamingCopyProbePrefixes(
                   publication.owner_user_id,
                   input.bridgeTitleId,
                 )) {
+                  try {
+                    const listed = await listObjectsByPrefix(prefix, probeBucket, 100);
+                    listedKeys.push(
+                      ...rankStreamingCopyObjects(listed).map((object) => object.name),
+                    );
+                  } catch (listError) {
+                    console.error("[bridge] streaming rendition listing failed", {
+                      errorType:
+                        listError instanceof Error ? listError.name : "unknown",
+                    });
+                  }
+                }
+                const probeKeys = [
+                  ...new Set([
+                    ...streamingCopyProbeKeys(
+                      publication.owner_user_id,
+                      input.bridgeTitleId,
+                    ),
+                    ...listedKeys,
+                  ]),
+                ];
+                for (const probeKey of probeKeys) {
                   if (candidates.some((row) => row.s3_key === probeKey)) continue;
                   try {
                     const live = await verifyObject(probeKey, undefined, probeBucket);
