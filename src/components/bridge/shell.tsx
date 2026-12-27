@@ -11,8 +11,8 @@ type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
   if (actor.internalRole === "super_admin") return [
-    { to: "/dashboard", label: "Overview" },
-    { to: "/admin", label: "Action queue" },
+    { to: "/dashboard", label: "Sales" },
+    { to: "/admin", label: "Do next" },
     { to: "/admin/licensing", label: "Licensing" },
     { to: "/admin/publishing", label: "Publishing" },
     { to: "/admin/channels", label: "Channels" },

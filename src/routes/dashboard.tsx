@@ -1,8 +1,10 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
+import { SalesCommand } from "@/components/bridge/sales-command";
+import { MoreSection } from "@/components/bridge/ia-clarity";
 import { useProductionFilms } from "@/components/bridge/admin-desks";
 
 export const Route = createFileRoute("/dashboard")({
@@ -10,29 +12,26 @@ export const Route = createFileRoute("/dashboard")({
   component: Dashboard,
 });
 
+/**
+ * Super Admin home = Sales Command first (founder 2026-12-27): money,
+ * pipeline and today's revenue actions on one screen. Automation,
+ * notifications stay below, collapsed; desks live under Do next — problem
+ * solving is one tap away, not scattered across the front.
+ */
 function Dashboard() {
   const { titles, publications } = useProductionFilms();
   return (
     <RequireBridge allow="super_admin">
       {(actor) => (
-        <BridgeShell actor={actor} title="Super Admin dashboard">
+        <BridgeShell actor={actor} title="Sales Command">
           <div className="bridge-dashboard mx-auto max-w-6xl space-y-5">
-            <IntelligentAutomationPanel titles={titles} publications={publications} />
-            <NotificationsPanel actor={actor} />
-            <details>
-              <summary className="cursor-pointer text-sm font-semibold text-muted">All desks — open only if needed</summary>
-            <section aria-label="Super Admin commands" className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <Command to="/admin" title="Do next →" description="One queue: what needs you first." />
-              <Command to="/admin/licensing" title="Legal approve →" description="Agreements and rights decisions." />
-              <Command to="/admin/publishing" title="Publish to Loop →" description="Release gates and publish." />
-              <Command to="/admin/channels" title="Route films →" description="Loop, Buyers, Investors, enquiries." />
-              <Command to="/admin/invitations" title="Invite & map →" description="People, buyers, investors, viewers." />
-              <Command to="/workspace" title="Open a film →" description="Every title, one workspace each." />
-              <Command to="/admin/users" title="Users & paid →" description="Accounts, access, paid plans." />
-              <Command to="/deliveries" title="Deliveries →" description="Delivery status." />
-              <Command to="/admin/database" title="Database →" description="Updates apply automatically." />
-            </section>
-            </details>
+            <SalesCommand titles={titles} publications={publications} />
+            <MoreSection title="Automation & notifications" hint="Bulk safe steps and the internal inbox — open only when needed.">
+              <div className="space-y-5">
+                <IntelligentAutomationPanel titles={titles} publications={publications} />
+                <NotificationsPanel actor={actor} />
+              </div>
+            </MoreSection>
           </div>
         </BridgeShell>
       )}
@@ -40,10 +39,3 @@ function Dashboard() {
   );
 }
 
-function Command({ to, title, description }: { to: string; title: string; description: string }) {
-  return (
-    <Link to={to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-      <strong>{title}</strong><p className="mt-1 text-sm text-muted">{description}</p>
-    </Link>
-  );
-}
