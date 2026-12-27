@@ -367,6 +367,10 @@ export const Route = createFileRoute("/api/loop/media")({
             );
             const picked = pickStreamingAsset(trusted, publication.runtime_minutes);
             if (picked) {
+              console.info("[bridge] streaming rendition picked", {
+                candidateRows: candidates.length,
+                byteSize: Number(picked.byte_size) || null,
+              });
               assetRows = [picked];
               streamingPreferred = true;
             } else if (publication.owner_user_id) {
@@ -478,6 +482,12 @@ export const Route = createFileRoute("/api/loop/media")({
                   }
                 }
               }
+              console.info("[bridge] streaming rendition probe outcome", {
+                registered: Boolean(registered),
+                candidateRows: candidates.length,
+                trustedRows: trusted.length,
+                byteSize: registered ? Number(registered.byte_size) || null : null,
+              });
               if (registered) {
                 assetRows = [registered];
                 streamingPreferred = true;
@@ -751,6 +761,15 @@ export const Route = createFileRoute("/api/loop/media")({
             }
           }
 
+          if (input.role === "MASTER" || input.role === "TRAILER") {
+            console.info("[bridge] loop media delivery", {
+              role: input.role,
+              kind: asset.kind ?? null,
+              byteSize: Number(asset.byte_size) || null,
+              streamingPreferred,
+              hasRange: Boolean(range),
+            });
+          }
           // Direct OCI delivery for master/trailer: proxying every byte
           // through the Loop and Bridge Vercel functions capped playback
           // at ~7 Mbps with 5-7s first-byte (measured live 2026-12-20),

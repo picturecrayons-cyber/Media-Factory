@@ -53,14 +53,24 @@ test("PAR is minted only when the live object matches the verified asset", () =>
     parObjectMatchesAsset({ ...base, liveContentType: "text/html" }),
     false,
   );
-  // Generic OCI type with a role-proven recorded video type and exact
-  // size still mints (streaming rendition uploaded outside Bridge).
+  // Generic OCI type must not mint a PAR even with a role-proven
+  // recorded video type and exact size: the browser would receive
+  // application/octet-stream direct from OCI and fail with
+  // MediaError 4 (Jananam rendition, 2026-12-27). The caller falls
+  // through to proxy streaming serving the recorded video type.
   assert.equal(
     parObjectMatchesAsset({
       ...base,
       liveContentType: "application/octet-stream",
     }),
-    true,
+    false,
+  );
+  assert.equal(
+    parObjectMatchesAsset({
+      ...base,
+      liveContentType: "binary/octet-stream",
+    }),
+    false,
   );
   assert.equal(
     parObjectMatchesAsset({
