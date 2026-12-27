@@ -790,7 +790,13 @@ export const Route = createFileRoute("/api/loop/media")({
             wantsParRedirect(
               input.role,
               request.headers.get("x-bridge-delivery"),
-            )
+            ) &&
+            // No signed rental expiry: never mint an uncapped master
+            // PAR that could outlive the rental. Fall through to
+            // proxy streaming, where every range re-presents the
+            // signed Loop token. Loop now sends the expiry, so the
+            // normal path still direct-delivers capped by rental end.
+            (input.role !== "MASTER" || entitlementExpiresAtMs !== null)
           ) {
             try {
               // Cap the PAR by rental + publication expiry: a direct URL
