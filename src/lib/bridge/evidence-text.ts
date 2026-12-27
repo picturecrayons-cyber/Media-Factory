@@ -48,6 +48,9 @@ function scopeText(record: Record<string, unknown>): string {
   const start = dateText(record.windowStart);
   const end = dateText(record.windowEnd);
   if (start || end) parts.push(`${start || "…"} → ${end || "…"}`);
+  if (typeof record.includedWithPlan === "boolean") {
+    parts.push(record.includedWithPlan ? "Included with plan" : "Not included with plan");
+  }
   const price = record.tvodRentalPriceInr;
   if (typeof price === "number" && Number.isFinite(price)) {
     parts.push(`Rent ₹${price}`);

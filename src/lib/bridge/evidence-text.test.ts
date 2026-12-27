@@ -21,6 +21,7 @@ test("publication-scope object renders as readable text, not a React child objec
     windowStart: "2026-12-19T00:00:00.000Z",
     exploitationModels: ["TVOD"],
     tvodRentalPriceInr: 99,
+    includedWithPlan: false,
   };
   const text = evidenceText(scope);
   assert.equal(typeof text, "string");
@@ -29,6 +30,7 @@ test("publication-scope object renders as readable text, not a React child objec
   assert.match(text, /Malayalam/);
   assert.match(text, /TVOD/);
   assert.match(text, /Rent ₹99/);
+  assert.match(text, /Not included with plan/);
   assert.doesNotMatch(text, /\[object Object\]/);
 });
 
