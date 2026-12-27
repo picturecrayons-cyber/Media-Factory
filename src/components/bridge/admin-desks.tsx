@@ -8,6 +8,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { creditNames, metadataFieldState } from "@/lib/bridge/title-metadata";
+import { PUBLISHING_STATE_LABEL, publishingUiState, type PublicationQueryState } from "@/lib/bridge/publishing-ui-state";
 
 export const PRODUCTION_TITLE_IDS = new Set([
   "cb8c141dc72d727a53a4f35d8851e100",
@@ -142,7 +143,7 @@ function MetadataPreview({ title, readiness }: { title: BridgeTitle; readiness?:
   );
 }
 
-export function ReleasePreflight({ titles, publications, requests }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[] }) {
+export function ReleasePreflight({ titles, publications, requests, publicationQueryState, onRetryPublicationStatus }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[]; publicationQueryState: PublicationQueryState; onRetryPublicationStatus?: () => void }) {
   const queryClient = useQueryClient();
   const [results, setResults] = useState<Record<string, {
     eligible: boolean;
@@ -264,7 +265,19 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
         const result = results[title.id];
         const readiness = publications.find((item) => item.id === title.id);
         const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
-        const blocked = Boolean(result && !result.eligible);
+        // Fail closed: until the authoritative readiness query loads for
+        // this title, status is unknown — never offer Publish.
+        const uiState = publishingUiState({
+          queryState: publicationQueryState,
+          readinessPresent: Boolean(readiness),
+          published,
+          blockers: readiness?.blockers ?? [],
+          preflightEligible: result?.eligible,
+          preflightBlocked: Boolean(result && !result.eligible),
+        });
+        const statusKnown = uiState !== "checking" && uiState !== "unavailable";
+        const blocked = uiState === "blocked";
+        const blockerReasons = result && !result.eligible ? result.reasons : (readiness?.blockers ?? []);
         return (
           <div key={title.id} className="border-t border-line pt-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -273,13 +286,24 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
-                <span className={published ? "text-xs font-semibold text-brand-blue" : blocked ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
-                  {published ? "PUBLISHED ON LOOP" : blocked ? "BLOCKED" : result?.eligible ? "READY TO PUBLISH" : "NOT PUBLISHED"}
+                <span className={uiState === "published" ? "text-xs font-semibold text-brand-blue" : blocked || uiState === "unavailable" ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
+                  {PUBLISHING_STATE_LABEL[uiState]}
                 </span>
-                {requests.some((request) => request.titleId === title.id) && !published ? (
+                {requests.some((request) => request.titleId === title.id) && statusKnown && !published ? (
                   <span className="text-xs font-semibold text-accent">OWNER REQUESTED PUBLISH</span>
                 ) : null}
-                {published ? (
+                {!statusKnown ? (
+                  <>
+                    <Button type="button" size="sm" disabled title="Publication status must load before publishing">
+                      {uiState === "checking" ? "Checking status…" : "Publish unavailable"}
+                    </Button>
+                    {uiState === "unavailable" && onRetryPublicationStatus ? (
+                      <Button type="button" size="sm" variant="outline" onClick={onRetryPublicationStatus}>
+                        Retry status check
+                      </Button>
+                    ) : null}
+                  </>
+                ) : published ? (
                   <>
                     <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
                       View on Loop
@@ -294,7 +318,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                     type="button"
                     size="sm"
                     disabled={runningId !== null || blocked}
-                    title={blocked ? result?.reasons.join(" ") : undefined}
+                    title={blocked ? blockerReasons.join(" ") : undefined}
                     onClick={() => void run(title.id)}
                   >
                     {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
@@ -305,7 +329,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                     Re-check gates
                   </Button>
                 ) : null}
-                {requests.some((request) => request.titleId === title.id) && !published ? (
+                {requests.some((request) => request.titleId === title.id) && statusKnown && !published ? (
                   <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)}>
                     Reject request
                   </Button>
@@ -316,7 +340,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
             {blocked ? (
               <>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                  {result?.reasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  {blockerReasons.map((reason) => <li key={reason}>{reason}</li>)}
                 </ul>
                 <p className="mt-2 text-xs text-muted">
                   To clear a rights-grant block:{" "}
@@ -328,7 +352,7 @@ export function ReleasePreflight({ titles, publications, requests }: { titles: B
                 </p>
               </>
             ) : null}
-            {result?.eligible && result.request && result.confirming && !published ? (
+            {result?.eligible && result.request && result.confirming && statusKnown && !published ? (
               <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
                 <p className="text-sm font-semibold">Confirm Loop publication — {title.name}</p>
                 <dl className="grid gap-1 text-xs text-muted sm:grid-cols-2">
