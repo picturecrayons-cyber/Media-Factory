@@ -168,7 +168,7 @@ test("streaming copy discovery: prefixes scoped, 1080p newest first", async () =
 test("streaming copy: smooth 720p preferred over buffering 1080p, order-free", async () => {
   const { pickStreamingAsset, streamingAssetMbps } = await import("./asset-provenance.ts");
   const runtime = 106; // Jananam
-  const mk = (id, bytes) => ({ ...base, id, kind: "streaming_copy", s3_key: `titles/t1/${id}.mp4`, byte_size: bytes });
+  const mk = (id: string, bytes: number) => ({ ...base, id, kind: "streaming_copy", s3_key: `titles/t1/${id}.mp4`, byte_size: bytes });
   const p1080 = mk("p1080", 6_202_102_349); // ~7.8 Mbps, buffering
   const p720 = mk("p720", 2_200_000_000); // ~2.8 Mbps
   const p480 = mk("p480", 1_100_000_000); // ~1.4 Mbps
