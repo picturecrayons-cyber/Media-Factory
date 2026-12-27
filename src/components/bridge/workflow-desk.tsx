@@ -24,6 +24,7 @@ import { AgreementDesk } from "./agreement-desk";
 import { OwnerReminderModule } from "./owner-reminder";
 import { StatusBadge, hierarchy } from "./ia-clarity";
 import { plainStatusLabel } from "@/lib/bridge/ia-clarity";
+import { evidenceText } from "@/lib/bridge/evidence-text";
 
 type LinkedTitleDocument = {
   document_id: string;
@@ -39,16 +40,18 @@ type LinkedTitleDocument = {
 };
 
 type GrantEvidenceRecord = {
-  agreementReference?: string;
-  ownershipReference?: string;
-  declarationReference?: string;
-  verificationStatus?: string;
-  type?: string;
-  scope?: string;
-  note?: string;
-  source?: string;
-  declarant?: string;
-  recorded_at?: string;
+  // Stored as JSON: any of these can arrive as an object (e.g. scope is a
+  // publication-scope object). Always render through evidenceText().
+  agreementReference?: unknown;
+  ownershipReference?: unknown;
+  declarationReference?: unknown;
+  verificationStatus?: unknown;
+  type?: unknown;
+  scope?: unknown;
+  note?: unknown;
+  source?: unknown;
+  declarant?: unknown;
+  recorded_at?: unknown;
   commercialTerms?: {
     rightsOwnerSharePct?: number;
     distributorSharePct?: number;
@@ -62,9 +65,9 @@ function summarizeGrantEvidence(
   documents: LinkedTitleDocument[] = [],
 ) {
   const entries = records ?? [];
-  const agreement = entries.find((entry) => entry.agreementReference?.trim());
-  const ownership = entries.find((entry) => entry.ownershipReference?.trim());
-  const declaration = entries.find((entry) => entry.declarationReference?.trim());
+  const agreement = entries.find((entry) => evidenceText(entry.agreementReference));
+  const ownership = entries.find((entry) => evidenceText(entry.ownershipReference));
+  const declaration = entries.find((entry) => evidenceText(entry.declarationReference));
   const terms = entries.find((entry) => entry.commercialTerms)?.commercialTerms;
   const agreementDocument = documents.find((document) =>
     ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(document.evidence_type) &&
@@ -76,9 +79,9 @@ function summarizeGrantEvidence(
   );
   return {
     entries,
-    agreementReference: agreement?.agreementReference?.trim() ?? agreementDocument?.document_id ?? "",
-    ownershipReference: ownership?.ownershipReference?.trim() ?? ownershipDocument?.document_id ?? "",
-    declarationReference: declaration?.declarationReference?.trim() ?? "",
+    agreementReference: evidenceText(agreement?.agreementReference) || agreementDocument?.document_id || "",
+    ownershipReference: evidenceText(ownership?.ownershipReference) || ownershipDocument?.document_id || "",
+    declarationReference: evidenceText(declaration?.declarationReference),
     agreementDocument,
     ownershipDocument,
     commercialTerms: terms,
@@ -887,11 +890,11 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       <h4 className="text-sm font-semibold">Saved evidence history</h4>
                       {latestGrantEvidence.entries.map((entry, index) => (
                         <article key={`${latestGrant?.id ?? "grant"}-${index}`} className="border-t border-line pt-2 text-xs">
-                          <p className="font-medium">{entry.type || "Evidence record"} · {entry.verificationStatus || "Verification status not recorded"}</p>
-                          {entry.scope ? <p className="mt-1">{entry.scope}</p> : null}
-                          {entry.declarationReference ? <p className="mt-1 break-all">Declaration reference: {entry.declarationReference}</p> : null}
-                          {entry.note ? <p className="mt-1">{entry.note}</p> : null}
-                          {entry.source ? <p className="mt-1 text-muted">Source: {entry.source}</p> : null}
+                          <p className="font-medium">{evidenceText(entry.type) || "Evidence record"} · {evidenceText(entry.verificationStatus) || "Verification status not recorded"}</p>
+                          {evidenceText(entry.scope) ? <p className="mt-1">{evidenceText(entry.scope)}</p> : null}
+                          {evidenceText(entry.declarationReference) ? <p className="mt-1 break-all">Declaration reference: {evidenceText(entry.declarationReference)}</p> : null}
+                          {evidenceText(entry.note) ? <p className="mt-1">{evidenceText(entry.note)}</p> : null}
+                          {evidenceText(entry.source) ? <p className="mt-1 text-muted">Source: {evidenceText(entry.source)}</p> : null}
                         </article>
                       ))}
                     </div>
