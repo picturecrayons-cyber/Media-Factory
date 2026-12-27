@@ -316,12 +316,13 @@ export const getRoleNotifications = createServerFn({ method: "GET" })
         where b.synopsis <> '' and b.language <> '' and b.year is not null
           and b.runtime_minutes is not null and b.poster_key is not null and b.master_key is not null
           and exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+            and g.languages @> jsonb_build_array(b.language)
             and g.window_start is not null and g.window_end is not null
             and g.window_start <= now() and g.window_end > now())
           and exists(select 1 from bridge_legal_cases lc
             join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
             where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-              and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+              and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
               and g.window_start <= now() and g.window_end > now())
           and exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
             and q.reviewer_findings->0->>'masterKey' = b.master_key

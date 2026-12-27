@@ -92,12 +92,13 @@ export async function notifySuperAdminOfSubmission(
     select b.name, b.status, (to_jsonb(b)->>'archived_at') as archived_at,
       b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
       exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+      and g.languages @> jsonb_build_array(b.language)
       and g.window_start is not null and g.window_end is not null
       and g.window_start <= now() and g.window_end > now()) as rights_valid,
       exists(select 1 from bridge_legal_cases lc
       join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
       where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-        and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+        and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
         and g.window_start <= now() and g.window_end > now()) as legal_approved,
       exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
       and q.reviewer_findings->0->>'masterKey' = b.master_key
@@ -169,12 +170,13 @@ const boardSelect = (sql: Sql) => sql<BoardRow>`
     b.poster_key, b.master_key, b.owner_user_id, b.owner_account_type, b.updated_at,
     p.display_name as owner_name, p.email as owner_email,
     exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+      and g.languages @> jsonb_build_array(b.language)
       and g.window_start is not null and g.window_end is not null
       and g.window_start <= now() and g.window_end > now()) as rights_valid,
     exists(select 1 from bridge_legal_cases lc
       join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
       where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-        and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+        and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
         and g.window_start <= now() and g.window_end > now()) as legal_approved,
     exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
       and q.reviewer_findings->0->>'masterKey' = b.master_key
@@ -337,12 +339,13 @@ export const setChannelListing = createServerFn({ method: "POST" })
         b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
         b.owner_user_id, p.email as owner_email,
         exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+          and g.languages @> jsonb_build_array(b.language)
           and g.window_start is not null and g.window_end is not null
           and g.window_start <= now() and g.window_end > now()) as rights_valid,
         exists(select 1 from bridge_legal_cases lc
           join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
           where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-            and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+            and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
             and g.window_start <= now() and g.window_end > now()) as legal_approved,
         exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
           and q.reviewer_findings->0->>'masterKey' = b.master_key
@@ -459,12 +462,13 @@ export const listPrivateListings = createServerFn({ method: "GET" })
           b.poster_key, b.master_key, (to_jsonb(b)->>'archived_at') as archived_at,
           l.headline, l.terms_note, l.ask_amount_paise,
           exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+      and g.languages @> jsonb_build_array(b.language)
       and g.window_start is not null and g.window_end is not null
       and g.window_start <= now() and g.window_end > now()) as rights_valid,
           exists(select 1 from bridge_legal_cases lc
       join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
       where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-        and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+        and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
         and g.window_start <= now() and g.window_end > now()) as legal_approved,
           exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
       and q.reviewer_findings->0->>'masterKey' = b.master_key
@@ -649,12 +653,13 @@ export const submitChannelEnquiry = createServerFn({ method: "POST" })
           b.synopsis, b.language, b.year, b.runtime_minutes, b.poster_key, b.master_key,
           b.owner_user_id, p.email as owner_email,
           exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+            and g.languages @> jsonb_build_array(b.language)
             and g.window_start is not null and g.window_end is not null
             and g.window_start <= now() and g.window_end > now()) as rights_valid,
           exists(select 1 from bridge_legal_cases lc
             join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
             where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-              and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+              and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
               and g.window_start <= now() and g.window_end > now()) as legal_approved,
           exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
             and q.reviewer_findings->0->>'masterKey' = b.master_key
@@ -745,12 +750,13 @@ export const listOwnChannelStatus = createServerFn({ method: "GET" })
           b.poster_key, b.master_key, b.owner_user_id, b.owner_account_type, b.updated_at,
           null as owner_name, null as owner_email,
           exists(select 1 from bridge_rights_grants g where g.title_id = b.id and g.status = 'VALID'
+      and g.languages @> jsonb_build_array(b.language)
       and g.window_start is not null and g.window_end is not null
       and g.window_start <= now() and g.window_end > now()) as rights_valid,
           exists(select 1 from bridge_legal_cases lc
       join bridge_rights_grants g on g.id::text = lc.evidence->0->>'grantId'
       where lc.title_id = b.id and lc.status = 'APPROVED' and g.title_id = b.id
-        and g.status = 'VALID' and g.window_start is not null and g.window_end is not null
+        and g.status = 'VALID' and g.languages @> jsonb_build_array(b.language) and g.window_start is not null and g.window_end is not null
         and g.window_start <= now() and g.window_end > now()) as legal_approved,
           exists(select 1 from bridge_qc_cases q where q.title_id = b.id and q.status = 'PASSED'
       and q.reviewer_findings->0->>'masterKey' = b.master_key
