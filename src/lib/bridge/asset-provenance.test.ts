@@ -206,3 +206,25 @@ test("streaming probe plan: listed 720p registers from listing size, absent keys
   assert.equal(probeErrorStatus(new Error("OCI object verification failed (404)")), 404);
   assert.equal(probeErrorStatus(new Error("boom")), null);
 });
+
+test("streaming probe: master-key uploader prefix included when owner differs", async () => {
+  const { streamingCopyProbePrefixes, streamingCopyProbeKeys, masterKeyUploaderSegment } =
+    await import("./asset-provenance.ts");
+  const master = "bridge/uploader9/title1/master/123-film.mov";
+  assert.equal(masterKeyUploaderSegment(master, "title1"), "uploader9");
+  assert.equal(masterKeyUploaderSegment(master, "other"), null);
+  assert.equal(masterKeyUploaderSegment("bridge-private/title1/x.mp4", "title1"), null);
+  assert.ok(
+    streamingCopyProbePrefixes("owner1", "title1", master).includes(
+      "bridge/uploader9/title1/streaming_copy/",
+    ),
+  );
+  assert.ok(
+    streamingCopyProbeKeys("owner1", "title1", master).includes(
+      "bridge/uploader9/title1/streaming_copy/streaming_copy_720p.mp4",
+    ),
+  );
+  // Same uploader as owner: no duplicates.
+  const prefixes = streamingCopyProbePrefixes("uploader9", "title1", master);
+  assert.equal(new Set(prefixes).size, prefixes.length);
+});
