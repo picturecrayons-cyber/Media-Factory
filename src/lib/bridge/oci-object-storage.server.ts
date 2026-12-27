@@ -444,6 +444,41 @@ export async function deleteObject(key: string, bucket?: string) {
   return { deleted: res.status !== 404, key };
 }
 
+/**
+ * List objects under an exact prefix (rendition discovery for Loop
+ * playback). Bounded: caller passes a title-scoped prefix and a small
+ * limit; only name/size/etag/timeCreated are returned.
+ */
+export async function listObjectsByPrefix(
+  prefix: string,
+  bucket?: string,
+  limit = 100,
+): Promise<Array<{ name: string; size: number; etag: string | null; timeCreated: string | null }>> {
+  const cfg = config();
+  const targetBucket = bucket?.trim() || cfg.bucket;
+  const namespace = await resolveNamespace(cfg);
+  const boundedLimit = Math.max(1, Math.min(1000, Math.floor(limit) || 100));
+  const query = new URLSearchParams({
+    prefix,
+    limit: String(boundedLimit),
+    fields: "name,size,etag,timeCreated",
+  });
+  const path = `/n/${encodeURIComponent(namespace)}/b/${encodeURIComponent(targetBucket)}/o?${query.toString()}`;
+  const res = await signedFetch({ cfg, method: "GET", path });
+  if (!res.ok) throw new Error(`OCI object listing failed (${res.status})`);
+  const payload = (await res.json()) as {
+    objects?: Array<{ name?: unknown; size?: unknown; etag?: unknown; timeCreated?: unknown }>;
+  };
+  return (payload.objects ?? [])
+    .filter((object) => typeof object.name === "string" && object.name.startsWith(prefix))
+    .map((object) => ({
+      name: object.name as string,
+      size: Number(object.size) || 0,
+      etag: typeof object.etag === "string" ? object.etag.replaceAll('"', "") : null,
+      timeCreated: typeof object.timeCreated === "string" ? object.timeCreated : null,
+    }));
+}
+
 export function titleAssetKey(opts: { ownerUserId: string; titleId: string; kind: string; filename: string }) {
   const safe = opts.filename.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80);
   return `bridge/${opts.ownerUserId}/${opts.titleId}/${opts.kind}/${Date.now()}-${safe}`;
