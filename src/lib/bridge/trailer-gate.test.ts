@@ -41,15 +41,16 @@ test("featured-trailer endpoint refuses unsigned/public requests", () => {
   assert.doesNotMatch(route, /public, max-age/);
 });
 
-test("bridge homepage sends viewers to the live Loop title only, no public video", () => {
+test("bridge homepage sends buyers to the buyer dashboard, never Loop", () => {
   const home = readFileSync(
     new URL("../../routes/index.tsx", import.meta.url),
     "utf8",
   );
-  // Jananam (only live Loop title) links to its Loop title page where
-  // the plan gate applies; coming-soon titles get no trailer button.
-  assert.match(home, /Watch on Crayons Loop/);
-  assert.match(home, /https:\/\/crayonsloop\.in\/title\//);
+  // Buyers arriving on Bridge go to the buyer dashboard (2026-12-27):
+  // no Watch-on-Loop button, no Loop title link, no trailer/plans gate.
+  assert.match(home, /Open in buyer dashboard/);
+  assert.match(home, /href="\/buyer"/);
+  assert.doesNotMatch(home, /Watch on Crayons Loop|crayonsloop\.in\/title\//);
   assert.doesNotMatch(home, /Watch trailer with plan|crayonsloop\.in\/plans/);
   assert.doesNotMatch(home, /featured-trailer\?slug=/);
 });

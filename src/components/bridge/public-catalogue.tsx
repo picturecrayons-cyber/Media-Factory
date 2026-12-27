@@ -18,7 +18,7 @@ export function PublicHeader() {
         <BrandMark />
         <nav aria-label="Main navigation" className="order-3 flex w-full flex-wrap items-center gap-x-4 gap-y-1 text-sm font-medium text-muted sm:order-none sm:w-auto sm:justify-end sm:gap-x-5">
           <a href="/#films" className="py-1 hover:text-fg">Films</a>
-          <a href="/for-buyers" className="py-1 font-semibold text-fg hover:text-accent">Buyers</a>
+          <a href="/buyer" className="py-1 font-semibold text-fg hover:text-accent">Buyer dashboard</a>
           <a href="/services" className="py-1 hover:text-fg">Services</a>
           <a href="/pricing" className="py-1 hover:text-fg">Pricing</a>
           <a href="/pricing#partners" className="py-1 hover:text-fg">Partners</a>
@@ -205,7 +205,7 @@ export function ServiceGroups() {
         independent — payment never buys approval.
       </p>
       <p className="mt-3 text-sm text-muted">
-        Buying films? <a href="/for-buyers" className="font-semibold text-accent hover:underline">Buyer access →</a>
+        Buying films? <a href="/buyer" className="font-semibold text-accent hover:underline">Open buyer dashboard →</a>
         {" · "}Investing or partnering? <a href="/pricing#partners" className="font-semibold text-accent hover:underline">See pricing &amp; partners →</a>
       </p>
     </>

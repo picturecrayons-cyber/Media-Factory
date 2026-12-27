@@ -47,8 +47,8 @@ function Pricing() {
       price: "No access fee · reviewed",
       name: "Buyers",
       body: "Private catalogue access and licensing enquiries after account review. Licensing terms are confirmed in writing during enquiry.",
-      cta: "Request buyer access",
-      href: "/contact?audience=buyer",
+      cta: "Open buyer dashboard",
+      href: "/buyer",
     },
     {
       price: "No access fee · reviewed",
@@ -86,17 +86,6 @@ function Pricing() {
         <p className="mt-4 text-sm text-muted">Payment never buys QC, Legal, rights or publication approval — those reviews stay independent.</p>
       </section>
       <PartnerChannels />
-      <section className="mt-10 rounded-3xl bg-brand-navy p-8 text-white">
-        <h2 className="font-display text-2xl font-semibold">Watching films?</h2>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-white/70">
-          Crayons Loop is our separate streaming destination for audiences. A plan unlocks
-          trailers there; films are rented separately for ₹99 / 48 hours — a subscription
-          does not include films.
-        </p>
-        <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-11 items-center rounded-full bg-white px-6 text-sm font-semibold text-brand-navy">
-          Visit Crayons Loop ↗
-        </a>
-      </section>
       <p className="mt-8 text-sm text-muted">
         Something else? <Link to="/contact" className="font-semibold text-accent">Talk to Bridge →</Link>
       </p>

@@ -102,12 +102,12 @@ function Home() {
                     Submit a film
                   </Button>
                 </Link>
-                <a href="/for-buyers">
+                <a href="/buyer">
                   <Button
                     variant="outline"
                     className="h-12 rounded-full border-white/30 bg-transparent px-7 text-base font-semibold text-white hover:bg-white/10 hover:text-white"
                   >
-                    Buyer access
+                    Buyer dashboard
                   </Button>
                 </a>
               </div>
@@ -252,10 +252,10 @@ function Home() {
                 </ul>
               </div>
               <a
-                href="/for-buyers"
+                href="/buyer"
                 className="text-sm font-semibold text-brand-cyan hover:underline"
               >
-                Request buyer access →
+                Open buyer dashboard →
               </a>
             </div>
             <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
@@ -264,10 +264,9 @@ function Home() {
                   key={film.title}
                   className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
                 >
-                  <Link
-                    to="/contact"
-                    search={{ film: film.title }}
-                    aria-label={`Licensing enquiry for ${film.title}`}
+                  <a
+                    href="/buyer"
+                    aria-label={`Open ${film.title} in the buyer dashboard`}
                     className="block"
                   >
                     {film.poster ? (
@@ -294,12 +293,12 @@ function Home() {
                         </span>
                       </div>
                     )}
-                  </Link>
+                  </a>
                   <div className="p-6">
                     <h3 className="font-display text-2xl font-semibold leading-snug">
-                      <Link to="/contact" search={{ film: film.title }} className="hover:underline">
+                      <a href="/buyer" className="hover:underline">
                         {film.title}
-                      </Link>
+                      </a>
                     </h3>
                     <p className="mt-1 text-sm text-white/60">{film.meta}</p>
                     <span
@@ -310,27 +309,16 @@ function Home() {
                       }`}
                     >
                       {film.liveOnLoop
-                        ? "✓ Rights cleared · QC passed · Now on Crayons Loop"
-                        : "Licensing enquiries open · Coming soon on Loop"}
+                        ? "✓ Rights cleared · QC passed · Licensing open"
+                        : "Licensing enquiries open · Buyer dashboard"}
                     </span>
-                    <div className="mt-5 flex flex-wrap items-center gap-3">
-                      {film.liveOnLoop ? (
-                        <a
-                          href={`https://crayonsloop.in/title/${film.slug}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-                        >
-                          Watch on Crayons Loop ↗
-                        </a>
-                      ) : null}
-                      <Link
-                        to="/contact"
-                        search={{ film: film.title }}
-                        className="py-2.5 text-sm font-semibold text-brand-cyan hover:underline"
+                    <div className="mt-5">
+                      <a
+                        href="/buyer"
+                        className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
-                        Licensing enquiry →
-                      </Link>
+                        Open in buyer dashboard →
+                      </a>
                     </div>
                   </div>
                 </article>
@@ -346,19 +334,18 @@ function Home() {
                     Availability, rights and terms confirmed during enquiry.
                   </p>
                 </div>
-                <a href="/for-buyers" className="text-sm font-semibold text-brand-cyan hover:underline">Buyer enquiry →</a>
+                <a href="/buyer" className="text-sm font-semibold text-brand-cyan hover:underline">Open buyer dashboard →</a>
               </div>
               <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
                 {SELECTED_CATALOGUE.map((title) => (
                   <li key={title} className="border-b border-white/10 py-3 text-sm">
-                    <Link
-                      to="/contact"
-                      search={{ film: title }}
+                    <a
+                      href="/buyer"
                       className="flex items-center justify-between gap-3 hover:underline"
                     >
                       <span className="font-medium">{title}</span>
-                      <span className="shrink-0 text-brand-cyan">Licensing enquiry →</span>
-                    </Link>
+                      <span className="shrink-0 text-brand-cyan">Buyer dashboard →</span>
+                    </a>
                   </li>
                 ))}
               </ul>
@@ -388,30 +375,6 @@ function Home() {
                 Partner channels →
               </a>
             </div>
-          </div>
-          <div className="mt-6 flex flex-col items-start justify-between gap-5 rounded-3xl bg-[#0b1220] p-7 text-white sm:flex-row sm:items-center">
-            <div className="flex items-center gap-5">
-              <img
-                src="/brand/crayons-loop-logo.png"
-                alt="Crayons Loop"
-                className="max-h-12 w-24 object-contain"
-                loading="lazy"
-              />
-              <div>
-                <h2 className="font-display text-xl font-semibold">Crayons Loop</h2>
-                <p className="mt-1 text-sm text-white/60">
-                  Our separate streaming destination for audiences.
-                </p>
-              </div>
-            </div>
-            <a
-              href="https://crayonsloop.in/"
-              target="_blank"
-              rel="noreferrer"
-              className="rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#0b1220] hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
-            >
-              Visit Crayons Loop ↗
-            </a>
           </div>
           <div className="mt-14 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
