@@ -42,6 +42,11 @@ export const requestWorkspaceStorageUpload = createServerFn({ method: "POST" })
     const objectKey = `bridge-workspaces/${scope.ownerType.toLowerCase()}/${scope.ownerUserId ?? scope.organizationId}/${randomUUID()}`;
 
     const reservation = await sql.transaction(async (tx) => {
+      // Serialize duplicate requests before checking the idempotency record.
+      await tx.query(
+        "select pg_advisory_xact_lock(hashtext($1))",
+        [`workspace-storage:${scope.ownerType}:${scope.ownerUserId ?? scope.organizationId}:${data.idempotencyKey}`],
+      );
       const existing = await tx.query<{
         id: string; object_key: string; requested_bytes: number; content_type: string; status: string; expires_at: string;
       }>(
@@ -76,6 +81,7 @@ export const requestWorkspaceStorageUpload = createServerFn({ method: "POST" })
             and e.status='ACTIVE'
             and (e.starts_at is null or e.starts_at <= now())
             and (e.ends_at is null or e.ends_at > now())
+            and p.account_type = case e.owner_type when 'CREATOR' then 'independent_creator' else 'studio' end
             and p.status='ACTIVE'
             and (p.effective_from is null or p.effective_from <= now())
             and (p.effective_to is null or p.effective_to > now())
