@@ -4,7 +4,7 @@ import { PublicShell, ServiceGroups } from "@/components/bridge/public-catalogue
 export const Route = createFileRoute("/services")({
   head: () => ({ meta: [
     { title: "Media Services | Crayons Bridge" },
-    { name: "description", content: "Story submission ₹999, finished film submission free, media services quoted before you pay. Poster, QC, subtitles, mastering, storage, DIT, post-production and delivery." },
+    { name: "description", content: "Story / Concept submission ₹999, Finished Film submission free, and six service categories covering equipment rentals, DIT, cloud storage, post-production, QC and delivery, and production support." },
   ] }),
   component: Services,
 });
