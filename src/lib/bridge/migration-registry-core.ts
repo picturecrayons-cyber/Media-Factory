@@ -66,9 +66,9 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
     feature: "Super Admin-only display labels in Title Management Media Vault",
     autoApply: false,
     statements: [
-      "create table if not exists public.bridge_asset_display_label_events (id uuid primary key default gen_random_uuid(), asset_id text not null references public.bridge_assets(id) on delete restrict, title_id text not null references public.bridge_titles(id) on delete restrict, previous_label text not null check (char_length(trim(previous_label)) between 1 and 80), display_label text not null check (char_length(trim(display_label)) between 1 and 80), changed_by text not null references public.bridge_profiles(user_id) on delete restrict, created_at timestamptz not null default now())",
-      "create index if not exists bridge_asset_display_label_events_asset_idx on public.bridge_asset_display_label_events (asset_id, created_at desc, id desc)",
-      "create index if not exists bridge_asset_display_label_events_title_idx on public.bridge_asset_display_label_events (title_id, created_at desc)",
+      "create table if not exists public.bridge_asset_display_label_events (id uuid primary key default gen_random_uuid(), event_order bigint generated always as identity unique, asset_id text not null references public.bridge_assets(id) on delete restrict, title_id text not null references public.bridge_titles(id) on delete restrict, previous_label text not null check (char_length(trim(previous_label)) between 1 and 80), display_label text not null check (char_length(trim(display_label)) between 1 and 80), changed_by text not null references public.bridge_profiles(user_id) on delete restrict, created_at timestamptz not null default now())",
+      "create index if not exists bridge_asset_display_label_events_asset_idx on public.bridge_asset_display_label_events (asset_id, event_order desc)",
+      "create index if not exists bridge_asset_display_label_events_title_idx on public.bridge_asset_display_label_events (title_id, event_order desc)",
       "alter table public.bridge_asset_display_label_events enable row level security",
       "alter table public.bridge_asset_display_label_events force row level security",
       "revoke all on public.bridge_asset_display_label_events from public, anon, authenticated, service_role",
@@ -81,6 +81,7 @@ export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
       tables: ["bridge_asset_display_label_events"],
       columns: [
         ["bridge_asset_display_label_events", "id"],
+        ["bridge_asset_display_label_events", "event_order"],
         ["bridge_asset_display_label_events", "asset_id"],
         ["bridge_asset_display_label_events", "title_id"],
         ["bridge_asset_display_label_events", "previous_label"],
