@@ -7,13 +7,13 @@ export const Route = createFileRoute("/admin/publishing")({ component: Page });
 function Page() {
   return <RequireBridge allow="super_admin">{(actor) => (
     <BridgeShell actor={actor} title="Publishing">
-      <DeskHeader desk="Publishing" purpose="Publish to Loop only when rights, legal and QC gates all pass." whoNext="super_admin" />
+      <DeskHeader desk="Publishing" purpose="One simple Publish action after owner, Legal, QC and delivery checks are complete." whoNext="super_admin" />
       <PublishingBody />
     </BridgeShell>)}</RequireBridge>;
 }
 
 function PublishingBody() {
-  const { titles, publications, requests, publicationsQ } = useProductionFilms();
+  const { titles, publications, requests, owners, publicationsQ } = useProductionFilms();
   // Fail closed: Publish is unavailable until the authoritative
   // publication-readiness query has loaded successfully.
   // A background refetch also counts as unknown: cached readiness may
@@ -25,6 +25,7 @@ function PublishingBody() {
       titles={titles}
       publications={publications}
       requests={requests}
+      owners={owners}
       publicationQueryState={publicationQueryState}
       onRetryPublicationStatus={() => void publicationsQ.refetch()}
     />

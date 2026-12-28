@@ -5,7 +5,8 @@ import { runInNewContext } from "node:vm";
 import { transpileModule, ModuleKind } from "typescript";
 import { z } from "zod";
 import * as rights from "./rights-coverage.ts";
-import { loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import { APPROVED_LOOP_TVOD_TITLE_IDS, loopLicenseInput, producerSharePaise } from "./workflow-policy.ts";
+import * as publishingSimple from "./publishing-simple.ts";
 import * as publishGates from "./publish-gates.ts";
 import * as releaseGates from "./release-gates.ts";
 import * as assetProvenance from "./asset-provenance.ts";
@@ -24,7 +25,7 @@ function harness(
     delivery_status: "READY",
   },
   licenseAvailable = true,
-  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+  commercialTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, rentPricePaise: 9900, rentWindowHours: 48, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
   assetRows?: unknown[],
 ) {
   const writes: { query: string; values: unknown[] }[] = [];
@@ -71,6 +72,10 @@ function harness(
   ];
   const sql = async (strings: TemplateStringsArray, ...values: unknown[]) => {
     const query = strings.join("?");
+    if (query.includes("as published")) return [{ published: false }];
+    if (query.includes("distinct on (l.title_id)")) return [];
+    if (query.includes("from bridge_creator_documents")) return [];
+    if (query.includes("as qc_passed")) return [{ qc_passed: true, ...gates }];
     if (query.includes("from bridge_loop_publications p"))
       return [{
         title_name: "Film", language: "Malayalam", owner_user_id: "owner-1",
@@ -123,13 +128,15 @@ function harness(
     "@/lib/auth/middleware": { authMiddleware: {} },
     "@/lib/db": { getSql: async () => sql },
     "./rbac": { assertPermission: () => { if (!allowed) throw new Error("Forbidden"); } },
-    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true }) },
+    "./session": { requireVerifiedActor: async () => ({ userId: "operator", emailVerified: true, internalRole: "super_admin" }) },
     "./test-title": testTitle,
     "./guards": { assertNotDevUser: () => {} },
     "./audit": { writeAudit: async () => {} },
     "./rights-coverage": rights,
     "./publish-gates": publishGates,
     "./release-gates": releaseGates,
+    "./publishing-simple": publishingSimple,
+    "./workflow-policy": { APPROVED_LOOP_TVOD_TITLE_IDS },
     "./asset-provenance": assetProvenance,
     "./oci-object-storage.server": {
       verifyObject: async (key: string) => ({
@@ -155,7 +162,7 @@ function harness(
       return modules[name];
     },
   });
-  return { authorize: exports.authorizeLoopPublication, includeInPlan: exports.includePublishedTitleInPlan, writes };
+  return { authorize: exports.authorizeLoopPublication, includeInPlan: exports.includePublishedTitleInPlan, attest: exports.attestApproveAndPublishLoop, writes };
 }
 
 const grant = {
@@ -273,10 +280,10 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
+    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
@@ -389,7 +396,7 @@ test("publish fills Loop catalogue trailer, backdrop and ₹99 rent", async () =
 
 test("TVOD+SVOD publication is rejected: Include in plan is removed", async () => {
   const hybridGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
-  const hybridTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
+  const hybridTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, rentPricePaise: 9900, rentWindowHours: 48, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
   const h = harness([hybridGrant], true, false, undefined, true, hybridTerms);
   await assert.rejects(
     h.authorize({ context, data: { ...data, exploitationModels: ["TVOD", "SVOD"] } }),
@@ -402,7 +409,7 @@ test("legacy SVOD metadata publishes TVOD-only at ₹99, not included with plan"
   // A grant/terms recorded under the old plan addendum still cover TVOD;
   // signed data is preserved, but output is TVOD-only.
   const legacyGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
-  const legacyTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
+  const legacyTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, rentPricePaise: 9900, rentWindowHours: 48, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
   const h = harness([legacyGrant], true, false, undefined, true, legacyTerms);
   const result = await h.authorize({ context, data });
   assert.equal((result as { status: string }).status, "AUTHORIZED");
@@ -422,5 +429,16 @@ test("include in plan server action is disabled and writes nothing", async () =>
     h.includeInPlan({ context, data: { bridgeTitleId: "title-1", ownerApprovalConfirmed: true } }),
     /Include in plan is removed/,
   );
+  assert.equal(h.writes.length, 0);
+});
+
+test("combined Review & Publish tap blocks a non-allowlisted film with one missing thing and no writes", async () => {
+  const h = harness([grant]);
+  const result = await h.attest({
+    context,
+    data: { titleId: "title-1", rightsChecked: true, termsCorrect: true },
+  }) as { status: string; oneMissing?: { code: string } };
+  assert.equal(result.status, "blocked");
+  assert.equal(result.oneMissing?.code, "not_allowlisted");
   assert.equal(h.writes.length, 0);
 });
