@@ -312,38 +312,6 @@ export function validateOrganizationProfile(
 }
 
 
-/**
- * Founder-confirmed association (2026-12-20): the verified Super Admin
- * account below is the authorised organisation owner of the EXISTING
- * StreamVista OPC Pvt Ltd organisation, subject to documentary
- * verification. This only identifies the candidate; the server still
- * requires exactly one existing active organisation with that legal name
- * and never creates a duplicate organisation or approves legal/financial
- * details.
- */
-export const STREAMVISTA_LEGAL_NAME = "STREAMVISTA OPC PVT LTD";
-export const STREAMVISTA_AUTHORISED_OWNER_EMAIL = "streamvistaltd@gmail.com";
-
-export function isStreamVistaAuthorisedOwnerCandidate(actor: {
-  email: string;
-  internalRole: string | null;
-  emailVerified: boolean;
-}): boolean {
-  return (
-    actor.emailVerified &&
-    actor.internalRole === "super_admin" &&
-    actor.email.trim().toLowerCase() === STREAMVISTA_AUTHORISED_OWNER_EMAIL
-  );
-}
-
-export type OrganizationAssociation = {
-  organizationId: string;
-  legalName: string;
-  role: "owner";
-  /** invited = associated, documentary verification still required. */
-  status: "invited" | "active";
-};
-
 /** Documents needed before documentary verification can be completed. */
 export function requiredOrganizationDocuments(
   profile: Pick<OrganizationProfileRecord, "entityType" | "gstRegistered"> | null,
