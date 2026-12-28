@@ -32,7 +32,7 @@ export type TermsSummary = {
   territories: string[];
   exclusivity: string | null;
   model: string | null;
-  rentInr: number;
+  rentInr: number | null;
   /** Signed commercial-terms agreement version, as the authorizer validates. */
   agreementVersion: string | null;
 };
@@ -69,7 +69,7 @@ export function termsSummaryLine(terms: TermsSummary | null | undefined): string
   if (terms.territories.length) parts.push(terms.territories.join(", "));
   if (terms.languages.length) parts.push(terms.languages.join(", "));
   if (terms.exclusivity) parts.push(terms.exclusivity.replaceAll("_", "-").toLowerCase());
-  parts.push(`${terms.model ?? "TVOD"} rent ₹${terms.rentInr}`);
+  parts.push(`${terms.model ?? "TVOD"} rent ${terms.rentInr == null ? "not recorded" : `₹${terms.rentInr}`}`);
   return parts.join(" · ");
 }
 
