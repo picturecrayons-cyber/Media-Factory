@@ -51,7 +51,7 @@ export function OrganizationProfileSection({
   accountPrefill,
 }: {
   /** Known account details used only to seed a first-time (unsaved) profile. */
-  accountPrefill?: { displayName: string; email: string; organizationName: string | null };
+  accountPrefill?: { displayName: string; email: string };
 } = {}) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -99,14 +99,12 @@ export function OrganizationProfileSection({
 
   const profile = query.data?.profile ?? null;
   useEffect(() => {
-    // First-time profile: seed what the account already knows (organisation,
-    // signatory, billing email) instead of a blank form. Editable; nothing
-    // is saved until the user reviews and submits.
+    // First-time profile: seed only personal signatory and billing contact
+    // details. A display organisation name is never treated as legal identity
+    // or as an organisation association. Nothing is saved automatically.
     if (!profile && query.data && accountPrefill) {
       setForm((prev) => ({
         ...prev,
-        bannerName: prev.bannerName || accountPrefill.organizationName || "",
-        legalName: prev.legalName || accountPrefill.organizationName || "",
         signatoryName: prev.signatoryName || accountPrefill.displayName || "",
         billingEmail: prev.billingEmail || accountPrefill.email || "",
       }));
@@ -584,6 +582,15 @@ export function OrganizationProfileSection({
                   <span className="font-medium">{doc.status.replaceAll("_", " ")}</span>
                   {doc.reviewNote ? <span className="block text-muted">{doc.reviewNote}</span> : null}
                 </span>
+                <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDocType(doc.documentType as OrganizationDocumentType)}
+                >
+                  Replace
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -599,6 +606,7 @@ export function OrganizationProfileSection({
                 >
                   Open
                 </Button>
+                </div>
               </li>
             ))}
           </ul>
