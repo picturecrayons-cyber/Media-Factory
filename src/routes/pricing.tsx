@@ -6,7 +6,7 @@ import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 export const Route = createFileRoute("/pricing")({
   head: () => ({ meta: [
     { title: "Pricing | Crayons Bridge" },
-    { name: "description", content: "Story / Concept ₹999 per submission. Finished film submission free. Media services quote on enquiry — no charge to enquire. Buyers and investors: reviewed access, no access fee." },
+    { name: "description", content: "Paid Story / Concept submissions, secure media storage packages, DIT services and film licensing opportunities through Crayons Bridge." },
   ] }),
   component: Pricing,
 });
@@ -25,22 +25,29 @@ function Pricing() {
     {
       price: `${storyFeeQ.data.feeLabel} / submission`,
       name: "Story / Concept",
-      body: "Fixed price. One payment, one submission credit. Reviewed for original series, film or documentary, then shared privately with buyers.",
-      cta: "Submit a story",
-      href: "/signup?role=creator",
+      body: "Fixed price. One payment, one submission credit. Submit an original story, script, screenplay or concept for Bridge review.",
+      cta: "Submit Story / Concept",
+      href: "/submit-concept",
     },
     {
-      price: "Free submission",
+      price: "Metadata first · storage required for uploads",
       name: "Finished Film",
-      body: "No submission fee. After independent review and agreement, offered for worldwide licensing to buyers and investors.",
-      cta: "Submit a film",
-      href: "/signup?role=creator",
+      body: "Create a film record and submit metadata. Purchase storage before uploading trailers, artwork, supporting documents or the master film.",
+      cta: "Create film record",
+      href: "/submit-film",
+    },
+    {
+      price: "Paid plans · capacity based",
+      name: "Secure Media Storage",
+      body: "Paid storage options for masters, trailers, artwork, scripts and supporting documents. Capacity, retention and recovery terms are confirmed before an order.",
+      cta: "Explore storage options",
+      href: "/media-storage",
     },
     {
       price: "Quote on enquiry",
-      name: "Media Services",
-      body: "Cloud storage, DIT Agent, mastering & streaming copy, post-production, QC, subtitles and delivery — scoped per project. No charge to enquire.",
-      cta: "See services",
+      name: "DIT & Studio Services",
+      body: "DIT Agent, camera-card verification, catalogue preparation and authorised media handover — scoped and priced for each Studio or project.",
+      cta: "See Studio services",
       href: "/services",
     },
     {
@@ -79,9 +86,9 @@ function Pricing() {
       <section aria-label="How payment works" className="mt-10 rounded-3xl border border-line bg-surface p-6 sm:p-8">
         <h2 className="font-display text-xl font-semibold">How payment works</h2>
         <ol className="mt-4 grid gap-4 text-sm leading-6 text-muted sm:grid-cols-3">
-          <li><strong className="text-fg">1. Enquire free.</strong> Tell us the film or service you need — the form is already filled in for what you chose, and enquiring is free.</li>
-          <li><strong className="text-fg">2. Approve the quote.</strong> Media services are quoted per project; you approve before anything is charged.</li>
-          <li><strong className="text-fg">3. Pay only then.</strong> Story submission is the one fixed fee, paid inside your account for one credit.</li>
+          <li><strong className="text-fg">1. Add metadata.</strong> Create the film or IP record. Metadata entry is separate from media storage.</li>
+          <li><strong className="text-fg">2. Choose storage.</strong> Confirm capacity, retention, recovery and transfer requirements before ordering.</li>
+          <li><strong className="text-fg">3. Purchase the product.</strong> Story submissions, storage and Studio services are charged according to their displayed or accepted price.</li>
         </ol>
         <p className="mt-4 text-sm text-muted">Payment never buys QC, Legal, rights or publication approval — those reviews stay independent.</p>
       </section>

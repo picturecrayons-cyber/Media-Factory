@@ -8,10 +8,8 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
-import { OwnerLoopRevenue } from "@/components/bridge/owner-loop-revenue";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
-import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { MyChannelStatus } from "@/components/bridge/my-channel-status";
@@ -40,7 +38,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     queryKey: ["story-concept-access", actor.userId],
     queryFn: () => getStoryConceptAccess(),
     retry: 1,
-    enabled: showMore,
+    enabled: true,
   });
   const ownerNotificationsQ = useQuery({
     queryKey: ["bridge-role-notifications", actor.userId],
@@ -67,25 +65,32 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         </div>
       </section>
       <NotificationsPanel actor={actor} hideActionItems />
+      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <FilmStatusCards actor={actor} />
-      <OwnerLoopRevenue userId={actor.userId} />
+      <section aria-label="Secure media storage" className="mb-5 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Paid product</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">Secure Media Storage</h2>
+          <p className="mt-1 text-sm text-muted">Choose storage for film masters, trailers, artwork and documents. Storage is purchased separately from metadata entry.</p>
+        </div>
+        <a href="/media-storage" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-line px-4 py-2 text-sm font-semibold hover:border-accent">View storage options →</a>
+      </section>
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
-          {showMore ? "Hide services & account ↑" : "Services, submissions & account ↓"}
+          {showMore ? "Hide workspace tools ↑" : "More workspace tools ↓"}
         </button>
       </div>
       {showMore ? (<>
-        <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
         <MappedTitlesForMe heading="Mapped for you" actor={actor} />
-        <RevenueCatalogue audience="creator" />
         <ManageList
           label="Manage your work"
           items={[
-            { title: "My Titles", description: "Open your authorized title workspace.", action: () => setSection("titles") },
-            { title: "My Submissions", description: "Review titles and story concepts submitted by your account.", action: () => setSection("submissions") },
-            { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
-            { title: "Account & Organisation", description: "Profile, organisation, GST, invoice and payout details.", to: "/account" },
+            { title: "My Films & IP", description: "Open your film and intellectual-property workspace.", action: () => setSection("titles") },
+            { title: "My Submissions", description: "Track separate film and Story / Concept submissions.", action: () => setSection("submissions") },
+            { title: "My Storage", description: "View paid storage options for your media and documents.", to: "/media-storage" },
+            { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
+            { title: "Account", description: "Profile, organisation, invoices and payout details.", to: "/account" },
           ]}
         />
       </>) : null}
