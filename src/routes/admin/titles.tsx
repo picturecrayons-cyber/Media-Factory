@@ -58,8 +58,8 @@ function TitlesBody() {
   const activeId = selectedId || titles[0]?.id || "";
   const publication = publications.find((item) => item.id === activeId);
 
-  // This command centre is intentionally read-only. It calls existing GET
-  // services and does not change title, asset, QC, legal, rights or publication records.
+  // Title, QC, legal, rights and publication records remain read-only here.
+  // The only write exposed by this desk is the audited display-label override.
   const titleQ = useQuery({
     queryKey: ["bridge-command-title", activeId],
     queryFn: () => getTitle({ data: { id: activeId } }),
@@ -142,7 +142,7 @@ function TitlesBody() {
     <section className="space-y-4">
       <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Read-only · Production records</p><h2 className="mt-1 font-display text-xl font-semibold">Title Command Centre</h2><p className="mt-1 text-sm text-muted">One canonical Bridge title context. Existing records and approval gates remain authoritative.</p></div>
+          <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Controlled metadata · Production records</p><h2 className="mt-1 font-display text-xl font-semibold">Title Command Centre</h2><p className="mt-1 text-sm text-muted">Canonical Bridge title context. Only media display labels are editable; approval gates remain read-only.</p></div>
           <label className="w-full text-xs text-muted sm:max-w-md">Select film
             <select value={activeId} onChange={(event) => { setSelectedId(event.target.value); setTab("Overview"); }} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
               {titles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
