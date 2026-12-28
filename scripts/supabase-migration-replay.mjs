@@ -794,8 +794,8 @@ try {
     },
     {
       name: "20261229053000_bridge_customer_workspace_storage_foundation.sql",
-      bytes: 10047,
-      sha256: "db25f64b8af50f46d5bfa8441a2b269a52ccf2bf80713247ac647bd4aa3929ef",
+      bytes: 10655,
+      sha256: "793aae9dde4528aec6a0b25155dc285fcec7b4e2d1f797550ce955088eacc049",
     },
   ];
 
