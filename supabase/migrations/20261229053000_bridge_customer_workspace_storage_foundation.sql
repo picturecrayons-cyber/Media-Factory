@@ -44,7 +44,8 @@ create table if not exists public.bridge_storage_entitlements (
     (owner_type = 'STUDIO' and owner_user_id is null and organization_id is not null)
   ),
   check (ends_at is null or starts_at is null or ends_at > starts_at),
-  unique (grant_idempotency_key)
+  unique (grant_idempotency_key),
+  unique (id, owner_type, owner_user_id, organization_id)
 );
 
 create unique index if not exists bridge_storage_entitlements_one_active_creator
@@ -60,7 +61,7 @@ create index if not exists bridge_storage_entitlements_scope_status_idx
 
 create table if not exists public.bridge_storage_upload_reservations (
   id uuid primary key default gen_random_uuid(),
-  entitlement_id uuid not null references public.bridge_storage_entitlements(id) on delete restrict,
+  entitlement_id uuid not null,
   owner_type text not null check (owner_type in ('CREATOR','STUDIO')),
   owner_user_id text references public.bridge_profiles(user_id) on delete restrict,
   organization_id uuid references public.bridge_organizations(id) on delete restrict,
@@ -80,7 +81,10 @@ create table if not exists public.bridge_storage_upload_reservations (
     or
     (owner_type = 'STUDIO' and owner_user_id is null and organization_id is not null)
   ),
-  unique (owner_type, owner_user_id, organization_id, idempotency_key)
+  unique (owner_type, owner_user_id, organization_id, idempotency_key),
+  foreign key (entitlement_id, owner_type, owner_user_id, organization_id)
+    references public.bridge_storage_entitlements(id, owner_type, owner_user_id, organization_id)
+    on delete restrict
 );
 
 create unique index if not exists bridge_storage_reservations_creator_idempotency_idx
@@ -96,7 +100,7 @@ create index if not exists bridge_storage_reservations_scope_live_idx
 
 create table if not exists public.bridge_storage_objects (
   id uuid primary key default gen_random_uuid(),
-  entitlement_id uuid not null references public.bridge_storage_entitlements(id) on delete restrict,
+  entitlement_id uuid not null,
   reservation_id uuid unique references public.bridge_storage_upload_reservations(id) on delete restrict,
   owner_type text not null check (owner_type in ('CREATOR','STUDIO')),
   owner_user_id text references public.bridge_profiles(user_id) on delete restrict,
@@ -117,7 +121,10 @@ create table if not exists public.bridge_storage_objects (
     or
     (owner_type = 'STUDIO' and owner_user_id is null and organization_id is not null)
   ),
-  check ((status = 'TOMBSTONED') = (tombstoned_at is not null))
+  check ((status = 'TOMBSTONED') = (tombstoned_at is not null)),
+  foreign key (entitlement_id, owner_type, owner_user_id, organization_id)
+    references public.bridge_storage_entitlements(id, owner_type, owner_user_id, organization_id)
+    on delete restrict
 );
 
 create index if not exists bridge_storage_objects_scope_status_idx
