@@ -1,0 +1,61 @@
+name: OCI non-production object-storage E2E
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/bridge/oci-object-storage.server.ts"
+      - "src/lib/bridge/title-evidence.ts"
+      - "src/routes/media-storage.tsx"
+      - "scripts/oci-production-e2e.mjs"
+      - ".github/workflows/oci-preview-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-oci-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oci-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+      OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+      OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+      OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+      OCI_REGION: ${{ secrets.OCI_REGION }}
+      OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+      OCI_BUCKET_NAME: ${{ secrets.OCI_E2E_BUCKET_NAME }}
+      OCI_PRODUCTION_BUCKET_NAME: ${{ secrets.OCI_PRODUCTION_BUCKET_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: npm ci --no-audit --no-fund
+      - name: Require explicitly isolated OCI test bucket
+        id: preflight
+        shell: bash
+        run: |
+          if [[ -z "$OCI_TENANCY_OCID" || -z "$OCI_USER_OCID" || -z "$OCI_PRIVATE_KEY" || -z "$OCI_FINGERPRINT" || -z "$OCI_REGION" || -z "$OCI_NAMESPACE" || -z "$OCI_BUCKET_NAME" || -z "$OCI_PRODUCTION_BUCKET_NAME" ]]; then
+            echo "::notice::OCI E2E skipped: dedicated non-production OCI credentials/bucket secrets are not configured."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$OCI_BUCKET_NAME" == "$OCI_PRODUCTION_BUCKET_NAME" ]]; then
+            echo "::error::OCI E2E bucket must differ from the Production bucket."
+            exit 1
+          fi
+          if [[ ! "$OCI_BUCKET_NAME" =~ (^|[-_])(e2e|test|staging)([-_]|$) ]]; then
+            echo "::error::OCI E2E bucket name must explicitly contain e2e, test or staging."
+            exit 1
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+      - name: Run signed OCI upload, verify, seal and download round-trip
+        if: steps.preflight.outputs.configured == 'true'
+        run: node --experimental-strip-types scripts/oci-production-e2e.mjs
