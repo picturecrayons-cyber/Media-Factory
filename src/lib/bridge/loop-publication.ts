@@ -347,6 +347,7 @@ function buildPublishFacts(input: {
           }
         : null,
       terms,
+      grantValid: grant?.status === "VALID",
       grantWindowMatchesLicence,
       agreementDocPresent: Boolean(agreementDoc),
       chainDocPresent: Boolean(chainDoc),
