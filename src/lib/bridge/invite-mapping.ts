@@ -118,16 +118,32 @@ async function syncChannelListing(sql: Sql, titleId: string, channel: string, li
   `.catch(() => undefined);
 }
 
-async function approveChannelAccess(sql: Sql, userId: string, channel: string, actorId: string) {
+async function approveChannelAccess(sql: Sql, userId: string, channel: string, actorId: string, approved = true) {
   if (channel !== "buyer" && channel !== "investor") return;
   await sql`
     insert into bridge_channel_access (user_id, channel, status, note, decided_by, decided_at)
-    values (${userId}, ${channel}, 'approved', 'Approved by Super Admin invitation', ${actorId}, now())
+    values (${userId}, ${channel}, ${approved ? "approved" : "pending"},
+      ${approved ? "Approved after verified Super Admin review" : "Pending organisation verification"},
+      ${approved ? actorId : null}, ${approved ? new Date().toISOString() : null})
     on conflict (user_id, channel) do update
-      set status = 'approved', decided_by = excluded.decided_by, decided_at = now(), updated_at = now()
+      set status = case when bridge_channel_access.status = 'approved' then 'approved' else excluded.status end,
+          note = case when bridge_channel_access.status = 'approved' then bridge_channel_access.note else excluded.note end,
+          decided_by = case when bridge_channel_access.status = 'approved' then bridge_channel_access.decided_by else excluded.decided_by end,
+          decided_at = case when bridge_channel_access.status = 'approved' then bridge_channel_access.decided_at else excluded.decided_at end,
+          updated_at = now()
   `.catch(() => undefined);
 }
 
+async function hasVerifiedOrganization(sql: Sql, userId: string): Promise<boolean> {
+  const [table] = await sql<{ reg: string | null }>`
+    select to_regclass('public.bridge_organization_profiles')::text as reg
+  `.catch(() => [{ reg: null }]);
+  if (!table?.reg) return false;
+  const [profile] = await sql<{ verification_status: string }>`
+    select verification_status from bridge_organization_profiles where user_id = ${userId} limit 1
+  `.catch(() => [] as { verification_status: string }[]);
+  return profile?.verification_status === "verified";
+}
 async function applyTitleMaps(sql: Sql, opts: {
   titleIds: string[]; channel: string; userId: string; mappedBy: string;
 }) {
