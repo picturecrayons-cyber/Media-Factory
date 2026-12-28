@@ -116,7 +116,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
           <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 md:flex">
             {navigation.map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
-          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
+          {actor.accountType !== "buyer" ? <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a> : null}
           <div className="ml-auto flex items-center gap-3">
             {actor.internalRole ? <span className="hidden rounded-full border border-brand-cyan/40 bg-brand-sky px-3 py-1 text-xs font-semibold text-brand-deep sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
             <NotificationBell actor={actor} home={navigation[0].to} />
