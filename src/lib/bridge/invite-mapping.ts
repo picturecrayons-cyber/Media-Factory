@@ -225,6 +225,64 @@ async function assertLoopTitleInvitable(sql: Sql, titleId: string) {
 
 const iso = (v: string | Date | null) => (v ? (v instanceof Date ? v.toISOString() : String(v)) : null);
 
+async function listAccountIntelligence(sql: Sql) {
+  const [orgProfiles, orgDocuments, channelAccess] = await Promise.all([
+    sql<{ reg: string | null }>`select to_regclass('public.bridge_organization_profiles')::text as reg`.catch(() => [{ reg: null }]),
+    sql<{ reg: string | null }>`select to_regclass('public.bridge_organization_documents')::text as reg`.catch(() => [{ reg: null }]),
+    sql<{ reg: string | null }>`select to_regclass('public.bridge_channel_access')::text as reg`.catch(() => [{ reg: null }]),
+  ]);
+  if (orgProfiles[0]?.reg && orgDocuments[0]?.reg && channelAccess[0]?.reg) {
+    return sql<any>`
+      select p.user_id, p.email, p.display_name, p.account_type, p.organization_name,
+        p.email_verified, to_jsonb(p)->>'organization_id' as organization_id,
+        coalesce(op.verification_status, 'not_submitted') as organization_verification,
+        case when p.account_type in ('buyer','investor') then coalesce(ca.status, 'not_requested')
+             else 'not_applicable' end as access_status,
+        (select count(*)::int from bridge_role_invites ri
+          where lower(ri.email) = lower(p.email)
+            and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+            and ri.revoked_at is null) as invitation_count,
+        (select count(*)::int from bridge_role_invites ri
+          where lower(ri.email) = lower(p.email)
+            and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+            and ri.accepted_at is null and ri.revoked_at is null and ri.expires_at > now()) as pending_invitation_count,
+        (select count(*)::int from bridge_title_audience_maps tm
+          where tm.user_id = p.user_id and tm.status = 'active') as mapped_title_count,
+        (select count(*)::int from bridge_organization_documents od
+          where od.user_id = p.user_id and od.status in ('PENDING_REVIEW','REJECTED')) as document_attention_count
+      from bridge_profiles p
+      left join bridge_organization_profiles op on op.user_id = p.user_id
+      left join bridge_channel_access ca on ca.user_id = p.user_id
+        and ca.channel = case when p.account_type in ('buyer','investor') then p.account_type else '' end
+      where p.account_type in ('independent_creator','studio','buyer','investor')
+        and p.internal_role is null
+      order by p.account_type, p.display_name limit 300
+    `;
+  }
+  // Older Production schemas still show the basic profile intelligence,
+  // but missing verification tables always display as unverified.
+  return sql<any>`
+    select p.user_id, p.email, p.display_name, p.account_type, p.organization_name,
+      p.email_verified, to_jsonb(p)->>'organization_id' as organization_id,
+      'not_submitted'::text as organization_verification,
+      'not_requested'::text as access_status,
+      (select count(*)::int from bridge_role_invites ri
+        where lower(ri.email) = lower(p.email)
+          and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+          and ri.revoked_at is null) as invitation_count,
+      (select count(*)::int from bridge_role_invites ri
+        where lower(ri.email) = lower(p.email)
+          and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+          and ri.accepted_at is null and ri.revoked_at is null and ri.expires_at > now()) as pending_invitation_count,
+      (select count(*)::int from bridge_title_audience_maps tm
+        where tm.user_id = p.user_id and tm.status = 'active') as mapped_title_count,
+      0::int as document_attention_count
+    from bridge_profiles p
+    where p.account_type in ('independent_creator','studio','buyer','investor')
+      and p.internal_role is null
+    order by p.account_type, p.display_name limit 300
+  `;
+}
 /* ---------------- Desk data ---------------- */
 
 export const listInviteMappingDesk = createServerFn({ method: "GET" })
@@ -261,31 +319,7 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
                        and (pub.window_end is null or pub.window_end > now())) as loop_authorized
                  from bridge_titles b
                  order by case when b.status = 'LICENSING_READY' then 0 else 1 end, b.updated_at desc limit 100`,
-        sql<any>`select p.user_id, p.email, p.display_name, p.account_type, p.organization_name,
-                   p.email_verified,
-                   to_jsonb(p)->>'organization_id' as organization_id,
-                   coalesce(op.verification_status, 'not_submitted') as organization_verification,
-                   case when p.account_type in ('buyer','investor') then coalesce(ca.status, 'not_requested')
-                        else 'not_applicable' end as access_status,
-                   (select count(*)::int from bridge_role_invites ri
-                    where lower(ri.email) = lower(p.email)
-                      and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
-                      and ri.revoked_at is null) as invitation_count,
-                   (select count(*)::int from bridge_role_invites ri
-                    where lower(ri.email) = lower(p.email)
-                      and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
-                      and ri.accepted_at is null and ri.revoked_at is null and ri.expires_at > now()) as pending_invitation_count,
-                   (select count(*)::int from bridge_title_audience_maps tm
-                    where tm.user_id = p.user_id and tm.status = 'active') as mapped_title_count,
-                   (select count(*)::int from bridge_organization_documents od
-                    where od.user_id = p.user_id and od.status in ('PENDING_REVIEW','REJECTED')) as document_attention_count
-                 from bridge_profiles p
-                 left join bridge_organization_profiles op on op.user_id = p.user_id
-                 left join bridge_channel_access ca on ca.user_id = p.user_id
-                   and ca.channel = case when p.account_type in ('buyer','investor') then p.account_type else '' end
-                 where p.account_type in ('independent_creator','studio','buyer','investor')
-                   and p.internal_role is null
-                 order by p.account_type, p.display_name limit 300`,
+        listAccountIntelligence(sql)
         sql<any>`select m.*, b.name as title_name, p.display_name as user_name, p.email as user_email
                  from bridge_title_audience_maps m
                  join bridge_titles b on b.id = m.title_id
