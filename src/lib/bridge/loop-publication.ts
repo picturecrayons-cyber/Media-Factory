@@ -302,11 +302,8 @@ function buildPublishFacts(input: {
   const agreementDoc =
     agreementDocs.find((d) => d.id === licence?.agreement_document_id) ?? agreementDocs[0];
   const chainDoc = input.docs.find((d) => d.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
-  // Evidence independence: a latest REJECTED / REQUEST_CHANGES decision
-  // blocks (an older ACCEPTED row does not override it), and a document
-  // owned/created by the approver's own account still needs a different
-  // reviewer's acceptance — the existing DB trigger rule, surfaced
-  // plainly instead of failing mid-approval.
+  // Both documents need an explicit, latest ACCEPTED_AS_EVIDENCE decision.
+  // Rejected, returned, unreviewed or self-reviewed evidence blocks publishing.
   let evidenceProblem: string | null = null;
   for (const [label, doc] of [
     ["signed agreement", agreementDoc],
@@ -314,14 +311,14 @@ function buildPublishFacts(input: {
   ] as const) {
     if (!doc) continue;
     if (doc.latest_decision === "REJECTED_AS_EVIDENCE" || doc.latest_decision === "REQUEST_CHANGES") {
-      evidenceProblem = `The ${label} evidence was ${doc.latest_decision === "REJECTED_AS_EVIDENCE" ? "rejected" : "sent back for changes"} in legal review. Fix that review first.`;
+      evidenceProblem = `The ${label} evidence was ${doc.latest_decision === "REJECTED_AS_EVIDENCE" ? "rejected" : "sent back for changes"} in Legal review. Resolve that review first.`;
       break;
     }
-    if (
-      doc.latest_decision !== "ACCEPTED_AS_EVIDENCE" &&
-      (doc.owner_user_id === input.actorUserId || doc.created_by === input.actorUserId)
-    ) {
-      evidenceProblem = `The ${label} was uploaded by your own account, so its legal evidence must be accepted by a different reviewer first.`;
+    if (doc.latest_decision !== "ACCEPTED_AS_EVIDENCE") {
+      evidenceProblem =
+        doc.owner_user_id === input.actorUserId || doc.created_by === input.actorUserId
+          ? `The ${label} was uploaded by your account and must be accepted by a different Legal reviewer first.`
+          : `The ${label} has not yet been accepted as Legal evidence.`;
       break;
     }
   }
@@ -1252,23 +1249,17 @@ async function authorizeLoopPublicationTx(
 
 
 /**
- * Review & Publish — the one tap (Abijith, 2026-12-28).
+ * Review & Publish — one publication action after every independent gate
+ * is already complete.
  *
- * He is Super Admin / founder / owner / developer (solo operator), so
- * this single tap with two plain confirmations IS the Super Admin
- * approval; there is no separate approval screen or step. The tap is
- * recorded as an attestation in the audit log with a server timestamp.
+ * This action records publication authorization only. It never approves
+ * an owner licence, Legal evidence, QC or delivery. Those records must
+ * already be independently approved and are rechecked inside the
+ * transaction immediately before authorization.
  *
- * One transaction: ordered preflight first (exactly one plain missing
- * thing, no writes), then — only when nothing is missing — legal
- * approval of the owner-accepted licence (approveDigitalLicense,
- * which still requires the verified signed agreement + chain-of-title
- * documents) and Loop publication authorization, atomically. QC and
- * the four certifications are never auto-granted under the
- * attestation. Idempotent: already published returns its state;
- * already APPROVED + VALID publishes only. Andaal and any
- * non-allowlisted film are blocked explicitly before any write.
- * TVOD ₹99, included_with_plan false, always.
+ * Owner-accepted but not Legal-approved licences, missing evidence,
+ * failed QC, incomplete certifications and mismatched terms return one
+ * blocker with no writes. Idempotent; non-allowlisted films remain blocked.
  */
 export const attestApproveAndPublishLoop = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -1347,19 +1338,7 @@ export const attestApproveAndPublishLoop = createServerFn({ method: "POST" })
       if (oneMissing) return { status: "blocked" as const, oneMissing };
       if (!licence) throw new Error("Licence record missing after preflight");
 
-      const note =
-        `Super Admin attestation ${attestedAt}: rights and documents checked; ` +
-        `terms shown are correct. This single Review & Publish tap is the ` +
-        `Super Admin approval (solo operator) — no separate approval step.`;
-      if (licence.status === "OWNER_ACCEPTED") {
-        const { approveDigitalLicense } = await import("./title-licensing");
-        await approveDigitalLicense(sql, actor, {
-          licenseId: licence.id,
-          note,
-          legalConfirmation: true,
-        });
-      }
-      const published = await authorizeLoopPublicationTx(sql, actor, {
+      const published = await authorizeLoopPublicationTx      const published = await authorizeLoopPublicationTx(sql, actor, {
         bridgeTitleId: title.id,
         destination: "CRAYONS_LOOP",
         territories: ["WORLDWIDE"],
@@ -1372,7 +1351,7 @@ export const attestApproveAndPublishLoop = createServerFn({ method: "POST" })
       await writeAudit(
         {
           actorUserId: actor.userId,
-          action: "distribution.attest_approve_publish",
+          action: "distribution.publish_attested",
           entityType: "bridge_title",
           entityId: title.id,
           metadata: {
@@ -1381,7 +1360,7 @@ export const attestApproveAndPublishLoop = createServerFn({ method: "POST" })
             termsCorrect: data.termsCorrect,
             terms: simple.terms,
             licenceId: licence.id,
-            licenceStatusBefore: licence.status,
+            licenceStatusAtPublish: licence.status,
             loopTitleId: published.loopTitleId,
             tvodRentalPriceInr: LOOP_TVOD_RENTAL_PRICE_INR,
             includedWithPlan: false,
