@@ -94,7 +94,7 @@ function AccountIdentityCard({ actor }: { actor: BridgeActor }) {
           <p className="text-sm font-medium">{actor.displayName}</p>
         </div>
         <div className="min-w-0">
-          <p className="text-xs text-muted">Verified email</p>
+          <p className="text-xs text-muted">{actor.emailVerified ? "Verified email" : "Email (unverified)"}</p>
           <p className="break-all text-sm font-medium">{actor.email}</p>
         </div>
         <div>
