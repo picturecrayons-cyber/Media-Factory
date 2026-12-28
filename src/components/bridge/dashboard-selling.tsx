@@ -79,7 +79,7 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
                     ? `${story.creditsAvailable} submission credit${story.creditsAvailable === 1 ? "" : "s"} available — ready when you are.`
                     : `One payment of ${feeLabel} gives one submission credit, used only when you submit.`}
           </p>
-          <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio && story ? "Submit a concept →" : storyCta}</span>
+          <span className={story && !story.enabled ? ctaOutlineClass : ctaClass}>{storyCta}</span>
         </Link>
 
       </div>
