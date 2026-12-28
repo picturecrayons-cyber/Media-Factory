@@ -161,14 +161,11 @@ function MetadataPreview({ title, readiness }: { title: BridgeTitle; readiness?:
  * checklist, blockers, metadata, unpublish/reject — sits collapsed
  * under Details.
  *
- * "Review & Publish" opens one sheet: plain summary, two plain
- * confirmations, one big "Publish to Loop". That tap IS the Super
- * Admin approval (he is Super Admin / founder / owner / developer,
- * solo operator) and is audited server-side. There is no separate
- * approval screen or step anywhere in this flow. If one record is
- * missing or mismatched, the sheet shows that ONE plain thing with
- * its exact fix link and Publish stays disabled — never a wall of
- * gates, never a faked record.
+ * "Review & Publish" opens one sheet: plain summary, two confirmations,
+ * one big "Publish to Loop". The tap records publication authorization
+ * only. Owner acceptance, independent Legal approval, QC and delivery
+ * must already be complete. A missing or mismatched record shows one
+ * blocker and its exact fix link; Publish stays disabled.
  */
 export function ReleasePreflight({ titles, publications, requests, owners, publicationQueryState, onRetryPublicationStatus }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[]; owners?: OwnerStatusItem[]; publicationQueryState: PublicationQueryState; onRetryPublicationStatus?: () => void }) {
   const queryClient = useQueryClient();
@@ -340,7 +337,7 @@ export function ReleasePreflight({ titles, publications, requests, owners, publi
                       <span>The terms shown above are correct.</span>
                     </label>
                     <p className="text-xs text-muted">
-                      Your Publish tap is the Super Admin approval — no separate approval step. It is recorded with your attestation.
+                      Your Publish tap records publication authorization only. Owner acceptance, Legal approval, QC and delivery must already be complete.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       <Button
