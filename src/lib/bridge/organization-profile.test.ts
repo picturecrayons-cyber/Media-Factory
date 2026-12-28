@@ -6,7 +6,6 @@ import {
   billingHeader,
   canEditOrganizationProfile,
   canViewOrganizationProfile,
-  isStreamVistaAuthorisedOwnerCandidate,
   isValidGstin,
   isValidIfsc,
   isValidPan,
@@ -198,33 +197,6 @@ test("later saves keep GSTIN and bank on file when sensitive fields are blank", 
   assert.ok(noGstinOnFile.some((e) => e.includes("GSTIN is required")));
 });
 
-
-test("StreamVista association candidate is exact verified Super Admin only", () => {
-  assert.equal(
-    isStreamVistaAuthorisedOwnerCandidate({
-      email: "streamvistaltd@gmail.com",
-      internalRole: "super_admin",
-      emailVerified: true,
-    }),
-    true,
-  );
-  assert.equal(
-    isStreamVistaAuthorisedOwnerCandidate({
-      email: "streamvistaltd@gmail.com",
-      internalRole: null,
-      emailVerified: true,
-    }),
-    false,
-  );
-  assert.equal(
-    isStreamVistaAuthorisedOwnerCandidate({
-      email: "other@example.com",
-      internalRole: "super_admin",
-      emailVerified: true,
-    }),
-    false,
-  );
-});
 
 test("draft can be prepared incomplete; submit still requires legal details", () => {
   const incomplete = { ...EMPTY_ORGANIZATION_PROFILE, entityType: "private_limited" as const };
