@@ -15,6 +15,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/admin", label: "Do next" },
     { to: "/admin/licensing", label: "Licensing" },
     { to: "/admin/publishing", label: "Publishing" },
+    { to: "/admin/ott-delivery", label: "OTT Delivery" },
     { to: "/admin/channels", label: "Channels" },
     { to: "/admin/loop-business", label: "Loop Business" },
   ];
