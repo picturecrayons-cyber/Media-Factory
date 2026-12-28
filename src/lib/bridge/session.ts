@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
-import type { AccountType, InternalRole, Permission } from "./types";
+import { MEMBERSHIP_ROLES, type AccountType, type InternalRole, type MembershipRole, type Permission } from "./types";
 import type { Actor } from "./rbac";
 import { assertPermission, canAccessDashboard, isValidInternalRoleAssignment, workspaceHome } from "./rbac";
 import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
@@ -51,6 +51,7 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
     accountType: r.account_type as AccountType,
     organizationName: r.organization_name,
     organizationId: r.organization_id,
+    membershipRole: null,
     internalRole,
     internalRoleAssignmentInvalid,
     emailVerified: !!r.email_verified,
@@ -76,8 +77,8 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // schema is absent, keep the profile available but do not grant organization
   // scope. Never infer an ID from organization_name or use another environment's ID.
   try {
-    const memberships = await sql<{ organization_id: string }>`
-      select bp.organization_id
+    const memberships = await sql<{ organization_id: string; membership_role: string }>`
+      select bp.organization_id, m.membership_role
       from bridge_profiles bp
       join bridge_organization_memberships m
         on m.organization_id = bp.organization_id
@@ -90,10 +91,19 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
         and bp.organization_id is not null
       limit 1
     `;
-    actor.organizationId = memberships[0]?.organization_id ?? null;
+    const role = memberships[0]?.membership_role;
+    if (memberships[0] && (MEMBERSHIP_ROLES as readonly string[]).includes(role)) {
+      actor.organizationId = memberships[0].organization_id;
+      actor.membershipRole = role as MembershipRole;
+    } else {
+      // Unknown/missing membership role fails closed: no org scope.
+      actor.organizationId = null;
+      actor.membershipRole = null;
+    }
   } catch (error) {
     if (!isMissingOrganizationSchemaError(error)) throw error;
     actor.organizationId = null;
+    actor.membershipRole = null;
     console.warn("[bridge-session] optional organization schema unavailable; profile loaded without organization scope", {
       code: workspaceFailureCode(error),
     });

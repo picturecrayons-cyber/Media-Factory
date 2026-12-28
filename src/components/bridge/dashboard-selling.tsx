@@ -61,7 +61,7 @@ export function SellingHero({ story, studio = false, storyLoading = false, story
             One clean submission, no submission fee. After review and agreement: Crayons Loop
             public, buyers and investors private — one title, three earning channels.
           </p>
-          <span className={ctaClass}>Submit a film →</span>
+          <span className={ctaClass}>Submit Finished Film →</span>
         </Link>
 
         <Link to="/submit-concept" className={cardClass}>
@@ -82,7 +82,7 @@ export function SellingHero({ story, studio = false, storyLoading = false, story
                     ? `${story.creditsAvailable} submission credit${story.creditsAvailable === 1 ? "" : "s"} available — ready when you are.`
                     : `One payment of ${feeLabel} gives one submission credit, used only when you submit.`}
           </p>
-          <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio && story ? "Submit a concept →" : storyCta}</span>
+          <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio && story ? "Submit Story / Concept →" : storyCta}</span>
         </Link>
 
         <a href="#services" className={cardClass}>

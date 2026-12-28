@@ -9,7 +9,8 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission } from "./rbac";
+import { assertPermission, isRestrictedStudioMember, isStudioManager } from "./rbac";
+import { submissionReceiptReference } from "./submission-receipt";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import {
@@ -127,6 +128,7 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
     }
 
     const actor = await requireVerifiedActor(context.userId);
+    if (isRestrictedStudioMember(actor)) throw new Error("Forbidden");
     assertPermission(actor, actor.internalRole ? "title.ingest_internal" : "title.create");
 
     const titleId = randomBytes(16).toString("hex");
@@ -279,6 +281,8 @@ export const createStoryConceptSubmission = createServerFn({ method: "POST" })
       return {
         titleId,
         concept: mapConcept(concept),
+        receiptReference: submissionReceiptReference(titleId),
+        submittedAt: new Date().toISOString(),
       };
     } catch (err) {
       if (claimedCredit && !conceptCreated) {
@@ -311,7 +315,7 @@ export const listMyStoryConcepts = createServerFn({ method: "GET" })
            or (
              t.owner_account_type = 'studio'
              and t.owner_organization_id is not null
-             and t.owner_organization_id = ${actor.organizationId ?? null}
+             and t.owner_organization_id = ${isStudioManager(actor) ? actor.organizationId ?? null : null}
            )
         order by c.created_at desc
         limit 100
@@ -491,11 +495,15 @@ export const getStoryConceptAccess = createServerFn({ method: "GET" })
         creditsTableReady = false;
       }
     }
-    const access = storyConceptAccess({
+    const rawAccess = storyConceptAccess({
       accountType: actor.accountType,
       internalRole: actor.internalRole,
       creditsAvailable,
     });
+    const access = isRestrictedStudioMember(actor) ||
+        (actor.internalRole && actor.internalRole !== "super_admin")
+      ? { mode: "forbidden" as const, canSubmit: false, needsPayment: false, consumesCredit: false }
+      : rawAccess;
     const feePaise = storyConceptCreatorFeePaise();
     return {
       enabled: storyConceptAccessEnabled({

@@ -4,7 +4,8 @@ import { randomBytes } from "node:crypto";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql } from "@/lib/db";
 import { ASSET_KINDS } from "./types";
-import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission } from "./rbac";
+import { assertPermission, canOperateOnTitle, canReadTitle, hasStaffPermission, isRestrictedStudioMember } from "./rbac";
+import { assertBuyerPublishable } from "./buyer-visibility";
 import { requireVerifiedActor } from "./session";
 import { loadTitle } from "./titles";
 import { writeAudit } from "./audit";
@@ -408,6 +409,9 @@ export const requestAssetDownload = createServerFn({ method: "POST" })
     if (!asset) throw new Error("Not found");
     const title = await loadTitle(asset.title_id);
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
+    // Buyer downloads (incl. poster) re-check the full buyer-visibility
+    // gate, not only buyer-visible status.
+    if (actor.accountType === "buyer" && !actor.internalRole) await assertBuyerPublishable(title.id);
     const entitled = await hasLicenseEntitlement(actor.userId, title.id);
     const decision = downloadDecision({
       kind: asset.kind,
@@ -447,6 +451,8 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     if (!title || !canReadTitle(actor, title)) throw new Error("Not found");
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
+    const nonOwnerMember = !actor.internalRole && actor.accountType === "studio" && title.ownerUserId !== actor.userId;
+    const restricted = isRestrictedStudioMember(actor);
     const rows = await sql<{
       id: string;
       kind: string;
@@ -461,11 +467,11 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     return {
       replacementPending: buyer ? [] : await replacementPendingKinds(sql, title.id),
       assets: rows
-        .filter((r) => !buyer || !["master", "streaming_copy", "technical", "censor_certificate"].includes(r.kind))
+        .filter((r) => (!buyer && !restricted) || !["master", "streaming_copy", "technical", "censor_certificate"].includes(r.kind))
         .map((r) => ({
           id: r.id,
           kind: r.kind,
-          key: buyer ? null : r.s3_key,
+          key: buyer || nonOwnerMember ? null : r.s3_key,
           contentType: r.content_type,
           byteSize: r.byte_size,
           verified: Number(r.byte_size) > 0,

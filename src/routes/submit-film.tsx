@@ -1,12 +1,26 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
-import { RedirectToSignIn } from "@/lib/auth/gates";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { createRightsReadySubmission } from "@/lib/bridge/submissions";
-import { BrandMark } from "@/components/bridge/shell";
+import { SUBMISSION_NOT_APPROVAL_COPY } from "@/lib/bridge/submission-receipt";
+import { isRestrictedStudioMember } from "@/lib/bridge/rbac";
+import { RequireBridge } from "@/components/bridge/gate";
+import { BridgeShell } from "@/components/bridge/shell";
 import { Button } from "@/components/ui/button";
+import type { BridgeActor } from "@/lib/bridge/session";
 
-export const Route = createFileRoute("/submit-film")({ component: SubmitFilm });
+export const Route = createFileRoute("/submit-film")({ component: SubmitFilmRoute });
+
+function SubmitFilmRoute() {
+  return (
+    <RequireBridge allow="creator_studio">
+      {(actor) => (
+        <BridgeShell actor={actor} title="Submit Finished Film">
+          <SubmitFilm actor={actor} />
+        </BridgeShell>
+      )}
+    </RequireBridge>
+  );
+}
 
 const LANGUAGES = ["Malayalam", "Tamil", "Telugu", "Kannada", "Hindi", "English"];
 const CHANNELS = [
@@ -22,8 +36,7 @@ const inputCls = "mt-1 h-11 w-full rounded-lg border border-line-strong bg-eleva
  * backend/internal defaults — confirmed later in the agreement, never
  * typed by the user here.
  */
-function SubmitFilm() {
-  const { user, isPending } = useCurrentUserState();
+function SubmitFilm({ actor }: { actor: BridgeActor }) {
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [language, setLanguage] = useState("Malayalam");
@@ -34,9 +47,38 @@ function SubmitFilm() {
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<{ titleId: string; receiptReference: string; submittedAt: string } | null>(null);
 
-  if (isPending) return <main className="grid min-h-screen place-items-center bg-bg p-6"><p className="text-sm text-muted">Loading…</p></main>;
-  if (!user) return <RedirectToSignIn />;
+  if (isRestrictedStudioMember(actor)) {
+    return (
+      <main className="mx-auto max-w-2xl rounded-3xl border border-line bg-surface p-6">
+        <h1 className="font-display text-2xl">Submit Finished Film</h1>
+        <p className="mt-2 text-sm text-muted">
+          Your studio role ({actor.membershipRole}) is operational only. Ask your studio Owner or Admin to submit films.
+        </p>
+        <Link to="/studio" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">← Studio dashboard</Link>
+      </main>
+    );
+  }
+  if (receipt) {
+    return (
+      <main className="mx-auto max-w-2xl space-y-4 rounded-3xl border border-line bg-surface p-6 md:p-8" aria-live="polite">
+        <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Submission receipt</p>
+        <h1 className="font-display text-3xl">Film received</h1>
+        <dl className="space-y-2 text-sm">
+          <div><dt className="text-muted">Receipt reference</dt><dd className="font-semibold">{receipt.receiptReference}</dd></div>
+          <div><dt className="text-muted">Film</dt><dd className="font-semibold">{name}</dd></div>
+          <div><dt className="text-muted">Submitted</dt><dd>{new Date(receipt.submittedAt).toLocaleString()}</dd></div>
+          <div><dt className="text-muted">Next step</dt><dd>Upload the film and posters, then complete agreement and documents in your title workspace. Bridge will notify you at each step.</dd></div>
+        </dl>
+        <p className="rounded-xl border border-line bg-elevated p-4 text-sm text-muted">{SUBMISSION_NOT_APPROVAL_COPY}</p>
+        <Button type="button" className="w-full rounded-full"
+          onClick={() => void navigate({ to: "/title/$id", params: { id: receipt.titleId } })}>
+          Continue to upload →
+        </Button>
+      </main>
+    );
+  }
 
   const toggleChannel = (id: string) =>
     setChannels(channels.includes(id) ? channels.filter((c) => c !== id) : [...channels, id]);
@@ -72,7 +114,7 @@ function SubmitFilm() {
           screenerMode: "PRIVATE_BRIDGE",
         },
       });
-      void navigate({ to: "/title/$id", params: { id: result.titleId } });
+      setReceipt({ titleId: result.titleId, receiptReference: result.receiptReference, submittedAt: result.submittedAt });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not submit. Please retry.");
     } finally {
@@ -81,12 +123,11 @@ function SubmitFilm() {
   }
 
   return (
-    <main className="min-h-screen bg-bg p-4 sm:p-6">
+    <main className="p-0">
       <form onSubmit={(e) => void onSubmit(e)} className="mx-auto max-w-2xl space-y-6 rounded-3xl border border-line bg-surface p-6 md:p-8">
-        <BrandMark />
         <header>
-          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Submit a film</p>
-          <h1 className="mt-1 font-display text-3xl">Submit your film</h1>
+          <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Submit Finished Film · Free submission</p>
+          <h1 className="mt-1 font-display text-3xl">Submit Finished Film</h1>
           <p className="mt-2 text-sm leading-6 text-muted">Three short steps. Bridge handles the rest and notifies you at each step.</p>
         </header>
 
@@ -114,7 +155,7 @@ function SubmitFilm() {
               </label>
             ))}
           </div>
-          <p className="mt-2 text-xs text-muted">Bridge reviews first. Nothing is shown anywhere without your agreement.</p>
+          <p className="mt-2 text-xs text-muted">{SUBMISSION_NOT_APPROVAL_COPY}</p>
         </div>
 
         <div>
@@ -127,7 +168,7 @@ function SubmitFilm() {
         </label>
 
         {error ? <p role="alert" className="text-sm text-accent">{error}</p> : null}
-        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Submitting…" : "Submit film"}</Button>
+        <Button type="submit" disabled={busy || !confirmed} className="w-full rounded-full">{busy ? "Submitting…" : "Submit Finished Film"}</Button>
         <p className="text-center text-xs text-muted">Next: upload the film and posters. Bridge will notify you.</p>
       </form>
     </main>

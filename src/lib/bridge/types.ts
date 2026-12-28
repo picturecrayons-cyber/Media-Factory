@@ -11,6 +11,10 @@ export const INTERNAL_ROLES = [
 ] as const;
 export type InternalRole = (typeof INTERNAL_ROLES)[number];
 
+/** Studio organization membership roles (bridge_organization_memberships). */
+export const MEMBERSHIP_ROLES = ["owner", "admin", "member", "producer", "dit"] as const;
+export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
+
 export const TITLE_STATUSES = [
   "DRAFT",
   "UPLOADING",
@@ -35,6 +39,7 @@ export type BridgeProfile = {
   accountType: AccountType;
   organizationName: string | null;
   organizationId?: string | null;
+  membershipRole?: MembershipRole | null;
   internalRole: InternalRole | null;
   emailVerified: boolean;
 };

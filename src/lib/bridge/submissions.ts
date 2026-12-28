@@ -8,6 +8,7 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
 import { notifySuperAdminOfSubmission } from "./channel-listings";
+import { submissionReceiptReference } from "./submission-receipt";
 
 const submissionSchema = z.object({
   name: z.string().trim().min(1).max(160),
@@ -139,5 +140,5 @@ export const createRightsReadySubmission = createServerFn({ method: "POST" })
     // from the audit row above; email is best-effort).
     await notifySuperAdminOfSubmission(sql, id, data.name, { userId: actor.userId, email: actor.email }).catch(() => undefined);
 
-    return { titleId: id, status: "DRAFT" as const };
+    return { titleId: id, status: "DRAFT" as const, receiptReference: submissionReceiptReference(id), submittedAt: new Date().toISOString() };
   });
