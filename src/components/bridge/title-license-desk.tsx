@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { requestTitleEvidenceUpload, confirmTitleEvidenceUpload } from "@/lib/bridge/title-evidence";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   acceptBridgeDigitalLicense,
@@ -10,6 +11,51 @@ import { getOwnLoopPublishReadiness, requestLoopPublication } from "@/lib/bridge
 import type { BridgeActor } from "@/lib/bridge/session";
 import { getOwnerAgreementNextStep } from "@/lib/bridge/owner-notification-reconciliation";
 import { getRoleNotifications } from "@/lib/bridge/notifications";
+
+function ChainOfTitleUpload({ titleId, onComplete }: { titleId: string; onComplete: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [message, setMessage] = useState("");
+  const upload = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error("Choose a PDF or image first");
+      if (!["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+        throw new Error("Use a PDF, JPG, PNG or WebP document");
+      }
+      if (file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error("Maximum document size is 10 MB");
+      const signed = await requestTitleEvidenceUpload({ data: {
+        titleId, filename: file.name,
+        contentType: file.type as "application/pdf" | "image/jpeg" | "image/png" | "image/webp",
+        byteSize: file.size,
+      } });
+      const response = await fetch(signed.url, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+      if (!response.ok) throw new Error(`Private upload failed (${response.status})`);
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+      return confirmTitleEvidenceUpload({ data: { titleId, documentId: signed.documentId, sha256, byteSize: file.size } });
+    },
+    onSuccess: () => {
+      setMessage("Document received in Bridge's private vault. Independent Legal review is pending; this upload does not approve rights or publish the title.");
+      setFile(null);
+      onComplete();
+    },
+    onError: (error) => setMessage(error instanceof Error ? error.message : "Upload failed. Retry."),
+  });
+  return (
+    <div className="space-y-2 rounded-lg border border-line bg-elevated p-3">
+      <p className="text-sm font-semibold">Upload chain-of-title document</p>
+      <p className="text-xs text-muted">PDF, JPG, PNG or WebP · maximum 10 MB. Uploaded to Bridge's private OCI vault, checksum-verified and sealed for independent Legal review.</p>
+      <input type="file" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+        aria-label="Choose chain-of-title document"
+        onChange={(event) => { setFile(event.currentTarget.files?.[0] ?? null); setMessage(""); }}
+        className="block w-full text-sm" />
+      <button type="button" disabled={!file || upload.isPending} onClick={() => upload.mutate()}
+        className="rounded-lg border border-line px-3 py-2 text-sm font-semibold disabled:opacity-50">
+        {upload.isPending ? "Uploading and verifying…" : "Upload privately"}
+      </button>
+      {message ? <p role={upload.isError ? "alert" : "status"} className="text-xs text-muted">{message}</p> : null}
+    </div>
+  );
+}
 
 export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "all" }: {
   actor: BridgeActor;
@@ -125,6 +171,11 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
               <>
                 <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p>
                 <p className="text-xs text-muted">Next: {getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).nextActorLabel}</p>
+                {lic.chain_of_title_owner_action_required ? <ChainOfTitleUpload titleId={titleId} onComplete={() => {
+                  void qc.invalidateQueries({ queryKey: ["bridge-owner-licenses", titleId, actor.userId] });
+                  void qc.invalidateQueries({ queryKey: ["bridge-owner-loop-readiness", titleId, actor.userId] });
+                  void qc.invalidateQueries({ queryKey: ["title-workflow", titleId] });
+                }} /> : null}
               </>
             ) : null}
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p> : null}
