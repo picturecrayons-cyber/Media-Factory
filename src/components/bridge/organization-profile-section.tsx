@@ -353,7 +353,7 @@ export function OrganizationProfileSection({
         ) : null}
         {nextStep ? (
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
-            <span className="font-semibold">👉 Do this next:</span> {nextStep.label}
+            <span className="font-semibold">Do this next:</span> {query.data.associationRequest ? "Wait for the existing organisation owner to authorise your request." : nextStep.label}
           </p>
         ) : null}
         <details className="mt-3 rounded-2xl border border-line bg-surface p-4">
