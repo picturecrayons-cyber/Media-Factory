@@ -156,6 +156,14 @@ test("preflight: language mismatch returns one re-sign missing thing", () => {
   assert.match(m!.message, /Telugu.*Malayalam/);
 });
 
+test("preflight: missing signed rent is not assumed to be ₹99", () => {
+  const facts = readyFacts();
+  facts.terms = { ...facts.terms!, rentInr: null };
+  const m = evaluatePublishPreflight(facts);
+  assert.equal(m?.code, "terms_mismatch");
+  assert.match(m!.message, /not recorded/);
+});
+
 test("preflight: share, territory, exclusivity and model mismatches block", () => {
   for (const patch of [
     { ownerSharePct: 50, distributorSharePct: 50 },
@@ -215,4 +223,5 @@ test("terms line shows recorded terms only", () => {
     "80:20 share · 5 years · WORLDWIDE · Malayalam · non-exclusive · TVOD rent ₹99",
   );
   assert.equal(termsSummaryLine(null), "Terms on record: not recorded yet");
+  assert.match(termsSummaryLine({ ...readyFacts().terms!, rentInr: null }), /rent not recorded/);
 });
