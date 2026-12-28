@@ -152,11 +152,11 @@ const LICENSING_READY_STATUSES = [
 
 /**
  * Ordered preflight: returns exactly ONE missing thing (the first),
- * or null when the combined tap may proceed. Order: allowlist/Andaal
+ * or null when publication may proceed. Order: allowlist/Andaal
  * → signed licence + signed-terms match → agreement document → chain
  * document → evidence independence → title status → QC → the four
- * certifications → assets. QC/certifications are never auto-granted
- * under the attestation; a missing one is the one missing thing with
+ * certifications → assets. QC and certifications must already be complete;
+ * a missing one is the next thing with
  * a fix link to the existing surface.
  */
 export function evaluatePublishPreflight(facts: PublishFacts): OneMissing | null {
