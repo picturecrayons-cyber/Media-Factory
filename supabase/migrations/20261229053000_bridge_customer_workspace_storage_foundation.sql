@@ -82,6 +82,14 @@ create table if not exists public.bridge_storage_upload_reservations (
   unique (owner_type, owner_user_id, organization_id, idempotency_key)
 );
 
+create unique index if not exists bridge_storage_reservations_creator_idempotency_idx
+  on public.bridge_storage_upload_reservations(owner_user_id, idempotency_key)
+  where owner_type = 'CREATOR';
+
+create unique index if not exists bridge_storage_reservations_studio_idempotency_idx
+  on public.bridge_storage_upload_reservations(organization_id, idempotency_key)
+  where owner_type = 'STUDIO';
+
 create index if not exists bridge_storage_reservations_scope_live_idx
   on public.bridge_storage_upload_reservations(owner_type, owner_user_id, organization_id, status, expires_at);
 
