@@ -45,7 +45,7 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
   return (
     <section aria-label="Start here" className="mb-6">
       <div className="mb-3">
-        <p className={hierarchy.label}>2 · Choose one</p>
+        <p className={hierarchy.label}>Start here</p>
         <h2 className="mt-0.5 font-display text-xl font-semibold">What do you want to do?</h2>
         <p className={hierarchy.caption}>Pick one. Prices are shown before you start.</p>
       </div>
@@ -102,7 +102,7 @@ export type ManageItem = {
 export function ManageList({ items, label }: { items: ManageItem[]; label: string }) {
   return (
     <section aria-label={label} className="mb-6">
-      <p className={`mb-1 ${hierarchy.label}`}>3 · Manage</p>
+      <p className={`mb-1 ${hierarchy.label}`}>Manage</p>
       <p className={`mb-3 ${hierarchy.caption}`}>Your films, submissions and account.</p>
       <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
         {items.map((item) => (
