@@ -9,7 +9,7 @@ test("mobile home: no blank reveal, honest Loop state, poster fill eager", () =>
   // titles enquiry-only until the independent records are reconciled.
   assert.equal((home.match(/liveOnLoop: false/g) ?? []).length, 3);
   assert.equal((home.match(/liveOnLoop: true/g) ?? []).length, 0);
-  assert.match(home, /Coming soon/);
+  assert.match(home, /Licensing enquiries open · Buyer dashboard/);
   assert.doesNotMatch(home, /Watch trailer with plan|crayonsloop\.in\/plans/);
   assert.doesNotMatch(home, /Opening workspace/);
   assert.match(home, /absolute inset-0 block h-full w-full object-cover/);
