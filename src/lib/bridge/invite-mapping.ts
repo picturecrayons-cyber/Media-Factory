@@ -319,7 +319,7 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
                        and (pub.window_end is null or pub.window_end > now())) as loop_authorized
                  from bridge_titles b
                  order by case when b.status = 'LICENSING_READY' then 0 else 1 end, b.updated_at desc limit 100`,
-        listAccountIntelligence(sql)
+        listAccountIntelligence(sql),
         sql<any>`select m.*, b.name as title_name, p.display_name as user_name, p.email as user_email
                  from bridge_title_audience_maps m
                  join bridge_titles b on b.id = m.title_id
