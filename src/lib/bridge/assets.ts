@@ -474,7 +474,7 @@ export const listTitleAssets = createServerFn({ method: "GET" })
           select distinct on (asset_id) asset_id, display_label
           from bridge_asset_display_label_events
           where title_id = ${title.id}
-          order by asset_id, created_at desc, id desc
+          order by asset_id, event_order desc
         `
       : [];
     const labels = new Map(labelRows.map((row) => [row.asset_id, row.display_label]));
@@ -522,7 +522,7 @@ export const setTitleAssetDisplayLabel = createServerFn({ method: "POST" })
       if (!asset) throw new Error("Asset not found for this title");
       const currentRows = await tx<{ display_label: string }>`
         select display_label from bridge_asset_display_label_events
-        where asset_id = ${asset.id} order by created_at desc, id desc limit 1
+        where asset_id = ${asset.id} order by event_order desc limit 1
       `;
       const previousLabel = currentRows[0]?.display_label ?? defaultAssetDisplayLabel(asset.kind);
       if (previousLabel === displayLabel)
@@ -565,7 +565,7 @@ export const listTitleAssetDisplayLabelHistory = createServerFn({ method: "GET" 
     }>`
       select id, asset_id, previous_label, display_label, changed_by, created_at
       from bridge_asset_display_label_events where title_id = ${title.id}
-      order by created_at desc, id desc limit 100
+      order by event_order desc limit 100
     `;
     return {
       available: true as const,
