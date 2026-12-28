@@ -78,7 +78,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
-          {showMore ? "Hide workspace tools ↑" : "More workspace tools ↓"}
+          {showMore ? "Hide workspace tools ↑" : "Show workspace tools ↓"}
         </button>
       </div>
       {showMore ? (<>
