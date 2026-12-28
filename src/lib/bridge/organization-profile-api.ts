@@ -323,7 +323,7 @@ export const searchExistingOrganizations = createServerFn({ method: "GET" })
     const term = data.query.trim().replace(/[\\%_]/g, " ");
     const rows = await sql`
       select id::text as id, legal_name,
-        count(*) over (partition by lower(trim(normalized_name))) as duplicate_count
+        count(*) over (partition by lower(trim(legal_name))) as duplicate_count
       from bridge_organizations
       where status = 'active'
         and (legal_name ilike ${"%" + term + "%"} or normalized_name ilike ${"%" + term + "%"})
@@ -351,8 +351,8 @@ export const requestOrganizationAssociation = createServerFn({ method: "POST" })
       const duplicateRows = await tx`
         select count(*)::int as count from bridge_organizations
         where status = 'active'
-          and lower(trim(normalized_name)) = (
-            select lower(trim(normalized_name)) from bridge_organizations where id = ${organization.id}::uuid
+          and lower(trim(legal_name)) = (
+            select lower(trim(legal_name)) from bridge_organizations where id = ${organization.id}::uuid
           )`;
       if (Number(duplicateRows[0]?.count ?? 0) > 1)
         throw new Error("Multiple active organisations use this name. Contact Bridge support; no association was made.");
@@ -432,6 +432,7 @@ export const listOrganizationAssociationRequests = createServerFn({ method: "GET
         and not exists (
           select 1 from bridge_organization_memberships requested
           where requested.organization_id = o.id and requested.user_id = n.source_id
+            and requested.membership_role = 'owner'
             and requested.status in ('active','invited')
         )
       order by n.created_at desc limit 50`;
