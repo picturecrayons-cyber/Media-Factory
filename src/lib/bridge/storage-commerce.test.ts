@@ -14,6 +14,9 @@ test("storage checkout is limited to verified Creator and Studio owners", () => 
   assert.match(checkout, /actor\.emailVerified/);
   assert.match(checkout, /actor\.accountType === "independent_creator"/);
   assert.match(checkout, /actor\.accountType === "studio" && actor\.organizationId/);
+  assert.match(checkout, /Only an active Studio owner can purchase workspace storage/);
+  assert.match(checkout, /membership_role = 'owner'/);
+  assert.match(checkout, /set status = 'EXPIRED'/);
   assert.match(checkout, /plan\.account_type !== expectedAccountType/);
 });
 
