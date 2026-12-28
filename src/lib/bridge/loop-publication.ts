@@ -52,6 +52,8 @@ export type CommercialTermsSummary = {
   rightsOwnerSharePct?: number;
   distributorSharePct?: number;
   feePaise?: number;
+  rentPricePaise?: number;
+  rentWindowHours?: number;
   notes?: string;
   exploitationModel?: string;
   exploitationModels?: string[];
@@ -290,7 +292,10 @@ function buildPublishFacts(input: {
           : media.includes("TVOD")
             ? "TVOD"
             : (media[0] ?? null),
-        rentInr: LOOP_TVOD_RENTAL_PRICE_INR,
+        rentInr:
+          commercial?.rentPricePaise != null && Number.isFinite(Number(commercial.rentPricePaise))
+            ? Number(commercial.rentPricePaise) / 100
+            : null,
         agreementVersion: commercial?.agreementVersion ?? null,
       }
     : null;
