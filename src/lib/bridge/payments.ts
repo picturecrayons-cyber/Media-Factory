@@ -12,6 +12,7 @@ import { writeAudit } from "./audit";
 import { assertBuyerPublishable } from "./buyer-visibility";
 import { STORY_CONCEPT_PAYMENT_PURPOSE } from "./story-concept-credits";
 import { assertNotDevUser } from "./guards";
+import { grantStorageEntitlementFromCapturedPayment } from "./storage-commerce";
 
 
 export function requireRazorpayKeys() {
@@ -235,6 +236,14 @@ export async function grantFromCapturedPayment(opts: {
       storyConceptCredit: true,
       creditId: credit[0]?.id ?? null,
     };
+  }
+
+  if (payment.purpose === "workspace_storage") {
+    return grantStorageEntitlementFromCapturedPayment({
+      orderId: opts.orderId,
+      paymentId: opts.paymentId,
+      actorUserId: opts.actorUserId,
+    });
   }
 
   if (!payment.title_id) {
