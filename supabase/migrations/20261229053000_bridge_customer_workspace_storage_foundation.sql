@@ -65,6 +65,7 @@ create table if not exists public.bridge_storage_upload_reservations (
   owner_user_id text references public.bridge_profiles(user_id) on delete restrict,
   organization_id uuid references public.bridge_organizations(id) on delete restrict,
   object_key text not null unique,
+  bucket_name text,
   content_type text not null,
   requested_bytes bigint not null check (requested_bytes > 0),
   status text not null default 'RESERVED'
