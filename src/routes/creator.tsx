@@ -88,7 +88,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           items={[
             { title: "My Films & IP", description: "Open your film and intellectual-property workspace.", action: () => setSection("titles") },
             { title: "My Submissions", description: "Track separate film and Story / Concept submissions.", action: () => setSection("submissions") },
-            { title: "My Storage", description: "View paid storage options for your media and documents.", to: "/media-storage" },
+            { title: "My Storage", description: "Open your private media workspace and storage options.", to: "/storage" },
             { title: "Title Documents & Rights", description: "Open title-scoped agreements and ownership documents from My Films & IP.", action: () => setSection("titles") },
             { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
             { title: "Account", description: "Profile, organisation, invoices and payout details.", to: "/account" },

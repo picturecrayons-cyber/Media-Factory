@@ -125,6 +125,7 @@ export function OwnerTitleLicenseDesk({ actor, titleId, ownerUserId, section = "
               <>
                 <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p>
                 <p className="text-xs text-muted">Next: {getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).nextActorLabel}</p>
+                <p className="text-xs text-muted">A received document is not legal approval. Bridge Legal must independently review and accept the evidence before the title can proceed.</p>
               </>
             ) : null}
             {lic.status === "PENDING_OWNER_ACCEPTANCE" ? <p className="text-sm text-muted">{getOwnerAgreementNextStep(lic.status, lic.chain_of_title_owner_action_required).message}</p> : null}

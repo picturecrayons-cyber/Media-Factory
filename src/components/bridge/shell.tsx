@@ -27,7 +27,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/studio", label: "Overview" },
     { to: "/submit-film", label: "Submit Finished Film" },
     { to: "/submit-concept", label: "Submit Story / Concept" },
-    { to: "/media-storage", label: "Studio Storage" },
+    { to: "/storage", label: "Studio Storage" },
     { to: "/deliveries", label: "Deal Deliveries" },
     { to: "/account", label: "Account" },
   ];
@@ -35,7 +35,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/creator", label: "Overview" },
     { to: "/submit-film", label: "Submit Finished Film" },
     { to: "/submit-concept", label: "Submit Story / Concept" },
-    { to: "/media-storage", label: "My Storage" },
+    { to: "/storage", label: "My Storage" },
     { to: "/deliveries", label: "Deal Deliveries" },
     { to: "/account", label: "Account" },
   ];

@@ -49,7 +49,7 @@ import {
 import { AssetPosterSlot, AssetPreviewGallery } from "@/components/bridge/asset-preview-gallery";
 import { NextMovementBanner, StatusBadge, type NextTurn } from "@/components/bridge/ia-clarity";
 import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
-import { getOwnTitleLicenses } from "@/lib/bridge/title-licensing";
+import { getOwnTitleLicenses, getOwnerChainOfTitleRequest } from "@/lib/bridge/title-licensing";
 import { getOwnerAgreementNextStep } from "@/lib/bridge/owner-notification-reconciliation";
 
 export const Route = createFileRoute("/title/$id")({
@@ -221,6 +221,12 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
     enabled: !buyerView && (!actor.internalRole || actor.userId === titleQ.data?.title?.ownerUserId),
     staleTime: 30_000,
   });
+  const ownerEvidenceQ = useQuery({
+    queryKey: ["bridge-owner-chain-of-title", id, actor.userId],
+    queryFn: () => getOwnerChainOfTitleRequest({ data: { titleId: id } }),
+    enabled: !buyerView && !actor.internalRole,
+    staleTime: 15_000,
+  });
   const title = titleQ.data?.title;
   const assets = assetsQ.data?.assets ?? [];
   const productionAssets = productionAssetsQ.data?.assets ?? [];
@@ -335,6 +341,18 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           <p className="mt-1 text-sm leading-6 text-muted">
             {distributionReady ? "Nothing to do — your film is streaming." : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status) ? "First click: the dark button in the Upload section below. Agreement and Status come after." : ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? ownerAgreementStep.message : !legalReady ? "First click: Agreement below. Review and sign when Bridge sends it." : ownerAgreementStep?.message ?? "Nothing to do right now. Bridge will notify you."}
           </p>
+          {ownerAgreementStep?.kind === "CHAIN_OF_TITLE" ? (
+            <div className="mt-4 rounded-xl border border-line bg-elevated/40 p-3" aria-live="polite">
+              <p className="text-sm font-semibold">Private chain-of-title handoff</p>
+              {ownerEvidenceQ.isPending ? <p className="mt-1 text-sm text-muted">Checking document status…</p> : null}
+              {ownerEvidenceQ.isError ? <p role="alert" className="mt-1 text-sm text-muted">Document status could not be checked. Please retry.</p> : null}
+              {ownerEvidenceQ.data?.status === "MISSING" ? <p className="mt-1 text-sm text-muted">Bridge still needs this document. Use the private handoff arranged by Bridge Legal; this status is not proof of upload.</p> : null}
+              {ownerEvidenceQ.data?.status === "UPLOAD_PENDING" ? <p className="mt-1 text-sm text-muted">The document upload is awaiting secure verification.</p> : null}
+              {ownerEvidenceQ.data?.status === "REVIEW_PENDING" ? <p className="mt-1 text-sm text-muted">Document securely received. Bridge Legal review is pending; your title is not legally cleared yet.</p> : null}
+              {ownerEvidenceQ.data?.status === "ACCEPTED" ? <p className="mt-1 text-sm text-muted">Bridge Legal has accepted the chain-of-title evidence. Publication remains a separate review and approval.</p> : null}
+              {ownerEvidenceQ.data?.status === "CHANGES_REQUESTED" || ownerEvidenceQ.data?.status === "REJECTED" ? <p role="alert" className="mt-1 text-sm text-muted">Bridge Legal requested an updated document: {ownerEvidenceQ.data.reviewReason ?? "Check your private Bridge notification."}</p> : null}
+            </div>
+          ) : null}
           <nav aria-label="Film sections" className="mt-3 grid grid-cols-3 gap-2">
             {([["1 · Upload", "Prepare"], ["2 · Agreement", "Business"], ["3 · Status", "Distribution"]] as const).map(([label, s]) => (
               <button key={label} type="button" aria-current={stage === s ? "page" : undefined}
