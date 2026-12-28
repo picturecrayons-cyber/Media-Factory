@@ -503,12 +503,6 @@ export const listTitleAssets = createServerFn({ method: "GET" })
   });
 
 
-/**
- * Lists the Production register for one title without returning OCI object keys.
- * Each row is visibility-checked against the canonical Bridge title before it
- * can be returned to an owner or an authorized internal reviewer.
- */
-
 /** Super Admin-only append-only display-label change for one existing asset. */
 export const setTitleAssetDisplayLabel = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -590,6 +584,12 @@ export const listTitleAssetDisplayLabelHistory = createServerFn({ method: "GET" 
       })),
     };
   });
+
+/**
+ * Lists the Production register for one title without returning OCI object keys.
+ * Each row is visibility-checked against the canonical Bridge title before it
+ * can be returned to an owner or an authorized internal reviewer.
+ */
 
 export const listProductionAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
