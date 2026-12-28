@@ -102,7 +102,7 @@ export function InvitationsDesk() {
       </header>
 
       {/* Invite a person */}
-      <div className="rounded-2xl border border-line bg-surface p-4">
+      <div id="buyer-invite-form" className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="font-semibold">Invite a person</h4>
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Invite role">
           {INVITE_ROLES.map((r) => (
