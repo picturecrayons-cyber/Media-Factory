@@ -189,12 +189,19 @@ export function evaluatePublishPreflight(facts: PublishFacts): OneMissing | null
 
   // 2. Signed/accepted licence + signed terms match.
   const licence = facts.licence;
-  if (!licence || (!licence.ownerAccepted && licence.status !== "APPROVED" && licence.status !== "AUTHORIZED"))
+  if (!licence || !licence.ownerAccepted)
     return missing(
       "licence_not_signed",
       "The owner has not signed and accepted the Loop licence yet.",
       "Open film licensing",
       licensingHref,
+    );
+  if (!["APPROVED", "AUTHORIZED"].includes(licence.status))
+    return missing(
+      "legal_review_pending",
+      "Owner acceptance is complete. Independent Legal approval is still pending; publishing is not Legal approval.",
+      "Open Legal review",
+      "/admin/licensing",
     );
   const terms = facts.terms;
   if (!terms)
@@ -266,18 +273,9 @@ export function evaluatePublishPreflight(facts: PublishFacts): OneMissing | null
   if (facts.evidenceProblem)
     return missing("evidence_problem", facts.evidenceProblem, "Open film licensing", licensingHref);
 
-  // 6. Title status. Owner-accepted licence awaiting the combined tap
-  // sits in RIGHTS_REVIEW; an already-approved licence needs a
-  // distribution-ready status.
-  if (licence.status === "OWNER_ACCEPTED") {
-    if (facts.titleStatus !== "RIGHTS_REVIEW")
-      return missing(
-        "title_status",
-        `Film status is ${facts.titleStatus.replaceAll("_", " ")}, not RIGHTS REVIEW, so legal approval cannot be recorded yet.`,
-        "Open film",
-        titleHref,
-      );
-  } else if (!LICENSING_READY_STATUSES.includes(facts.titleStatus)) {
+  // 6. The independent Legal review must already have moved the title
+  // into a distribution-ready lifecycle state. Publishing never changes it.
+  if (!LICENSING_READY_STATUSES.includes(facts.titleStatus)) {
     return missing(
       "title_status",
       `Film status is ${facts.titleStatus.replaceAll("_", " ")}, not distribution-ready yet.`,
