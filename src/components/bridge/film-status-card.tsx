@@ -137,7 +137,6 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
 
   return (
     <section aria-label="Your film status" className="mb-5">
-      <p className={hierarchy.label}>Your film status</p>
       <h2 className="mt-0.5 font-display text-xl font-semibold">
         {titles.length === 1 ? "Where your film stands" : `Where your ${titles.length} films stand`}
       </h2>
