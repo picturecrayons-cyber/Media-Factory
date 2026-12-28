@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import {
   createLoopViewerInvite,
   createRoleInvite,
+  decideChannelAccess,
+  listAccountIntelligence,
   listInviteMappingDesk,
   listMyMappedTitles,
   mapTitleToAudience,
@@ -29,6 +31,120 @@ const inputCls = "h-11 w-full rounded-xl border border-line-strong bg-elevated p
 
 function StatusChip({ status }: { status: string }) {
   return <StatusBadge status={status} />;
+}
+
+function EvidenceValue({ label, value }: { label: string; value: string }) {
+  return <p className="text-xs text-muted"><span className="font-semibold text-foreground">{label}:</span> {value}</p>;
+}
+
+function AccountIntelligencePanel() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["bridge-account-intelligence"], queryFn: () => listAccountIntelligence(), retry: 1 });
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  if (q.isPending) return <section className="rounded-2xl border border-line bg-surface p-4"><h4 className="font-semibold">Account Intelligence</h4><p className="mt-2 text-sm text-muted">Loading account evidence…</p></section>;
+  if (q.isError || !q.data?.available) return <section className="rounded-2xl border border-line bg-surface p-4"><h4 className="font-semibold">Account Intelligence</h4><p role="alert" className="mt-2 text-sm text-muted">Account evidence is unavailable. No account is treated as verified.</p></section>;
+
+  const accounts = q.data.accounts.filter((a) =>
+    (filter === "all" || a.accountType === filter)
+    && [a.displayName, a.email, a.organizationName].some((v) => String(v ?? "").toLowerCase().includes(search.toLowerCase()))
+  );
+
+  async function decide(account: (typeof q.data.accounts)[number], decision: "approved" | "rejected") {
+    if (account.accountType !== "buyer" && account.accountType !== "investor") return;
+    const note = window.prompt("Add a reason for this access decision (required for audit):");
+    if (!note?.trim()) return;
+    const key = account.userId + ":" + account.accountType;
+    setBusyKey(key); setMessage(null);
+    try {
+      await decideChannelAccess({ data: { userId: account.userId, channel: account.accountType, decision, note: note.trim() } });
+      setMessage((account.displayName || account.email) + ": " + decision + " recorded. Title mapping remains separate.");
+      await qc.invalidateQueries({ queryKey: ["bridge-account-intelligence"] });
+      await qc.invalidateQueries({ queryKey: ["invite-mapping-desk"] });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Decision could not be recorded.");
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <section aria-label="Account Intelligence" className="rounded-2xl border border-line bg-surface p-4">
+      <header>
+        <h4 className="font-display text-lg font-semibold">Account Intelligence</h4>
+        <p className="mt-1 text-sm text-muted">Evidence-based review for Creator, Studio, Buyer and Investor accounts. Unknown information stays unverified.</p>
+      </header>
+      <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_2fr]">
+        <select aria-label="Filter account type" value={filter} onChange={(e) => setFilter(e.target.value)} className={inputCls}>
+          <option value="all">All four account types</option>
+          <option value="creator">Creators</option>
+          <option value="studio">Studios</option>
+          <option value="buyer">Buyers</option>
+          <option value="investor">Investors</option>
+        </select>
+        <input aria-label="Search accounts" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, email or organisation" className={inputCls} />
+      </div>
+      {message ? <p role="status" className="mt-3 text-sm text-accent">{message}</p> : null}
+      <p className="mt-3 text-xs text-muted">{accounts.length} account(s) shown · Email, organization and membership evidence are separate checks.</p>
+      <ul className="mt-3 space-y-3">
+        {accounts.map((a) => {
+          const label = a.accountType === "creator" ? "Creator" : a.accountType === "studio" ? "Studio" : a.accountType === "buyer" ? "Buyer" : "Investor";
+          const orgVerification = a.organizationVerificationStatus === "verified" ? "Verified"
+            : a.organizationVerificationStatus === "pending" ? "Pending review"
+            : a.organizationVerificationStatus === "rejected" ? "Rejected — correction needed"
+            : a.organizationVerificationStatus === "not_submitted" ? "Not submitted"
+            : "Not available / not verified";
+          const access = a.accessStatus ?? "No request recorded";
+          const key = a.userId + ":" + a.accountType;
+          return (
+            <li key={a.userId} className="rounded-xl border border-line p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong>{a.displayName || "Name not available"}</strong>
+                <span className={chipCls}>{label}</span>
+                <span className={chipCls}>{a.emailVerified ? "Email verified" : "Email not verified"}</span>
+                {a.pendingInvitations > 0 ? <span className={chipCls}>{a.pendingInvitations} pending invite(s)</span> : null}
+              </div>
+              <p className="mt-1 text-sm text-muted">{a.email}</p>
+              <div className="mt-2 grid gap-1 sm:grid-cols-2">
+                <EvidenceValue label="Profile" value={a.profileComplete ? "Basic profile present" : "Incomplete / missing"} />
+                <EvidenceValue label="Organisation" value={a.organizationName || "Not available"} />
+                <EvidenceValue label="Organisation ID" value={a.organizationId || "Not mapped"} />
+                <EvidenceValue label="Organisation record" value={a.organizationStatus || "Not available"} />
+                <EvidenceValue label="Organisation verification" value={orgVerification} />
+                <EvidenceValue label="Membership" value={a.membershipStatus ? a.membershipStatus + " (" + (a.membershipRole || "role not recorded") + ")" : "Not recorded"} />
+                {a.accountType === "buyer" || a.accountType === "investor" ? (
+                  <>
+                    <EvidenceValue label="Private-channel access" value={access} />
+                    <EvidenceValue label="Direct title mappings" value={String(a.directTitleMappings)} />
+                  </>
+                ) : (
+                  <>
+                    <EvidenceValue label="Finished-film submissions" value={a.finishedFilmSubmissions === null ? "Not available" : String(a.finishedFilmSubmissions)} />
+                    <EvidenceValue label="Story / Concept submissions" value={a.storyConceptSubmissions === null ? "Not available" : String(a.storyConceptSubmissions)} />
+                  </>
+                )}
+                <EvidenceValue label="Verified organisation documents" value={a.verifiedDocumentCount === null ? "Not available" : String(a.verifiedDocumentCount)} />
+                <EvidenceValue label="Documents awaiting review" value={a.pendingDocumentCount === null ? "Not available" : String(a.pendingDocumentCount)} />
+              </div>
+              <p className="mt-2 text-sm"><span className="font-semibold">Next action:</span> {a.nextAction}</p>
+              {a.accountType === "buyer" || a.accountType === "investor" ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button type="button" disabled={busyKey !== null || a.accessStatus !== "pending"} className="min-h-10 rounded-full border border-line px-4 text-sm font-semibold disabled:opacity-40" onClick={() => void decide(a, "approved")}>Approve channel access</button>
+                  <button type="button" disabled={busyKey !== null || a.accessStatus !== "pending"} className="min-h-10 rounded-full border border-line px-4 text-sm font-semibold disabled:opacity-40" onClick={() => void decide(a, "rejected")}>Reject request</button>
+                  {busyKey === key ? <span className="self-center text-xs text-muted">Saving…</span> : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {!accounts.length ? <p className="mt-3 text-sm text-muted">No matching accounts found.</p> : null}
+      <p className="mt-3 text-xs text-muted">Buyer / Investor channel approval does not map titles or grant rights, QC, publication, playback or download. Creator ownership and Studio membership are never inferred from an account name.</p>
+    </section>
+  );
 }
 
 export function InvitationsDesk() {
@@ -93,6 +209,7 @@ export function InvitationsDesk() {
 
   return (
     <section aria-label="Invitations and mapping" className="space-y-6">
+      <AccountIntelligencePanel />
       <header>
         <h3 className="font-display text-xl font-semibold">Invitations &amp; Mapping</h3>
         <p className="text-sm text-muted">
