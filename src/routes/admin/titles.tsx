@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { DeskHeader } from "@/components/bridge/ia-clarity";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { FilmFlowList, useProductionFilms } from "@/components/bridge/admin-desks";
-import { listTitleAssets, listProductionAssets } from "@/lib/bridge/assets";
+import { listTitleAssets, listProductionAssets, setTitleAssetDisplayLabel, listTitleAssetDisplayLabelHistory } from "@/lib/bridge/assets";
 import { getTitle } from "@/lib/bridge/titles";
 import { getTitleWorkflow, getTitleRevenue } from "@/lib/bridge/workflow";
 import { listBridgeAgreementDrafts } from "@/lib/bridge/agreement-drafts";
@@ -50,11 +50,16 @@ function TitlesBody() {
   const { titles, publications, titlesQ, publicationsQ } = useProductionFilms();
   const [selectedId, setSelectedId] = useState("");
   const [tab, setTab] = useState<CommandTab>("Overview");
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [labelDraft, setLabelDraft] = useState("");
+  const [labelSaveError, setLabelSaveError] = useState("");
+  const [labelSaving, setLabelSaving] = useState(false);
+  const queryClient = useQueryClient();
   const activeId = selectedId || titles[0]?.id || "";
   const publication = publications.find((item) => item.id === activeId);
 
-  // This command centre is intentionally read-only. It calls existing GET
-  // services and does not change title, asset, QC, legal, rights or publication records.
+  // Title, QC, legal, rights and publication records remain read-only here.
+  // The only write exposed by this desk is the audited display-label override.
   const titleQ = useQuery({
     queryKey: ["bridge-command-title", activeId],
     queryFn: () => getTitle({ data: { id: activeId } }),
@@ -70,6 +75,12 @@ function TitlesBody() {
   const productionAssetsQ = useQuery({
     queryKey: ["bridge-command-production-assets", activeId],
     queryFn: () => listProductionAssets({ data: { titleId: activeId } }),
+    enabled: Boolean(activeId) && tab === "Media Vault",
+    retry: false,
+  });
+  const labelHistoryQ = useQuery({
+    queryKey: ["bridge-command-asset-label-history", activeId],
+    queryFn: () => listTitleAssetDisplayLabelHistory({ data: { titleId: activeId } }),
     enabled: Boolean(activeId) && tab === "Media Vault",
     retry: false,
   });
@@ -107,11 +118,31 @@ function TitlesBody() {
   const receipts = revenueQ.data?.receipts ?? [];
   const settlementEvidence = revenueQ.data?.settlementEvidence ?? [];
 
+  async function saveAssetLabel(assetId: string) {
+    setLabelSaving(true);
+    setLabelSaveError("");
+    try {
+      await setTitleAssetDisplayLabel({
+        data: { titleId: activeId, assetId, displayLabel: labelDraft },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["bridge-command-assets", activeId] }),
+        queryClient.invalidateQueries({ queryKey: ["bridge-command-asset-label-history", activeId] }),
+      ]);
+      setEditingAssetId(null);
+      setLabelDraft("");
+    } catch (error) {
+      setLabelSaveError(error instanceof Error ? error.message : "Could not save the media label.");
+    } finally {
+      setLabelSaving(false);
+    }
+  }
+
   return (
     <section className="space-y-4">
       <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Read-only · Production records</p><h2 className="mt-1 font-display text-xl font-semibold">Title Command Centre</h2><p className="mt-1 text-sm text-muted">One canonical Bridge title context. Existing records and approval gates remain authoritative.</p></div>
+          <div><p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">Controlled metadata · Production records</p><h2 className="mt-1 font-display text-xl font-semibold">Title Command Centre</h2><p className="mt-1 text-sm text-muted">Canonical Bridge title context. Only media display labels are editable; approval gates remain read-only.</p></div>
           <label className="w-full text-xs text-muted sm:max-w-md">Select film
             <select value={activeId} onChange={(event) => { setSelectedId(event.target.value); setTab("Overview"); }} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
               {titles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
@@ -166,7 +197,13 @@ function TitlesBody() {
 
         {tab === "Media Vault" ? <>
           <Panel title="Media Vault · existing Bridge assets">
-            {assetsQ.isPending ? <Empty>Loading media assets…</Empty> : assetsQ.isError ? <p role="alert" className="text-sm text-accent">Media asset register unavailable.</p> : assets.length ? <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-xs"><thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3">Asset</th><th className="py-2 pr-3">Type</th><th className="py-2 pr-3">Size</th><th className="py-2 pr-3">Recorded</th><th className="py-2">Integrity metadata</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.id} className="border-b border-line/70"><td className="py-3 pr-3 font-mono">{asset.id.slice(0, 10)}</td><td className="py-3 pr-3">{human(asset.kind)}</td><td className="py-3 pr-3">{asset.byteSize ? `${(asset.byteSize / (1024 ** 3)).toFixed(2)} GB` : "Not recorded"}</td><td className="py-3 pr-3">{dateText(asset.createdAt)}</td><td className="py-3">Asset row present; non-zero byte size is not an OCI checksum verification.</td></tr>)}</tbody></table></div> : <Empty>No active assets were returned.</Empty>}
+            <p className="mb-3 text-xs text-muted">Display labels are separate from technical asset types. Editing a label does not rename, move, replace or re-verify the stored file.</p>
+            {assetsQ.data?.displayLabelsAvailable === false ? <p className="mb-3 rounded-lg border border-line p-3 text-xs text-muted">Label editing is not enabled yet. The manual-only database migration must be reviewed and applied separately; this screen remains read-only.</p> : null}
+            {assetsQ.isPending ? <Empty>Loading media assets…</Empty> : assetsQ.isError ? <p role="alert" className="text-sm text-accent">Media asset register unavailable.</p> : assets.length ? <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead><tr className="border-b border-line text-muted"><th className="py-2 pr-3">Asset ID</th><th className="py-2 pr-3">Display label</th><th className="py-2 pr-3">Technical kind</th><th className="py-2 pr-3">Size</th><th className="py-2 pr-3">Recorded</th><th className="py-2 pr-3">Integrity metadata</th><th className="py-2">Action</th></tr></thead><tbody>{assets.map((asset) => <tr key={asset.id} className="border-b border-line/70 align-top"><td className="py-3 pr-3 font-mono">{asset.id.slice(0, 10)}</td><td className="py-3 pr-3"><span className="font-medium">{asset.displayLabel}</span>{asset.displayLabelCustom ? <span className="ml-2 text-[10px] text-muted">Custom</span> : null}</td><td className="py-3 pr-3">{human(asset.kind)}</td><td className="py-3 pr-3">{asset.byteSize ? `${(asset.byteSize / (1024 ** 3)).toFixed(2)} GB` : "Not recorded"}</td><td className="py-3 pr-3">{dateText(asset.createdAt)}</td><td className="py-3 pr-3">Asset row present; non-zero byte size is not an OCI checksum verification.</td><td className="py-3">{assetsQ.data?.displayLabelsAvailable ? <button type="button" className="rounded-lg border border-line px-3 py-1.5 font-semibold hover:bg-elevated" onClick={() => { setEditingAssetId(asset.id); setLabelDraft(asset.displayLabel); setLabelSaveError(""); }}>Edit label</button> : <span className="text-muted">Read-only</span>}{editingAssetId === asset.id ? <form className="mt-2 min-w-52 space-y-2" onSubmit={(event) => { event.preventDefault(); void saveAssetLabel(asset.id); }}><label className="block text-[11px] text-muted">New display label<input value={labelDraft} onChange={(event) => setLabelDraft(event.target.value)} maxLength={80} required className="mt-1 h-9 w-full rounded-lg border border-line-strong bg-elevated px-2 text-xs text-fg" /></label><div className="flex gap-2"><button type="submit" disabled={labelSaving || !labelDraft.trim()} className="rounded-lg bg-accent px-3 py-1.5 font-semibold text-white disabled:opacity-50">{labelSaving ? "Saving…" : "Save"}</button><button type="button" disabled={labelSaving} onClick={() => { setEditingAssetId(null); setLabelSaveError(""); }} className="rounded-lg border border-line px-3 py-1.5">Cancel</button></div>{labelSaveError ? <p role="alert" className="text-[11px] text-accent">{labelSaveError}</p> : null}</form> : null}</td></tr>)}</tbody></table></div> : <Empty>No active assets were returned.</Empty>}
+          </Panel>
+          <Panel title="Media label audit history">
+            {labelHistoryQ.isPending ? <Empty>Loading label history…</Empty> : labelHistoryQ.isError ? <p role="alert" className="text-sm text-accent">Media label history unavailable.</p> : labelHistoryQ.data?.available === false ? <Empty>History becomes available after the manual-only label migration is applied.</Empty> : labelHistoryQ.data?.events.length ? <ol className="space-y-2">{labelHistoryQ.data.events.map((event) => <li key={event.id} className="rounded-xl border border-line p-3 text-xs"><p className="font-semibold">{event.previousLabel} → {event.displayLabel}</p><p className="mt-1 text-muted">Asset {event.assetId.slice(0, 10)} · {dateText(event.createdAt)} · Super Admin {event.changedBy}</p></li>)}</ol> : <Empty>No media display-label changes have been recorded.</Empty>}
+            <p className="mt-3 text-[11px] text-muted">Each saved change adds a new history event. Existing history is never overwritten through this screen.</p>
           </Panel>
           <Panel title="Production asset register">
             {productionAssetsQ.isPending ? <Empty>Loading production asset links…</Empty> : productionAssetsQ.isError ? <p role="alert" className="text-sm text-accent">Production asset register unavailable.</p> : productionAssets.length ? <div className="space-y-2">{productionAssets.map((asset) => <div key={asset.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line p-3 text-sm"><div><p className="font-medium">{asset.fileName}</p><p className="text-xs text-muted">{human(asset.category)} · {asset.contentType || "MIME not recorded"} · {asset.fileSize ? `${(asset.fileSize / (1024 ** 3)).toFixed(2)} GB` : "Size not recorded"}</p></div><span className="text-xs text-muted">{asset.verifiedSource ? "Verified source link" : "Source verification not established"}</span></div>)}</div> : <Empty>No production asset links were returned.</Empty>}

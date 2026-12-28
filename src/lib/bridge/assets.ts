@@ -14,6 +14,7 @@ import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_GB } from "./multipart-upload";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
+import { defaultAssetDisplayLabel } from "./asset-display-label-core";
 import {
   REPLACEMENT_ASSET_KINDS,
   REPLACEMENT_KINDS,
@@ -25,6 +26,17 @@ import {
 const UPLOADABLE: ReadonlySet<string> = new Set(["DRAFT", "UPLOADING", "PREPARING"]);
 
 type SqlClient = Awaited<ReturnType<typeof getSql>>;
+async function hasAssetDisplayLabelTable(sql: SqlClient): Promise<boolean> {
+  const rows = await sql<{ exists: boolean }>`
+    select exists (
+      select 1 from information_schema.tables
+      where table_schema = 'public' and table_name = 'bridge_asset_display_label_events'
+    ) as exists
+  `;
+  return Boolean(rows[0]?.exists);
+}
+
+
 
 async function hasAssetArchiveColumn(sql: SqlClient): Promise<boolean> {
   const rows = await sql<{ exists: boolean }>`
@@ -448,39 +460,129 @@ export const listTitleAssets = createServerFn({ method: "GET" })
     const sql = await getSql();
     const buyer = actor.accountType === "buyer" && !actor.internalRole;
     const rows = await sql<{
-      id: string;
-      kind: string;
-      s3_key: string;
-      content_type: string | null;
-      byte_size: number | null;
-      created_at: string | Date;
+      id: string; kind: string; s3_key: string; content_type: string | null;
+      byte_size: number | null; created_at: string | Date;
     }>`
       select id, kind, s3_key, content_type, byte_size, created_at
-      from bridge_assets where title_id = ${title.id} and byte_size > 0 and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null) order by created_at desc
+      from bridge_assets where title_id = ${title.id} and byte_size > 0
+        and (not (to_jsonb(bridge_assets) ? 'archived_at') or to_jsonb(bridge_assets)->>'archived_at' is null)
+      order by created_at desc
     `;
+    const labelsAvailable = await hasAssetDisplayLabelTable(sql);
+    const labelRows = labelsAvailable
+      ? await sql<{ asset_id: string; display_label: string }>`
+          select distinct on (asset_id) asset_id, display_label
+          from bridge_asset_display_label_events
+          where title_id = ${title.id}
+          order by asset_id, event_order desc
+        `
+      : [];
+    const labels = new Map(labelRows.map((row) => [row.asset_id, row.display_label]));
     return {
       replacementPending: buyer ? [] : await replacementPendingKinds(sql, title.id),
+      displayLabelsAvailable: labelsAvailable,
       assets: rows
         .filter((r) => !buyer || !["master", "streaming_copy", "technical", "censor_certificate"].includes(r.kind))
         .map((r) => ({
-          id: r.id,
-          kind: r.kind,
-          key: buyer ? null : r.s3_key,
-          contentType: r.content_type,
-          byteSize: r.byte_size,
-          verified: Number(r.byte_size) > 0,
-          createdAt:
-            r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
+          id: r.id, kind: r.kind,
+          displayLabel: labels.get(r.id) ?? defaultAssetDisplayLabel(r.kind),
+          displayLabelCustom: labels.has(r.id),
+          key: buyer ? null : r.s3_key, contentType: r.content_type,
+          byteSize: r.byte_size, verified: Number(r.byte_size) > 0,
+          createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
         })),
     };
   });
 
+
+/** Super Admin-only append-only display-label change for one existing asset. */
+export const setTitleAssetDisplayLabel = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    titleId: z.string().min(8), assetId: z.string().min(8),
+    displayLabel: z.string().trim().min(1).max(80),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" || !actor.emailVerified)
+      throw new Error("Only a verified Super Admin can edit media display labels");
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Not found");
+    const sql = await getSql();
+    if (!(await hasAssetDisplayLabelTable(sql)))
+      throw new Error("Media label history migration is pending. No asset data was changed.");
+    const displayLabel = data.displayLabel.trim();
+    return sql.transaction(async (tx) => {
+      const rows = await tx<{ id: string; title_id: string; kind: string }>`
+        select id, title_id, kind from bridge_assets
+        where id = ${data.assetId} and title_id = ${title.id} for update
+      `;
+      const asset = rows[0];
+      if (!asset) throw new Error("Asset not found for this title");
+      const currentRows = await tx<{ display_label: string }>`
+        select display_label from bridge_asset_display_label_events
+        where asset_id = ${asset.id} order by event_order desc limit 1
+      `;
+      const previousLabel = currentRows[0]?.display_label ?? defaultAssetDisplayLabel(asset.kind);
+      if (previousLabel === displayLabel)
+        return { changed: false as const, displayLabel, assetId: asset.id };
+      await tx`
+        insert into bridge_asset_display_label_events
+          (asset_id, title_id, previous_label, display_label, changed_by)
+        values (${asset.id}, ${title.id}, ${previousLabel}, ${displayLabel}, ${actor.userId})
+      `;
+      await writeAudit({
+        actorUserId: actor.userId, action: "asset.display_label_changed",
+        entityType: "bridge_asset", entityId: asset.id,
+        metadata: {
+          titleId: title.id, previousLabel, displayLabel,
+          technicalKindPreserved: true, storageObjectChanged: false,
+          verificationStateChanged: false,
+        },
+      }, tx);
+      return { changed: true as const, displayLabel, assetId: asset.id };
+    });
+  });
+
+/** Append-only label history is visible only to a verified Super Admin. */
+export const listTitleAssetDisplayLabelHistory = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" || !actor.emailVerified)
+      throw new Error("Super Admin access required");
+    const title = await loadTitle(data.titleId);
+    if (!title) throw new Error("Not found");
+    const sql = await getSql();
+    if (!(await hasAssetDisplayLabelTable(sql)))
+      return { available: false as const, events: [] };
+    const rows = await sql<{
+      id: string; asset_id: string; previous_label: string; display_label: string;
+      changed_by: string; created_at: string | Date;
+    }>`
+      select id, asset_id, previous_label, display_label, changed_by, created_at
+      from bridge_asset_display_label_events where title_id = ${title.id}
+      order by event_order desc limit 100
+    `;
+    return {
+      available: true as const,
+      events: rows.map((row) => ({
+        id: row.id, assetId: row.asset_id, previousLabel: row.previous_label,
+        displayLabel: row.display_label, changedBy: row.changed_by,
+        createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
+      })),
+    };
+  });
 
 /**
  * Lists the Production register for one title without returning OCI object keys.
  * Each row is visibility-checked against the canonical Bridge title before it
  * can be returned to an owner or an authorized internal reviewer.
  */
+
 export const listProductionAssets = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
