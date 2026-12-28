@@ -280,10 +280,10 @@ test("Jananam licence contract accepts only non-exclusive 80:20 TVOD terms", () 
 
 test("Loop publication rejects a wrong revenue split, exploitation model or agreement version", async () => {
   const invalidSnapshots = [
-    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
-    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", agreementVersion: "wrong-version" },
+    { rightsOwnerSharePct: 0, distributorSharePct: 100, exploitationModel: "TVOD", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 50, distributorSharePct: 50, exploitationModel: "TVOD", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "FREE", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1" },
+    { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", rentPricePaise: 9900, rentWindowHours: 48, agreementVersion: "wrong-version" },
   ];
   for (const commercialTerms of invalidSnapshots) {
     const h = harness([grant], true, false, undefined, true, commercialTerms);
@@ -396,7 +396,7 @@ test("publish fills Loop catalogue trailer, backdrop and ₹99 rent", async () =
 
 test("TVOD+SVOD publication is rejected: Include in plan is removed", async () => {
   const hybridGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
-  const hybridTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
+  const hybridTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, rentPricePaise: 9900, rentWindowHours: 48, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
   const h = harness([hybridGrant], true, false, undefined, true, hybridTerms);
   await assert.rejects(
     h.authorize({ context, data: { ...data, exploitationModels: ["TVOD", "SVOD"] } }),
@@ -409,7 +409,7 @@ test("legacy SVOD metadata publishes TVOD-only at ₹99, not included with plan"
   // A grant/terms recorded under the old plan addendum still cover TVOD;
   // signed data is preserved, but output is TVOD-only.
   const legacyGrant = { ...grant, media: ["DIGITAL", "CRAYONS_LOOP", "TVOD", "SVOD"] };
-  const legacyTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
+  const legacyTerms = { rightsOwnerSharePct: 80, distributorSharePct: 20, rentPricePaise: 9900, rentWindowHours: 48, exploitationModel: "TVOD", exploitationModels: ["TVOD", "SVOD"], agreementVersion: "loop-tvod-svod-plan-addendum-v1" };
   const h = harness([legacyGrant], true, false, undefined, true, legacyTerms);
   const result = await h.authorize({ context, data });
   assert.equal((result as { status: string }).status, "AUTHORIZED");
