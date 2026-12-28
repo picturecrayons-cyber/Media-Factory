@@ -15,12 +15,12 @@ function readyFacts(overrides: Partial<PublishFacts> = {}): PublishFacts {
     titleId: MALAYALAKKARA,
     titleName: "Malayalakkara Residency",
     titleLanguage: "Malayalam",
-    titleStatus: "RIGHTS_REVIEW",
+    titleStatus: "LICENSING_READY",
     allowlisted: true,
     alreadyPublished: false,
     licence: {
       id: "lic-1",
-      status: "OWNER_ACCEPTED",
+      status: "APPROVED",
       ownerAccepted: true,
       windowStart: "2026-12-20T00:00:00.000Z",
       windowEnd: "2031-12-20T00:00:00.000Z",
@@ -93,8 +93,24 @@ test("card: unpublished film has exactly one Review & Publish button", () => {
 
 // ---------------------------------------------------------- one missing
 
-test("preflight: complete records pass with no missing thing", () => {
+test("preflight: complete independently approved records pass", () => {
   assert.equal(evaluatePublishPreflight(readyFacts()), null);
+});
+
+test("preflight: owner acceptance alone cannot approve or publish", () => {
+  const m = evaluatePublishPreflight(readyFacts({
+    titleStatus: "RIGHTS_REVIEW",
+    licence: {
+      id: "lic-1",
+      status: "OWNER_ACCEPTED",
+      ownerAccepted: true,
+      windowStart: "2026-12-20T00:00:00.000Z",
+      windowEnd: "2031-12-20T00:00:00.000Z",
+    },
+  }));
+  assert.equal(m?.code, "legal_review_pending");
+  assert.match(m!.message, /Independent Legal approval is still pending/);
+  assert.equal(m?.fixHref, "/admin/licensing");
 });
 
 test("preflight: already published is idempotent, nothing missing", () => {
