@@ -122,6 +122,10 @@ export const requestWorkspaceStorageUpload = createServerFn({ method: "POST" })
 
     try {
       const signed = await signUpload({ key: reservation.object_key, contentType: data.contentType, expiresIn: 1800 });
+      await sql.query(
+        "update public.bridge_storage_upload_reservations set bucket_name=$2 where id=$1 and status='RESERVED'",
+        [reservation.id, signed.bucket],
+      );
       await writeAudit({
         actorUserId: actor.userId,
         action: "storage.workspace_upload_reserved",
@@ -150,7 +154,7 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
       id: string; entitlement_id: string; object_key: string; content_type: string;
       requested_bytes: number; status: string; expires_at: string;
     }>(
-      `select r.id,r.entitlement_id,r.object_key,r.content_type,r.requested_bytes,r.status,r.expires_at
+      `select r.id,r.entitlement_id,r.object_key,r.content_type,r.bucket_name,r.requested_bytes,r.status,r.expires_at
          from public.bridge_storage_upload_reservations r
         where r.id=$1 and r.owner_type=$2
           and r.owner_user_id is not distinct from $3
@@ -167,7 +171,8 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
 
     // verifyObject reads the provider's authoritative HEAD metadata. Browser-supplied
     // byte counts are never accepted as final usage.
-    const verified = await verifyObject(reservation.object_key, reservation.content_type);
+    if (!reservation.bucket_name) throw new Error("STORAGE_BUCKET_NOT_RECORDED");
+    const verified = await verifyObject(reservation.object_key, reservation.content_type, reservation.bucket_name);
     if (!Number.isSafeInteger(verified.byteSize) || verified.byteSize <= 0) {
       throw new Error("OCI_VERIFIED_SIZE_INVALID");
     }
@@ -211,7 +216,7 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now(),$12)
          on conflict (object_key) do nothing returning id`,
         [locked[0].entitlement_id, reservation.id, scope.ownerType, scope.ownerUserId, scope.organizationId,
-          verified.bucket, reservation.object_key, verified.contentType, verified.byteSize, verified.etag,
+          reservation.bucket_name, reservation.object_key, verified.contentType, verified.byteSize, verified.etag,
           quarantined ? "QUARANTINED" : "VERIFIED", actor.userId],
       );
       if (!objectRows[0]) throw new Error("STORAGE_OBJECT_ALREADY_REGISTERED");
