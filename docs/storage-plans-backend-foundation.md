@@ -19,7 +19,7 @@
 - OCI upload signing only after quota reservation.
 - Server-side OCI HEAD verification; browser-declared size is never used as final usage.
 - Verified object records and append-only usage events.
-- Quarantine when provider-verified bytes exceed the reservation or remaining quota.
+- Quarantine when provider-verified bytes exceed the reservation or remaining quota. This is a post-upload safety check, not a provider-enforced transfer-size cap; a malicious oversized upload could still incur OCI cost before quarantine. Do not expose this upload endpoint to customers until transfer-size abuse is independently mitigated.
 - Creator/Studio owner-scope checks and schema foreign keys.
 - Schema/RLS test and local Supabase candidate replay verification.
 
