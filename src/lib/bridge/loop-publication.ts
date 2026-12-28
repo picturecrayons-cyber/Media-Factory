@@ -12,6 +12,14 @@ import { isObviousTestTitle } from "./test-title";
 import { assertPublicationCanExtend, findCoveringRightsGrant, type BridgeRightsGrant } from "./rights-coverage";
 import { buildPublishChecklist } from "./publish-gates";
 import { deriveReleaseGates } from "./release-gates";
+import {
+  evaluatePublishPreflight,
+  termYearsFromWindow,
+  type OneMissing,
+  type PublishFacts,
+  type TermsSummary,
+} from "./publishing-simple";
+import { APPROVED_LOOP_TVOD_TITLE_IDS } from "./workflow-policy";
 import { testTitleRoutingBlock } from "./test-title";
 import {
   assetMatchesTitlePointer,
@@ -121,6 +129,225 @@ const publishInput = z.object({
 function iso(v: string | Date | null) {
   if (!v) return null;
   return v instanceof Date ? v.toISOString() : String(v);
+}
+
+// ------------------------------------------------- simple publishing
+// YouTube-Studio simple (Abijith, 2026-12-28): one card, one button.
+// The Super Admin's single Review & Publish tap with two plain
+// confirmations IS the approval — no separate approval step. The
+// facts below feed both the readiness payload (terms on record + the
+// one plain missing thing the sheet shows) and the combined
+// attest-approve-publish action, so what he sees is what is checked.
+
+type LicenceFactsRow = {
+  id: string;
+  title_id: string;
+  rights_grant_id: string;
+  status: string;
+  owner_accepted_at: string | Date | null;
+  effective_at: string | Date | null;
+  expires_at: string | Date | null;
+  term_years: number | string | null;
+  exclusivity: string | null;
+  rights_owner_share_percent: number | string | null;
+  distributor_share_percent: number | string | null;
+  agreement_document_id: string | null;
+};
+
+type GrantFactsRow = {
+  id: string;
+  title_id: string;
+  status: string;
+  territories: unknown;
+  languages: unknown;
+  media: unknown;
+  window_start: string | Date | null;
+  window_end: string | Date | null;
+  exclusivity: string | null;
+  evidence: Array<{ commercialTerms?: CommercialTermsSummary }> | null;
+};
+
+type DocFactsRow = {
+  title_id: string;
+  evidence_type: string;
+  document_type: string;
+  id: string;
+  owner_user_id: string;
+  created_by: string | null;
+  latest_decision: string | null;
+};
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    : [];
+}
+
+async function loadPublishLicenceFacts(sql: Sql, titleId: string | null) {
+  const licences = await sql<LicenceFactsRow>`
+    select distinct on (l.title_id)
+      l.id, l.title_id, l.rights_grant_id, l.status, l.owner_accepted_at,
+      l.effective_at, l.expires_at, l.term_years, l.exclusivity,
+      l.rights_owner_share_percent, l.distributor_share_percent,
+      l.agreement_document_id
+    from bridge_title_licenses l
+    where l.status in ('APPROVED','AUTHORIZED','OWNER_ACCEPTED','PENDING_OWNER_ACCEPTANCE')
+      and (${titleId}::text is null or l.title_id = ${titleId})
+    order by l.title_id,
+      case l.status when 'APPROVED' then 0 when 'AUTHORIZED' then 0
+        when 'OWNER_ACCEPTED' then 1 else 2 end,
+      l.created_at desc
+  `;
+  const grantIds = licences.map((l) => l.rights_grant_id).filter(Boolean);
+  const grants = grantIds.length
+    ? await sql<GrantFactsRow>`
+        select id, title_id, status, territories, languages, media,
+               window_start, window_end, exclusivity, evidence
+        from bridge_rights_grants where id = any(${grantIds}::text[])
+      `
+    : [];
+  // Verified, title-linked owner documents only — the same documents
+  // approveDigitalLicense auto-attaches. A signed agreement warranty
+  // never substitutes for the chain-of-title document.
+  const docs = await sql<DocFactsRow>`
+    select dl.title_id, dl.evidence_type, d.document_type, d.id,
+           d.owner_user_id, d.created_by,
+           (select r.decision from bridge_legal_evidence_reviews r
+             where r.title_id = dl.title_id
+               and r.source_kind = 'creator_document'
+               and r.document_id = d.id
+             order by r.reviewed_at desc, r.id desc limit 1) as latest_decision
+    from bridge_creator_documents d
+    join bridge_title_document_links dl
+      on dl.document_id = d.id
+    join bridge_titles t on t.id = dl.title_id
+    where d.status = 'VERIFIED' and d.revoked_at is null
+      and dl.evidence_type in
+        ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT','OWNERSHIP_CHAIN_OF_TITLE')
+      and d.document_type in
+        ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT','OWNERSHIP_CHAIN_OF_TITLE')
+      and (dl.evidence_type = 'OWNERSHIP_CHAIN_OF_TITLE')
+        = (d.document_type = 'OWNERSHIP_CHAIN_OF_TITLE')
+      and (
+        d.owner_user_id = t.owner_user_id
+        or (t.owner_account_type = 'studio'
+            and d.owner_organization_id = t.owner_organization_id)
+      )
+      and (${titleId}::text is null or dl.title_id = ${titleId})
+    order by d.verified_at desc nulls last
+  `;
+  return { licences, grants, docs };
+}
+
+function buildPublishFacts(input: {
+  titleId: string;
+  titleName: string;
+  titleLanguage: string;
+  titleStatus: string;
+  alreadyPublished: boolean;
+  qcPassed: boolean;
+  certs: PublishFacts["certs"];
+  masterPresent: boolean;
+  posterPresent: boolean;
+  actorUserId: string;
+  licence: LicenceFactsRow | undefined;
+  grant: GrantFactsRow | undefined;
+  docs: DocFactsRow[];
+}): { facts: PublishFacts; terms: TermsSummary | null; licenceStatus: string | null } {
+  const { licence, grant } = input;
+  const commercial = grant?.evidence?.[0]?.commercialTerms;
+  const media = stringArray(grant?.media).map((m) => m.toUpperCase());
+  const terms: TermsSummary | null = licence
+    ? {
+        ownerSharePct:
+          licence.rights_owner_share_percent != null
+            ? Number(licence.rights_owner_share_percent)
+            : commercial?.rightsOwnerSharePct ?? null,
+        distributorSharePct:
+          licence.distributor_share_percent != null
+            ? Number(licence.distributor_share_percent)
+            : commercial?.distributorSharePct ?? null,
+        termYears:
+          licence.term_years != null
+            ? Number(licence.term_years)
+            : termYearsFromWindow(licence.effective_at, licence.expires_at),
+        windowStart: iso(licence.effective_at),
+        windowEnd: iso(licence.expires_at),
+        languages: stringArray(grant?.languages),
+        territories: stringArray(grant?.territories),
+        exclusivity: licence.exclusivity ?? grant?.exclusivity ?? null,
+        model: media.includes("TVOD")
+          ? "TVOD"
+          : commercial?.exploitationModel ?? (media[0] ?? null),
+        rentInr: LOOP_TVOD_RENTAL_PRICE_INR,
+      }
+    : null;
+  const agreementDocs = input.docs.filter((d) =>
+    ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidence_type),
+  );
+  const agreementDoc =
+    agreementDocs.find((d) => d.id === licence?.agreement_document_id) ?? agreementDocs[0];
+  const chainDoc = input.docs.find((d) => d.evidence_type === "OWNERSHIP_CHAIN_OF_TITLE");
+  // Evidence independence: a latest REJECTED / REQUEST_CHANGES decision
+  // blocks (an older ACCEPTED row does not override it), and a document
+  // owned/created by the approver's own account still needs a different
+  // reviewer's acceptance — the existing DB trigger rule, surfaced
+  // plainly instead of failing mid-approval.
+  let evidenceProblem: string | null = null;
+  for (const [label, doc] of [
+    ["signed agreement", agreementDoc],
+    ["chain-of-title document", chainDoc],
+  ] as const) {
+    if (!doc) continue;
+    if (doc.latest_decision === "REJECTED_AS_EVIDENCE" || doc.latest_decision === "REQUEST_CHANGES") {
+      evidenceProblem = `The ${label} evidence was ${doc.latest_decision === "REJECTED_AS_EVIDENCE" ? "rejected" : "sent back for changes"} in legal review. Fix that review first.`;
+      break;
+    }
+    if (
+      doc.latest_decision !== "ACCEPTED_AS_EVIDENCE" &&
+      (doc.owner_user_id === input.actorUserId || doc.created_by === input.actorUserId)
+    ) {
+      evidenceProblem = `The ${label} was uploaded by your own account, so its legal evidence must be accepted by a different reviewer first.`;
+      break;
+    }
+  }
+  const grantWindowMatchesLicence = Boolean(
+    licence && grant && grant.window_start && grant.window_end &&
+    licence.effective_at && licence.expires_at &&
+    new Date(grant.window_start).getTime() === new Date(licence.effective_at).getTime() &&
+    new Date(grant.window_end).getTime() === new Date(licence.expires_at).getTime(),
+  );
+  return {
+    terms,
+    licenceStatus: licence?.status ?? null,
+    facts: {
+      titleId: input.titleId,
+      titleName: input.titleName,
+      titleLanguage: input.titleLanguage,
+      titleStatus: input.titleStatus,
+      allowlisted: APPROVED_LOOP_TVOD_TITLE_IDS.has(input.titleId),
+      alreadyPublished: input.alreadyPublished,
+      licence: licence
+        ? {
+            id: licence.id,
+            status: licence.status,
+            ownerAccepted: Boolean(licence.owner_accepted_at) ||
+              ["OWNER_ACCEPTED", "APPROVED", "AUTHORIZED"].includes(licence.status),
+            windowStart: iso(licence.effective_at),
+            windowEnd: iso(licence.expires_at),
+          }
+        : null,
+      terms,
+      grantWindowMatchesLicence,
+      agreementDocPresent: Boolean(agreementDoc),
+      chainDocPresent: Boolean(chainDoc),
+      evidenceProblem,
+      qcPassed: input.qcPassed,
+      certs: input.certs,
+      masterPresent: input.masterPresent,
+      posterPresent: input.posterPresent,
+    },
+  };
 }
 
 /** Pre-flight verification checking rights, assets, QC and operator authority */
@@ -452,6 +679,8 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
          or status in ('OWNER_ACCEPTED','APPROVED','AUTHORIZED')
     `;
 
+    const licenceFacts = await loadPublishLicenceFacts(sql, null);
+
     return {
       titles: rows.map((r) => {
         const titleGrants = grants.filter((grant) => grant.title_id === r.id);
@@ -565,9 +794,37 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
         if (!r.master_key) blockers.push("QC master video is missing");
         if (!r.poster_key) blockers.push("Artwork/poster is missing");
 
+        const simpleLicence = licenceFacts.licences.find((l) => l.title_id === r.id);
+        const simple = buildPublishFacts({
+          titleId: r.id,
+          titleName: r.name,
+          titleLanguage: r.language,
+          titleStatus: r.status,
+          alreadyPublished: Boolean(r.published) && !publicationWindowEnded,
+          qcPassed: Boolean(r.qc_approved),
+          certs: {
+            ott: r.ott_preparation_status === "READY",
+            packaging: r.packaging_status === "COMPLETE",
+            curation: r.curation_status === "APPROVED",
+            delivery: r.delivery_status === "READY",
+          },
+          masterPresent: Boolean(r.master_key),
+          posterPresent: Boolean(r.poster_key),
+          actorUserId: actor.userId,
+          licence: simpleLicence,
+          grant: licenceFacts.grants.find((g) => g.id === simpleLicence?.rights_grant_id),
+          docs: licenceFacts.docs.filter((d) => d.title_id === r.id),
+        });
+
         return {
           id: r.id,
           slug: r.slug,
+          // Simple Publishing sheet data: terms on record (never
+          // invented), QC state, and exactly one plain missing thing.
+          terms: simple.terms,
+          qcPassed: Boolean(r.qc_approved),
+          licenceStatus: simple.licenceStatus,
+          oneMissing: evaluatePublishPreflight(simple.facts) as OneMissing | null,
           name: r.name,
           bridgeStatus: r.status,
           language: r.language,
@@ -634,324 +891,493 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
         exploitationModels.length !== data.exploitationModels.length) {
       throw new Error("Consumer access must be TVOD only (₹99 rent). Include in plan / SVOD plan inclusion is removed.");
     }
-    const includedWithPlan = false;
-    return (await getSql()).transaction(async (sql) => {
-      const [lockedTitle] = await sql<{ name: string }>`select name from bridge_titles where id=${data.bridgeTitleId} for update`;
-      if (!lockedTitle) throw new Error("Title not found");
-      if (isObviousTestTitle(lockedTitle.name)) throw new Error("Test/internal titles cannot be routed to Loop, Buyers or Investors");
-      const [activeLicense] = await sql<{
-        id: string; rights_grant_id: string; status: string; effective_at: string | Date;
-        expires_at: string | Date; owner_user_id: string; exclusivity: string;
-        rights_owner_share_percent: number | string | null;
-        distributor_share_percent: number | string | null;
-        approved_rights_model: string; approved_term_type: string;
-        approved_third_party_distribution_policy: string; agreement_document_id: string;
-      }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
-          rights_owner_share_percent,distributor_share_percent,approved_rights_model,
-          approved_term_type,approved_third_party_distribution_policy,agreement_document_id
-        from bridge_title_licenses
-        where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
-          and owner_accepted_at is not null and approved_at is not null and approved_by is not null
-          and agreement_document_id is not null
-          and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
-          and approved_term_type='FIXED_TERM'
-          and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
-          and exclusivity='NON_EXCLUSIVE'
-          and effective_at <= now() and expires_at > now()
-          and exists (
-            select 1 from bridge_legal_evidence_reviews r
-            where r.title_id=bridge_title_licenses.title_id
-              and r.source_kind='creator_document'
-              and r.document_id=bridge_title_licenses.agreement_document_id
-              and r.decision='ACCEPTED_AS_EVIDENCE'
-          )
-          and exists (
-            select 1 from bridge_title_document_links dl
-            join bridge_legal_evidence_reviews r
-              on r.title_id=dl.title_id and r.document_id=dl.document_id
-            where dl.title_id=bridge_title_licenses.title_id
-              and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
-              and r.source_kind='creator_document'
-              and r.decision='ACCEPTED_AS_EVIDENCE'
-          )
-        order by approved_at desc limit 1 for update`;
-      if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
-      if (!data.windowStart || !data.windowEnd ||
-          new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-          new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
-        throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
-      }
-      const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
-        destination: data.destination,
-        territories: data.territories,
-        languages: data.languages,
-        exploitationModels,
-        windowStart: data.windowStart,
-        windowEnd: data.windowEnd,
-      });
-      if (!preflight.eligible || !preflight.title) {
-        throw new Error(`Distribution Authorization Blocked: ${preflight.reasons.join(" · ")}`);
-      }
-      if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
-        throw new Error("Publication rights grant does not match the approved title licence.");
-      }
-      if (
-        !data.windowStart || !data.windowEnd ||
-        new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
-        new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()
-      ) {
-        throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
-      }
-      if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
-      ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
-      }
-      const title = preflight.title;
-      const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
-        where title_id=${title.id} and status='PASSED'
-          and reviewer_findings->0->>'masterKey'=${title.master_key}
-          and reviewer_findings->0->>'posterKey'=${title.poster_key}
-        order by reviewed_at desc limit 1`;
-      const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases
-        where title_id=${title.id} and status='APPROVED'
-          and evidence->0->>'grantId'=${preflight.rightsGrantId}
-        order by reviewed_at desc limit 1`;
-      if (!qcCase || !legalCase) {
-        throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
-      }
-      const assetRows = await sql<{
-        asset_version_id: string; kind: string; s3_key: string | null; verified_object_key: string | null;
-        storage_provider: string | null; storage_bucket: string | null;
-        storage_verified_at: string | Date | null; checksum_sha256: string | null;
-        byte_size: number | string | null; storage_business_state: string;
-        restore_state: string; legal_hold: boolean; commercial_hold: boolean;
-        archived_at: string | Date | null;
-      }>`select id as asset_version_id,kind,s3_key,verified_object_key,storage_provider,storage_bucket,
-          storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
-          legal_hold,commercial_hold,
-          (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
-        from bridge_assets
-        where title_id=${title.id}
-          and (
-            (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}
-              or s3_key || '.verified/' || id::text = ${title.master_key}))
-            or
-            (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}
-              or s3_key || '.verified/' || id::text = ${title.poster_key}))
-          )
-        order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc`;
-      // First publishable row backing each title pointer (exact, DIT, or
-      // sealed-pointer-over-source-key). Duplicate rows must not shadow the
-      // usable one; a referenced row duplicate cleanup archived is the
-      // fallback and is restored below after live OCI verification.
-      const pickAsset = (kinds: string[], pointer: string | null) => {
-        const rows = assetRows.filter(
-          (asset) => kinds.includes(asset.kind) && assetMatchesTitlePointer(asset, pointer),
-        );
-        return (
-          rows.find((asset) => !asset.archived_at && isPublishableAsset(asset)) ??
-          rows.find((asset) => isReferencedArchivedAsset(asset, pointer)) ??
-          rows[0]
-        );
-      };
-      const masterAsset = pickAsset(["master"], title.master_key);
-      const posterAsset = pickAsset(["poster", "poster_vertical"], title.poster_key);
-      // DIT-mirrored provenance is already OCI-verified. Sealed uploads and
-      // legacy catalogue assets have no DIT columns, so verify the exact
-      // pointer object live in OCI (HeadObject, exact byte size, ETag)
-      // before authorising instead of blocking publish on missing columns.
-      const verifyPublishAsset = async (
-        asset: typeof assetRows[number] | undefined,
-        label: string,
-        pointer: string | null,
-      ) => {
-        const referencedArchived = isReferencedArchivedAsset(asset, pointer);
-        if (!asset?.asset_version_id || (!isPublishableAsset(asset) && !referencedArchived)) {
-          throw new Error(
-            `Loop package requires a verified ${label} asset. Re-upload the ${label} in Prepare so Bridge can verify it in storage.`,
-          );
-        }
-        if (!referencedArchived && !needsLiveOciVerification(asset)) return;
-        const objectKey = publishObjectKey(asset, pointer);
-        try {
-          const { verifyObject } = await import("./oci-object-storage.server");
-          const head = await verifyObject(objectKey!, null, asset.storage_bucket || undefined);
-          if (!head.etag || head.byteSize !== Number(asset.byte_size)) {
-            throw new Error("size or ETag mismatch");
-          }
-        } catch {
-          throw new Error(
-            `Bridge could not verify the ${label} file in storage just now. Nothing was published — try Publish again, or re-upload the ${label} in Prepare.`,
-          );
-        }
-        if (referencedArchived) {
-          // The title still points at this asset and its object just
-          // live-verified; undo the duplicate-cleanup archive so playback
-          // and later publishes see a normal active asset.
-          await sql`update bridge_assets set
-              archived_at = null, archived_by = null, archive_reason = null,
-              duplicate_of_asset_id = null, storage_business_state = 'ACTIVE',
-              storage_tier = 'STANDARD'
-            where id = ${asset.asset_version_id}
-              and (not (to_jsonb(bridge_assets) ? 'archived_at')
-                or to_jsonb(bridge_assets)->>'archived_at' is not null
-                or storage_business_state = 'ABANDONED')`;
-        }
-      };
-      await verifyPublishAsset(masterAsset, "master film", title.master_key);
-      await verifyPublishAsset(posterAsset, "poster", title.poster_key);
-      // Presentation assets for the Loop catalogue row. Trailer uploads are
-      // stored as screener assets, so only a trailer-named, trailer-sized
-      // screener (or a real trailer-kind asset) may fill trailer_path; a
-      // private buyer screener never does. Hero/backdrop artwork is
-      // horizontal only: clean backdrop first, then poster_horizontal /
-      // thumbnail (Abijith, 2026-12-20 — horizontal poster in the hero,
-      // vertical poster stays on cards). A vertical poster is never
-      // stretched into the backdrop slot. Missing presentation assets
-      // stay null and never block publish.
-      const presentationRows = await sql<{
-        asset_version_id: string; kind: string; s3_key: string | null;
-        verified_object_key: string | null; byte_size: number | string | null;
-        storage_business_state: string; restore_state: string;
-        legal_hold: boolean; commercial_hold: boolean;
-        archived_at: string | Date | null;
-      }>`select id as asset_version_id,kind,s3_key,verified_object_key,byte_size,
-          storage_business_state,restore_state,legal_hold,commercial_hold,
-          (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
-        from bridge_assets
-        where title_id=${title.id}
-          and kind in ('trailer','screener','backdrop_horizontal','poster_horizontal','thumbnail')
-          and (not (to_jsonb(bridge_assets) ? 'archived_at')
-            or to_jsonb(bridge_assets)->>'archived_at' is null)
-        order by (kind='trailer') desc, created_at desc`;
-      const trailerAsset = presentationRows.find(
-        (asset) => isPublicTrailerAsset(asset) && isPublishableAsset(asset),
-      );
-      const backdropAsset =
-        presentationRows.find(
-          (asset) => asset.kind === "backdrop_horizontal" && isPublishableAsset(asset),
-        ) ??
-        presentationRows.find(
-          (asset) => asset.kind === "poster_horizontal" && isPublishableAsset(asset),
-        ) ??
-        presentationRows.find(
-          (asset) => asset.kind === "thumbnail" && isPublishableAsset(asset),
-        );
-      const trailerPath = trailerAsset ? assetObjectKey(trailerAsset) : null;
-      const backdropPath = backdropAsset ? assetObjectKey(backdropAsset) : null;
-      const rentalPriceInr =
-        data.accessTier === "TVOD" ? LOOP_TVOD_RENTAL_PRICE_INR : null;
-      const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
-      const loopTitleId = existing[0]?.id ?? randomUUID();
-
-      await sql`
-        insert into loop_titles (
-          id, bridge_title_id, slug, title, synopsis, content_type, language, year,
-          duration_minutes, poster_path, backdrop_path, trailer_path, playback_path,
-          tvod_rental_price, metadata, status, listed,
-          published, featured, access_tier, updated_at
-        ) values (
-          ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
-          ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key},
-          ${backdropPath}, ${trailerPath}, ${title.master_key}, ${rentalPriceInr},
-          ${JSON.stringify({
-            source: "crayons-bridge-master-distribution",
-            lane: loopStageType(title.content_type),
-            rightsGrantId: preflight.rightsGrantId,
-            titleLicenseId: activeLicense.id,
-            authorizationVersion: 1,
-            authorizedBy: actor.userId,
-            commercialTerms: preflight.commercialTerms || null,
-            exploitation_models: exploitationModels,
-            included_with_plan: includedWithPlan,
-          })}::jsonb,
-          'approved', true, true, false, ${data.accessTier}, now()
-        )
-        on conflict (bridge_title_id) do update set
-          slug=excluded.slug,title=excluded.title,synopsis=excluded.synopsis,
-          content_type=excluded.content_type,language=excluded.language,year=excluded.year,
-          duration_minutes=excluded.duration_minutes,poster_path=excluded.poster_path,
-          backdrop_path=excluded.backdrop_path,trailer_path=excluded.trailer_path,
-          playback_path=excluded.playback_path,tvod_rental_price=excluded.tvod_rental_price,
-          status='approved',listed=true,published=true,
-          access_tier=excluded.access_tier,metadata=excluded.metadata,updated_at=now()
-      `;
-      await sql`
-        insert into bridge_loop_publications (
-          id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
-          exploitation_models, window_start, window_end, approved_by, approved_at, metadata,
-          updated_at, rights_grant_id, title_license_id
-        ) values (
-          ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${data.territories}, ${data.languages},
-          ${exploitationModels}, ${data.windowStart}, ${data.windowEnd},
-          ${actor.userId}, now(),
-          ${JSON.stringify({
-            destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
-            included_with_plan: includedWithPlan, exploitation_models: exploitationModels,
-            authorizedOperator: actor.userId, rightsGrantId: preflight.rightsGrantId,
-            titleLicenseId: activeLicense.id, authorizationVersion: 1,
-          })}::jsonb,
-          now(), ${preflight.rightsGrantId}, ${activeLicense.id}
-        )
-        on conflict (bridge_title_id) do update set
-          loop_title_id=excluded.loop_title_id,authorization_status='authorized',
-          territories=excluded.territories,languages=excluded.languages,
-          exploitation_models=excluded.exploitation_models,window_start=excluded.window_start,
-          window_end=excluded.window_end,approved_by=excluded.approved_by,approved_at=now(),
-          revoked_at=null,metadata=excluded.metadata,rights_grant_id=excluded.rights_grant_id,
-          title_license_id=excluded.title_license_id,updated_at=now()
-      `;
-      await sql`insert into bridge_title_license_destinations(
-        license_id,title_id,destination,status,authorized_by,authorized_at,metadata
-      ) values (
-        ${activeLicense.id},${title.id},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
-        ${JSON.stringify({loopTitleId,rightsGrantId:preflight.rightsGrantId,authorizationVersion:1})}::jsonb
-      ) on conflict (license_id,destination) do update set
-        status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
-        authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
-      // Create a title-scoped package only after Bridge has authorized the destination.
-      // The database trigger rechecks licence, grant, QC, Legal and evidence gates.
-      const [packageVersion] = await sql<{ next_version: number }>`select coalesce(max(package_version),0)+1 as next_version
-        from bridge_destination_packages
-        where title_id=${title.id} and destination='CRAYONS_LOOP'`;
-      const [destinationPackage] = await sql<{ id: string }>`insert into bridge_destination_packages (
-          id,title_id,destination,package_version,rights_grant_id,qc_case_id,legal_case_id,
-          asset_version_ids,consumer_metadata,monetization,readiness_state,authorized_by,
-          authorized_at,commercial_model,distributor_exclusivity,revenue_share_percent
-        ) values (
-          ${randomUUID()},${title.id},'CRAYONS_LOOP',${packageVersion?.next_version ?? 1},
-          ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
-          ${JSON.stringify([masterAsset!.asset_version_id,posterAsset!.asset_version_id])}::jsonb,
-          ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
-          ${JSON.stringify({accessTier:data.accessTier,exploitationModels,includedWithPlan,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
-        ) returning id`;
-      if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
-      // Title licence approval remains distinct from each destination authorization.
-      const [owner] = await sql<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${title.id}`;
-      await sql`insert into bridge_notifications(
-        event_key,recipient_user_id,category,title,message,target_path,source_type,source_id
-      ) values (
-        ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
-        ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD (₹99 rent), non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
-        ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
-      ) on conflict(event_key) do nothing`;
-      await writeAudit({
-        actorUserId: actor.userId, action: "distribution.authorize_loop",
-        entityType: "bridge_title", entityId: title.id,
-        metadata: { destination:"CRAYONS_LOOP",loopTitleId,rightsGrantId:preflight.rightsGrantId,
-          titleLicenseId:activeLicense.id,territories:data.territories,languages:data.languages,
-          exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
-      },sql);
-      return {ok:true,loopTitleId,titleLicenseId:activeLicense.id,destinationPackageId:destinationPackage.id,status:"AUTHORIZED" as const};
-    });
+    return (await getSql()).transaction((tx) =>
+      authorizeLoopPublicationTx(tx, actor, data),
+    );
   });
 
+/**
+ * Authorize core, callable inside an existing transaction so the
+ * combined Review & Publish tap can approve + publish atomically.
+ * All existing gates stay: APPROVED licence, accepted agreement +
+ * chain evidence, exact licence window, VALID covering grant,
+ * legal case, QC, four certifications, 80:20 TVOD ₹99, publishable
+ * OCI assets. Nothing here is weakened for the simple flow.
+ */
+async function authorizeLoopPublicationTx(
+  sql: Sql,
+  actor: { userId: string },
+  data: z.infer<typeof publishInput>,
+) {
+  if (!data.windowStart || !data.windowEnd) {
+    throw new Error("An explicit, owner-approved distribution term is mandatory.");
+  }
+  if (new Date(data.windowEnd) <= new Date(data.windowStart)) {
+    throw new Error("Distribution window end date must be strictly after window start date.");
+  }
+  const exploitationModels = loopExploitationModels(data.exploitationModels);
+  if (data.accessTier !== "TVOD" || !exploitationModels.includes("TVOD") ||
+      exploitationModels.length !== data.exploitationModels.length) {
+    throw new Error("Consumer access must be TVOD only (₹99 rent). Include in plan / SVOD plan inclusion is removed.");
+  }
+  const includedWithPlan = false;
+  const [lockedTitle] = await sql<{ name: string }>`select name from bridge_titles where id=${data.bridgeTitleId} for update`;
+  if (!lockedTitle) throw new Error("Title not found");
+  if (isObviousTestTitle(lockedTitle.name)) throw new Error("Test/internal titles cannot be routed to Loop, Buyers or Investors");
+  const [activeLicense] = await sql<{
+    id: string; rights_grant_id: string; status: string; effective_at: string | Date;
+    expires_at: string | Date; owner_user_id: string; exclusivity: string;
+    rights_owner_share_percent: number | string | null;
+    distributor_share_percent: number | string | null;
+    approved_rights_model: string; approved_term_type: string;
+    approved_third_party_distribution_policy: string; agreement_document_id: string;
+  }>`select id,rights_grant_id,status,effective_at,expires_at,owner_user_id,exclusivity,
+      rights_owner_share_percent,distributor_share_percent,approved_rights_model,
+      approved_term_type,approved_third_party_distribution_policy,agreement_document_id
+    from bridge_title_licenses
+    where title_id=${data.bridgeTitleId} and status in ('APPROVED','AUTHORIZED')
+      and owner_accepted_at is not null and approved_at is not null and approved_by is not null
+      and agreement_document_id is not null
+      and approved_rights_model='DIGITAL_NON_EXCLUSIVE'
+      and approved_term_type='FIXED_TERM'
+      and approved_third_party_distribution_policy='BRIDGE_APPROVAL_REQUIRED'
+      and exclusivity='NON_EXCLUSIVE'
+      and effective_at <= now() and expires_at > now()
+      and exists (
+        select 1 from bridge_legal_evidence_reviews r
+        where r.title_id=bridge_title_licenses.title_id
+          and r.source_kind='creator_document'
+          and r.document_id=bridge_title_licenses.agreement_document_id
+          and r.decision='ACCEPTED_AS_EVIDENCE'
+      )
+      and exists (
+        select 1 from bridge_title_document_links dl
+        join bridge_legal_evidence_reviews r
+          on r.title_id=dl.title_id and r.document_id=dl.document_id
+        where dl.title_id=bridge_title_licenses.title_id
+          and upper(dl.evidence_type) in ('OWNERSHIP_CHAIN_OF_TITLE','CHAIN_OF_TITLE')
+          and r.source_kind='creator_document'
+          and r.decision='ACCEPTED_AS_EVIDENCE'
+      )
+    order by approved_at desc limit 1 for update`;
+  if (!activeLicense) throw new Error("No Bridge-approved owner-consented title licence is active.");
+  if (!data.windowStart || !data.windowEnd ||
+      new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+      new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()) {
+    throw new Error("Destination window must exactly match the owner-accepted Bridge licence term.");
+  }
+  const preflight = await verifyDistributionPreflight(sql, data.bridgeTitleId, {
+    destination: data.destination,
+    territories: data.territories,
+    languages: data.languages,
+    exploitationModels,
+    windowStart: data.windowStart,
+    windowEnd: data.windowEnd,
+  });
+  if (!preflight.eligible || !preflight.title) {
+    throw new Error(`Distribution Authorization Blocked: ${preflight.reasons.join(" · ")}`);
+  }
+  if (preflight.rightsGrantId !== activeLicense.rights_grant_id) {
+    throw new Error("Publication rights grant does not match the approved title licence.");
+  }
+  if (
+    !data.windowStart || !data.windowEnd ||
+    new Date(activeLicense.effective_at).toISOString() !== new Date(data.windowStart).toISOString() ||
+    new Date(activeLicense.expires_at).toISOString() !== new Date(data.windowEnd).toISOString()
+  ) {
+    throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
+  }
+  if (
+    Number(activeLicense.rights_owner_share_percent) !== 80 ||
+    Number(activeLicense.distributor_share_percent) !== 20 ||
+    Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
+    Number(preflight.commercialTerms?.distributorSharePct) !== 20
+  ) {
+    throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+  }
+  const title = preflight.title;
+  const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
+    where title_id=${title.id} and status='PASSED'
+      and reviewer_findings->0->>'masterKey'=${title.master_key}
+      and reviewer_findings->0->>'posterKey'=${title.poster_key}
+    order by reviewed_at desc limit 1`;
+  const [legalCase] = await sql<{ id: string }>`select id from bridge_legal_cases
+    where title_id=${title.id} and status='APPROVED'
+      and evidence->0->>'grantId'=${preflight.rightsGrantId}
+    order by reviewed_at desc limit 1`;
+  if (!qcCase || !legalCase) {
+    throw new Error("Current asset QC and grant-specific Legal approval are required for the Loop destination package.");
+  }
+  const assetRows = await sql<{
+    asset_version_id: string; kind: string; s3_key: string | null; verified_object_key: string | null;
+    storage_provider: string | null; storage_bucket: string | null;
+    storage_verified_at: string | Date | null; checksum_sha256: string | null;
+    byte_size: number | string | null; storage_business_state: string;
+    restore_state: string; legal_hold: boolean; commercial_hold: boolean;
+    archived_at: string | Date | null;
+  }>`select id as asset_version_id,kind,s3_key,verified_object_key,storage_provider,storage_bucket,
+      storage_verified_at,checksum_sha256,byte_size,storage_business_state,restore_state,
+      legal_hold,commercial_hold,
+      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+    from bridge_assets
+    where title_id=${title.id}
+      and (
+        (kind='master' and (s3_key=${title.master_key} or verified_object_key=${title.master_key}
+          or s3_key || '.verified/' || id::text = ${title.master_key}))
+        or
+        (kind in ('poster','poster_vertical') and (s3_key=${title.poster_key} or verified_object_key=${title.poster_key}
+          or s3_key || '.verified/' || id::text = ${title.poster_key}))
+      )
+    order by (to_jsonb(bridge_assets)->>'archived_at') is not null, created_at desc`;
+  // First publishable row backing each title pointer (exact, DIT, or
+  // sealed-pointer-over-source-key). Duplicate rows must not shadow the
+  // usable one; a referenced row duplicate cleanup archived is the
+  // fallback and is restored below after live OCI verification.
+  const pickAsset = (kinds: string[], pointer: string | null) => {
+    const rows = assetRows.filter(
+      (asset) => kinds.includes(asset.kind) && assetMatchesTitlePointer(asset, pointer),
+    );
+    return (
+      rows.find((asset) => !asset.archived_at && isPublishableAsset(asset)) ??
+      rows.find((asset) => isReferencedArchivedAsset(asset, pointer)) ??
+      rows[0]
+    );
+  };
+  const masterAsset = pickAsset(["master"], title.master_key);
+  const posterAsset = pickAsset(["poster", "poster_vertical"], title.poster_key);
+  // DIT-mirrored provenance is already OCI-verified. Sealed uploads and
+  // legacy catalogue assets have no DIT columns, so verify the exact
+  // pointer object live in OCI (HeadObject, exact byte size, ETag)
+  // before authorising instead of blocking publish on missing columns.
+  const verifyPublishAsset = async (
+    asset: typeof assetRows[number] | undefined,
+    label: string,
+    pointer: string | null,
+  ) => {
+    const referencedArchived = isReferencedArchivedAsset(asset, pointer);
+    if (!asset?.asset_version_id || (!isPublishableAsset(asset) && !referencedArchived)) {
+      throw new Error(
+        `Loop package requires a verified ${label} asset. Re-upload the ${label} in Prepare so Bridge can verify it in storage.`,
+      );
+    }
+    if (!referencedArchived && !needsLiveOciVerification(asset)) return;
+    const objectKey = publishObjectKey(asset, pointer);
+    try {
+      const { verifyObject } = await import("./oci-object-storage.server");
+      const head = await verifyObject(objectKey!, null, asset.storage_bucket || undefined);
+      if (!head.etag || head.byteSize !== Number(asset.byte_size)) {
+        throw new Error("size or ETag mismatch");
+      }
+    } catch {
+      throw new Error(
+        `Bridge could not verify the ${label} file in storage just now. Nothing was published — try Publish again, or re-upload the ${label} in Prepare.`,
+      );
+    }
+    if (referencedArchived) {
+      // The title still points at this asset and its object just
+      // live-verified; undo the duplicate-cleanup archive so playback
+      // and later publishes see a normal active asset.
+      await sql`update bridge_assets set
+          archived_at = null, archived_by = null, archive_reason = null,
+          duplicate_of_asset_id = null, storage_business_state = 'ACTIVE',
+          storage_tier = 'STANDARD'
+        where id = ${asset.asset_version_id}
+          and (not (to_jsonb(bridge_assets) ? 'archived_at')
+            or to_jsonb(bridge_assets)->>'archived_at' is not null
+            or storage_business_state = 'ABANDONED')`;
+    }
+  };
+  await verifyPublishAsset(masterAsset, "master film", title.master_key);
+  await verifyPublishAsset(posterAsset, "poster", title.poster_key);
+  // Presentation assets for the Loop catalogue row. Trailer uploads are
+  // stored as screener assets, so only a trailer-named, trailer-sized
+  // screener (or a real trailer-kind asset) may fill trailer_path; a
+  // private buyer screener never does. Hero/backdrop artwork is
+  // horizontal only: clean backdrop first, then poster_horizontal /
+  // thumbnail (Abijith, 2026-12-20 — horizontal poster in the hero,
+  // vertical poster stays on cards). A vertical poster is never
+  // stretched into the backdrop slot. Missing presentation assets
+  // stay null and never block publish.
+  const presentationRows = await sql<{
+    asset_version_id: string; kind: string; s3_key: string | null;
+    verified_object_key: string | null; byte_size: number | string | null;
+    storage_business_state: string; restore_state: string;
+    legal_hold: boolean; commercial_hold: boolean;
+    archived_at: string | Date | null;
+  }>`select id as asset_version_id,kind,s3_key,verified_object_key,byte_size,
+      storage_business_state,restore_state,legal_hold,commercial_hold,
+      (to_jsonb(bridge_assets)->>'archived_at')::timestamptz as archived_at
+    from bridge_assets
+    where title_id=${title.id}
+      and kind in ('trailer','screener','backdrop_horizontal','poster_horizontal','thumbnail')
+      and (not (to_jsonb(bridge_assets) ? 'archived_at')
+        or to_jsonb(bridge_assets)->>'archived_at' is null)
+    order by (kind='trailer') desc, created_at desc`;
+  const trailerAsset = presentationRows.find(
+    (asset) => isPublicTrailerAsset(asset) && isPublishableAsset(asset),
+  );
+  const backdropAsset =
+    presentationRows.find(
+      (asset) => asset.kind === "backdrop_horizontal" && isPublishableAsset(asset),
+    ) ??
+    presentationRows.find(
+      (asset) => asset.kind === "poster_horizontal" && isPublishableAsset(asset),
+    ) ??
+    presentationRows.find(
+      (asset) => asset.kind === "thumbnail" && isPublishableAsset(asset),
+    );
+  const trailerPath = trailerAsset ? assetObjectKey(trailerAsset) : null;
+  const backdropPath = backdropAsset ? assetObjectKey(backdropAsset) : null;
+  const rentalPriceInr =
+    data.accessTier === "TVOD" ? LOOP_TVOD_RENTAL_PRICE_INR : null;
+  const existing = await sql<{ id: string }>`select id from loop_titles where bridge_title_id=${title.id} limit 1`;
+  const loopTitleId = existing[0]?.id ?? randomUUID();
+
+  await sql`
+    insert into loop_titles (
+      id, bridge_title_id, slug, title, synopsis, content_type, language, year,
+      duration_minutes, poster_path, backdrop_path, trailer_path, playback_path,
+      tvod_rental_price, metadata, status, listed,
+      published, featured, access_tier, updated_at
+    ) values (
+      ${loopTitleId}, ${title.id}, ${title.slug}, ${title.name}, ${title.synopsis}, ${loopStageType(title.content_type)},
+      ${title.language}, ${title.year}, ${title.runtime_minutes}, ${title.poster_key},
+      ${backdropPath}, ${trailerPath}, ${title.master_key}, ${rentalPriceInr},
+      ${JSON.stringify({
+        source: "crayons-bridge-master-distribution",
+        lane: loopStageType(title.content_type),
+        rightsGrantId: preflight.rightsGrantId,
+        titleLicenseId: activeLicense.id,
+        authorizationVersion: 1,
+        authorizedBy: actor.userId,
+        commercialTerms: preflight.commercialTerms || null,
+        exploitation_models: exploitationModels,
+        included_with_plan: includedWithPlan,
+      })}::jsonb,
+      'approved', true, true, false, ${data.accessTier}, now()
+    )
+    on conflict (bridge_title_id) do update set
+      slug=excluded.slug,title=excluded.title,synopsis=excluded.synopsis,
+      content_type=excluded.content_type,language=excluded.language,year=excluded.year,
+      duration_minutes=excluded.duration_minutes,poster_path=excluded.poster_path,
+      backdrop_path=excluded.backdrop_path,trailer_path=excluded.trailer_path,
+      playback_path=excluded.playback_path,tvod_rental_price=excluded.tvod_rental_price,
+      status='approved',listed=true,published=true,
+      access_tier=excluded.access_tier,metadata=excluded.metadata,updated_at=now()
+  `;
+  await sql`
+    insert into bridge_loop_publications (
+      id, bridge_title_id, loop_title_id, authorization_status, territories, languages,
+      exploitation_models, window_start, window_end, approved_by, approved_at, metadata,
+      updated_at, rights_grant_id, title_license_id
+    ) values (
+      ${randomUUID()}, ${title.id}, ${loopTitleId}, 'authorized', ${data.territories}, ${data.languages},
+      ${exploitationModels}, ${data.windowStart}, ${data.windowEnd},
+      ${actor.userId}, now(),
+      ${JSON.stringify({
+        destination: "CRAYONS_LOOP", commercialTerms: preflight.commercialTerms || null,
+        included_with_plan: includedWithPlan, exploitation_models: exploitationModels,
+        authorizedOperator: actor.userId, rightsGrantId: preflight.rightsGrantId,
+        titleLicenseId: activeLicense.id, authorizationVersion: 1,
+      })}::jsonb,
+      now(), ${preflight.rightsGrantId}, ${activeLicense.id}
+    )
+    on conflict (bridge_title_id) do update set
+      loop_title_id=excluded.loop_title_id,authorization_status='authorized',
+      territories=excluded.territories,languages=excluded.languages,
+      exploitation_models=excluded.exploitation_models,window_start=excluded.window_start,
+      window_end=excluded.window_end,approved_by=excluded.approved_by,approved_at=now(),
+      revoked_at=null,metadata=excluded.metadata,rights_grant_id=excluded.rights_grant_id,
+      title_license_id=excluded.title_license_id,updated_at=now()
+  `;
+  await sql`insert into bridge_title_license_destinations(
+    license_id,title_id,destination,status,authorized_by,authorized_at,metadata
+  ) values (
+    ${activeLicense.id},${title.id},'CRAYONS_LOOP','AUTHORIZED',${actor.userId},now(),
+    ${JSON.stringify({loopTitleId,rightsGrantId:preflight.rightsGrantId,authorizationVersion:1})}::jsonb
+  ) on conflict (license_id,destination) do update set
+    status='AUTHORIZED',authorization_version=bridge_title_license_destinations.authorization_version+1,
+    authorized_by=excluded.authorized_by,authorized_at=now(),revoked_at=null,metadata=excluded.metadata,updated_at=now()`;
+  // Create a title-scoped package only after Bridge has authorized the destination.
+  // The database trigger rechecks licence, grant, QC, Legal and evidence gates.
+  const [packageVersion] = await sql<{ next_version: number }>`select coalesce(max(package_version),0)+1 as next_version
+    from bridge_destination_packages
+    where title_id=${title.id} and destination='CRAYONS_LOOP'`;
+  const [destinationPackage] = await sql<{ id: string }>`insert into bridge_destination_packages (
+      id,title_id,destination,package_version,rights_grant_id,qc_case_id,legal_case_id,
+      asset_version_ids,consumer_metadata,monetization,readiness_state,authorized_by,
+      authorized_at,commercial_model,distributor_exclusivity,revenue_share_percent
+    ) values (
+      ${randomUUID()},${title.id},'CRAYONS_LOOP',${packageVersion?.next_version ?? 1},
+      ${preflight.rightsGrantId},${qcCase.id},${legalCase.id},
+      ${JSON.stringify([masterAsset!.asset_version_id,posterAsset!.asset_version_id])}::jsonb,
+      ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
+      ${JSON.stringify({accessTier:data.accessTier,exploitationModels,includedWithPlan,commercialTerms:preflight.commercialTerms || null})}::jsonb,
+      'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+    ) returning id`;
+  if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
+  // Title licence approval remains distinct from each destination authorization.
+  const [owner] = await sql<{ owner_user_id: string }>`select owner_user_id from bridge_titles where id=${title.id}`;
+  await sql`insert into bridge_notifications(
+    event_key,recipient_user_id,category,title,message,target_path,source_type,source_id
+  ) values (
+    ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
+    ${`Your title is licensed to Crayons Loop: ${title.name}`},
+    ${`Bridge authorized Crayons Loop. Digital TVOD (₹99 rent), non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+    ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
+  ) on conflict(event_key) do nothing`;
+  await writeAudit({
+    actorUserId: actor.userId, action: "distribution.authorize_loop",
+    entityType: "bridge_title", entityId: title.id,
+    metadata: { destination:"CRAYONS_LOOP",loopTitleId,rightsGrantId:preflight.rightsGrantId,
+      titleLicenseId:activeLicense.id,territories:data.territories,languages:data.languages,
+      exploitationModels,windowStart:data.windowStart,windowEnd:data.windowEnd },
+  },sql);
+  return {ok:true,loopTitleId,titleLicenseId:activeLicense.id,destinationPackageId:destinationPackage.id,status:"AUTHORIZED" as const};
+}
+
+
+/**
+ * Review & Publish — the one tap (Abijith, 2026-12-28).
+ *
+ * He is Super Admin / founder / owner / developer (solo operator), so
+ * this single tap with two plain confirmations IS the Super Admin
+ * approval; there is no separate approval screen or step. The tap is
+ * recorded as an attestation in the audit log with a server timestamp.
+ *
+ * One transaction: ordered preflight first (exactly one plain missing
+ * thing, no writes), then — only when nothing is missing — legal
+ * approval of the owner-accepted licence (approveDigitalLicense,
+ * which still requires the verified signed agreement + chain-of-title
+ * documents) and Loop publication authorization, atomically. QC and
+ * the four certifications are never auto-granted under the
+ * attestation. Idempotent: already published returns its state;
+ * already APPROVED + VALID publishes only. Andaal and any
+ * non-allowlisted film are blocked explicitly before any write.
+ * TVOD ₹99, included_with_plan false, always.
+ */
+export const attestApproveAndPublishLoop = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(
+    z.object({
+      titleId: z.string().min(1),
+      rightsChecked: z.literal(true),
+      termsCorrect: z.literal(true),
+    }),
+  )
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin") throw new Error("Forbidden");
+    assertPermission(actor, "loop.publish");
+    const attestedAt = new Date().toISOString();
+    return (await getSql()).transaction(async (sql) => {
+      const [title] = await sql<{
+        id: string; name: string; language: string; status: string;
+        master_key: string | null; poster_key: string | null;
+      }>`select id, name, language, status, master_key, poster_key
+         from bridge_titles where id = ${data.titleId} for update`;
+      if (!title) throw new Error("Title not found");
+      const [publishedRow] = await sql<{ published: boolean }>`
+        select exists(
+          select 1 from bridge_loop_publications p
+          join loop_titles l on l.id = p.loop_title_id
+          where p.bridge_title_id = ${title.id}
+            and lower(p.authorization_status) in ('authorized','live')
+            and l.published = true
+            and (p.window_end is null or p.window_end > now())
+        ) as published`;
+      const alreadyPublished = Boolean(publishedRow?.published);
+      if (alreadyPublished) return { status: "already_published" as const };
+
+      const licenceFacts = await loadPublishLicenceFacts(sql, title.id);
+      const licence = licenceFacts.licences.find((l) => l.title_id === title.id);
+      const [gateRow] = await sql<{
+        qc_passed: boolean;
+        ott_preparation_status: string | null;
+        packaging_status: string | null;
+        curation_status: string | null;
+        delivery_status: string | null;
+      }>`
+        select exists(
+                 select 1 from bridge_qc_cases q
+                 where q.title_id = ${title.id} and q.status = 'PASSED'
+                   and q.reviewer_findings->0->>'masterKey' = ${title.master_key}
+                   and q.reviewer_findings->0->>'posterKey' = ${title.poster_key}
+               ) as qc_passed,
+               g.ott_preparation_status, g.packaging_status,
+               g.curation_status, g.delivery_status
+        from (select 1) one
+        left join bridge_title_gate_certifications g on g.title_id = ${title.id}`;
+      const simple = buildPublishFacts({
+        titleId: title.id,
+        titleName: title.name,
+        titleLanguage: title.language,
+        titleStatus: title.status,
+        alreadyPublished,
+        qcPassed: Boolean(gateRow?.qc_passed),
+        certs: {
+          ott: gateRow?.ott_preparation_status === "READY",
+          packaging: gateRow?.packaging_status === "COMPLETE",
+          curation: gateRow?.curation_status === "APPROVED",
+          delivery: gateRow?.delivery_status === "READY",
+        },
+        masterPresent: Boolean(title.master_key),
+        posterPresent: Boolean(title.poster_key),
+        actorUserId: actor.userId,
+        licence,
+        grant: licenceFacts.grants.find((g) => g.id === licence?.rights_grant_id),
+        docs: licenceFacts.docs.filter((d) => d.title_id === title.id),
+      });
+      const oneMissing = evaluatePublishPreflight(simple.facts);
+      if (oneMissing) return { status: "blocked" as const, oneMissing };
+      if (!licence) throw new Error("Licence record missing after preflight");
+
+      const note =
+        `Super Admin attestation ${attestedAt}: rights and documents checked; ` +
+        `terms shown are correct. This single Review & Publish tap is the ` +
+        `Super Admin approval (solo operator) — no separate approval step.`;
+      if (licence.status === "OWNER_ACCEPTED") {
+        const { approveDigitalLicense } = await import("./title-licensing");
+        await approveDigitalLicense(sql, actor, {
+          licenseId: licence.id,
+          note,
+          legalConfirmation: true,
+        });
+      }
+      const published = await authorizeLoopPublicationTx(sql, actor, {
+        bridgeTitleId: title.id,
+        destination: "CRAYONS_LOOP",
+        territories: ["WORLDWIDE"],
+        languages: [title.language],
+        exploitationModels: ["TVOD"],
+        windowStart: iso(licence.effective_at),
+        windowEnd: iso(licence.expires_at),
+        accessTier: "TVOD",
+      });
+      await writeAudit(
+        {
+          actorUserId: actor.userId,
+          action: "distribution.attest_approve_publish",
+          entityType: "bridge_title",
+          entityId: title.id,
+          metadata: {
+            attestedAt,
+            rightsChecked: data.rightsChecked,
+            termsCorrect: data.termsCorrect,
+            terms: simple.terms,
+            licenceId: licence.id,
+            licenceStatusBefore: licence.status,
+            loopTitleId: published.loopTitleId,
+            tvodRentalPriceInr: LOOP_TVOD_RENTAL_PRICE_INR,
+            includedWithPlan: false,
+          },
+        },
+        sql,
+      );
+      return { status: "published" as const, loopTitleId: published.loopTitleId };
+    });
+  });
 
 /**
  * Removed 2026-12-26 (founder decision): Include in plan no longer exists

@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ActorBadge, DoneCollapse, FilmStepper } from "@/components/bridge/ia-clarity";
+import { ActorBadge, FilmStepper } from "@/components/bridge/ia-clarity";
 import { filmFlowSteps, filmWaitingOn } from "@/lib/bridge/ia-clarity";
 import { assignTitleOwner, listTitleOwnerStatus } from "@/lib/bridge/owner-assignment";
 import { listTitles } from "@/lib/bridge/titles";
-import { authorizeLoopPublication, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, runLoopPublicationPreflight, suspendLoopPublication } from "@/lib/bridge/loop-publication";
+import { attestApproveAndPublishLoop, listLoopPublicationReadiness, listLoopPublishRequests, rejectLoopPublishRequest, suspendLoopPublication } from "@/lib/bridge/loop-publication";
 import type { BridgeTitle } from "@/lib/bridge/types";
 import { creditNames, metadataFieldState } from "@/lib/bridge/title-metadata";
-import { PUBLISHING_STATE_LABEL, publishingUiState, type PublicationQueryState } from "@/lib/bridge/publishing-ui-state";
+import type { PublicationQueryState } from "@/lib/bridge/publishing-ui-state";
+import { publishingCardAction, termsSummaryLine, type OneMissing, type TermsSummary } from "@/lib/bridge/publishing-simple";
 import { OWNER_ACCEPTED_LEGAL_PENDING_LABEL, ownerAcceptedLegalPending, releaseGateRows, type ReleaseGates } from "@/lib/bridge/release-gates";
 
 export const PRODUCTION_TITLE_IDS = new Set([
@@ -91,6 +92,10 @@ type PublicationReadinessItem = {
   artworkVerified?: boolean;
   hasPoster?: boolean;
   gates?: ReleaseGates;
+  terms?: TermsSummary | null;
+  qcPassed?: boolean;
+  licenceStatus?: string | null;
+  oneMissing?: OneMissing | null;
   publication: {
     authorizationStatus: string;
     published: boolean;
@@ -100,6 +105,8 @@ type PublicationReadinessItem = {
 };
 
 type PublishRequestItem = { titleId: string; titleName: string; requestedAt: string | null; note: string | null };
+
+type OwnerStatusItem = { titleId: string; ownerName?: string | null; ownerCompany?: string | null };
 
 /**
  * Read-only public-metadata preview for Publishing. Shows exactly what
@@ -145,17 +152,31 @@ function MetadataPreview({ title, readiness }: { title: BridgeTitle; readiness?:
   );
 }
 
-export function ReleasePreflight({ titles, publications, requests, publicationQueryState, onRetryPublicationStatus }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[]; publicationQueryState: PublicationQueryState; onRetryPublicationStatus?: () => void }) {
+/**
+ * Publishing, YouTube-Studio simple (Abijith, 2026-12-28).
+ *
+ * One clean card per film: poster slot (initials placeholder — no
+ * signed artwork URL is invented), title, language · owner, plain
+ * status pill, ONE big primary button. Everything else — gate
+ * checklist, blockers, metadata, unpublish/reject — sits collapsed
+ * under Details.
+ *
+ * "Review & Publish" opens one sheet: plain summary, two plain
+ * confirmations, one big "Publish to Loop". That tap IS the Super
+ * Admin approval (he is Super Admin / founder / owner / developer,
+ * solo operator) and is audited server-side. There is no separate
+ * approval screen or step anywhere in this flow. If one record is
+ * missing or mismatched, the sheet shows that ONE plain thing with
+ * its exact fix link and Publish stays disabled — never a wall of
+ * gates, never a faked record.
+ */
+export function ReleasePreflight({ titles, publications, requests, owners, publicationQueryState, onRetryPublicationStatus }: { titles: BridgeTitle[]; publications: PublicationReadinessItem[]; requests: PublishRequestItem[]; owners?: OwnerStatusItem[]; publicationQueryState: PublicationQueryState; onRetryPublicationStatus?: () => void }) {
   const queryClient = useQueryClient();
-  const [results, setResults] = useState<Record<string, {
-    eligible: boolean;
-    reasons: string[];
-    request?: { territories: string[]; languages: string[]; exploitationModels: string[]; windowStart: string; windowEnd: string };
-    authorized?: boolean;
-    confirming?: boolean;
-    rightsConfirmed?: boolean;
-  }>>({});
-  const [runningId, setRunningId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [checks, setChecks] = useState<Record<string, { rights: boolean; terms: boolean }>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Record<string, string>>({});
+  const [blockedOverride, setBlockedOverride] = useState<Record<string, OneMissing>>({});
   const [requestError, setRequestError] = useState<string | null>(null);
 
   async function refreshPublicationState() {
@@ -166,86 +187,50 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
     ]);
   }
 
-  async function run(titleId: string) {
-    setRunningId(titleId);
+  async function publish(titleId: string) {
+    const check = checks[titleId];
+    if (!check?.rights || !check?.terms) return;
+    setBusyId(titleId);
     setRequestError(null);
     try {
-      const result = await runLoopPublicationPreflight({ data: { bridgeTitleId: titleId } });
-      setResults((current) => ({
-        ...current,
-        [titleId]: {
-          eligible: result.eligible,
-          reasons: result.reasons,
-          confirming: result.eligible,
-          rightsConfirmed: false,
-          request: result.request ? {
-            territories: result.request.territories,
-            languages: result.request.languages,
-            exploitationModels: result.request.exploitationModels,
-            windowStart: result.request.windowStart,
-            windowEnd: result.request.windowEnd,
-          } : undefined,
-        },
-      }));
-    } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Preflight unavailable");
-    } finally {
-      setRunningId(null);
-    }
-  }
-
-  async function authorize(titleId: string) {
-    const result = results[titleId];
-    if (!result?.eligible || !result.request || result.authorized || !result.rightsConfirmed) return;
-    setRunningId(titleId);
-    setRequestError(null);
-    try {
-      await authorizeLoopPublication({
-        data: {
-          bridgeTitleId: titleId,
-          destination: "CRAYONS_LOOP",
-          territories: result.request.territories,
-          languages: result.request.languages,
-          exploitationModels: result.request.exploitationModels as ("SVOD" | "TVOD" | "AVOD" | "FREE" | "PROMOTIONAL")[],
-          windowStart: result.request.windowStart,
-          windowEnd: result.request.windowEnd,
-          accessTier: "TVOD",
-        },
+      const result = await attestApproveAndPublishLoop({
+        data: { titleId, rightsChecked: true, termsCorrect: true },
       });
-      setResults((current) => ({
-        ...current,
-        [titleId]: { ...current[titleId], authorized: true, confirming: false },
-      }));
+      if (result.status === "blocked") {
+        setBlockedOverride((current) => ({ ...current, [titleId]: result.oneMissing }));
+        setNotice((current) => ({ ...current, [titleId]: "One thing is still missing — nothing was published." }));
+      } else {
+        setNotice((current) => ({
+          ...current,
+          [titleId]: result.status === "already_published" ? "Already live on Loop." : "Live on Loop — rent ₹99.",
+        }));
+        setOpenId(null);
+      }
       await refreshPublicationState();
     } catch (error) {
-      setRequestError(error instanceof Error ? error.message : "Loop publication failed");
+      setRequestError(error instanceof Error ? error.message : "Publish failed — nothing was published.");
     } finally {
-      setRunningId(null);
+      setBusyId(null);
     }
   }
 
   async function unpublish(titleId: string) {
-    setRunningId(titleId);
+    setBusyId(titleId);
     setRequestError(null);
     try {
       await suspendLoopPublication({ data: { bridgeTitleId: titleId, reason: "Super Admin unpublish" } });
-      setResults((current) => {
-        const next = { ...current };
-        delete next[titleId];
-        return next;
-      });
       await refreshPublicationState();
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Loop unpublish failed");
     } finally {
-      setRunningId(null);
+      setBusyId(null);
     }
   }
 
   async function rejectRequest(titleId: string) {
     const reason = window.prompt("Reason to send the cinema owner (what must change before publishing):");
     if (!reason || reason.trim().length < 4) return;
-    setRunningId(titleId);
+    setBusyId(titleId);
     setRequestError(null);
     try {
       await rejectLoopPublishRequest({ data: { titleId, reason: reason.trim() } });
@@ -253,182 +238,173 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
     } catch (error) {
       setRequestError(error instanceof Error ? error.message : "Reject failed");
     } finally {
-      setRunningId(null);
+      setBusyId(null);
     }
   }
 
   return (
-    <section className="space-y-3 rounded-2xl border border-line bg-surface p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-muted">Submissions inbox — Publish to Loop</h3>
-        <span className="text-[11px] text-muted">Rights, QC and legal gates are checked before publishing</span>
-      </div>
-      {(() => {
-        const isPublishedTitle = (title: BridgeTitle) =>
-          Boolean(publications.find((item) => item.id === title.id)?.publication?.published) ||
-          Boolean(results[title.id]?.authorized);
-        const activeTitles = titles.filter((title) => !isPublishedTitle(title));
-        const publishedTitles = titles.filter((title) => isPublishedTitle(title));
-        const renderTitle = (title: BridgeTitle) => {
-        const result = results[title.id];
+    <section className="space-y-3">
+      {titles.map((title) => {
         const readiness = publications.find((item) => item.id === title.id);
-        const published = Boolean(readiness?.publication?.published) || Boolean(result?.authorized);
-        // Fail closed: until the authoritative readiness query loads for
-        // this title, status is unknown — never offer Publish.
-        const uiState = publishingUiState({
+        const published = Boolean(readiness?.publication?.published);
+        const oneMissing = blockedOverride[title.id] ?? readiness?.oneMissing ?? null;
+        const action = publishingCardAction({
           queryState: publicationQueryState,
           readinessPresent: Boolean(readiness),
           published,
-          blockers: readiness?.blockers ?? [],
-          preflightEligible: result?.eligible,
-          preflightBlocked: Boolean(result && !result.eligible),
+          oneMissing,
         });
-        const statusKnown = uiState !== "checking" && uiState !== "unavailable";
+        const owner = owners?.find((o) => o.titleId === title.id);
+        const ownerLabel = owner?.ownerCompany || owner?.ownerName || null;
+        const initials = title.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("");
+        const sheetOpen = openId === title.id && action.kind === "review_publish";
+        const check = checks[title.id] ?? { rights: false, terms: false };
         const gates = readiness?.gates;
-        const blocked = uiState === "blocked";
-        const blockerReasons = result && !result.eligible ? result.reasons : (readiness?.blockers ?? []);
+        const hasRequest = requests.some((request) => request.titleId === title.id);
         return (
-          <div key={title.id} className="border-t border-line pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">{title.name}</p>
-                <p className="text-xs text-muted">{title.language} · {title.status.replaceAll("_", " ")}</p>
+          <article key={title.id} className="rounded-2xl border border-line bg-surface p-4">
+            <div className="flex items-center gap-4">
+              <div aria-hidden="true" className="flex h-20 w-14 shrink-0 items-center justify-center rounded-lg border border-line bg-elevated/60 text-lg font-bold text-muted">
+                {initials || "—"}
               </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className={uiState === "published" ? "text-xs font-semibold text-brand-blue" : blocked || uiState === "unavailable" ? "text-xs font-semibold text-amber-500" : "text-xs text-muted"}>
-                  {PUBLISHING_STATE_LABEL[uiState]}
-                </span>
-                {requests.some((request) => request.titleId === title.id) && statusKnown && !published ? (
-                  <span className="text-xs font-semibold text-accent">OWNER REQUESTED PUBLISH</span>
-                ) : null}
-                {!statusKnown ? (
-                  <>
-                    <Button type="button" size="sm" disabled title="Publication status must load before publishing">
-                      {uiState === "checking" ? "Checking status…" : "Publish unavailable"}
-                    </Button>
-                    {uiState === "unavailable" && onRetryPublicationStatus ? (
-                      <Button type="button" size="sm" variant="outline" onClick={onRetryPublicationStatus}>
-                        Retry status check
-                      </Button>
-                    ) : null}
-                  </>
-                ) : published ? (
-                  <>
-                    <a className="text-xs font-semibold text-accent hover:underline" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
-                      View on Loop
-                    </a>
-                    <span className="text-xs font-semibold text-emerald-500">Rent ₹99</span>
-                    <Button type="button" size="sm" variant="outline" disabled={runningId !== null} onClick={() => void unpublish(title.id)}>
-                      {runningId === title.id ? "Unpublishing…" : "Unpublish"}
-                    </Button>
-                  </>
-                ) : blocked ? (
-                  <Button type="button" size="sm" disabled={runningId !== null} onClick={() => void run(title.id)}>
-                    {runningId === title.id ? "Checking gates…" : "Re-check gates"}
-                  </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={runningId !== null}
-                    onClick={() => void run(title.id)}
-                  >
-                    {runningId === title.id ? "Checking gates…" : "Publish to Loop"}
-                  </Button>
-                )}
-                {requests.some((request) => request.titleId === title.id) && statusKnown && !published ? (
-                  <button type="button" disabled={runningId !== null} onClick={() => void rejectRequest(title.id)} className="text-xs font-semibold text-muted underline-offset-4 hover:text-fg hover:underline disabled:opacity-50">
-                    Reject request
-                  </button>
-                ) : null}
-              </div>
-            </div>
-            {statusKnown && gates ? (
-              <div className="mt-2 space-y-2">
-                {ownerAcceptedLegalPending(gates, published) ? (
-                  <p className="inline-block rounded-full border border-amber-500/50 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600">
-                    {OWNER_ACCEPTED_LEGAL_PENDING_LABEL}
-                  </p>
-                ) : null}
-                <ul aria-label={"Release gates — " + title.name} className="grid gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
-                  {releaseGateRows(gates).map((gate) => (
-                    <li key={gate.key} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/50 px-2 py-1">
-                      <span className="text-muted">{gate.label}</span>
-                      <span className={gate.passed ? "font-semibold text-emerald-500" : "font-semibold text-amber-500"}>
-                        {gate.passed ? "✓ " : ""}{gate.stateLabel}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {published ? null : <MetadataPreview title={title} readiness={readiness} />}
-            {blocked ? (
-              <>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted">
-                  {blockerReasons.map((reason) => <li key={reason}>{reason}</li>)}
-                </ul>
-                <p className="mt-2 text-xs text-muted">
-                  To clear a rights-grant block:{" "}
-                  <a className="font-semibold text-accent hover:underline" href={"/title/" + title.id}>
-                    open this film's Business desk
-                  </a>{" "}
-                  → create the draft rights grant → owner accepts in their dashboard → legal reviewer approves
-                  (grant becomes VALID) → come back and Re-check gates.
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-base font-semibold">{title.name}</h3>
+                <p className="truncate text-sm text-muted">
+                  {title.language}{ownerLabel ? ` · ${ownerLabel}` : ""}
                 </p>
-              </>
-            ) : null}
-            {result?.eligible && result.request && result.confirming && statusKnown && !published ? (
-              <div className="mt-3 space-y-3 rounded-xl border border-line bg-elevated/50 p-3">
-                <p className="text-sm font-semibold">Confirm Loop publication — {title.name}</p>
-                <dl className="grid gap-1 text-xs text-muted sm:grid-cols-2">
-                  <div>Territories: {result.request.territories.join(", ")}</div>
-                  <div>Languages: {result.request.languages.join(", ")}</div>
-                  <div>Model: {result.request.exploitationModels.join(", ")} · TVOD</div>
-                  <div>Window: {result.request.windowStart.slice(0, 10)} → {result.request.windowEnd.slice(0, 10)}</div>
+                <span className={published ? "mt-1 inline-block rounded-full border border-emerald-500/50 px-2 py-0.5 text-[11px] font-bold text-emerald-600" : "mt-1 inline-block rounded-full border border-line px-2 py-0.5 text-[11px] font-bold text-muted"}>
+                  {action.statusLabel}
+                </span>
+              </div>
+              {action.kind === "view_loop" ? (
+                <a className="inline-flex h-11 shrink-0 items-center rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:opacity-90" href={"https://crayonsloop.in/title/" + title.slug} target="_blank" rel="noreferrer">
+                  {action.label}
+                </a>
+              ) : action.kind === "retry" ? (
+                <Button type="button" className="h-11 shrink-0 px-5 text-sm font-semibold" onClick={onRetryPublicationStatus}>
+                  {action.label}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  className="h-11 shrink-0 px-5 text-sm font-semibold"
+                  disabled={action.disabled || busyId !== null}
+                  onClick={() => setOpenId(sheetOpen ? null : title.id)}
+                >
+                  {action.label}
+                </Button>
+              )}
+            </div>
+
+            {sheetOpen ? (
+              <div className="mt-4 space-y-3 rounded-xl border border-line bg-elevated/50 p-4">
+                <p className="text-sm font-semibold">Review &amp; Publish — {title.name}</p>
+                <dl className="grid gap-1 text-sm text-muted">
+                  <div>Owner: {ownerLabel ?? "not recorded"}</div>
+                  <div>Language: {title.language}</div>
+                  <div>Terms on record: {termsSummaryLine(readiness?.terms)}</div>
+                  <div>QC: {readiness?.qcPassed ? "Passed" : "Not passed yet"}</div>
                 </dl>
-                <label className="flex items-start gap-2 text-xs text-muted">
-                  <input
-                    type="checkbox"
-                    checked={Boolean(result.rightsConfirmed)}
-                    onChange={(event) => setResults((current) => ({
-                      ...current,
-                      [title.id]: { ...current[title.id], rightsConfirmed: event.target.checked },
-                    }))}
-                  />
-                  <span>Rights clearance for Loop/TVOD is on file for this film and window.</span>
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" disabled={runningId !== null || !result.rightsConfirmed} onClick={() => void authorize(title.id)}>
-                    {runningId === title.id ? "Publishing…" : "Confirm publish to Loop"}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={runningId !== null}
-                    onClick={() => setResults((current) => ({
-                      ...current,
-                      [title.id]: { ...current[title.id], confirming: false },
-                    }))}
-                  >
-                    Cancel
-                  </Button>
+                {oneMissing ? (
+                  <>
+                    <p role="alert" className="rounded-lg border border-amber-500/50 px-3 py-2 text-sm font-medium text-amber-600">
+                      {oneMissing.message}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <a className="inline-flex h-11 items-center rounded-xl bg-accent px-5 text-sm font-semibold text-white hover:opacity-90" href={oneMissing.fixHref}>
+                        {oneMissing.fixLabel}
+                      </a>
+                      <Button type="button" className="h-11 px-5 text-sm font-semibold" disabled title="Fix the one missing thing first">
+                        Publish to Loop
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={check.rights}
+                        onChange={(event) => setChecks((current) => ({ ...current, [title.id]: { ...check, rights: event.target.checked } }))}
+                      />
+                      <span>Rights and documents checked — signed agreement and chain of title are in order.</span>
+                    </label>
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={check.terms}
+                        onChange={(event) => setChecks((current) => ({ ...current, [title.id]: { ...check, terms: event.target.checked } }))}
+                      />
+                      <span>The terms shown above are correct.</span>
+                    </label>
+                    <p className="text-xs text-muted">
+                      Your Publish tap is the Super Admin approval — no separate approval step. It is recorded with your attestation.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        className="h-11 px-6 text-sm font-semibold"
+                        disabled={busyId !== null || !check.rights || !check.terms}
+                        onClick={() => void publish(title.id)}
+                      >
+                        {busyId === title.id ? "Publishing…" : "Publish to Loop"}
+                      </Button>
+                      <Button type="button" variant="outline" className="h-11 px-5 text-sm" disabled={busyId !== null} onClick={() => setOpenId(null)}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            ) : null}
+
+            {notice[title.id] ? <p className="mt-2 text-sm font-medium text-emerald-600">{notice[title.id]}</p> : null}
+
+            <details className="mt-3 border-t border-line pt-2">
+              <summary className="cursor-pointer text-xs font-semibold text-muted">Details</summary>
+              <div className="mt-2 space-y-2">
+                {gates && ownerAcceptedLegalPending(gates, published) ? (
+                  <p className="text-xs font-semibold text-amber-600">{OWNER_ACCEPTED_LEGAL_PENDING_LABEL}</p>
+                ) : null}
+                {gates ? (
+                  <ul aria-label={"Release gates — " + title.name} className="grid gap-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+                    {releaseGateRows(gates).map((gate) => (
+                      <li key={gate.key} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-elevated/50 px-2 py-1">
+                        <span className="text-muted">{gate.label}</span>
+                        <span className={gate.passed ? "font-semibold text-emerald-500" : "font-semibold text-amber-500"}>
+                          {gate.passed ? "✓ " : ""}{gate.stateLabel}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {readiness?.blockers?.length ? (
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-muted">
+                    {readiness.blockers.map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                ) : null}
+                {published ? null : <MetadataPreview title={title} readiness={readiness} />}
+                <div className="flex flex-wrap gap-3 text-xs">
+                  {published ? (
+                    <button type="button" disabled={busyId !== null} onClick={() => void unpublish(title.id)} className="font-semibold text-muted underline-offset-4 hover:text-fg hover:underline disabled:opacity-50">
+                      {busyId === title.id ? "Unpublishing…" : "Unpublish"}
+                    </button>
+                  ) : null}
+                  {hasRequest && !published ? (
+                    <button type="button" disabled={busyId !== null} onClick={() => void rejectRequest(title.id)} className="font-semibold text-muted underline-offset-4 hover:text-fg hover:underline disabled:opacity-50">
+                      Reject publish request
+                    </button>
+                  ) : null}
                 </div>
               </div>
-            ) : null}
-          </div>
+            </details>
+          </article>
         );
-        };
-        return (<>
-          {activeTitles.map(renderTitle)}
-          <DoneCollapse count={publishedTitles.length} label="published on Loop">
-            {publishedTitles.map(renderTitle)}
-          </DoneCollapse>
-        </>);
-      })()}
+      })}
       {!titles.length ? <p className="text-sm text-muted">No production titles returned, so there is nothing to publish yet.</p> : null}
-      {requestError ? <p role="alert" className="text-xs text-accent">{requestError}</p> : null}
+      {requestError ? <p role="alert" className="text-sm text-accent">{requestError}</p> : null}
     </section>
   );
 }

@@ -4,6 +4,8 @@ import { publishingUiState } from "./publishing-ui-state.ts";
 // Release-gate tests ride along here so CI runs them without editing the
 // single-line npm test list in package.json (same-line conflict with #1605).
 import "./release-gates.test.ts";
+// Simple Publishing card + one-missing preflight tests ride along too.
+import "./publishing-simple.test.ts";
 
 test("loading readiness never offers publish, even for a published film", () => {
   assert.equal(
