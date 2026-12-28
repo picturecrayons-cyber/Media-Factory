@@ -131,7 +131,7 @@ export function SalesCommand({ titles, publications }: { titles: FilmInput[]; pu
             </h2>
             <p className="mt-1 text-sm text-muted">
               {loop
-                ? `Loop ${formatInr(loop.totals.totalRevenuePaise)} gross · ${loop.totals.rentals} fulfilled rentals · ${loop.totals.activeSubscribers} active plans${(loop.totals.unfulfilledCapturedRentals ?? 0) > 0 ? ` · ${loop.totals.unfulfilledCapturedRentals} captured rentals awaiting access review` : ""}${(loop.totals.legacyPlanRevenuePaise ?? 0) > 0 ? ` · legacy pass ${formatInr(loop.totals.legacyPlanRevenuePaise)} (no access)` : ""}`
+                ? `Loop ${formatInr(loop.totals.totalRevenuePaise)} gross · ${loop.totals.rentals} fulfilled rentals · ${loop.totals.activeSubscribers} active plans${(loop.totals.unfulfilledCapturedRentals ?? 0) > 0 ? ` · ${loop.totals.unfulfilledCapturedRentals} captured rentals awaiting access review` : ""}${(loop.totals.legacyPlanRevenuePaise ?? 0) > 0 ? ` · legacy pass ${formatInr(loop.totals.legacyPlanRevenuePaise ?? 0)} (no access)` : ""}`
                 : "Loop figures unavailable right now"}
               {storyPaymentsQ.isSuccess ? ` · Story ${formatInr(story.capturedPaise)} captured (recent 100)` : ""}
             </p>
