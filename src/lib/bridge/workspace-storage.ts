@@ -43,9 +43,9 @@ export const requestWorkspaceStorageUpload = createServerFn({ method: "POST" })
 
     const reservation = await sql.transaction(async (tx) => {
       const existing = await tx.query<{
-        id: string; object_key: string; requested_bytes: number; status: string; expires_at: string;
+        id: string; object_key: string; requested_bytes: number; content_type: string; status: string; expires_at: string;
       }>(
-        `select id, object_key, requested_bytes, status, expires_at
+        `select id, object_key, requested_bytes, content_type, status, expires_at
            from public.bridge_storage_upload_reservations
           where owner_type=$1
             and owner_user_id is not distinct from $2
@@ -57,6 +57,9 @@ export const requestWorkspaceStorageUpload = createServerFn({ method: "POST" })
       if (existing[0]) {
         if (existing[0].status !== "RESERVED" || new Date(existing[0].expires_at).getTime() <= Date.now()) {
           throw new Error("STORAGE_RESERVATION_NOT_REUSABLE");
+        }
+        if (Number(existing[0].requested_bytes) !== data.byteSize || existing[0].content_type !== data.contentType) {
+          throw new Error("STORAGE_IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_UPLOAD");
         }
         return existing[0];
       }
@@ -145,9 +148,9 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     const sql = await getSql();
     const rows = await sql.query<{
       id: string; entitlement_id: string; object_key: string; content_type: string;
-      requested_bytes: number; status: string;
+      requested_bytes: number; status: string; expires_at: string;
     }>(
-      `select r.id,r.entitlement_id,r.object_key,r.content_type,r.requested_bytes,r.status
+      `select r.id,r.entitlement_id,r.object_key,r.content_type,r.requested_bytes,r.status,r.expires_at
          from public.bridge_storage_upload_reservations r
         where r.id=$1 and r.owner_type=$2
           and r.owner_user_id is not distinct from $3
@@ -158,7 +161,9 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     const reservation = rows[0];
     if (!reservation) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
     if (reservation.status === "VERIFIED") return { verified: true, duplicate: true };
-    if (reservation.status !== "RESERVED") throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
+    if (reservation.status !== "RESERVED" || new Date(reservation.expires_at).getTime() <= Date.now()) {
+      throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
+    }
 
     // verifyObject reads the provider's authoritative HEAD metadata. Browser-supplied
     // byte counts are never accepted as final usage.
@@ -168,13 +173,15 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     }
 
     const result = await sql.transaction(async (tx) => {
-      const locked = await tx.query<{ status: string; requested_bytes: number; entitlement_id: string; owner_type: string; owner_user_id: string | null; organization_id: string | null; created_by: string }>(
-        "select status,requested_bytes,entitlement_id,owner_type,owner_user_id,organization_id,created_by from public.bridge_storage_upload_reservations where id=$1 for update",
+      const locked = await tx.query<{ status: string; requested_bytes: number; entitlement_id: string; owner_type: string; owner_user_id: string | null; organization_id: string | null; created_by: string; expires_at: string }>(
+        "select status,requested_bytes,entitlement_id,owner_type,owner_user_id,organization_id,created_by,expires_at from public.bridge_storage_upload_reservations where id=$1 for update",
         [reservation.id],
       );
       if (!locked[0]) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
       if (locked[0].status === "VERIFIED") return { verified: true, quarantined: false, duplicate: true };
-      if (locked[0].status !== "RESERVED") throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
+      if (locked[0].status !== "RESERVED" || new Date(locked[0].expires_at).getTime() <= Date.now()) {
+        throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
+      }
       if (locked[0].owner_type !== scope.ownerType || locked[0].owner_user_id !== scope.ownerUserId ||
           locked[0].organization_id !== scope.organizationId || locked[0].created_by !== actor.userId) {
         throw new Error("STORAGE_RESERVATION_FORBIDDEN");
