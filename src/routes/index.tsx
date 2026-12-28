@@ -102,13 +102,16 @@ function Home() {
                     Submit a film
                   </Button>
                 </Link>
-                <a href="/buyer">
+                <a href="/signup?role=buyer">
                   <Button
                     variant="outline"
                     className="h-12 rounded-full border-white/30 bg-transparent px-7 text-base font-semibold text-white hover:bg-white/10 hover:text-white"
                   >
-                    Buyer dashboard
+                    Create Buyer account
                   </Button>
+                </a>
+                <a href="/login?next=%2Fbuyer" className="px-2 text-sm font-semibold text-white/80 underline-offset-4 hover:text-white hover:underline">
+                  Existing buyer? Sign in
                 </a>
               </div>
             </div>
@@ -252,7 +255,7 @@ function Home() {
                 </ul>
               </div>
               <a
-                href="/buyer"
+                href="/signup?role=buyer"
                 className="text-sm font-semibold text-brand-cyan hover:underline"
               >
                 Open buyer dashboard →
@@ -265,7 +268,7 @@ function Home() {
                   className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
                 >
                   <a
-                    href="/buyer"
+                    href="/signup?role=buyer"
                     aria-label={`Open ${film.title} in the buyer dashboard`}
                     className="block"
                   >
@@ -296,7 +299,7 @@ function Home() {
                   </a>
                   <div className="p-6">
                     <h3 className="font-display text-2xl font-semibold leading-snug">
-                      <a href="/buyer" className="hover:underline">
+                      <a href="/signup?role=buyer" className="hover:underline">
                         {film.title}
                       </a>
                     </h3>
@@ -314,7 +317,7 @@ function Home() {
                     </span>
                     <div className="mt-5">
                       <a
-                        href="/buyer"
+                        href="/signup?role=buyer"
                         className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
                         Open in buyer dashboard →
@@ -334,13 +337,13 @@ function Home() {
                     Availability, rights and terms confirmed during enquiry.
                   </p>
                 </div>
-                <a href="/buyer" className="text-sm font-semibold text-brand-cyan hover:underline">Open buyer dashboard →</a>
+                <a href="/signup?role=buyer" className="text-sm font-semibold text-brand-cyan hover:underline">Open buyer dashboard →</a>
               </div>
               <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
                 {SELECTED_CATALOGUE.map((title) => (
                   <li key={title} className="border-b border-white/10 py-3 text-sm">
                     <a
-                      href="/buyer"
+                      href="/signup?role=buyer"
                       className="flex items-center justify-between gap-3 hover:underline"
                     >
                       <span className="font-medium">{title}</span>
