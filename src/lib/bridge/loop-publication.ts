@@ -193,10 +193,9 @@ async function loadPublishLicenceFacts(sql: Sql, titleId: string | null) {
     from bridge_title_licenses l
     where l.status in ('APPROVED','AUTHORIZED','OWNER_ACCEPTED','PENDING_OWNER_ACCEPTANCE')
       and (${titleId}::text is null or l.title_id = ${titleId})
-    order by l.title_id,
-      case l.status when 'APPROVED' then 0 when 'AUTHORIZED' then 0
-        when 'OWNER_ACCEPTED' then 1 else 2 end,
-      l.created_at desc
+    -- Use the newest licence record, not an older APPROVED record.
+    -- A later owner-accepted proposal must remain Legal-review pending.
+    order by l.title_id, l.created_at desc, l.id desc
   `;
   const grantIds = licences.map((l) => l.rights_grant_id).filter(Boolean);
   const grants = grantIds.length
@@ -206,9 +205,8 @@ async function loadPublishLicenceFacts(sql: Sql, titleId: string | null) {
         from bridge_rights_grants where id = any(${grantIds}::text[])
       `
     : [];
-  // Verified, title-linked owner documents only — the same documents
-  // approveDigitalLicense auto-attaches. A signed agreement warranty
-  // never substitutes for the chain-of-title document.
+  // Verified, title-linked owner documents only. A signed agreement
+  // warranty never substitutes for the chain-of-title document.
   const docs = await sql<DocFactsRow>`
     select dl.title_id, dl.evidence_type, d.document_type, d.id,
            d.owner_user_id, d.created_by,
