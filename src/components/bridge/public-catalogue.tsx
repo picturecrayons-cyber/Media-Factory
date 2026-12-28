@@ -148,7 +148,49 @@ export function ServiceGroups() {
   });
   const products = REVENUE_PRODUCTS.filter((p) => p.audiences.includes("creator"));
   const finishedFilm = products.find((p) => p.priceStatus === "free_submission");
-  const quoteServices = products.filter((p) => p.priceStatus !== "free_submission");
+  const serviceProducts = products.filter((p) =>
+    p.priceStatus !== "free_submission" &&
+    p.code !== "priority_review" &&
+    p.code !== "featured_listing"
+  );
+  const categories = [
+    {
+      code: "equipment-rentals",
+      name: "Production Equipment Rentals",
+      description: "Cameras, lenses, lighting, grip and production accessories. Availability and rental terms are confirmed before booking.",
+      products: [] as typeof serviceProducts,
+    },
+    {
+      code: "dit-on-set",
+      name: "DIT & On-set Services",
+      description: "On-set DIT support, camera-card ingest, checksum verification and backup workflows.",
+      products: serviceProducts.filter((p) => p.code === "dit_ingest"),
+    },
+    {
+      code: "cloud-storage",
+      name: "Cloud Storage",
+      description: "Primary Vault, Recovery Vault and proxy storage for production media.",
+      products: serviceProducts.filter((p) => p.code === "storage_plan"),
+    },
+    {
+      code: "post-production",
+      name: "Post-production",
+      description: "Editing, DI / colour, sound, subtitles, dubbing and mastering workflows.",
+      products: serviceProducts.filter((p) => ["subtitles", "dubbing", "mastering_streaming_copy", "post_production"].includes(p.code)),
+    },
+    {
+      code: "qc-delivery",
+      name: "QC & Delivery",
+      description: "Technical QC reports, artwork preparation, mastering checks and authorised OTT delivery.",
+      products: serviceProducts.filter((p) => ["qc_report", "poster_artwork", "delivery_package"].includes(p.code)),
+    },
+    {
+      code: "production-investment",
+      name: "Production & Investment Support",
+      description: "Production management, budgeting support and a separate Film Project Funding & Investor Connect enquiry. Funding and returns are never guaranteed.",
+      products: [] as typeof serviceProducts,
+    },
+  ];
   return (
     <>
       <section aria-label="Start here" className="mt-10 grid gap-4 sm:grid-cols-2">
@@ -164,50 +206,60 @@ export function ServiceGroups() {
           <article className="flex flex-col rounded-3xl border border-line bg-surface p-6">
             <p className="text-xs font-semibold uppercase tracking-wide text-accent">Free submission</p>
             <h2 className="mt-2 font-display text-xl font-semibold">Finished Film submission</h2>
-            <p className="mt-2 flex-1 text-sm leading-6 text-muted">Submit your film for review, then worldwide licensing to buyers and investors.</p>
-            <Link
-              to="/signup"
-              search={{ role: "creator" }}
-              className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent"
-            >
+            <p className="mt-2 flex-1 text-sm leading-6 text-muted">Submit your film for review. QC, Legal, rights and publication decisions remain independent.</p>
+            <Link to="/signup" search={{ role: "creator" }} className="mt-5 inline-flex min-h-11 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent">
               Submit a film
             </Link>
           </article>
         ) : null}
       </section>
 
-      <section aria-label="Media services" className="mt-12">
+      <section aria-label="Services by category" className="mt-12">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="font-display text-2xl font-semibold">Media services</h2>
-          <p className="text-sm font-medium text-muted">Quote first · no payment to enquire</p>
+          <h2 className="font-display text-2xl font-semibold">Services</h2>
+          <p className="text-sm font-medium text-muted">Request a quotation · no payment to enquire</p>
         </div>
-        <ul className="mt-5 divide-y divide-line rounded-3xl border border-line bg-surface px-5 sm:px-6">
-          {quoteServices.map((p) => (
-            <li key={p.code} className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:gap-6">
-              <div className="min-w-0 flex-1">
-                <h3 className="font-display text-base font-semibold">{p.name}</h3>
-                <p className="mt-0.5 text-sm leading-6 text-muted">{p.benefit}</p>
-              </div>
-              <Link
-                to="/contact"
-                search={{ product: p.code }}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center self-start rounded-full border border-line-strong px-5 text-sm font-semibold hover:border-accent hover:text-accent sm:self-center"
-              >
-                Request quote
-              </Link>
-            </li>
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {categories.map((category) => (
+            <article key={category.code} className="rounded-3xl border border-line bg-surface p-5 sm:p-6">
+              <h3 className="font-display text-lg font-semibold">{category.name}</h3>
+              <p className="mt-2 text-sm leading-6 text-muted">{category.description}</p>
+              {category.products.length ? (
+                <ul className="mt-4 space-y-3 border-t border-line pt-4">
+                  {category.products.map((product) => (
+                    <li key={product.code} className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold">{product.name}</p>
+                        <p className="mt-0.5 text-xs leading-5 text-muted">{product.benefit}</p>
+                      </div>
+                      <Link to="/contact" search={{ product: product.code }} className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-line-strong px-4 text-xs font-semibold hover:border-accent hover:text-accent">
+                        Request a quote
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {category.code === "production-investment" ? (
+                <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+                  <Link to="/contact" search={{ service: "production-support" }} className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 text-xs font-semibold hover:border-accent hover:text-accent">Production support enquiry</Link>
+                  <Link to="/contact" search={{ audience: "investor" }} className="inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 text-xs font-semibold hover:border-accent hover:text-accent">Film Project Funding & Investor Connect</Link>
+                </div>
+              ) : (
+                <Link to="/contact" search={{ service: category.code }} className="mt-4 inline-flex min-h-10 items-center rounded-full border border-line-strong px-4 text-xs font-semibold hover:border-accent hover:text-accent">
+                  Request a quotation
+                </Link>
+              )}
+            </article>
           ))}
-        </ul>
+        </div>
       </section>
 
       <p className="mt-8 max-w-3xl text-sm leading-6 text-muted">
-        Every quote is confirmed in writing before payment. QC, Legal and rights reviews stay
-        independent — payment never buys approval.
+        Every quotation is confirmed in writing before payment. A service payment never buys QC, Legal, rights or publication approval.
       </p>
       <p className="mt-3 text-sm text-muted">
         Buying films? <a href="/buyer" className="font-semibold text-accent hover:underline">Open buyer dashboard →</a>
         {" · "}Investing or partnering? <a href="/pricing#partners" className="font-semibold text-accent hover:underline">See pricing &amp; partners →</a>
       </p>
     </>
-  );
 }
