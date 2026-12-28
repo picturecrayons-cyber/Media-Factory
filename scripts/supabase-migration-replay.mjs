@@ -100,6 +100,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261219180000_bridge_licence_schedule_fix.sql",
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
+  "20261229100000_bridge_storage_payg_billing.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -791,6 +792,11 @@ try {
       bytes: 689,
       sha256: "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
     },
+    {
+      name: "20261229100000_bridge_storage_payg_billing.sql",
+      bytes: 10435,
+      sha256: "28d4f63046b1d976124674f68ba35d70593e1756dfd84c3dc294cad3f1bc8b66",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -857,7 +863,19 @@ try {
         select 1 from pg_indexes
         where schemaname = 'public' and tablename = 'bridge_paid_plans'
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
-      ) as paid_plan_reference_unique_index
+      ) as paid_plan_reference_unique_index,
+      exists (
+        select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='public' and c.relname='bridge_storage_accounts'
+          and c.relrowsecurity and c.relforcerowsecurity
+      ) as storage_accounts_force_rls,
+      exists (
+        select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='public' and c.relname='bridge_storage_invoices'
+          and c.relrowsecurity and c.relforcerowsecurity
+      ) as storage_invoices_force_rls,
+      not has_table_privilege('anon', 'public.bridge_storage_accounts', 'select') as storage_accounts_anon_denied,
+      not has_table_privilege('authenticated', 'public.bridge_storage_accounts', 'select') as storage_accounts_authenticated_denied
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -865,11 +883,15 @@ try {
     !candidateState.licence_schedule_constraint_not_valid ||
     !candidateState.streaming_copy_kind_constraint ||
     !candidateState.paid_plan_reference_column ||
-    !candidateState.paid_plan_reference_unique_index
+    !candidateState.paid_plan_reference_unique_index ||
+    !candidateState.storage_accounts_force_rls ||
+    !candidateState.storage_invoices_force_rls ||
+    !candidateState.storage_accounts_anon_denied ||
+    !candidateState.storage_accounts_authenticated_denied
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
-  console.log("[migration-replay] PASS: three post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
+  console.log("[migration-replay] PASS: four post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,
