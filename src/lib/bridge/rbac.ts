@@ -1,4 +1,4 @@
-import { PERMISSIONS, type AccountType, type InternalRole, type Permission, type TitleStatus } from "./types.ts";
+import { PERMISSIONS, type AccountType, type InternalRole, type MembershipRole, type Permission, type TitleStatus } from "./types.ts";
 
 const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
@@ -86,7 +86,60 @@ export type Actor = {
   internalRole: InternalRole | null;
   /** Server-resolved organization scope for Studio account collaboration. */
   organizationId?: string | null;
+  /** Server-resolved studio membership role; null outside a studio org. */
+  membershipRole?: MembershipRole | null;
 };
+
+/** Producer/DIT/member: operational, own/assigned titles only — no licence,
+ * revenue, legal-document or new-submission powers. Owner/Admin keep full
+ * studio powers. An explicit restricted role is required to restrict: legacy
+ * actors built without a membership role keep prior behaviour, while the
+ * session loader always resolves the real role for studio org members. */
+export function isRestrictedStudioMember(actor: Actor): boolean {
+  return !actor.internalRole && actor.accountType === "studio" &&
+    (actor.membershipRole === "member" || actor.membershipRole === "producer" || actor.membershipRole === "dit");
+}
+
+export function isStudioManager(actor: Actor): boolean {
+  return !actor.internalRole && actor.accountType === "studio" &&
+    (actor.membershipRole === "owner" || actor.membershipRole === "admin" || actor.membershipRole == null);
+}
+
+/** Only an org Owner may grant Admin/Owner; Admin may assign operational
+ * roles only. Nobody may change their own membership role (no self-grant). */
+export function canAssignStudioMembership(
+  actorRole: MembershipRole | null | undefined,
+  targetRole: MembershipRole,
+  isSelf: boolean,
+): boolean {
+  if (isSelf) return false;
+  if (actorRole === "owner") return true;
+  if (actorRole === "admin") return targetRole === "member" || targetRole === "producer" || targetRole === "dit";
+  return false;
+}
+
+export function canRemoveStudioMembership(
+  actorRole: MembershipRole | null | undefined,
+  targetRole: MembershipRole,
+  isSelf: boolean,
+): boolean {
+  if (isSelf) return false;
+  if (actorRole === "owner") return true;
+  if (actorRole === "admin") return targetRole === "member" || targetRole === "producer" || targetRole === "dit";
+  return false;
+}
+
+/** Full audit ledger is Admin/Super Admin only (not every internal role). */
+export function canReadAuditLogs(actor: Actor): boolean {
+  return actor.emailVerified && (actor.internalRole === "admin" || actor.internalRole === "super_admin");
+}
+
+const RESTRICTED_STUDIO_DENIED: ReadonlySet<Permission> = new Set([
+  "title.create",
+  "service.quote_create",
+  "service.order_create",
+  "delivery.read_finance",
+]);
 
 const TRANSITION_PERMISSION: Record<string, Permission> = {
   "DRAFT->UPLOADING": "title.advance_upload",
@@ -130,7 +183,9 @@ export function permissionsFor(actor: Actor): Set<Permission> {
   // a viewer profile whose account_type happens to be independent_creator).
   const staff = actor.internalRole ? INTERNAL_PERMISSIONS[actor.internalRole] : undefined;
   if (staff) return new Set<Permission>(staff);
-  return new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
+  const perms = new Set<Permission>(ACCOUNT_PERMISSIONS[actor.accountType] ?? []);
+  if (isRestrictedStudioMember(actor)) for (const p of RESTRICTED_STUDIO_DENIED) perms.delete(p);
+  return perms;
 }
 
 /**
@@ -178,7 +233,7 @@ export function sharesStudioOrganization(
   const actorOrg = actor.organizationId;
   const ownerOrg = title.ownerOrganizationId;
   return Boolean(
-    !actor.internalRole &&
+    isStudioManager(actor) &&
     actor.accountType === "studio" &&
     title.ownerAccountType === "studio" &&
     actorOrg &&
@@ -202,6 +257,7 @@ export function canGrantInternalRole(actor: Actor, role: InternalRole): boolean 
 }
 
 export function hasAccountPermission(actor: Actor, permission: Permission): boolean {
+  if (isRestrictedStudioMember(actor) && RESTRICTED_STUDIO_DENIED.has(permission)) return false;
   return actor.emailVerified && !actor.internalRole && ACCOUNT_PERMISSIONS[actor.accountType].includes(permission);
 }
 

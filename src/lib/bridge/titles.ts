@@ -6,7 +6,7 @@ import { getSql, type Sql } from "@/lib/db";
 import type { AccountType, MasterLanguage, TitleStatus } from "./types";
 import { MASTER_LANGUAGES, TITLE_STATUSES, type BridgeTitle } from "./types";
 import { assertTransition, nextStatus } from "./lifecycle";
-import { assertPermission, canMutateTitle, canReadTitle, hasPermission, hasStaffPermission, permissionForTransition } from "./rbac";
+import { assertPermission, canMutateTitle, canReadAuditLogs, canReadTitle, hasPermission, hasStaffPermission, isRestrictedStudioMember, isStudioManager, permissionForTransition } from "./rbac";
 import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { assertNotDevUser } from "./guards";
@@ -406,7 +406,7 @@ export const listTitles = createServerFn({ method: "GET" })
       }
     } else {
       assertPermission(actor, "title.read_own");
-      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" ? actor.organizationId : null);
+      rows = await listOwned(sql, actor.userId, actor.accountType === "studio" && isStudioManager(actor) ? actor.organizationId : null);
     }
     // One batched poster lookup for the whole library (was one assets
     // request per card, leaving every card stuck on "Loading poster…").
@@ -544,6 +544,8 @@ export const updateTitle = createServerFn({ method: "POST" })
     ) {
       throw new Error("Title is locked after prepare");
     }
+    if (isRestrictedStudioMember(actor) && data.licensingFeePaise !== undefined)
+      throw new Error("Forbidden");
     const sql = await getSql();
     await sql`
       update bridge_titles set
@@ -752,7 +754,7 @@ export const listAuditLogs = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }) => {
     const actor = await requireVerifiedActor(context.userId);
-    assertPermission(actor, "audit.read");
+    if (!canReadAuditLogs(actor)) throw new Error("Forbidden");
     const sql = await getSql();
     const rows = await sql<{
       id: number;

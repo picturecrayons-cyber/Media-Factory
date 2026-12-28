@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, type Actor } from "./rbac";
+import { assertPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, isRestrictedStudioMember, type Actor } from "./rbac";
 import { loadTitle } from "./titles";
 import { loopLicenseInput, producerSharePaise } from "./workflow-policy";
 import { bridgeEnv } from "./env";
@@ -340,6 +340,7 @@ export const getTitleRevenue = createServerFn({ method: "GET" })
   .validator(z.object({ titleId: z.string().min(8) }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
+    if (isRestrictedStudioMember(actor)) throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
     if (!title || !canOperateOnTitle(actor, title, "title.read_own", "finance.read"))
       throw new Error("Forbidden");

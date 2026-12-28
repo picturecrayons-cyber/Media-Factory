@@ -112,8 +112,9 @@ export function RequireBridge({
   // Internal surfaces remain protected by the explicit "internal"/"super_admin" checks.
   if (allow === "super_admin" && profile.internalRole !== "super_admin") return <Navigate to={sessionQ.data?.home ?? "/"} />;
   if (allow === "internal" && !profile.internalRole) return <Navigate to={sessionQ.data?.home ?? "/"} />;
-  if (allow === "creator_studio" && !profile.internalRole &&
-    profile.accountType !== "independent_creator" && profile.accountType !== "studio") {
+  if (allow === "creator_studio" &&
+    ((profile.internalRole && profile.internalRole !== "super_admin") ||
+      (!profile.internalRole && profile.accountType !== "independent_creator" && profile.accountType !== "studio"))) {
     return <Navigate to={sessionQ.data?.home ?? "/"} />;
   }
   if (allow && allow !== "internal" && allow !== "super_admin" && allow !== "workspace" && allow !== "creator_studio" && (profile.internalRole || profile.accountType !== (

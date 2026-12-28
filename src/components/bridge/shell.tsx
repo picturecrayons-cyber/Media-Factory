@@ -18,6 +18,14 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/admin/channels", label: "Channels" },
     { to: "/admin/loop-business", label: "Loop Business" },
   ];
+  if (actor.internalRole === "admin") return [
+    { to: "/internal", label: "Desk" },
+    { to: "/admin/workstations", label: "Workstations" },
+    { to: "/admin/enquiries", label: "Enquiries" },
+    { to: "/admin/services", label: "Services" },
+    { to: "/deliveries", label: "Deliveries" },
+    { to: "/account", label: "Account" },
+  ];
   if (actor.internalRole) return [
     { to: "/internal", label: "Desk" },
     { to: "/deliveries", label: "Deliveries" },
@@ -25,16 +33,16 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   ];
   if (actor.accountType === "studio") return [
     { to: "/studio", label: "Overview" },
-    { to: "/submit-film", label: "Submit film" },
-    { to: "/submit-concept", label: "Story / concept" },
+    { to: "/submit-film", label: "Submit Finished Film" },
+    { to: "/submit-concept", label: "Story / Concept" },
     { to: "/services", label: "Services" },
     { to: "/deliveries", label: "Deliveries" },
     { to: "/account", label: "Account" },
   ];
   if (actor.accountType === "independent_creator") return [
     { to: "/creator", label: "Overview" },
-    { to: "/submit-film", label: "Submit film" },
-    { to: "/submit-concept", label: "Story / concept" },
+    { to: "/submit-film", label: "Submit Finished Film" },
+    { to: "/submit-concept", label: "Story / Concept" },
     { to: "/services", label: "Services" },
     { to: "/deliveries", label: "Deliveries" },
     { to: "/account", label: "Account" },

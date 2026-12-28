@@ -12,14 +12,14 @@ import { OwnerLoopRevenue } from "@/components/bridge/owner-loop-revenue";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import { MyChannelStatus } from "@/components/bridge/my-channel-status";
+import { MySubmissions } from "@/components/bridge/my-submissions";
+import { StudioMembersPanel } from "@/components/bridge/studio-members-panel";
 import { DitAgentDesk } from "@/components/bridge/dit-agent-desk";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-type StudioSection = "titles" | "productions" | "dit" | null;
+type StudioSection = "titles" | "submissions" | "members" | "productions" | "dit" | null;
 
 
 function Studio() {
@@ -37,7 +37,7 @@ function Studio() {
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
   const [showMore, setShowMore] = useState(false);
-  const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1, enabled: showMore });
+  const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1 });
   const notificationsQ = useQuery({
     queryKey: ["bridge-role-notifications", actor.userId],
     queryFn: () => getRoleNotifications(),
@@ -68,6 +68,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} />
       <FilmStatusCards actor={actor} />
       <OwnerLoopRevenue userId={actor.userId} />
+      <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
@@ -75,12 +76,15 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         </button>
       </div>
       {showMore ? (<>
-        <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
         <RevenueCatalogue audience="studio" />
         <ManageList
           label="Manage your studio"
           items={[
             { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
+            { title: "My Submissions", description: "Drafts, status, receipts and story concepts.", action: () => setSection("submissions") },
+            ...(actor.membershipRole === "owner" || actor.membershipRole === "admin"
+              ? [{ title: "Studio Members", description: "Assign Producer, DIT and Member roles.", action: () => setSection("members" as const) }]
+              : []),
             { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
             { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
             { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
@@ -93,11 +97,13 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       {section ? (
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
+            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "submissions" ? "My Submissions" : section === "members" ? "Studio Members" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 
-          {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." actor={actor} /><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
+          {section === "titles" ? <TitleList empty="No finished films are currently returned for this studio account." actor={actor} /> : null}
+          {section === "submissions" ? <MySubmissions actor={actor} /> : null}
+          {section === "members" ? <StudioMembersPanel actor={actor} /> : null}
 
           {section === "productions" ? (
             <div className="space-y-5">

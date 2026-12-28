@@ -3,7 +3,7 @@ import { z } from "zod";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { getSql, type Sql } from "@/lib/db";
 import { requireVerifiedActor } from "./session";
-import { assertPermission, hasPermission, canReadTitle, canOperateOnTitle, canReadLegalReviewData, canReadQcReviewData, sharesStudioOrganization, type Actor } from "./rbac";
+import { assertPermission, hasPermission, canReadTitle, canOperateOnTitle, isRestrictedStudioMember, sharesStudioOrganization, type Actor } from "./rbac";
 import { hasVerifiedMasterAndArtwork } from "./asset-roles";
 import { loadTitle } from "./titles";
 import { APPROVED_LOOP_TVOD_TITLE_IDS, autoDocumentReference, loopLicenseInput } from "./workflow-policy";
@@ -635,6 +635,12 @@ export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
   });
 
+function safeIsoDate(value: string | Date | null | undefined) {
+  if (!value) return "";
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
+}
+
 export const getOwnTitleLicenses = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
@@ -642,7 +648,7 @@ export const getOwnTitleLicenses = createServerFn({ method: "GET" })
     const actor = await requireVerifiedActor(context.userId);
     const founderDualCapability =
       actor.internalRole === "super_admin" && actor.accountType === "independent_creator";
-    if ((actor.internalRole && !founderDualCapability) || !["studio", "independent_creator"].includes(actor.accountType))
+    if ((actor.internalRole && !founderDualCapability) || !["studio", "independent_creator"].includes(actor.accountType) || isRestrictedStudioMember(actor))
       throw new Error("Forbidden");
     const title = await loadTitle(data.titleId);
     // Studio titles: verified members of same studio organisation may read
@@ -813,71 +819,9 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   return { status: next };
 }
 
-export const reviewTitleWorkflow = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
-  .validator(reviewInput)
-  .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
-    return (await getSql()).transaction((tx) => reviewWorkflow(tx, actor, data));
-  });
-
-function safeIsoDate(value: string | Date | null | undefined) {
-  if (!value) return "";
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isFinite(date.getTime()) ? date.toISOString() : "";
-}
-
-export const getTitleWorkflow = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .validator(z.object({ titleId: z.string().min(8) }))
-  .handler(async ({ context, data }) => {
-    const actor = await requireVerifiedActor(context.userId);
-    const title = await loadTitle(data.titleId);
-    if (
-      !title ||
-      !canReadTitle(actor, title) ||
-      (!actor.internalRole && actor.accountType === "buyer")
-    )
-      throw new Error("Not found");
-
-    const sql = await getSql();
-    const canReadLegal = canReadLegalReviewData(actor);
-    const canReadQc = canReadQcReviewData(actor);
-    const licenses = await sql<{
-      id: string; title_id: string; status: string; scope: string; exclusivity: string;
-      revenue_share_percent: number; term_years: number; effective_at: string | Date;
-      expires_at: string | Date; owner_accepted_at: string | Date | null; agreement_version: string;
-    }>`select id,title_id,status,scope,exclusivity,revenue_share_percent,term_years,effective_at,expires_at,owner_accepted_at,agreement_version
-      from bridge_title_licenses where title_id=${data.titleId} and (owner_user_id=${actor.userId} or ${Boolean(actor.internalRole)})
-      order by created_at desc limit 10`;
-    const grants = canReadLegal ? await sql<{
-      id: string;
-      status: string;
-      territories: string[];
-      languages: string[];
-      window_start: string | Date;
-      window_end: string | Date;
-      exclusivity: string;
-      evidence: Array<{
-        agreementReference?: string;
-        ownershipReference?: string;
-        commercialTerms?: { rightsOwnerSharePct: number; distributorSharePct: number; exploitationModel?: string; agreementVersion?: string };
-      }>;
-    }>`select id,status,territories,languages,window_start,window_end,exclusivity,evidence from bridge_rights_grants where title_id=${data.titleId} order by created_at desc` : [];
-    const qcFindings = canReadQc ? await sql<{
-      status: string;
-      reviewed_at: string | Date;
-      reviewer_findings: Array<{ note: string; masterKey: string | null; posterKey: string | null }>;
-    }>`select status,reviewed_at,reviewer_findings from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
-    const qcStatus = canReadQc ? [] : await sql<{ status: string }>`select status from bridge_qc_cases where title_id=${data.titleId} order by created_at desc limit 1`;
-    const legal = canReadLegal ? await sql<{ status: string; reviewed_at: string | Date }>`select status,reviewed_at from bridge_legal_cases where title_id=${data.titleId} order by created_at desc limit 1` : [];
-    return {
-      licenses: licenses.map((row) => ({ ...row, effective_at: safeIsoDate(row.effective_at), expires_at: safeIsoDate(row.expires_at), owner_accepted_at: row.owner_accepted_at ? safeIsoDate(row.owner_accepted_at) : null })),
-      grants: grants.map((g) => ({ ...g, window_start: safeIsoDate(g.window_start), window_end: safeIsoDate(g.window_end) })),
-      qc: canReadQc && qcFindings[0] ? { ...qcFindings[0], reviewed_at: safeIsoDate(qcFindings[0].reviewed_at) } : qcStatus[0] ? { status: qcStatus[0].status, reviewer_findings: [] } : null,
-      legal: canReadLegal && legal[0] ? { ...legal[0], reviewed_at: safeIsoDate(legal[0].reviewed_at) } : null,
-    };
-  });
+// Duplicate getTitleWorkflow/reviewTitleWorkflow handlers were removed here:
+// workflow.ts is the canonical, role-scoped implementation (the copy here
+// returned licence terms to any internal role). Do not re-add them.
 
 // Super Admin reminder: owner must supply the real documents. Backend
 // notifies the owner in-app; references are auto-generated, never typed.

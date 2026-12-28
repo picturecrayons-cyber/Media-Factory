@@ -39,6 +39,8 @@ function Internal() {
               <NotificationsPanel actor={actor} />
               <InternalBody
                 userId={actor.userId}
+                desk={typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("desk") : null}
+                internalRole={actor.internalRole}
                 canDeleteDrafts={actor.internalRole === "super_admin"}
                 canInvite={hasPermission(actor, "users.invite_internal")}
                 canPublish={hasPermission(actor, "loop.publish")}
@@ -55,10 +57,10 @@ function Internal() {
 
 function LegalHome({ actor }: { actor: BridgeActor }) {
   const cards = [
-    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
-    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
+    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/workspace" },
+    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/workspace" },
     { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
-    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
+    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/workspace" },
     { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },
     { title: "Account", description: "Manage your account.", to: "/account" },
   ];
@@ -78,21 +80,28 @@ function LegalHome({ actor }: { actor: BridgeActor }) {
 
 function InternalBody({
   userId,
+  desk,
+  internalRole,
   canDeleteDrafts,
   canInvite,
   canPublish,
   canRevoke,
 }: {
   userId: string;
+  desk: string | null;
+  internalRole: string | null;
   canDeleteDrafts: boolean;
   canInvite: boolean;
   canPublish: boolean;
   canRevoke: boolean;
 }) {
+  const canReadAudit = internalRole === "admin" || internalRole === "super_admin";
   const titlesQ = useQuery({ queryKey: ["bridge-titles", userId], queryFn: () => listTitles() });
-  const logsQ = useQuery({ queryKey: ["bridge-audit", userId], queryFn: () => listAuditLogs() });
-  const titles = titlesQ.data?.titles ?? [];
-  if (titlesQ.isError || logsQ.isError)
+  const logsQ = useQuery({ queryKey: ["bridge-audit", userId], queryFn: () => listAuditLogs(), enabled: canReadAudit });
+  const allTitles = titlesQ.data?.titles ?? [];
+  const qcDesk = desk === "qc" || internalRole === "qc_reviewer";
+  const titles = qcDesk ? allTitles.filter((title) => title.status === "QC_REVIEW") : allTitles;
+  if (titlesQ.isError || (canReadAudit && logsQ.isError))
     return <p role="alert">Operations data could not be loaded. Refresh to retry.</p>;
 
   return (
@@ -103,6 +112,11 @@ function InternalBody({
       {/* 2. Team Invitation Module */}
       {canInvite ? <InviteForm /> : null}
 
+      {qcDesk ? (
+        <p className="rounded-xl border border-line bg-surface p-4 text-sm text-muted">
+          QC desk — showing films in QC review only. Open a film to record the QC decision.
+        </p>
+      ) : null}
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
@@ -118,7 +132,8 @@ function InternalBody({
         <TitlePosterGallery titles={titles} canDeleteDrafts={canDeleteDrafts} />
       </section>
 
-      {/* 4. Immutable Audit Trail */}
+      {/* 4. Immutable Audit Trail (Admin/Super Admin only) */}
+      {canReadAudit ? (<>
       <section className="space-y-4">
         <div>
           <h2 className="font-display text-2xl font-semibold text-fg">Audit Ledger</h2>
@@ -142,6 +157,7 @@ function InternalBody({
           </ul>
         </div>
       </section>
+      </>) : null}
     </div>
   );
 }

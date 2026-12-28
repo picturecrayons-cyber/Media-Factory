@@ -13,8 +13,7 @@ import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
-import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
-import { MyChannelStatus } from "@/components/bridge/my-channel-status";
+import { MySubmissions } from "@/components/bridge/my-submissions";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/creator")({ component: Creator });
@@ -40,7 +39,6 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     queryKey: ["story-concept-access", actor.userId],
     queryFn: () => getStoryConceptAccess(),
     retry: 1,
-    enabled: showMore,
   });
   const ownerNotificationsQ = useQuery({
     queryKey: ["bridge-role-notifications", actor.userId],
@@ -69,6 +67,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} hideActionItems />
       <FilmStatusCards actor={actor} />
       <OwnerLoopRevenue userId={actor.userId} />
+      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
@@ -76,7 +75,6 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
         </button>
       </div>
       {showMore ? (<>
-        <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
         <MappedTitlesForMe heading="Mapped for you" actor={actor} />
         <RevenueCatalogue audience="creator" />
         <ManageList
@@ -96,8 +94,9 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Titles" : "My Submissions"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
-          <TitleList empty="No title records are currently available for this account." actor={actor} />
-          {section === "submissions" ? <><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
+          {section === "submissions"
+            ? <MySubmissions actor={actor} />
+            : <TitleList empty="No title records are currently available for this account." actor={actor} />}
         </section>
       ) : null}
     </div>

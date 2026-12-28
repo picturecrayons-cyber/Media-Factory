@@ -1,4 +1,4 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -30,7 +30,7 @@ const PLATFORMS = [
 ];
 
 export function StoryConceptForm() {
-  const navigate = useNavigate();
+  const [receipt, setReceipt] = useState<{ receiptReference: string; submittedAt: string } | null>(null);
   const [titleName, setTitleName] = useState("");
   const [logline, setLogline] = useState("");
   const [synopsis, setSynopsis] = useState("");
@@ -58,7 +58,7 @@ export function StoryConceptForm() {
       }),
     onSuccess: (res) => {
       toast("Story / Concept submitted for review");
-      void navigate({ to: "/title/$id", params: { id: res.titleId } });
+      setReceipt({ receiptReference: res.receiptReference, submittedAt: res.submittedAt });
     },
     onError: (err) =>
       toast(err instanceof Error ? err.message : "Could not submit concept"),
@@ -81,6 +81,25 @@ export function StoryConceptForm() {
     mut.mutate();
   }
 
+  if (receipt) {
+    return (
+      <section className="space-y-4" aria-live="polite">
+        <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Submission receipt</p>
+        <h2 className="font-display text-2xl font-semibold">Story / Concept received</h2>
+        <dl className="space-y-2 text-sm">
+          <div><dt className="text-muted">Receipt reference</dt><dd className="font-semibold">{receipt.receiptReference}</dd></div>
+          <div><dt className="text-muted">Concept</dt><dd className="font-semibold">{titleName}</dd></div>
+          <div><dt className="text-muted">Submitted</dt><dd>{new Date(receipt.submittedAt).toLocaleString()}</dd></div>
+          <div><dt className="text-muted">Next step</dt><dd>Bridge reviews your concept privately. We will notify you of the next step.</dd></div>
+        </dl>
+        <p className="rounded-xl border border-line bg-elevated p-4 text-sm text-muted">
+          Submission is not acceptance, production, QC, legal or rights approval, and it is not Loop
+          publication or a public buyer listing.
+        </p>
+        <Link to="/creator" className="inline-block text-sm font-semibold text-accent hover:underline">← Back to dashboard</Link>
+      </section>
+    );
+  }
   return (
     <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
       <label className="text-sm sm:col-span-2">
@@ -207,7 +226,7 @@ export function StoryConceptForm() {
 
       <div className="sm:col-span-2">
         <Button type="submit" disabled={mut.isPending} className="w-full rounded-full sm:w-auto sm:px-8">
-          {mut.isPending ? "Submitting…" : "Submit to Network"}
+          {mut.isPending ? "Submitting…" : "Submit Story / Concept"}
         </Button>
       </div>
     </form>
