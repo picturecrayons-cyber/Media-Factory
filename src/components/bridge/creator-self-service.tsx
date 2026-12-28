@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 type CreatorSelfServiceProps = {
   onOpenLibrary: () => void;
   onOpenSubmissions: () => void;
+  onOpenDit?: () => void;
   studio?: boolean;
 };
 
@@ -54,6 +55,7 @@ function UnavailableCard({
 export function CreatorSelfService({
   onOpenLibrary,
   onOpenSubmissions,
+  onOpenDit,
   studio = false,
 }: CreatorSelfServiceProps) {
   return (
@@ -117,6 +119,12 @@ export function CreatorSelfService({
             <span className="block text-sm font-semibold">My Submissions</span>
             <span className="mt-1 block text-xs text-muted">Finished films and stories</span>
           </button>
+          {studio && onOpenDit ? (
+            <button type="button" onClick={onOpenDit} className="rounded-xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+              <span className="block text-sm font-semibold">DIT Agent</span>
+              <span className="mt-1 block text-xs text-muted">Open existing Studio ingest and verification tools</span>
+            </button>
+          ) : null}
           <UnavailableCard
             title="My Orders"
             description="A consolidated quotation, order, payment and invoice history is not yet available."
@@ -132,7 +140,7 @@ export function CreatorSelfService({
             status="Coming soon"
           />
           <Link to="/account" className="rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-            <span className="block text-sm font-semibold">{studio ? "Account & Team" : "Account & Organisation"}</span>
+            <span className="block text-sm font-semibold">Account & Organisation</span>
             <span className="mt-1 block text-xs text-muted">Profile and organisation details →</span>
           </Link>
         </div>
