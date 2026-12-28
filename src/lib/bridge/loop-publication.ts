@@ -1581,7 +1581,7 @@ export const rejectLoopPublishRequest = createServerFn({ method: "POST" })
                    )
                    or (
                      a.id is not null
-                     and a.s3_key like '%.verified/' || a.id::text
+                     and a.s3_key like ('%.verified/' || a.id::text)
                    )
                  )
              ) as artwork_verified,
