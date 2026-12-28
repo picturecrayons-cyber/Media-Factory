@@ -93,16 +93,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           </div>
           {section === "library" ? <TitleList empty="No finished films are currently returned for this studio account." actor={actor} /> : null}
           {section === "submissions" ? <><TitleList empty="No finished films are currently returned for this studio account." actor={actor} /><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
-          {section === "productions" ? (
-            <div className="rounded-xl border border-line bg-surface p-4">
-              <h3 className="font-semibold">Production activity</h3>
-              <p className="mt-1 text-sm text-muted">Existing production-linked work is available through DIT ingest sessions. Each record remains scoped to the authenticated Studio organization.</p>
-              <p className="mt-3 text-xs text-muted">Project milestones, call sheets and production scheduling are not yet connected. No milestone status is inferred from DIT or title status.</p>
-              <button type="button" onClick={() => setSection("dit")} className="mt-4 rounded-lg border border-line px-3 py-2 text-sm font-semibold hover:border-accent">
-                Open production ingest and verification
-              </button>
-            </div>
-          ) : null}
           {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
         </section>
       ) : null}
