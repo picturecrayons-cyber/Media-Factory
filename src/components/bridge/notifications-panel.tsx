@@ -99,8 +99,6 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
           >
             {markAllRead.isPending ? "Marking…" : "Mark all read"}
           </button>
-        ) : items.length > 0 && badge === 0 ? (
-          <span className="text-sm text-muted">All caught up</span>
         ) : null}
       </div>
 
