@@ -524,6 +524,53 @@ export const approveOrganizationAssociationRequest = createServerFn({ method: "P
     });
   });
 
+export const rejectOrganizationAssociationRequest = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ organizationId: z.string().uuid(), requesterUserId: z.string().min(1).max(200) }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    if (!actor.emailVerified) throw new Error("Verified organisation-owner account required");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const owner = await tx`
+        select o.id::text as id, o.legal_name
+        from bridge_organizations o
+        join bridge_organization_memberships m on m.organization_id = o.id
+        where o.id = ${data.organizationId}::uuid and o.status = 'active'
+          and m.user_id = ${actor.userId} and m.membership_role = 'owner' and m.status = 'active'
+        for update`;
+      if (!owner[0]) throw new Error("Only an active owner of this organisation can decline association");
+      const eventKey = "organization-association-request:" + data.organizationId + ":" + data.requesterUserId + ":" + actor.userId;
+      const request = await tx`
+        select event_key from bridge_notifications
+        where recipient_user_id = ${actor.userId} and source_id = ${data.requesterUserId}
+          and event_key = ${eventKey} limit 1 for update`;
+      if (!request[0]) throw new Error("Association request not found or no longer available");
+      await tx`
+        delete from bridge_notifications
+        where recipient_user_id = ${actor.userId} and event_key = ${eventKey}`;
+      await tx`
+        delete from bridge_notifications
+        where recipient_user_id = ${data.requesterUserId}
+          and event_key = ${"organization-association-pending:" + data.organizationId + ":" + data.requesterUserId}`;
+      await notifyUser(tx, {
+        userId: data.requesterUserId,
+        eventKey: `organization-association-declined:${data.organizationId}:${data.requesterUserId}`,
+        title: "Organisation association not authorised",
+        message: `The owner of ${owner[0].legal_name} did not authorise this association request. No organisation membership was created.`,
+      });
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: "organization.association_declined_by_owner",
+        entityType: "bridge_organization",
+        entityId: data.organizationId,
+        metadata: { requesterUserId: data.requesterUserId, membershipCreated: false },
+      }, tx);
+      return { status: "declined" as const };
+    });
+  });
+
 const saveInput = z.object({
   bannerName: z.string().max(200),
   entityType: z.enum(ENTITY_TYPES),
