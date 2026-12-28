@@ -353,6 +353,7 @@ const roleInviteInput = z.object({
   displayName: z.string().max(120).optional(),
   role: z.enum(INVITE_ROLES),
   titleIds: z.array(z.string().min(1)).max(50).default([]),
+  confirmExistingAccess: z.boolean().default(false),
 });
 
 export const createRoleInvite = createServerFn({ method: "POST" })
@@ -365,6 +366,24 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const sql = await getSql();
     const email = data.email.trim().toLowerCase();
     const role = data.role as InviteRole;
+    const [existing] = await sql<{ user_id: string; account_type: string; email_verified: boolean }>`
+      select user_id, account_type, email_verified from bridge_profiles
+      where lower(email) = ${email} and internal_role is null limit 1
+    `;
+    if (existing) {
+      if (existing.account_type !== accountTypeForInviteRole(role)) {
+        throw new Error("This email already belongs to a different Bridge account type. Review the existing profile before inviting.");
+      }
+      if (!data.confirmExistingAccess) {
+        throw new Error("Existing account detected. Review its intelligence record and explicitly confirm access before continuing.");
+      }
+      if (!existing.email_verified) {
+        throw new Error("Existing account email is not verified. Do not approve access yet.");
+      }
+      if (["studio", "buyer", "investor"].includes(role) && !(await hasVerifiedOrganization(sql, existing.user_id))) {
+        throw new Error("Organisation verification is not complete. No access was approved and no invitation was sent.");
+      }
+    }
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
@@ -383,10 +402,6 @@ export const createRoleInvite = createServerFn({ method: "POST" })
 
     // Backend automation: if this person already has a matching account,
     // apply mapping + channel access now instead of making them re-join.
-    const [existing] = await sql<{ user_id: string; account_type: string }>`
-      select user_id, account_type from bridge_profiles
-      where lower(email) = ${email} and internal_role is null limit 1
-    `;
     let appliedToExisting = false;
     if (existing && existing.account_type === accountTypeForInviteRole(role)) {
       if (channel && titleIds.length) {
