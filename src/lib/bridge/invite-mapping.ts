@@ -411,7 +411,7 @@ export const listAccountIntelligence = createServerFn({ method: "GET" })
           : (accountType === "studio" || Boolean(p.organization_name) || Boolean(organizationId))
             && organizationVerification !== "verified" ? "Review organization evidence"
           : channel && access?.status === "pending" ? "Review channel access request"
-          : channel && !access ? "Review access request"
+          : channel && !access ? "No access request recorded"
           : pendingInvites ? "Review pending invitation"
           : "No pending action identified";
         return {
@@ -487,27 +487,36 @@ export const decideChannelAccess = createServerFn({ method: "POST" })
       }
     }
 
-    await sql`
-      insert into bridge_channel_access (user_id, channel, status, note, requested_at, decided_by, decided_at, updated_at)
-      values (${data.userId}, ${data.channel}, ${data.decision}, ${data.note}, now(), ${actor.userId}, now(), now())
-      on conflict (user_id, channel) do update set
-        status = excluded.status, note = excluded.note,
-        decided_by = excluded.decided_by, decided_at = excluded.decided_at, updated_at = now()
-    `;
-    await writeAudit({
-      actorUserId: actor.userId,
-      action: data.decision === "approved" ? "channel_access.approved" : "channel_access.rejected",
-      entityType: "bridge_channel_access",
-      entityId: `${data.userId}:${data.channel}`,
-      metadata: {
-        targetUserId: data.userId,
-        channel: data.channel,
-        decision: data.decision,
-        note: data.note,
-        organizationVerificationStatus: target.organization_verification_status ?? "not_available",
-        activeMembership: Boolean(target.active_membership),
-        titleMappingPerformed: false,
-      },
+    await sql.transaction(async (tx) => {
+      const [request] = await tx<any>`
+        select status from bridge_channel_access
+        where user_id = ${data.userId} and channel = ${data.channel}
+        for update
+      `;
+      if (!request || request.status !== "pending") {
+        throw new Error("Only an existing pending access request can be approved or rejected");
+      }
+      await tx`
+        update bridge_channel_access
+        set status = ${data.decision}, note = ${data.note},
+            decided_by = ${actor.userId}, decided_at = now(), updated_at = now()
+        where user_id = ${data.userId} and channel = ${data.channel} and status = 'pending'
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: data.decision === "approved" ? "channel_access.approved" : "channel_access.rejected",
+        entityType: "bridge_channel_access",
+        entityId: `${data.userId}:${data.channel}`,
+        metadata: {
+          targetUserId: data.userId,
+          channel: data.channel,
+          decision: data.decision,
+          note: data.note,
+          organizationVerificationStatus: target.organization_verification_status ?? "not_available",
+          activeMembership: Boolean(target.active_membership),
+          titleMappingPerformed: false,
+        },
+      }, tx);
     });
     return { decided: true, decision: data.decision };
   });
