@@ -1338,7 +1338,7 @@ export const attestApproveAndPublishLoop = createServerFn({ method: "POST" })
       if (oneMissing) return { status: "blocked" as const, oneMissing };
       if (!licence) throw new Error("Licence record missing after preflight");
 
-      const published = await authorizeLoopPublicationTx      const published = await authorizeLoopPublicationTx(sql, actor, {
+      const published = await authorizeLoopPublicationTx(sql, actor, {
         bridgeTitleId: title.id,
         destination: "CRAYONS_LOOP",
         territories: ["WORLDWIDE"],
