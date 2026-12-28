@@ -8,6 +8,8 @@ import { requireVerifiedActor } from "./session";
 import { writeAudit } from "./audit";
 import { signUpload, verifyObject } from "./oci-object-storage.server";
 
+// Backend foundation only. Keep these server functions out of customer UI flows
+// until payment grants, transfer-size abuse protection and storage economics gates pass.
 type StorageOwnerScope = {
   ownerType: "CREATOR" | "STUDIO";
   ownerUserId: string | null;
