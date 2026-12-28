@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { revenueProductsFor, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
+import { customerServiceProductsFor, type RevenueAudience } from "@/lib/bridge/revenue-catalog";
 import { requestRevenueQuote } from "@/lib/bridge/revenue-requests";
 import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
 
@@ -10,7 +10,7 @@ import { MyPaidPlanBadge } from "@/components/bridge/paid-plan-desk";
 // request lands in the Super Admin Business Enquiries queue.
 
 export function RevenueCatalogue({ audience }: { audience: RevenueAudience }) {
-  const products = revenueProductsFor(audience);
+  const products = customerServiceProductsFor(audience);
   const [sent, setSent] = useState<Record<string, boolean>>({});
   const [showAll, setShowAll] = useState(false);
   const visible = showAll ? products : products.slice(0, 6);

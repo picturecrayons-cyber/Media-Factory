@@ -40,6 +40,17 @@ export function revenueProductsFor(audience: RevenueAudience): RevenueProduct[] 
   return REVENUE_PRODUCTS.filter((p) => p.audiences.includes(audience));
 }
 
+/**
+ * Customer quote catalogue only. Film submission is a separate free workflow;
+ * priority status updates are not a purchasable service; featured placement is
+ * promotional and only available to titles that have independently cleared
+ * rights and publication gates.
+ */
+export function customerServiceProductsFor(audience: RevenueAudience): RevenueProduct[] {
+  const excluded = new Set(["finished_film_submission", "priority_review", "featured_listing"]);
+  return revenueProductsFor(audience).filter((product) => !excluded.has(product.code));
+}
+
 export function revenueProductByCode(code: string): RevenueProduct | undefined {
   return REVENUE_PRODUCTS.find((p) => p.code === code);
 }

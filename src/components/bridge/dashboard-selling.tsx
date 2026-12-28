@@ -55,11 +55,11 @@ export function SellingHero({ story, studio = false, storyLoading = false, story
         <Link to="/submit-film" className={cardClass}>
           <span className="flex items-start justify-between gap-3">
             <strong className="font-display text-lg">Submit Finished Film</strong>
-            <PriceBadge tone="muted">Review-based</PriceBadge>
+            <PriceBadge tone="muted">Free submission</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            One clean submission, no submission fee. After review and agreement: Crayons Loop
-            public, buyers and investors private — one title, three earning channels.
+            Submit your finished film at no charge. Bridge reviews it independently;
+            QC, Legal, rights, licensing and publication decisions remain separate.
           </p>
           <span className={ctaClass}>Submit a film →</span>
         </Link>
