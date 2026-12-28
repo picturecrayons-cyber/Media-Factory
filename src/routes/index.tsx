@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { getBridgeSession } from "@/lib/bridge/session";
 import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
+import { ArrowRight, BookOpen, Clapperboard, BriefcaseBusiness, Globe2 } from "lucide-react";
 
 export const Route = createFileRoute("/")({ component: Home });
 
@@ -85,7 +86,7 @@ function Home() {
           <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10 lg:pb-24 lg:pt-20">
             <div className="order-2 lg:order-1">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
-                Film rights · Production · Worldwide licensing · Media services
+                Film rights · Worldwide licensing · Media services
               </p>
               <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
                 Your film. A confirmed stage.
@@ -155,63 +156,32 @@ function Home() {
             Start here
           </h2>
           <p className="mt-2 text-muted">Prices up front. No surprises.</p>
-          <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
-                {feeLabel}
-              </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Story / Concept</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">
-                One payment, one submission credit. Reviewed for original series, film or
-                documentary.
-              </p>
-              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
-                <Button className="h-11 w-full rounded-full font-semibold">Submit a story</Button>
+          <div className="mt-8 grid gap-3 md:grid-cols-3">
+            <article className="bridge-card flex min-h-64 flex-col rounded-2xl border border-line bg-surface p-6">
+              <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent/10 text-accent" aria-hidden="true"><BookOpen size={24} strokeWidth={1.8} /></span>
+              <span className="mt-5 text-xs font-semibold uppercase tracking-wide text-muted">{feeLabel}</span>
+              <h3 className="mt-2 font-display text-xl font-semibold">Submit a story</h3>
+              <p className="mt-2 flex-1 text-sm leading-6 text-muted">Share an original film, series or documentary idea.</p>
+              <Link to="/signup" search={{ role: "creator" }} className="mt-6 inline-flex min-h-11 items-center justify-between rounded-full bg-fg px-5 text-sm font-semibold text-bg hover:opacity-90">
+                Continue <ArrowRight size={17} />
               </Link>
             </article>
-            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Free submission
-              </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">
-                One clean submission. After review and agreement, offered for worldwide licensing
-                to buyers and investors.
-              </p>
-              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
-                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  Submit a film
-                </Button>
+            <article className="bridge-card flex min-h-64 flex-col rounded-2xl border border-line bg-surface p-6">
+              <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent/10 text-accent" aria-hidden="true"><Clapperboard size={24} strokeWidth={1.8} /></span>
+              <span className="mt-5 text-xs font-semibold uppercase tracking-wide text-muted">Free submission</span>
+              <h3 className="mt-2 font-display text-xl font-semibold">Submit a film</h3>
+              <p className="mt-2 flex-1 text-sm leading-6 text-muted">Send us your completed film for review.</p>
+              <Link to="/signup" search={{ role: "creator" }} className="mt-6 inline-flex min-h-11 items-center justify-between rounded-full border border-line px-5 text-sm font-semibold hover:border-accent">
+                Continue <ArrowRight size={17} />
               </Link>
             </article>
-            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Quote on enquiry
-              </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Production</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">
-                Production planning, on-set coordination, DIT, post-production and delivery —
-                scoped to each project.
-              </p>
-              <Link to="/contact" search={{ service: "production" }} className="mt-7">
-                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  Discuss a project
-                </Button>
-              </Link>
-            </article>
-            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Quote on enquiry
-              </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Media Services</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">
-                Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced per
-                project.
-              </p>
-              <a href="/services" className="mt-7">
-                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  See services &amp; prices
-                </Button>
+            <article className="bridge-card flex min-h-64 flex-col rounded-2xl border border-line bg-surface p-6">
+              <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent/10 text-accent" aria-hidden="true"><BriefcaseBusiness size={24} strokeWidth={1.8} /></span>
+              <span className="mt-5 text-xs font-semibold uppercase tracking-wide text-muted">Quote before payment</span>
+              <h3 className="mt-2 font-display text-xl font-semibold">Explore services</h3>
+              <p className="mt-2 flex-1 text-sm leading-6 text-muted">Equipment, storage, DIT, post-production and delivery.</p>
+              <a href="/services" className="mt-6 inline-flex min-h-11 items-center justify-between rounded-full border border-line px-5 text-sm font-semibold hover:border-accent">
+                View services <ArrowRight size={17} />
               </a>
             </article>
           </div>
@@ -354,27 +324,17 @@ function Home() {
         </section>
 
         <section className="mx-auto max-w-6xl px-5 py-14 sm:px-6">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-3xl border border-line bg-surface p-7">
-              <h2 className="font-display text-2xl font-semibold">Media services</h2>
-              <p className="mt-2 leading-7 text-muted">
-                Cloud storage · DIT Agent · Mastering · Post-production · QC · Subtitles ·
-                Delivery — quote on enquiry, priced per project.
-              </p>
-              <a href="/services" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
-                See services &amp; prices →
-              </a>
-            </div>
-            <div className="rounded-3xl border border-line bg-surface p-7">
-              <h2 className="font-display text-2xl font-semibold">Earn with Bridge</h2>
-              <p className="mt-2 leading-7 text-muted">
-                Refer a film or buyer, sponsor a release, or partner for festivals, markets and
-                territories. Terms confirmed in writing; no earnings guaranteed.
-              </p>
-              <a href="/pricing#partners" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
-                Partner channels →
-              </a>
-            </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <a href="/services" className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent" aria-hidden="true"><BriefcaseBusiness size={22} /></span>
+              <span className="min-w-0 flex-1"><span className="block font-semibold">Media services</span><span className="mt-1 block text-sm text-muted">Find the right support for your project.</span></span>
+              <ArrowRight size={18} className="text-muted transition group-hover:translate-x-1" />
+            </a>
+            <a href="/pricing#partners" className="group flex items-center gap-4 rounded-2xl border border-line bg-surface p-5 transition hover:border-accent">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/10 text-accent" aria-hidden="true"><Globe2 size={22} /></span>
+              <span className="min-w-0 flex-1"><span className="block font-semibold">Partner with Bridge</span><span className="mt-1 block text-sm text-muted">Referrals, sponsors and global partners.</span></span>
+              <ArrowRight size={18} className="text-muted transition group-hover:translate-x-1" />
+            </a>
           </div>
           <div className="mt-14 text-center">
             <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
