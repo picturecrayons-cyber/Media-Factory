@@ -83,6 +83,7 @@ export function OrganizationProfileSection({
       setRequestedOrganizationId(organizationId);
       toast(result.status === "already_requested" ? "An association request already exists" : "Request sent to the organisation owner");
       queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not request organisation association"),
   });
@@ -250,6 +251,11 @@ export function OrganizationProfileSection({
                 : "The organisation owner authorised this association. Documentary verification is still pending."}
             </span>
           </p>
+        ) : query.data.associationRequest ? (
+          <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
+            <span className="font-semibold">Waiting for organisation owner authorisation</span>
+            <span className="mt-1 block text-muted">{query.data.associationRequest.legalName} has received your request. You are not associated until an active owner approves it.</span>
+          </p>
         ) : (
           <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -277,14 +283,17 @@ export function OrganizationProfileSection({
                   <ul className="divide-y divide-line rounded-xl border border-line">
                     {organizationSearchQ.data.organizations.map((organization) => (
                       <li key={organization.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
-                        <span className="min-w-0 text-sm font-medium">{organization.legalName}</span>
+                        <span className="min-w-0 text-sm font-medium">
+                          {organization.legalName}
+                          {organization.duplicateName ? <span className="mt-1 block text-xs text-muted">Multiple active records share this name. Association is blocked until an administrator resolves the duplicate.</span> : null}
+                        </span>
                         <Button
                           type="button"
                           size="sm"
-                          disabled={requestAssociation.isPending || requestedOrganizationId === organization.id}
+                          disabled={organization.duplicateName || requestAssociation.isPending || requestedOrganizationId === organization.id}
                           onClick={() => requestAssociation.mutate(organization.id)}
                         >
-                          {requestedOrganizationId === organization.id ? "Request sent" : "Request association"}
+                          {organization.duplicateName ? "Duplicate record — blocked" : requestedOrganizationId === organization.id ? "Request sent" : "Request association"}
                         </Button>
                       </li>
                     ))}
