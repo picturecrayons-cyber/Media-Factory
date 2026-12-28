@@ -614,7 +614,12 @@ export const saveOrganizationProfile = createServerFn({ method: "POST" })
     const clean = (v: string) => v.trim() || null;
     const ownAssociation =
       targetUserId === actor.userId ? await loadOrganizationAssociation(sql, actor.userId) : null;
-    const submittedStatus = draft ? "not_submitted" : "pending";
+    // Drafts never submit or restart review. Preserve an existing pending
+    // review; a verified record is preserved only when identity is unchanged
+    // by the guarded UPDATE below. Identity edits invalidate verification.
+    const submittedStatus = draft
+      ? existing?.verification_status === "pending" ? "pending" : "not_submitted"
+      : "pending";
     const identityChanged = Boolean(
       existing &&
         (clean(data.legalName) !== existing.legal_name ||
