@@ -36,6 +36,7 @@ test("post-snapshot candidate migrations stay manual-only but remain registered"
     "20261219180000_bridge_licence_schedule_fix",
     "20261220100000_bridge_streaming_copy_kind",
     "20261220160000_bridge_paid_plan_reference",
+    "20261229100000_bridge_asset_display_label_events",
   ];
   for (const id of manualOnlyIds) {
     const migration = findMigration(id);
