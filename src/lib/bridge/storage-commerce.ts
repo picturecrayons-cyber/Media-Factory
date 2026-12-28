@@ -55,6 +55,18 @@ export const createStoragePlanCheckout = createServerFn({ method: "POST" })
     const actor = await requireVerifiedActor(context.userId);
     const owner = resolveStorageOwner(actor);
     const sql = await getSql();
+    if (owner.ownerType === "STUDIO") {
+      const ownerMembership = await sql<{ allowed: boolean }>`
+        select exists (
+          select 1 from bridge_organization_memberships
+           where organization_id = ${owner.organizationId}::uuid
+             and user_id = ${actor.userId}
+             and membership_role = 'owner'
+             and status = 'active'
+        ) as allowed
+      `;
+      if (!ownerMembership[0]?.allowed) throw new Error("Only an active Studio owner can purchase workspace storage");
+    }
     const keyId = bridgeEnv.razorpayKeyId();
     if (!keyId) throw new Error("Razorpay is not configured");
 
@@ -88,6 +100,15 @@ export const createStoragePlanCheckout = createServerFn({ method: "POST" })
       throw new Error("Storage plan economics are not verified; checkout is blocked");
     }
 
+    await sql`
+      update bridge_storage_entitlements
+         set status = 'EXPIRED', updated_at = now()
+       where owner_type = ${owner.ownerType}
+         and owner_user_id is not distinct from ${owner.ownerUserId}
+         and organization_id is not distinct from ${owner.organizationId}::uuid
+         and status = 'ACTIVE'
+         and ends_at is not null and ends_at <= now()
+    `;
     const active = await sql<{ id: string }>`
       select id from bridge_storage_entitlements
        where owner_type = ${owner.ownerType}
