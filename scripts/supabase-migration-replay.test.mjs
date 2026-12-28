@@ -79,7 +79,7 @@ test("candidate SQL source checksums are pinned independently from the Productio
     "53b5018f3d493e61da5e4c64cfcf56e5e783486daf13187ccb5599fd292d2592",
     "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
     "4d5a3451c653d5277b22f5e9c84d68307957c2dd7498d9fa4a7542e95a058913",
-    "db25f64b8af50f46d5bfa8441a2b269a52ccf2bf80713247ac647bd4aa3929ef",
+    "793aae9dde4528aec6a0b25155dc285fcec7b4e2d1f797550ce955088eacc049",
   ]) {
     assert.ok(replaySource.includes(digest), `missing candidate source digest: ${digest}`);
   }
