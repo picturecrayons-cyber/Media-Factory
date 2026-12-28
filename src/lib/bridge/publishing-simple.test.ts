@@ -36,6 +36,7 @@ function readyFacts(overrides: Partial<PublishFacts> = {}): PublishFacts {
       exclusivity: "NON_EXCLUSIVE",
       model: "TVOD",
       rentInr: 99,
+      agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
     },
     grantWindowMatchesLicence: true,
     agreementDocPresent: true,

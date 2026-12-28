@@ -276,10 +276,24 @@ function buildPublishFacts(input: {
         languages: stringArray(grant?.languages),
         territories: stringArray(grant?.territories),
         exclusivity: licence.exclusivity ?? grant?.exclusivity ?? null,
-        model: media.includes("TVOD")
-          ? "TVOD"
-          : commercial?.exploitationModel ?? (media[0] ?? null),
+        // Model from the signed commercial terms the authorizer
+        // validates (commercialTermsCoverLoop), never grant media
+        // alone: media saying TVOD while signed terms omit it must
+        // surface as a terms mismatch before the tap, not an error
+        // after it.
+        model: commercial
+          ? loopExploitationModels(
+              commercial.exploitationModels?.length
+                ? commercial.exploitationModels
+                : [commercial.exploitationModel || ""],
+            ).includes("TVOD")
+            ? "TVOD"
+            : commercial.exploitationModel ?? null
+          : media.includes("TVOD")
+            ? "TVOD"
+            : (media[0] ?? null),
         rentInr: LOOP_TVOD_RENTAL_PRICE_INR,
+        agreementVersion: commercial?.agreementVersion ?? null,
       }
     : null;
   const agreementDocs = input.docs.filter((d) =>

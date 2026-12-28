@@ -33,6 +33,8 @@ export type TermsSummary = {
   exclusivity: string | null;
   model: string | null;
   rentInr: number;
+  /** Signed commercial-terms agreement version, as the authorizer validates. */
+  agreementVersion: string | null;
 };
 
 /** Slate films whose signed term the founder has fixed explicitly. */
@@ -219,6 +221,13 @@ export function evaluatePublishPreflight(facts: PublishFacts): OneMissing | null
   if ((terms.exclusivity ?? "").toUpperCase() !== "NON_EXCLUSIVE")
     return resign(
       `Signed exclusivity on record is ${terms.exclusivity ?? "not recorded"}, not non-exclusive. Re-sign corrected terms.`,
+    );
+  if (
+    terms.agreementVersion !== "jananam-digital-nonexclusive-tvod-80-20-v1" &&
+    terms.agreementVersion !== "loop-tvod-svod-plan-addendum-v1"
+  )
+    return resign(
+      "Signed commercial terms on record do not cover Loop TVOD 80:20. Re-sign corrected terms.",
     );
   if ((terms.model ?? "").toUpperCase() !== "TVOD" || terms.rentInr !== 99)
     return resign(
