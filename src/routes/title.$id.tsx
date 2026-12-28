@@ -323,7 +323,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
 
   return (
     <div className="space-y-4 pb-20">
-      {!buyerView ? <NextMovementBanner {...movement} /> : null}
+      {!buyerView && !ownerView ? <NextMovementBanner {...movement} /> : null}
       {ownerView ? (
         <section aria-label="Your next step" className="rounded-2xl border-2 border-accent/50 bg-surface p-4">
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
