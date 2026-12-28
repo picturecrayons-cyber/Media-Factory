@@ -339,7 +339,7 @@ export const requestOrganizationAssociation = createServerFn({ method: "POST" })
         from bridge_organization_memberships
         where user_id = ${actor.userId}
         for update`;
-      if (memberships.some((membership: { organization_id: string; status: string }) => membership.organization_id !== organization.id && ["active", "invited"].includes(membership.status)))
+      if (memberships.some((membership: { organization_id: string; status: string }) => membership.organization_id !== organization.id))
         throw new Error("This account already has an organisation association or pending invitation");
       if (memberships.some((membership: { organization_id: string; status: string }) => membership.organization_id === organization.id && ["suspended", "removed"].includes(membership.status)))
         throw new Error("This organisation membership is suspended or removed. Contact its owner.");
@@ -454,7 +454,7 @@ export const approveOrganizationAssociationRequest = createServerFn({ method: "P
         from bridge_organization_memberships
         where user_id = ${data.requesterUserId}
         for update`;
-      if (memberships.some((m: { organization_id: string; status: string }) => m.organization_id !== organization.id && ["active", "invited"].includes(m.status)))
+      if (memberships.some((m: { organization_id: string; status: string }) => m.organization_id !== organization.id))
         throw new Error("Requester already has another organisation association or invitation");
       if (memberships.some((m: { organization_id: string; status: string }) => m.organization_id === organization.id && ["suspended", "removed"].includes(m.status)))
         throw new Error("Requester has a suspended or removed membership in this organisation");
