@@ -100,6 +100,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
             { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
             { title: "Studio Storage", description: "View paid storage options and capacity enquiries.", to: "/media-storage" },
+            { title: "Title Documents & Rights", description: "Open title-scoped agreements and ownership documents from Studio Titles.", action: () => setSection("titles") },
             { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
             { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
           ]}
