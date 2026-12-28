@@ -13,7 +13,7 @@ function Page() {
 }
 
 function PublishingBody() {
-  const { titles, publications, requests, publicationsQ } = useProductionFilms();
+  const { titles, publications, requests, publicationsQ } = useProductionFilms({ live: true });
   // Fail closed: Publish is unavailable until the authoritative
   // publication-readiness query has loaded successfully.
   // A background refetch also counts as unknown: cached readiness may
