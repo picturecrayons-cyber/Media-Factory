@@ -206,6 +206,17 @@ export function OrganizationProfileSection({
           Private — used for agreements, invoices and payout. Buyers and investors never see this.
         </p>
         {association ? (
+          <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Organisation association</p>
+            <p className="mt-1 text-sm font-semibold">{association.legalName}</p>
+            <p className="mt-1 text-sm text-muted">{association.status === "active" ? "Association active." : "Association recorded; documentary verification is still pending."}</p>
+          </div>
+        ) : (
+          <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
+            <p className="text-sm font-semibold">First: confirm your organisation association</p>
+            <p className="mt-1 text-sm text-muted">No association is recorded for this account. Complete the private organisation details below. Saving a draft does not create an organisation or confirm ownership; Bridge verifies the association separately.</p>
+          </div>
+        )}
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm font-medium">
             ✓ Associated as authorised owner — {association.legalName}
             <span className="block font-normal text-muted">
