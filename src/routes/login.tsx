@@ -1,6 +1,6 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type FormEvent } from "react";
-import { signInWithEmail } from "@/lib/auth/client";
+import { sendEmailOtp, verifyEmailOtp } from "@/lib/auth/client";
 import { resolvePostLoginDestination } from "@/lib/auth/sign-in-gate";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { BrandMark } from "@/components/bridge/shell";
@@ -10,73 +10,82 @@ import { getBridgeSession } from "@/lib/bridge/session";
 export const Route = createFileRoute("/login")({ component: Login });
 
 function isSafeRedirect(url: string | null): boolean {
-  if (!url) return false;
-  // Allow only safe relative internal paths starting with /
-  return url.startsWith("/") && !url.startsWith("//") && !url.includes("://");
+  return Boolean(url && url.startsWith("/") && !url.startsWith("//") && !url.includes("://"));
+}
+
+function friendlyAuthError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (/expired|invalid/i.test(message)) return "That code is invalid or expired. Request a new code and try again.";
+  if (/rate|too many/i.test(message)) return "Too many attempts. Please wait before requesting another code.";
+  if (/fetch|network/i.test(message)) return "Network failure. Check the connection and try again.";
+  if (/configuration|supabase/i.test(message)) return "Email sign-in is not configured for this Preview environment.";
+  return message || "Email sign-in failed. Please try again.";
 }
 
 function Login() {
   const { user, isPending } = useCurrentUserState();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [resendBusy, setResendBusy] = useState(false);
 
-  // If already authenticated with Supabase session, resolve profile and route to dashboard
   useEffect(() => {
     if (isPending || !user) return;
     void getBridgeSession()
-      .then((s) => {
-        const nextParam =
-          typeof window !== "undefined"
-            ? new URLSearchParams(window.location.search).get("next")
-            : null;
-        if (isSafeRedirect(nextParam)) {
-          void navigate({ to: nextParam! });
-        } else {
-          void navigate({ to: s.home || "/dashboard" });
-        }
-      })
-      .catch(() => {
-        void navigate({ to: "/onboarding" });
-      });
-  }, [isPending, user, navigate]);
-
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-
-    try {
-      await signInWithEmail(email.trim(), password);
-      // Session established; let the useEffect resolve profile or route
-      const s = await getBridgeSession().catch(() => null);
-      const nextParam =
-        typeof window !== "undefined"
+      .then((session) => {
+        const next = typeof window !== "undefined"
           ? new URLSearchParams(window.location.search).get("next")
           : null;
+        const destination = resolvePostLoginDestination({ next, sessionHome: session.home });
+        void navigate({ to: destination });
+      })
+      .catch(() => void navigate({ to: "/onboarding" }));
+  }, [isPending, user, navigate]);
 
-      window.location.assign(
-        resolvePostLoginDestination({ next: nextParam, sessionHome: s?.home }),
-      );
-    } catch (err: unknown) {
-      console.error("[Login error]", err);
-      const message = err instanceof Error ? err.message : String(err);
+  async function requestCode(targetEmail: string) {
+    await sendEmailOtp(targetEmail);
+    setStep("code");
+    setCode("");
+  }
 
-      if (message.includes("Invalid login credentials") || message.includes("invalid_grant")) {
-        setError("Invalid email or password.");
-      } else if (message.includes("Email not confirmed")) {
-        setError("Email not verified. Please check your inbox for the confirmation link.");
-      } else if (message.includes("fetch") || message.includes("NetworkError")) {
-        setError("Network failure. Please check your connection and try again.");
-      } else if (message.includes("Supabase") || message.includes("configured") || message.includes("configuration")) {
-        setError("Sign in is temporarily unavailable. Please try again shortly.");
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    const targetEmail = email.trim().toLowerCase();
+
+    try {
+      if (step === "email") {
+        if (!targetEmail) throw new Error("Enter a valid email address.");
+        await requestCode(targetEmail);
       } else {
-        setError(message || "Sign in failed. Please try again.");
+        if (!/^\d{6}$/.test(code)) throw new Error("Enter the six-digit code from your email.");
+        await verifyEmailOtp(targetEmail, code);
+        const session = await getBridgeSession().catch(() => null);
+        const next = typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("next")
+          : null;
+        window.location.assign(resolvePostLoginDestination({ next, sessionHome: session?.home }));
       }
+    } catch (authError) {
+      setError(friendlyAuthError(authError));
+    } finally {
       setBusy(false);
+    }
+  }
+
+  async function resendCode() {
+    setError(null);
+    setResendBusy(true);
+    try {
+      await requestCode(email.trim().toLowerCase());
+    } catch (authError) {
+      setError(friendlyAuthError(authError));
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -85,98 +94,66 @@ function Login() {
       <div className="w-full max-w-sm space-y-6 rounded-2xl border border-line bg-surface p-7 shadow-sm">
         <div className="flex flex-col items-center text-center">
           <BrandMark />
-          <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-fg">
-            Sign in
-          </h1>
+          <h1 className="mt-4 font-display text-2xl font-semibold tracking-tight text-fg">Sign in</h1>
           <p className="mt-1 text-sm text-muted">
-            Securely access your Crayons Bridge workspace.
+            {step === "email" ? "We’ll send a six-digit code to your email." : `Code sent to ${email}.`}
           </p>
         </div>
 
-        <form className="space-y-4" onSubmit={(e) => void onSubmit(e)}>
+        <form className="space-y-4" onSubmit={(event) => void onSubmit(event)}>
           <label className="block text-sm font-medium text-fg">
             Email
             <input
               required
+              disabled={step === "code"}
               autoComplete="email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               placeholder="you@example.com"
-              className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm text-fg placeholder:text-faint transition focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+              className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-sm text-fg placeholder:text-faint transition focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent disabled:opacity-70"
             />
           </label>
 
-          <label className="block text-sm font-medium text-fg">
-            <span className="flex items-center justify-between gap-3">
-              <span>Password</span>
-              <Link
-                to="/forgot-password"
-                className="text-xs font-medium text-accent underline-offset-4 hover:underline"
-              >
-                Forgot password?
-              </Link>
-            </span>
-            <div className="relative mt-1.5">
+          {step === "code" ? (
+            <label className="block text-sm font-medium text-fg">
+              Six-digit code
               <input
                 required
-                autoComplete="current-password"
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••"
-                className="h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 pr-11 text-sm text-fg placeholder:text-faint transition focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+                autoFocus
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxLength={6}
+                value={code}
+                onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                placeholder="000000"
+                className="mt-1.5 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3.5 text-center text-lg tracking-[0.35em] text-fg placeholder:text-faint transition focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               />
-              <button
-                type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                aria-pressed={showPassword}
-                onClick={() => setShowPassword((value) => !value)}
-                className="absolute inset-y-0 right-0 grid w-11 place-items-center text-muted transition hover:text-fg"
-              >
-                {showPassword ? (
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M3 3l18 18" />
-                    <path d="M10.6 10.7a2 2 0 002.7 2.7" />
-                    <path d="M9.9 4.2A10.7 10.7 0 0112 4c5.5 0 9 5 9 5a16 16 0 01-3.1 3.8M6.2 6.2C4.1 7.5 3 9 3 9s3.5 5 9 5c1 0 1.9-.2 2.7-.4" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M3 12s3.5-5 9-5 9 5 9 5-3.5 5-9 5-9-5-9-5z" />
-                    <circle cx="12" cy="12" r="2.5" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          </label>
+            </label>
+          ) : null}
 
           {error ? (
-            <div
-              role="alert"
-              className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400"
-            >
+            <div role="alert" className="rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
               {error}
             </div>
           ) : null}
 
-          <Button
-            type="submit"
-            disabled={busy}
-            className="w-full h-11 rounded-full font-semibold shadow-sm transition active:scale-[0.98]"
-          >
-            {busy ? "Signing in…" : "Sign in"}
+          <Button type="submit" disabled={busy || resendBusy} className="h-11 w-full rounded-full font-semibold shadow-sm transition active:scale-[0.98]">
+            {busy ? (step === "email" ? "Sending code…" : "Verifying…") : (step === "email" ? "Send code" : "Verify and sign in")}
           </Button>
         </form>
 
-        <div className="border-t border-line pt-4 text-center text-sm text-muted">
-          New to Crayons Bridge?{" "}
-          <Link
-            to="/signup"
-            className="font-medium text-accent underline-offset-4 hover:underline"
-          >
-            Create account
-          </Link>
-        </div>
+        {step === "code" ? (
+          <div className="flex items-center justify-between border-t border-line pt-4 text-sm text-muted">
+            <button type="button" onClick={() => { setStep("email"); setCode(""); setError(null); }} className="font-medium text-accent underline-offset-4 hover:underline">
+              Change email
+            </button>
+            <button type="button" disabled={resendBusy} onClick={() => void resendCode()} className="font-medium text-accent underline-offset-4 hover:underline disabled:opacity-60">
+              {resendBusy ? "Sending…" : "Resend code"}
+            </button>
+          </div>
+        ) : null}
       </div>
     </main>
   );
