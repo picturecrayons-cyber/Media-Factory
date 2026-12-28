@@ -308,13 +308,13 @@ export const searchExistingOrganizations = createServerFn({ method: "GET" })
       throw new Error("Creator or Studio account required");
     const sql = await getSql();
     const term = data.query.trim().replace(/[\\%_]/g, " ");
-    const rows = await sql\`
+    const rows = await sql`
       select id::text as id, legal_name
       from bridge_organizations
       where status = 'active'
-        and (legal_name ilike \${"%" + term + "%"} or normalized_name ilike \${"%" + term + "%"})
+        and (legal_name ilike ${"%" + term + "%"} or normalized_name ilike ${"%" + term + "%"})
       order by legal_name asc
-      limit 10\`;
+      limit 10`;
     return { organizations: rows.map((row: { id: string; legal_name: string }) => ({ id: row.id, legalName: row.legal_name })) };
   });
 
@@ -328,41 +328,41 @@ export const requestOrganizationAssociation = createServerFn({ method: "POST" })
       throw new Error("A verified Creator or Studio account is required");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const orgs = await tx\`
+      const orgs = await tx`
         select id::text as id, legal_name from bridge_organizations
-        where id = \${data.organizationId}::uuid and status = 'active' for update\`;
+        where id = ${data.organizationId}::uuid and status = 'active' for update`;
       const organization = orgs[0] as { id: string; legal_name: string } | undefined;
       if (!organization) throw new Error("That organisation is unavailable");
-      const memberships = await tx\`
+      const memberships = await tx`
         select organization_id::text as organization_id, status
         from bridge_organization_memberships
-        where user_id = \${actor.userId} and status in ('active','invited')
-        for update\`;
+        where user_id = ${actor.userId} and status in ('active','invited')
+        for update`;
       if (memberships.some((membership: { organization_id: string }) => membership.organization_id !== organization.id))
         throw new Error("This account already has an organisation association or pending invitation");
       if (memberships.some((membership: { organization_id: string }) => membership.organization_id === organization.id))
         return { status: "already_requested" as const, legalName: organization.legal_name };
-      const profileRows = await tx\`
+      const profileRows = await tx`
         select organization_id::text as organization_id
-        from bridge_organization_profiles where user_id = \${actor.userId} for update\`;
+        from bridge_organization_profiles where user_id = ${actor.userId} for update`;
       const profileOrg = (profileRows[0] as { organization_id: string | null } | undefined)?.organization_id ?? null;
       if (profileOrg && profileOrg !== organization.id)
         throw new Error("Your account profile is already linked to another organisation");
-      const owners = await tx\`
+      const owners = await tx`
         select user_id from bridge_organization_memberships
-        where organization_id = \${organization.id}::uuid
-          and membership_role = 'owner' and status = 'active'\`;
+        where organization_id = ${organization.id}::uuid
+          and membership_role = 'owner' and status = 'active'`;
       if (!owners.length) throw new Error("This organisation has no active owner available to authorise the request");
-      const eventKey = \`organization-association-request:\${organization.id}:\${actor.userId}\`;
+      const eventKey = `organization-association-request:${organization.id}:${actor.userId}`;
       for (const owner of owners as Array<{ user_id: string }>) {
-        await tx\`
+        await tx`
           insert into bridge_notifications
             (event_key, recipient_user_id, category, title, message, target_path, source_type, source_id)
-          values (\${eventKey + ":" + owner.user_id}, \${owner.user_id}, 'ORGANIZATION',
+          values (${eventKey + ":" + owner.user_id}, ${owner.user_id}, 'ORGANIZATION',
             'Organisation association request',
-            \${actor.displayName + " (" + actor.email + ") requested owner association with " + organization.legal_name + ". Review and approve only if authorised."},
-            '/account', 'organization_association_request', \${actor.userId})
-          on conflict (event_key) do nothing\`;
+            ${actor.displayName + " (" + actor.email + ") requested owner association with " + organization.legal_name + ". Review and approve only if authorised."},
+            '/account', 'organization_association_request', ${actor.userId})
+          on conflict (event_key) do nothing`;
       }
       await writeAudit({
         actorUserId: actor.userId,
@@ -381,19 +381,19 @@ export const listOrganizationAssociationRequests = createServerFn({ method: "GET
     assertNotDevUser(context.userId);
     const actor = await requireVerifiedActor(context.userId);
     const sql = await getSql();
-    const rows = await sql\`
+    const rows = await sql`
       select split_part(n.event_key, ':', 2) as organization_id,
         o.legal_name, n.source_id as requester_user_id,
         bp.display_name as requester_name, bp.email as requester_email, n.created_at
       from bridge_notifications n
       join bridge_organizations o on o.id::text = split_part(n.event_key, ':', 2)
       join bridge_profiles bp on bp.user_id = n.source_id
-      where n.recipient_user_id = \${actor.userId}
+      where n.recipient_user_id = ${actor.userId}
         and n.event_key like 'organization-association-request:%'
         and o.status = 'active'
         and exists (
           select 1 from bridge_organization_memberships own
-          where own.organization_id = o.id and own.user_id = \${actor.userId}
+          where own.organization_id = o.id and own.user_id = ${actor.userId}
             and own.membership_role = 'owner' and own.status = 'active'
         )
         and not exists (
@@ -401,7 +401,7 @@ export const listOrganizationAssociationRequests = createServerFn({ method: "GET
           where requested.organization_id = o.id and requested.user_id = n.source_id
             and requested.status in ('active','invited')
         )
-      order by n.created_at desc limit 50\`;
+      order by n.created_at desc limit 50`;
     return {
       requests: rows.map((row: { organization_id: string; legal_name: string; requester_user_id: string; requester_name: string; requester_email: string; created_at: string | Date }) => ({
         organizationId: row.organization_id,
@@ -423,53 +423,53 @@ export const approveOrganizationAssociationRequest = createServerFn({ method: "P
     if (!actor.emailVerified) throw new Error("Verified organisation-owner account required");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
-      const orgs = await tx\`
+      const orgs = await tx`
         select id::text as id, legal_name from bridge_organizations
-        where id = \${data.organizationId}::uuid and status = 'active' for update\`;
+        where id = ${data.organizationId}::uuid and status = 'active' for update`;
       const organization = orgs[0] as { id: string; legal_name: string } | undefined;
       if (!organization) throw new Error("Organisation is unavailable");
-      const owner = await tx\`
+      const owner = await tx`
         select user_id from bridge_organization_memberships
-        where organization_id = \${organization.id}::uuid and user_id = \${actor.userId}
-          and membership_role = 'owner' and status = 'active' for update\`;
+        where organization_id = ${organization.id}::uuid and user_id = ${actor.userId}
+          and membership_role = 'owner' and status = 'active' for update`;
       if (!owner[0]) throw new Error("Only an active owner of this organisation can approve association");
-      const request = await tx\`
+      const request = await tx`
         select event_key from bridge_notifications
-        where recipient_user_id = \${actor.userId}
-          and source_id = \${data.requesterUserId}
-          and event_key = \${"organization-association-request:" + organization.id + ":" + data.requesterUserId + ":" + actor.userId}
-        limit 1 for update\`;
+        where recipient_user_id = ${actor.userId}
+          and source_id = ${data.requesterUserId}
+          and event_key = ${"organization-association-request:" + organization.id + ":" + data.requesterUserId + ":" + actor.userId}
+        limit 1 for update`;
       if (!request[0]) throw new Error("Association request not found or no longer available");
-      const requester = await tx\`
+      const requester = await tx`
         select account_type, organization_id::text as organization_id
-        from bridge_profiles where user_id = \${data.requesterUserId} for update\`;
+        from bridge_profiles where user_id = ${data.requesterUserId} for update`;
       if (!requester[0] || !["independent_creator", "studio"].includes(requester[0].account_type))
         throw new Error("Requester account is no longer eligible");
-      const memberships = await tx\`
+      const memberships = await tx`
         select organization_id::text as organization_id, status
         from bridge_organization_memberships
-        where user_id = \${data.requesterUserId} and status in ('active','invited')
-        for update\`;
+        where user_id = ${data.requesterUserId} and status in ('active','invited')
+        for update`;
       if (memberships.some((m: { organization_id: string }) => m.organization_id !== organization.id))
         throw new Error("Requester already has another organisation association or invitation");
       if (requester[0].organization_id && requester[0].organization_id !== organization.id)
         throw new Error("Requester account is already linked to another organisation");
-      await tx\`
+      await tx`
         insert into bridge_organization_memberships
           (organization_id, user_id, membership_role, status, created_by)
-        values (\${organization.id}::uuid, \${data.requesterUserId}, 'owner', 'invited', \${actor.userId})
+        values (${organization.id}::uuid, ${data.requesterUserId}, 'owner', 'invited', ${actor.userId})
         on conflict (organization_id, user_id) do update
-          set membership_role = 'owner', status = 'invited', updated_at = now()\`;
-      await tx\`
+          set membership_role = 'owner', status = 'invited', updated_at = now()`;
+      await tx`
         update bridge_organization_profiles
-        set organization_id = coalesce(organization_id, \${organization.id}::uuid), updated_at = now()
-        where user_id = \${data.requesterUserId}
-          and (organization_id is null or organization_id = \${organization.id}::uuid)\`;
+        set organization_id = coalesce(organization_id, ${organization.id}::uuid), updated_at = now()
+        where user_id = ${data.requesterUserId}
+          and (organization_id is null or organization_id = ${organization.id}::uuid)`;
       await notifyUser(tx, {
         userId: data.requesterUserId,
-        eventKey: \`organization-association-approved:\${organization.id}:\${data.requesterUserId}\`,
+        eventKey: `organization-association-approved:${organization.id}:${data.requesterUserId}`,
         title: "Organisation owner association authorised",
-        message: \`The active owner of \${organization.legal_name} authorised your account association. Documentary organisation verification is still separate and pending.\`,
+        message: `The active owner of ${organization.legal_name} authorised your account association. Documentary organisation verification is still separate and pending.`,
       });
       await writeAudit({
         actorUserId: actor.userId,
