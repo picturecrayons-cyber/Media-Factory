@@ -23,10 +23,18 @@ function withTimeout<T>(fn: () => Promise<T>, ms = 12000): Promise<T> {
 }
 
 /** Shared production-film data for the separate Super Admin desk pages. */
-export function useProductionFilms() {
-  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => withTimeout(() => listTitles()), retry: false, staleTime: 30_000 });
-  const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => withTimeout(() => listLoopPublicationReadiness()), retry: false, staleTime: 30_000 });
-  const requestsQ = useQuery({ queryKey: ["loop-publish-requests"], queryFn: () => withTimeout(() => listLoopPublishRequests()), retry: false, staleTime: 30_000 });
+const PUBLISHING_LIVE_REFRESH_MS = 10_000;
+
+export function useProductionFilms({ live = false }: { live?: boolean } = {}) {
+  // Publishing opts into short-interval, read-only refresh so changes made
+  // by owners/reviewers in other sessions are reflected without a reload.
+  // Background polling pauses when the tab is hidden; focus/reconnect refreshes.
+  const liveRefresh = live
+    ? { refetchInterval: PUBLISHING_LIVE_REFRESH_MS, refetchIntervalInBackground: false }
+    : {};
+  const titlesQ = useQuery({ queryKey: ["bridge-titles"], queryFn: () => withTimeout(() => listTitles()), retry: false, staleTime: 30_000, ...liveRefresh });
+  const publicationsQ = useQuery({ queryKey: ["loop-publication-readiness"], queryFn: () => withTimeout(() => listLoopPublicationReadiness()), retry: false, staleTime: 30_000, ...liveRefresh });
+  const requestsQ = useQuery({ queryKey: ["loop-publish-requests"], queryFn: () => withTimeout(() => listLoopPublishRequests()), retry: false, staleTime: 30_000, ...liveRefresh });
   const ownersQ = useQuery({ queryKey: ["title-owner-status"], queryFn: () => withTimeout(() => listTitleOwnerStatus()), retry: false, staleTime: 30_000 });
   const titles = (titlesQ.data?.titles ?? []).filter((t) => PRODUCTION_TITLE_IDS.has(t.id));
   const publications = (publicationsQ.data?.titles ?? []).filter((i) => PRODUCTION_TITLE_IDS.has(i.id));
