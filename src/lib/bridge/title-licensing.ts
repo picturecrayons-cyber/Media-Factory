@@ -635,6 +635,38 @@ export const approveBridgeDigitalLicense = createServerFn({ method: "POST" })
     return (await getSql()).transaction((tx) => approveDigitalLicense(tx, actor, data));
   });
 
+export const getOwnerChainOfTitleRequest = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (!actor.emailVerified || !["independent_creator", "studio"].includes(actor.accountType)) throw new Error("Forbidden");
+    const title = await loadTitle(data.titleId);
+    if (!title || !canReadTitle(actor, title) || !(title.ownerUserId === actor.userId || sharesStudioOrganization(actor, title))) throw new Error("Not found");
+    const sql = await getSql();
+    const licenceRows = await sql<{ id: string; status: string }>`select id,status from bridge_title_licenses where title_id=${data.titleId} and owner_user_id=${title.ownerUserId} order by updated_at desc,created_at desc limit 1`;
+    const licence = licenceRows[0];
+    if (!licence || licence.status !== "OWNER_ACCEPTED") return { required: false as const, status: "NOT_REQUESTED" as const, titleName: title.name };
+    const documentRows = await sql<{ id: string; file_name: string; status: string; verified_at: string | Date | null }>`
+      select d.id,d.file_name,d.status,d.verified_at from bridge_title_document_links dl
+      join bridge_creator_documents d on d.id=dl.document_id
+      where dl.title_id=${title.id} and dl.evidence_type='OWNERSHIP_CHAIN_OF_TITLE'
+        and d.document_type='OWNERSHIP_CHAIN_OF_TITLE' and d.owner_user_id=${title.ownerUserId} and d.revoked_at is null
+      order by d.created_at desc limit 1`;
+    const doc = documentRows[0];
+    if (!doc) return { required: true as const, status: "MISSING" as const, titleName: title.name };
+    const reviewRows = await sql<{ decision: string; reason: string }>`
+      select decision,reason from bridge_legal_evidence_reviews
+      where title_id=${title.id} and source_kind='creator_document' and document_id=${doc.id}
+      order by reviewed_at desc,id desc limit 1`;
+    const review = reviewRows[0];
+    const status = doc.status !== "VERIFIED" ? "UPLOAD_PENDING" as const
+      : review?.decision === "ACCEPTED_AS_EVIDENCE" ? "ACCEPTED" as const
+      : review?.decision === "REQUEST_CHANGES" ? "CHANGES_REQUESTED" as const
+      : review?.decision === "REJECTED_AS_EVIDENCE" ? "REJECTED" as const
+      : "REVIEW_PENDING" as const;
+    return { required: true as const, status, titleName: title.name, documentName: doc.file_name, reviewReason: review?.reason ?? null, verifiedAt: doc.verified_at ? safeIsoDate(doc.verified_at) : null };
+  });
 export const getOwnTitleLicenses = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(z.object({ titleId: z.string().min(8) }))
