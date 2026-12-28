@@ -7,7 +7,7 @@ export const Route = createFileRoute("/admin/publishing")({ component: Page });
 function Page() {
   return <RequireBridge allow="super_admin">{(actor) => (
     <BridgeShell actor={actor} title="Publishing">
-      <DeskHeader desk="Publishing" purpose="One tap per film: Review & Publish. Your tap is the approval — no separate approval step." whoNext="super_admin" />
+      <DeskHeader desk="Publishing" purpose="One simple Publish action after owner, Legal, QC and delivery checks are complete." whoNext="super_admin" />
       <PublishingBody />
     </BridgeShell>)}</RequireBridge>;
 }
