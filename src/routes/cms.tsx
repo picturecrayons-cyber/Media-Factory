@@ -116,7 +116,6 @@ function CmsBody({ actor }: { actor: any }) {
             {tab === "ingest" ? <IngestDesk actor={actor} titles={titles} /> : null}
             {tab === "licensing" ? <LicensingDesk titles={titles} /> : null}
             {tab === "publishing" ? <PublishingDesk publications={publications} /> : null}
-            {tab === "website" ? <WebsiteCmsEditor /> : null}
           </div>
           <aside className="h-fit rounded-2xl border border-line bg-surface p-5">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Release rule</p>
