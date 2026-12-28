@@ -48,12 +48,13 @@ function AccountIntelligencePanel() {
   if (q.isPending) return <section className="rounded-2xl border border-line bg-surface p-4"><h4 className="font-semibold">Account Intelligence</h4><p className="mt-2 text-sm text-muted">Loading account evidence…</p></section>;
   if (q.isError || !q.data?.available) return <section className="rounded-2xl border border-line bg-surface p-4"><h4 className="font-semibold">Account Intelligence</h4><p role="alert" className="mt-2 text-sm text-muted">Account evidence is unavailable. No account is treated as verified.</p></section>;
 
-  const accounts = q.data.accounts.filter((a) =>
+  const accountRows = q.data.accounts ?? [];
+  const accounts = accountRows.filter((a) =>
     (filter === "all" || a.accountType === filter)
     && [a.displayName, a.email, a.organizationName].some((v) => String(v ?? "").toLowerCase().includes(search.toLowerCase()))
   );
 
-  async function decide(account: (typeof q.data.accounts)[number], decision: "approved" | "rejected") {
+  async function decide(account: (typeof accountRows)[number], decision: "approved" | "rejected") {
     if (account.accountType !== "buyer" && account.accountType !== "investor") return;
     const note = window.prompt("Add a reason for this access decision (required for audit):");
     if (!note?.trim()) return;
