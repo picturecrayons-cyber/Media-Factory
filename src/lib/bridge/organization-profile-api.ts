@@ -328,19 +328,22 @@ export const requestOrganizationAssociation = createServerFn({ method: "POST" })
       throw new Error("A verified Creator or Studio account is required");
     const sql = await getSql();
     return sql.transaction(async (tx) => {
+      await tx`select user_id from bridge_profiles where user_id = ${actor.userId} for update`;
       const orgs = await tx`
         select id::text as id, legal_name from bridge_organizations
         where id = ${data.organizationId}::uuid and status = 'active' for update`;
       const organization = orgs[0] as { id: string; legal_name: string } | undefined;
       if (!organization) throw new Error("That organisation is unavailable");
       const memberships = await tx`
-        select organization_id::text as organization_id, status
+        select organization_id::text as organization_id, status, membership_role
         from bridge_organization_memberships
-        where user_id = ${actor.userId} and status in ('active','invited')
+        where user_id = ${actor.userId}
         for update`;
-      if (memberships.some((membership: { organization_id: string }) => membership.organization_id !== organization.id))
+      if (memberships.some((membership: { organization_id: string; status: string }) => membership.organization_id !== organization.id && ["active", "invited"].includes(membership.status)))
         throw new Error("This account already has an organisation association or pending invitation");
-      if (memberships.some((membership: { organization_id: string }) => membership.organization_id === organization.id))
+      if (memberships.some((membership: { organization_id: string; status: string }) => membership.organization_id === organization.id && ["suspended", "removed"].includes(membership.status)))
+        throw new Error("This organisation membership is suspended or removed. Contact its owner.");
+      if (memberships.some((membership: { organization_id: string; membership_role: string }) => membership.organization_id === organization.id && membership.membership_role === "owner"))
         return { status: "already_requested" as const, legalName: organization.legal_name };
       const profileRows = await tx`
         select organization_id::text as organization_id
@@ -445,13 +448,16 @@ export const approveOrganizationAssociationRequest = createServerFn({ method: "P
         from bridge_profiles where user_id = ${data.requesterUserId} for update`;
       if (!requester[0] || !["independent_creator", "studio"].includes(requester[0].account_type))
         throw new Error("Requester account is no longer eligible");
+      await tx`select user_id from bridge_profiles where user_id = ${data.requesterUserId} for update`;
       const memberships = await tx`
-        select organization_id::text as organization_id, status
+        select organization_id::text as organization_id, status, membership_role
         from bridge_organization_memberships
-        where user_id = ${data.requesterUserId} and status in ('active','invited')
+        where user_id = ${data.requesterUserId}
         for update`;
-      if (memberships.some((m: { organization_id: string }) => m.organization_id !== organization.id))
+      if (memberships.some((m: { organization_id: string; status: string }) => m.organization_id !== organization.id && ["active", "invited"].includes(m.status)))
         throw new Error("Requester already has another organisation association or invitation");
+      if (memberships.some((m: { organization_id: string; status: string }) => m.organization_id === organization.id && ["suspended", "removed"].includes(m.status)))
+        throw new Error("Requester has a suspended or removed membership in this organisation");
       if (requester[0].organization_id && requester[0].organization_id !== organization.id)
         throw new Error("Requester account is already linked to another organisation");
       await tx`
@@ -459,7 +465,9 @@ export const approveOrganizationAssociationRequest = createServerFn({ method: "P
           (organization_id, user_id, membership_role, status, created_by)
         values (${organization.id}::uuid, ${data.requesterUserId}, 'owner', 'invited', ${actor.userId})
         on conflict (organization_id, user_id) do update
-          set membership_role = 'owner', status = 'invited', updated_at = now()`;
+          set membership_role = 'owner',
+              status = case when bridge_organization_memberships.status = 'active' then 'active' else 'invited' end,
+              updated_at = now()`;
       await tx`
         update bridge_organization_profiles
         set organization_id = coalesce(organization_id, ${organization.id}::uuid), updated_at = now()
