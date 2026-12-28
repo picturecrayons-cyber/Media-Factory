@@ -37,3 +37,21 @@ test("organisation form is grouped and CIN only shows for LLP/companies", () => 
   assert.match(org, /save\.mutate\("draft"\)/);
   assert.match(org, /save\.mutate\("submit"\)/);
 });
+
+
+test("creator shell keeps account identity separate from organisation identity", () => {
+  const shell = readFileSync(
+    new URL("../../components/bridge/shell.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(shell, /aria-label={`Signed in as \$\{actor\.displayName\}`}/);
+  assert.match(shell, /\{actor\.displayName\}<\/p>/);
+  assert.doesNotMatch(shell, /actor\.organizationName \|\| actor\.displayName/);
+  assert.match(shell, /label: "Overview"/);
+  assert.match(shell, /label: "Submit Finished Film"/);
+  assert.match(shell, /label: "Submit Story \/ Concept"/);
+  assert.match(shell, /label: "My Storage"/);
+  assert.match(shell, /label: "Deal Deliveries"/);
+  assert.match(shell, /label: "Account"/);
+  assert.match(shell, /Open Crayons Loop/);
+});
