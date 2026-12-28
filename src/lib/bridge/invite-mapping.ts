@@ -423,6 +423,16 @@ export const createRoleInvite = createServerFn({ method: "POST" })
         throw new Error("Organisation verification is not complete. No access was approved and no invitation was sent.");
       }
     }
+    const [duplicate] = await sql<{ id: string }>`
+      select id from bridge_role_invites
+      where lower(email) = ${email}
+        and invite_role = ${role}
+        and accepted_at is null and revoked_at is null and expires_at > now()
+      order by created_at desc limit 1
+    `;
+    if (duplicate) {
+      throw new Error("An active invitation already exists for this email and role. Use Resend on the existing invitation instead.");
+    }
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
