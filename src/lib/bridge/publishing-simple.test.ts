@@ -38,6 +38,7 @@ function readyFacts(overrides: Partial<PublishFacts> = {}): PublishFacts {
       rentInr: 99,
       agreementVersion: "jananam-digital-nonexclusive-tvod-80-20-v1",
     },
+    grantValid: true,
     grantWindowMatchesLicence: true,
     agreementDocPresent: true,
     chainDocPresent: true,
@@ -95,6 +96,12 @@ test("card: unpublished film has exactly one Review & Publish button", () => {
 
 test("preflight: complete independently approved records pass", () => {
   assert.equal(evaluatePublishPreflight(readyFacts()), null);
+});
+
+test("preflight: a non-VALID rights grant blocks publication", () => {
+  const m = evaluatePublishPreflight(readyFacts({ grantValid: false }));
+  assert.equal(m?.code, "rights_grant_pending");
+  assert.match(m!.message, /rights grant is not VALID/);
 });
 
 test("preflight: owner acceptance alone cannot approve or publish", () => {
