@@ -262,10 +262,22 @@ export const getOwnOrganizationProfile = createServerFn({ method: "GET" })
         from bridge_organization_documents
         where user_id = ${actor.userId} and status <> 'PENDING_UPLOAD'
         order by created_at desc limit 50`;
+      const pendingAssociationRows = await sql`
+        select o.id::text as organization_id, o.legal_name
+        from bridge_notifications n
+        join bridge_organizations o
+          on o.id::text = split_part(n.event_key, ':', 2) and o.status = 'active'
+        where n.recipient_user_id = ${actor.userId}
+          and n.event_key like 'organization-association-pending:%'
+        order by n.created_at desc limit 1`;
+      const pendingAssociation = pendingAssociationRows[0]
+        ? { organizationId: pendingAssociationRows[0].organization_id as string, legalName: pendingAssociationRows[0].legal_name as string }
+        : null;
       const mappedDocuments = documents.map(toDocument);
       return {
         enabled: true as const,
         association,
+        associationRequest: pendingAssociation,
         workflow: organizationWorkflowSteps({
           profile: record,
           association,
@@ -284,6 +296,7 @@ export const getOwnOrganizationProfile = createServerFn({ method: "GET" })
           enabled: false as const,
           message: MIGRATION_HINT,
           association: null,
+          associationRequest: null,
           workflow: organizationWorkflowSteps({ profile: null, association: null, documents: [] }),
           profile: null,
           completeness: organizationCompleteness(null),
@@ -309,13 +322,14 @@ export const searchExistingOrganizations = createServerFn({ method: "GET" })
     const sql = await getSql();
     const term = data.query.trim().replace(/[\\%_]/g, " ");
     const rows = await sql`
-      select id::text as id, legal_name
+      select id::text as id, legal_name,
+        count(*) over (partition by lower(trim(normalized_name))) as duplicate_count
       from bridge_organizations
       where status = 'active'
         and (legal_name ilike ${"%" + term + "%"} or normalized_name ilike ${"%" + term + "%"})
       order by legal_name asc
       limit 10`;
-    return { organizations: rows.map((row: { id: string; legal_name: string }) => ({ id: row.id, legalName: row.legal_name })) };
+    return { organizations: rows.map((row: { id: string; legal_name: string; duplicate_count: number | string }) => ({ id: row.id, legalName: row.legal_name, duplicateName: Number(row.duplicate_count) > 1 })) };
   });
 
 export const requestOrganizationAssociation = createServerFn({ method: "POST" })
@@ -334,6 +348,14 @@ export const requestOrganizationAssociation = createServerFn({ method: "POST" })
         where id = ${data.organizationId}::uuid and status = 'active' for update`;
       const organization = orgs[0] as { id: string; legal_name: string } | undefined;
       if (!organization) throw new Error("That organisation is unavailable");
+      const duplicateRows = await tx`
+        select count(*)::int as count from bridge_organizations
+        where status = 'active'
+          and lower(trim(normalized_name)) = (
+            select lower(trim(normalized_name)) from bridge_organizations where id = ${organization.id}::uuid
+          )`;
+      if (Number(duplicateRows[0]?.count ?? 0) > 1)
+        throw new Error("Multiple active organisations use this name. Contact Bridge support; no association was made.");
       const memberships = await tx`
         select organization_id::text as organization_id, status, membership_role
         from bridge_organization_memberships
@@ -367,6 +389,14 @@ export const requestOrganizationAssociation = createServerFn({ method: "POST" })
             '/account', 'organization_association_request', ${actor.userId})
           on conflict (event_key) do nothing`;
       }
+      await tx`
+        insert into bridge_notifications
+          (event_key, recipient_user_id, category, title, message, target_path, source_type, source_id)
+        values (${"organization-association-pending:" + organization.id + ":" + actor.userId},
+          ${actor.userId}, 'ORGANIZATION', 'Organisation association request sent',
+          ${"Your request to associate with " + organization.legal_name + " is waiting for an active organisation owner to authorise it."},
+          '/account', 'organization_association_request', ${actor.userId})
+        on conflict (event_key) do nothing`;
       await writeAudit({
         actorUserId: actor.userId,
         action: "organization.association_requested",
@@ -473,6 +503,10 @@ export const approveOrganizationAssociationRequest = createServerFn({ method: "P
         set organization_id = coalesce(organization_id, ${organization.id}::uuid), updated_at = now()
         where user_id = ${data.requesterUserId}
           and (organization_id is null or organization_id = ${organization.id}::uuid)`;
+      await tx`
+        delete from bridge_notifications
+        where recipient_user_id = ${data.requesterUserId}
+          and event_key = ${"organization-association-pending:" + organization.id + ":" + data.requesterUserId}`;
       await notifyUser(tx, {
         userId: data.requesterUserId,
         eventKey: `organization-association-approved:${organization.id}:${data.requesterUserId}`,
