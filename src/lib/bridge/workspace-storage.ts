@@ -151,7 +151,7 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     const scope = storageOwnerScope(actor);
     const sql = await getSql();
     const rows = await sql.query<{
-      id: string; entitlement_id: string; object_key: string; content_type: string;
+      id: string; entitlement_id: string; object_key: string; content_type: string; bucket_name: string | null;
       requested_bytes: number; status: string; expires_at: string;
     }>(
       `select r.id,r.entitlement_id,r.object_key,r.content_type,r.bucket_name,r.requested_bytes,r.status,r.expires_at
