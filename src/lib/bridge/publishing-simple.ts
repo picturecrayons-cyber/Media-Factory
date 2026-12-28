@@ -126,6 +126,7 @@ export type PublishFacts = {
   } | null;
   terms: TermsSummary | null;
   /** Grant window exactly equals licence window. */
+  grantValid: boolean;
   grantWindowMatchesLicence: boolean;
   agreementDocPresent: boolean;
   chainDocPresent: boolean;
@@ -248,6 +249,13 @@ export function evaluatePublishPreflight(facts: PublishFacts): OneMissing | null
         `Signed term on record is ${years == null ? "not recorded" : `${Math.round(years * 10) / 10} years`}, not the agreed ${expectedYears} years. Re-sign corrected terms — the signed record is never edited silently.`,
       );
   }
+  if (!facts.grantValid)
+    return missing(
+      "rights_grant_pending",
+      "The linked Bridge rights grant is not VALID yet. Complete Legal review and grant activation first.",
+      "Open Legal review",
+      "/admin/licensing",
+    );
   if (!facts.grantWindowMatchesLicence)
     return resign(
       "The rights-grant window does not match the signed licence window. Re-sign corrected terms so both records agree.",
