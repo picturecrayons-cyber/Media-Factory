@@ -118,6 +118,6 @@ test("verify spec covers every object the statements create", () => {
   }
 });
 
-test("all twelve registered migrations are present", () => {
+test("all thirteen registered migrations are present", () => {
   assert.equal(MIGRATION_REGISTRY.length, 13);
 });
