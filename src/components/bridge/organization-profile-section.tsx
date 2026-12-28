@@ -20,7 +20,6 @@ import {
   ENTITY_TYPES,
   ENTITY_TYPE_LABELS,
   ORGANIZATION_DOCUMENT_LABELS,
-  ORGANIZATION_DOCUMENT_TYPES,
   requiredOrganizationDocuments,
   type OrganizationDocumentType,
   type OrganizationProfileInput,
