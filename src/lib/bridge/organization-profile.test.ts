@@ -6,7 +6,6 @@ import {
   billingHeader,
   canEditOrganizationProfile,
   canViewOrganizationProfile,
-  isStreamVistaAuthorisedOwnerCandidate,
   isValidGstin,
   isValidIfsc,
   isValidPan,
@@ -199,33 +198,6 @@ test("later saves keep GSTIN and bank on file when sensitive fields are blank", 
 });
 
 
-test("StreamVista association candidate is exact verified Super Admin only", () => {
-  assert.equal(
-    isStreamVistaAuthorisedOwnerCandidate({
-      email: "streamvistaltd@gmail.com",
-      internalRole: "super_admin",
-      emailVerified: true,
-    }),
-    true,
-  );
-  assert.equal(
-    isStreamVistaAuthorisedOwnerCandidate({
-      email: "streamvistaltd@gmail.com",
-      internalRole: null,
-      emailVerified: true,
-    }),
-    false,
-  );
-  assert.equal(
-    isStreamVistaAuthorisedOwnerCandidate({
-      email: "other@example.com",
-      internalRole: "super_admin",
-      emailVerified: true,
-    }),
-    false,
-  );
-});
-
 test("draft can be prepared incomplete; submit still requires legal details", () => {
   const incomplete = { ...EMPTY_ORGANIZATION_PROFILE, entityType: "private_limited" as const };
   assert.deepEqual(
@@ -239,13 +211,25 @@ test("draft can be prepared incomplete; submit still requires legal details", ()
   );
 });
 
+test("a profile name never counts as organisation association", () => {
+  const unassociated = { ...record, legalName: "Example Media Pvt Ltd", organizationId: null };
+  const steps = organizationWorkflowSteps({
+    profile: unassociated,
+    association: null,
+    documents: [],
+  });
+  assert.equal(steps[0]?.key, "association");
+  assert.equal(steps[0]?.state, "next");
+  assert.match(steps[0]?.label ?? "", /existing organisation/i);
+});
+
 test("private limited workflow: association done, profile is next, not submitted", () => {
   const profile: OrganizationProfileRecord = {
     ...record,
     organizationId: "org-1",
-    bannerName: "STREAMVISTA OPC PVT LTD",
+    bannerName: "Example Media Pvt Ltd",
     entityType: "private_limited",
-    legalName: "STREAMVISTA OPC PVT LTD",
+    legalName: "Example Media Pvt Ltd",
     signatoryName: null,
     signatoryRole: null,
     verificationStatus: "not_submitted",
@@ -261,7 +245,7 @@ test("private limited workflow: association done, profile is next, not submitted
     profile,
     association: {
       organizationId: "org-1",
-      legalName: "STREAMVISTA OPC PVT LTD",
+      legalName: "Example Media Pvt Ltd",
       role: "owner",
       status: "invited",
     },

@@ -130,7 +130,7 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
       <main className="bridge-page mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
-          <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
+          <p className="text-xs text-muted" aria-label={`Signed in as ${actor.displayName}`}>{actor.displayName}</p>
         </div>
         {children}
       </main>

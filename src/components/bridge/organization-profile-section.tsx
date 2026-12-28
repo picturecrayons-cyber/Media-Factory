@@ -4,9 +4,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import {
+  approveOrganizationAssociationRequest,
   confirmOrganizationDocumentUpload,
   getOwnOrganizationProfile,
+  listOrganizationAssociationRequests,
+  rejectOrganizationAssociationRequest,
+  requestOrganizationAssociation,
   requestOrganizationDocumentDownload,
+  searchExistingOrganizations,
   requestOrganizationDocumentUpload,
   saveOrganizationProfile,
 } from "@/lib/bridge/organization-profile-api";
@@ -15,7 +20,6 @@ import {
   ENTITY_TYPES,
   ENTITY_TYPE_LABELS,
   ORGANIZATION_DOCUMENT_LABELS,
-  ORGANIZATION_DOCUMENT_TYPES,
   requiredOrganizationDocuments,
   type OrganizationDocumentType,
   type OrganizationProfileInput,
@@ -47,7 +51,7 @@ export function OrganizationProfileSection({
   accountPrefill,
 }: {
   /** Known account details used only to seed a first-time (unsaved) profile. */
-  accountPrefill?: { displayName: string; email: string; organizationName: string | null };
+  accountPrefill?: { displayName: string; email: string };
 } = {}) {
   const queryClient = useQueryClient();
   const query = useQuery({
@@ -56,19 +60,62 @@ export function OrganizationProfileSection({
     retry: 1,
   });
   const [form, setForm] = useState<OrganizationProfileInput>(EMPTY_ORGANIZATION_PROFILE);
-  const [docType, setDocType] = useState<OrganizationDocumentType>("GST_CERTIFICATE");
+  const [docType, setDocType] = useState<OrganizationDocumentType>("PAN_CARD");
   const [editing, setEditing] = useState<boolean | null>(null);
+  const [organizationSearch, setOrganizationSearch] = useState("");
+  const [showOrganizationFinder, setShowOrganizationFinder] = useState(false);
+  const [requestedOrganizationId, setRequestedOrganizationId] = useState<string | null>(null);
+  const organizationSearchQ = useQuery({
+    queryKey: ["organization-search", organizationSearch.trim()],
+    queryFn: () => searchExistingOrganizations({ data: { query: organizationSearch.trim() } }),
+    enabled: showOrganizationFinder && organizationSearch.trim().length >= 2,
+    retry: false,
+  });
+  const associationRequestsQ = useQuery({
+    queryKey: ["organization-association-requests"],
+    queryFn: () => listOrganizationAssociationRequests(),
+    enabled: query.data?.enabled === true,
+    retry: false,
+  });
+  const requestAssociation = useMutation({
+    mutationFn: (organizationId: string) => requestOrganizationAssociation({ data: { organizationId } }),
+    onSuccess: (result, organizationId) => {
+      setRequestedOrganizationId(organizationId);
+      toast(result.status === "already_requested" ? "An association request already exists" : "Request sent to the organisation owner");
+      queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not request organisation association"),
+  });
+  const approveAssociation = useMutation({
+    mutationFn: (request: { organizationId: string; requesterUserId: string }) =>
+      approveOrganizationAssociationRequest({ data: request }),
+    onSuccess: () => {
+      toast("Association authorised. Documentary verification is still separate.");
+      queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not authorise association"),
+  });
+
+  const rejectAssociation = useMutation({
+    mutationFn: (request: { organizationId: string; requesterUserId: string }) =>
+      rejectOrganizationAssociationRequest({ data: request }),
+    onSuccess: () => {
+      toast("Association request declined. No membership was created.");
+      queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not decline association"),
+  });
 
   const profile = query.data?.profile ?? null;
   useEffect(() => {
-    // First-time profile: seed what the account already knows (organisation,
-    // signatory, billing email) instead of a blank form. Editable; nothing
-    // is saved until the user reviews and submits.
+    // First-time profile: seed only personal signatory and billing contact
+    // details. A display organisation name is never treated as legal identity
+    // or as an organisation association. Nothing is saved automatically.
     if (!profile && query.data && accountPrefill) {
       setForm((prev) => ({
         ...prev,
-        bannerName: prev.bannerName || accountPrefill.organizationName || "",
-        legalName: prev.legalName || accountPrefill.organizationName || "",
         signatoryName: prev.signatoryName || accountPrefill.displayName || "",
         billingEmail: prev.billingEmail || accountPrefill.email || "",
       }));
@@ -207,17 +254,105 @@ export function OrganizationProfileSection({
         </p>
         {association ? (
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm font-medium">
-            ✓ Associated as authorised owner — {association.legalName}
+            ✓ Organisation: {association.legalName}
             <span className="block font-normal text-muted">
               {association.status === "active"
-                ? "Organisation association is active."
-                : "Recorded subject to documentary verification. No duplicate organisation was created."}
+                ? "Association active. Legal/documentary verification is tracked separately."
+                : "The organisation owner authorised this association. Documentary verification is still pending."}
             </span>
           </p>
+        ) : query.data.associationRequest ? (
+          <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
+            <span className="font-semibold">Waiting for organisation owner authorisation</span>
+            <span className="mt-1 block text-muted">{query.data.associationRequest.legalName} has received your request. You are not associated until an active owner approves it.</span>
+          </p>
+        ) : (
+          <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">No organisation associated</p>
+                <p className="mt-1 text-xs text-muted">Choose an existing organisation. Bridge will ask its active owner to authorise the association. No organisation will be created automatically.</p>
+              </div>
+              <Button type="button" variant="outline" onClick={() => setShowOrganizationFinder((value) => !value)}>
+                {showOrganizationFinder ? "Close finder" : "Find existing organisation"}
+              </Button>
+            </div>
+            {showOrganizationFinder ? (
+              <div className="mt-3 space-y-3">
+                <label className="block space-y-1.5">
+                  <span className={labelClass}>Search by legal organisation name</span>
+                  <input className={inputClass} value={organizationSearch} onChange={(event) => setOrganizationSearch(event.target.value)} placeholder="Enter at least 2 characters" />
+                </label>
+                {organizationSearch.trim().length < 2 ? (
+                  <p className="text-xs text-muted">Enter at least 2 characters to search existing active organisations.</p>
+                ) : organizationSearchQ.isPending ? (
+                  <p className="text-sm text-muted">Searching organisations…</p>
+                ) : organizationSearchQ.isError ? (
+                  <p role="alert" className="text-sm text-accent">Could not search organisations. Try again.</p>
+                ) : organizationSearchQ.data?.organizations.length ? (
+                  <ul className="divide-y divide-line rounded-xl border border-line">
+                    {organizationSearchQ.data.organizations.map((organization) => (
+                      <li key={organization.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                        <span className="min-w-0 text-sm font-medium">
+                          {organization.legalName}
+                          {organization.duplicateName ? <span className="mt-1 block text-xs text-muted">Multiple active records share this name. Association is blocked until an administrator resolves the duplicate.</span> : null}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={organization.duplicateName || requestAssociation.isPending || requestedOrganizationId === organization.id}
+                          onClick={() => requestAssociation.mutate(organization.id)}
+                        >
+                          {organization.duplicateName ? "Duplicate record — blocked" : requestedOrganizationId === organization.id ? "Request sent" : "Request association"}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">No matching active organisation found. Check the legal name or ask the organisation owner to invite your account.</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+        {associationRequestsQ.data?.requests.length ? (
+          <div className="mt-3 rounded-2xl border border-line p-3">
+            <p className="text-sm font-semibold">Organisation requests awaiting your approval</p>
+            <p className="mt-1 text-xs text-muted">Only an active organisation owner can authorise these requests. Approval creates an invited association; it does not verify legal documents.</p>
+            <ul className="mt-2 divide-y divide-line">
+              {associationRequestsQ.data.requests.map((request) => (
+                <li key={request.organizationId + ":" + request.requesterUserId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium">{request.requesterName}</p>
+                    <p className="break-all text-xs text-muted">{request.requesterEmail} · {request.legalName}</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={approveAssociation.isPending || rejectAssociation.isPending}
+                      onClick={() => approveAssociation.mutate({ organizationId: request.organizationId, requesterUserId: request.requesterUserId })}
+                    >
+                      Authorise association
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={approveAssociation.isPending || rejectAssociation.isPending}
+                      onClick={() => rejectAssociation.mutate({ organizationId: request.organizationId, requesterUserId: request.requesterUserId })}
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
         {nextStep ? (
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
-            <span className="font-semibold">👉 Do this next:</span> {nextStep.label}
+            <span className="font-semibold">Do this next:</span> {query.data.associationRequest ? "Wait for the existing organisation owner to authorise your request." : nextStep.label}
           </p>
         ) : null}
         <details className="mt-3 rounded-2xl border border-line bg-surface p-4">
@@ -266,9 +401,11 @@ export function OrganizationProfileSection({
         }}
       >
         <fieldset disabled={!isEditing} className="space-y-5 disabled:opacity-70">
-        <div>
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">1 · Organisation details</p>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <details open className="rounded-2xl border border-line p-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
+            1 · Agreement and legal identity
+          </summary>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Banner / production house name">
             <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} />
           </Field>
@@ -293,12 +430,12 @@ export function OrganizationProfileSection({
           <Field label="Signatory role" hint="Proprietor, Director, Partner…">
             <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} />
           </Field>
-        </div>
-        </div>
+          </div>
+        </details>
 
         <details open={!completeness.invoiceReady} className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-            2 · Address &amp; billing {completeness.invoiceReady ? "✓" : ""}
+            2 · Invoice and billing details {completeness.invoiceReady ? "✓" : ""}
           </summary>
           <div className="mt-4 space-y-4">
         <Field label="Registered address">
@@ -323,7 +460,7 @@ export function OrganizationProfileSection({
 
         <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-            3 · GST &amp; PAN
+            3 · Tax identity
           </summary>
           <div className="mt-4 space-y-4">
           <label className="flex items-center gap-3 text-sm font-medium">
@@ -335,15 +472,17 @@ export function OrganizationProfileSection({
             GST registered
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="GSTIN"
-              hint={profile?.gstinMasked ? `On file: ${profile.gstinMasked}. Leave blank to keep.` : "15 characters"}
-            >
-              <input className={inputClass} value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} disabled={!form.gstRegistered} placeholder={form.gstRegistered ? "32ABCDE1234F1Z5" : "Not GST registered"} />
-            </Field>
+            {form.gstRegistered ? (
+              <Field
+                label="GSTIN"
+                hint={profile?.gstinMasked ? `On file: ${profile.gstinMasked}. Leave blank to keep.` : "Required because you marked this entity as GST registered."}
+              >
+                <input className={inputClass} value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} placeholder="32ABCDE1234F1Z5" />
+              </Field>
+            ) : null}
             <Field
               label="PAN"
-              hint={profile?.panMasked ? `On file: ${profile.panMasked}. Leave blank to keep.` : "For TDS and payout records"}
+              hint={profile?.panMasked ? `On file: ${profile.panMasked}. Leave blank to keep.` : "Required for tax identity, TDS reporting and payout compliance, including when not GST registered."}
             >
               <input className={inputClass} value={form.pan} onChange={(e) => set("pan", e.target.value.toUpperCase())} placeholder="ABCDE1234F" />
             </Field>
@@ -353,7 +492,7 @@ export function OrganizationProfileSection({
 
         <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-            4 · Payout bank {completeness.payoutReady ? "✓" : ""}
+            4 · Revenue payout details {completeness.payoutReady ? "✓" : ""}
           </summary>
           <div className="mt-4 space-y-4">
           {payoutOnFile ? (
@@ -404,12 +543,11 @@ export function OrganizationProfileSection({
 
         {isEditing ? (
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" variant="outline" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save draft"}
             </Button>
             <Button
               type="button"
-              variant="outline"
               disabled={save.isPending}
               onClick={() => save.mutate("submit")}
             >
@@ -426,7 +564,7 @@ export function OrganizationProfileSection({
       </form>
 
       <div className="space-y-4 rounded-2xl border border-line p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">5 · ID / KYC documents</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted">5 · KYC documents and verification</p>
         <p className="text-sm text-muted">
           PDF or image, up to 10 MB. Private — only you and Bridge Super Admin can open them.
         </p>
@@ -444,7 +582,7 @@ export function OrganizationProfileSection({
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Document type">
             <select className={inputClass} value={docType} onChange={(e) => setDocType(e.target.value as OrganizationDocumentType)}>
-              {ORGANIZATION_DOCUMENT_TYPES.map((type) => (
+              {requiredDocuments.map((type) => (
                 <option key={type} value={type}>{ORGANIZATION_DOCUMENT_LABELS[type]}</option>
               ))}
             </select>
@@ -476,6 +614,15 @@ export function OrganizationProfileSection({
                   <span className="font-medium">{doc.status.replaceAll("_", " ")}</span>
                   {doc.reviewNote ? <span className="block text-muted">{doc.reviewNote}</span> : null}
                 </span>
+                <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setDocType(doc.documentType as OrganizationDocumentType)}
+                >
+                  Replace
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
@@ -491,6 +638,7 @@ export function OrganizationProfileSection({
                 >
                   Open
                 </Button>
+                </div>
               </li>
             ))}
           </ul>

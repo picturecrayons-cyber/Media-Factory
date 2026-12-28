@@ -24,11 +24,11 @@ test("organisation page leads with next step and collapses the checklist", () =>
 
 test("organisation form is grouped and CIN only shows for LLP/companies", () => {
   for (const label of [
-    "1 · Organisation details",
-    "2 · Address &amp; billing",
-    "3 · GST &amp; PAN",
-    "4 · Payout bank",
-    "5 · ID / KYC documents",
+    "1 · Agreement and legal identity",
+    "2 · Invoice and billing details",
+    "3 · Tax identity",
+    "4 · Revenue payout details",
+    "5 · KYC documents and verification",
   ]) {
     assert.ok(org.includes(label), label);
   }
@@ -36,4 +36,22 @@ test("organisation form is grouped and CIN only shows for LLP/companies", () => 
   // Save/submit handlers unchanged.
   assert.match(org, /save\.mutate\("draft"\)/);
   assert.match(org, /save\.mutate\("submit"\)/);
+});
+
+
+test("creator shell keeps account identity separate from organisation identity", () => {
+  const shell = readFileSync(
+    new URL("../../components/bridge/shell.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(shell, /aria-label={`Signed in as \$\{actor\.displayName\}`}/);
+  assert.match(shell, /\{actor\.displayName\}<\/p>/);
+  assert.doesNotMatch(shell, /actor\.organizationName \|\| actor\.displayName/);
+  assert.match(shell, /label: "Overview"/);
+  assert.match(shell, /label: "Submit Finished Film"/);
+  assert.match(shell, /label: "Submit Story \/ Concept"/);
+  assert.match(shell, /label: "My Storage"/);
+  assert.match(shell, /label: "Deal Deliveries"/);
+  assert.match(shell, /label: "Account"/);
+  assert.match(shell, /Open Crayons Loop/);
 });
