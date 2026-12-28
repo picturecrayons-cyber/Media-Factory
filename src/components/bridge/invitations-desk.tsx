@@ -42,6 +42,7 @@ export function InvitationsDesk() {
   const [name, setName] = useState("");
   const [role, setRole] = useState<InviteRole>("buyer");
   const [inviteTitleIds, setInviteTitleIds] = useState<string[]>([]);
+  const [confirmExistingAccess, setConfirmExistingAccess] = useState(false);
 
   // Mapping form
   const [mapTitleId, setMapTitleId] = useState("");
@@ -79,6 +80,15 @@ export function InvitationsDesk() {
     );
   }
 
+  const targetAccountType = role === "creator" ? "independent_creator" : role;
+  const existingAccount = email.trim()
+    ? desk.accounts.find((a) => a.email.toLowerCase() === email.trim().toLowerCase())
+    : undefined;
+  const existingRoleMatches = Boolean(existingAccount && existingAccount.accountType === targetAccountType);
+  const requiresVerifiedOrganization = ["studio", "buyer", "investor"].includes(role);
+  const existingOrganizationVerified = existingAccount?.organizationVerification === "verified";
+  const canConfirmExistingAccess = Boolean(existingRoleMatches && existingAccount?.emailVerified
+    && (!requiresVerifiedOrganization || existingOrganizationVerified));
   const channelAccounts = desk.accounts.filter((a) => a.accountType === mapChannel && a.approved);
   // External selectors only ever offer eligible titles: buyer/investor
   // mapping needs licensing-ready + VALID rights + legal + QC; Loop
@@ -94,12 +104,46 @@ export function InvitationsDesk() {
   return (
     <section aria-label="Invitations and mapping" className="space-y-6">
       <header>
-        <h3 className="font-display text-xl font-semibold">Invitations &amp; Mapping</h3>
+        <h3 className="font-display text-xl font-semibold">Invitations &amp; Account Intelligence</h3>
         <p className="text-sm text-muted">
-          One click — backend sends email + notification, applies access and records audit automatically.
+          Review Creator, Studio, Buyer and Investor accounts before sending invitations or approving access.
         </p>
         {message ? <p role="status" className="mt-2 break-all text-sm text-accent">{message}</p> : null}
       </header>
+
+      {/* Account intelligence */}
+      <section id="account-intelligence" aria-label="Account intelligence" className="rounded-2xl border border-line bg-surface p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-semibold">Account Intelligence</h4>
+          <span className="text-xs text-muted">{desk.accounts.length} account(s) reviewed</span>
+        </div>
+        <p className="mt-1 text-xs text-muted">
+          Signals are read-only. Email verification is not business verification; organisation documents and access approval remain separate decisions.
+        </p>
+        {desk.accounts.length ? (
+          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {desk.accounts.map((a) => (
+              <article key={a.userId} className="rounded-xl border border-line p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong>{a.displayName || a.email}</strong>
+                  <span className={chipCls}>{a.accountType === "independent_creator" ? "Creator" : a.accountType === "studio" ? "Studio" : a.accountType === "buyer" ? "Buyer" : "Investor"}</span>
+                </div>
+                <p className="mt-1 break-all text-xs text-muted">{a.email}</p>
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <span>Email: <strong>{a.emailVerified ? "Verified" : "Unverified"}</strong></span>
+                  <span>Org ID: <strong>{a.organizationId ? "Linked" : "Missing"}</strong></span>
+                  <span className="col-span-2">Organisation: <strong>{a.organizationName || "Not provided"}</strong></span>
+                  <span className="col-span-2">Document verification: <strong>{String(a.organizationVerification).replaceAll("_", " ")}</strong></span>
+                  <span>Access: <strong>{String(a.accessStatus).replaceAll("_", " ")}</strong></span>
+                  <span>Invitations: <strong>{a.invitationCount}</strong></span>
+                  <span>Title mappings: <strong>{a.mappedTitleCount}</strong></span>
+                  <span>Documents needing attention: <strong>{a.documentAttentionCount}</strong></span>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : <p className="mt-3 text-sm text-muted">No Creator, Studio, Buyer or Investor profiles found.</p>}
+      </section>
 
       {/* Invite a person */}
       <div id="buyer-invite-form" className="rounded-2xl border border-line bg-surface p-4">
@@ -114,10 +158,34 @@ export function InvitationsDesk() {
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <input aria-label="Invitee email" type="email" placeholder="email@example.com" value={email}
-            onChange={(e) => setEmail(e.target.value)} className={inputCls} />
+            onChange={(e) => { setEmail(e.target.value); setConfirmExistingAccess(false); }} className={inputCls} />
           <input aria-label="Invitee name" placeholder="Name (optional)" value={name}
             onChange={(e) => setName(e.target.value)} className={inputCls} />
         </div>
+        {existingAccount ? (
+          <div className="mt-3 rounded-xl border border-line p-3 text-sm">
+            <strong>Existing Bridge account detected</strong>
+            <p className="mt-1 text-xs text-muted">
+              {existingAccount.displayName || existingAccount.email} · {existingAccount.accountType}
+              {" · "}Email {existingAccount.emailVerified ? "verified" : "not verified"}
+              {" · "}Organisation {existingAccount.organizationVerification}
+            </p>
+            {!existingRoleMatches ? (
+              <p className="mt-2 text-xs text-accent">The existing account type does not match this invitation. No automatic role change is allowed.</p>
+            ) : !canConfirmExistingAccess ? (
+              <p className="mt-2 text-xs text-accent">
+                {existingAccount.emailVerified ? "Complete organisation verification before granting this access." : "Verify the account email before granting access."}
+                {" "}No approval or title mapping will be performed.
+              </p>
+            ) : (
+              <label className="mt-3 flex items-start gap-2 text-xs">
+                <input type="checkbox" checked={confirmExistingAccess}
+                  onChange={(e) => setConfirmExistingAccess(e.target.checked)} />
+                <span>I reviewed this account and explicitly approve applying the selected {inviteRoleLabel(role)} access.</span>
+              </label>
+            )}
+          </div>
+        ) : null}
         {(role === "buyer" || role === "investor" || role === "cinema_owner") && inviteTitles.length ? (
           <fieldset className="mt-3">
             <legend className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -134,10 +202,14 @@ export function InvitationsDesk() {
             </div>
           </fieldset>
         ) : null}
-        <Button className="mt-4 min-h-11 rounded-full px-6 font-semibold" disabled={busy || !email.trim()}
+        <Button className="mt-4 min-h-11 rounded-full px-6 font-semibold"
+          disabled={busy || !email.trim() || Boolean(existingAccount && (!existingRoleMatches || !canConfirmExistingAccess || !confirmExistingAccess))}
           onClick={() => run(async () => {
-            const r = await createRoleInvite({ data: { email: email.trim(), displayName: name.trim() || undefined, role, titleIds: inviteTitleIds } });
-            setEmail(""); setName(""); setInviteTitleIds([]);
+            const r = await createRoleInvite({ data: {
+              email: email.trim(), displayName: name.trim() || undefined, role, titleIds: inviteTitleIds,
+              confirmExistingAccess: Boolean(existingAccount && confirmExistingAccess),
+            } });
+            setEmail(""); setName(""); setInviteTitleIds([]); setConfirmExistingAccess(false);
             return r.appliedToExisting
               ? `Done — existing account updated and notified${r.emailSent ? ", email sent" : `, email failed (${r.emailError})`}.`
               : r.emailSent
