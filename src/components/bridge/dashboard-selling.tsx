@@ -1,11 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { hierarchy } from "@/components/bridge/ia-clarity";
 
-// Selling-first dashboard home sections (Abijith, 2026-12-19): products
-// with prices get maximum attention on landing; management links move to a
-// compact secondary list below. Honest pricing only — the Story fee comes
-// from the server access payload, film submission is review-based (no fee
-// in code), and media services are quote-on-enquiry (no price list in code).
+// Separate, prominent film and Story / Concept actions. Film metadata can
+// be created first; media uploads require a separately purchased storage
+// entitlement. Story pricing remains server-authoritative.
 
 export type StorySellingState = {
   enabled: boolean;
@@ -34,15 +32,15 @@ const cardClass =
 const ctaClass = `mt-4 ${hierarchy.secondary}`;
 const ctaOutlineClass = ctaClass;
 
-export function SellingHero({ story, studio = false, storyLoading = false, storyError = false, onStoryRetry }: { story?: StorySellingState; studio?: boolean; storyLoading?: boolean; storyError?: boolean; onStoryRetry?: () => void }) {
+export function SellingHero({ story, storyLoading = false, storyError = false, onStoryRetry }: { story?: StorySellingState; storyLoading?: boolean; storyError?: boolean; onStoryRetry?: () => void }) {
   // Server-authoritative fee only; no hardcoded amount (env override safe).
   const feeLabel = story?.feeLabel;
   const storyCta = !story
-    ? "View Story / Concept"
+    ? "View submission details"
     : !story.enabled
       ? "Coming soon — see details"
       : story.creditsAvailable > 0
-        ? "Submit your story"
+        ? "Submit Story / Concept"
         : `Pay ${feeLabel} & submit`;
   return (
     <section aria-label="Start here" className="mb-6">
@@ -55,25 +53,24 @@ export function SellingHero({ story, studio = false, storyLoading = false, story
         <Link to="/submit-film" className={cardClass}>
           <span className="flex items-start justify-between gap-3">
             <strong className="font-display text-lg">Submit Finished Film</strong>
-            <PriceBadge tone="muted">Review-based</PriceBadge>
+            <PriceBadge tone="muted">Metadata first</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            One clean submission, no submission fee. After review and agreement: Crayons Loop
-            public, buyers and investors private — one title, three earning channels.
+            Create your film record and submit its metadata first. Purchase a storage plan before
+            uploading the master, trailer, artwork or supporting documents. Rights and publication
+            approvals remain separate.
           </p>
-          <span className={ctaClass}>Submit a film →</span>
+          <span className={ctaClass}>Create film record →</span>
         </Link>
 
         <Link to="/submit-concept" className={cardClass}>
           <span className="flex items-start justify-between gap-3">
-            <strong className="font-display text-lg">Story / Concept</strong>
-            <PriceBadge>{studio && story ? "Studio included" : feeLabel ? `${feeLabel} / submission` : storyLoading ? "Loading price…" : "Per submission"}</PriceBadge>
+            <strong className="font-display text-lg">Submit Story / Concept</strong>
+            <PriceBadge>{story?.creditsAvailable ? "Submission credit available" : feeLabel ? `${feeLabel} / submission` : storyLoading ? "Loading price…" : "Price shown before payment"}</PriceBadge>
           </span>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
             {storyError
               ? "Price could not be loaded just now — retry, or open Story / Concept to see it before paying."
-              : studio && story
-              ? "Submit a story or concept as part of your studio workspace."
               : !story
                 ? "Submit a story or concept for Bridge review."
                 : !story.enabled
@@ -82,20 +79,9 @@ export function SellingHero({ story, studio = false, storyLoading = false, story
                     ? `${story.creditsAvailable} submission credit${story.creditsAvailable === 1 ? "" : "s"} available — ready when you are.`
                     : `One payment of ${feeLabel} gives one submission credit, used only when you submit.`}
           </p>
-          <span className={story && !story.enabled && !studio ? ctaOutlineClass : ctaClass}>{studio && story ? "Submit a concept →" : storyCta}</span>
+          <span className={story && !story.enabled ? ctaOutlineClass : ctaClass}>{storyCta}</span>
         </Link>
 
-        <a href="#services" className={cardClass}>
-          <span className="flex items-start justify-between gap-3">
-            <strong className="font-display text-lg">Media Services &amp; Add-ons</strong>
-            <PriceBadge tone="muted">Quote on enquiry</PriceBadge>
-          </span>
-          <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            Mastering &amp; streaming copy, cloud storage, DIT Agent, post-production, QC,
-            subtitles, poster help and delivery packages — request a quote in one click below.
-          </p>
-          <span className={ctaClass}>See services &amp; prices →</span>
-        </a>
       </div>
       {storyError && onStoryRetry ? (
         <button type="button" onClick={onStoryRetry} className="mt-3 text-sm font-semibold text-accent underline-offset-4 hover:underline">
@@ -109,7 +95,7 @@ export function SellingHero({ story, studio = false, storyLoading = false, story
 export type ManageItem = {
   title: string;
   description: string;
-  to?: "/deliveries" | "/account" | "/contact";
+  to?: "/deliveries" | "/account" | "/contact" | "/media-storage";
   action?: () => void;
 };
 

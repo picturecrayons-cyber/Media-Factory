@@ -8,9 +8,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
-import { OwnerLoopRevenue } from "@/components/bridge/owner-loop-revenue";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
-import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
 import { MyChannelStatus } from "@/components/bridge/my-channel-status";
@@ -37,7 +35,7 @@ function Studio() {
 function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
   const [showMore, setShowMore] = useState(false);
-  const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1, enabled: showMore });
+  const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1, enabled: true });
   const notificationsQ = useQuery({
     queryKey: ["bridge-role-notifications", actor.userId],
     queryFn: () => getRoleNotifications(),
@@ -66,24 +64,44 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         </div>
       </section>
       <NotificationsPanel actor={actor} />
+      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
+      <section aria-label="Studio resources" className="mb-5 grid gap-3 sm:grid-cols-3">
+        <a href="/media-storage" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Paid product</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">Studio Storage</h2>
+          <p className="mt-1 text-sm text-muted">Review storage options for productions, masters, trailers and creator allocations.</p>
+          <span className="mt-3 inline-block text-sm font-semibold">Storage options →</span>
+        </a>
+        <button type="button" onClick={() => setSection("dit")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Studio operations</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">DIT Agent</h2>
+          <p className="mt-1 text-sm text-muted">Register camera-card manifests, verify copies and record handover.</p>
+          <span className="mt-3 inline-block text-sm font-semibold">Open DIT Agent →</span>
+        </button>
+        <button type="button" onClick={() => setSection("titles")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Business catalogue</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">Catalogue Listings</h2>
+          <p className="mt-1 text-sm text-muted">Prepare eligible films and IP for buyer and licensing channels.</p>
+          <span className="mt-3 inline-block text-sm font-semibold">Manage listings →</span>
+        </button>
+      </section>
       <FilmStatusCards actor={actor} />
-      <OwnerLoopRevenue userId={actor.userId} />
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
-          {showMore ? "Hide services & account ↑" : "Services, productions & account ↓"}
+          {showMore ? "Hide studio tools ↑" : "More studio tools ↓"}
         </button>
       </div>
       {showMore ? (<>
-        <SellingHero studio story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-        <RevenueCatalogue audience="studio" />
         <ManageList
           label="Manage your studio"
           items={[
             { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
             { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
             { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
-            { title: "Deliveries", description: "View authorized delivery activity.", to: "/deliveries" },
+            { title: "Studio Storage", description: "View paid storage options and capacity enquiries.", to: "/media-storage" },
+            { title: "Title Documents & Rights", description: "Open title-scoped agreements and ownership documents from Studio Titles.", action: () => setSection("titles") },
+            { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
             { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
           ]}
         />

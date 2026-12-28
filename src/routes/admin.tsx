@@ -41,21 +41,36 @@ function AdminBody({ actor }: { actor: any }) {
           parentError={titlesQ.isError || publicationsQ.isError || requestsQ.isError}
         />
         <MoreSection title="Workspaces" hint="Open only the workspace needed for the next action.">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            <Command href="/admin/workstations?tab=Titles" title="Film submissions" detail="New titles received from creators and studios · QC · Rights" />
-            <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
-            <Command href="/admin/mastering" title="Mastering" detail="Free internal tool · streaming copy for smooth Loop playback" />
-            <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
-            <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
-            <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
-            <Command href="/admin/loop-business" title="Loop Business" detail="Loop users · subscriptions · revenue · streaming · film analytics" />
-            <Command href="/admin/invitations" title="Invitations & Mapping" detail="Invite people, map titles to Buyers / Investors" />
-            <Command href="/admin/users" title="Users & Access" detail="Internal users, roles, organisation verification" />
-            <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track public leads" />
-            <Command href="/admin/database" title="Database Updates" detail="Apply registered production updates" />
-            <Command href="/admin/services" title="Service Readiness" detail="Verify active rates and fulfilment availability" />
-            <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
-            <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
+          <div className="space-y-5">
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Revenue & business</h3>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <Command href="/admin/enquiries" title="Business Enquiries" detail="Review, assign and track buyer and partner leads" />
+                <Command href="/admin/invitations" title="Invitations & Mapping" detail="Invite people and map titles to Buyers / Investors" />
+                <Command href="/admin/loop-business" title="Loop Business" detail="Separate Loop users, subscriptions, rentals and audience analytics" />
+              </div>
+            </section>
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Rights & publishing</h3>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <Command href="/admin/workstations?tab=Titles" title="Film submissions" detail="New titles received from creators and studios · QC · Rights" />
+                <Command href="/admin/titles" title="Production Titles" detail="Film catalogue and posters" badge={titles.length + " films"} />
+                <Command href="/admin/licensing" title="Licensing" detail="Owners, proposals, agreements — who signs next" />
+                <Command href="/admin/publishing" title="Publishing" detail="Publish to Loop when every gate passes" badge={publications.filter((i) => i.publication?.published).length + " live on Loop"} />
+                <Command href="/admin/channels" title="Channels" detail="Loop public · Buyers / Investors private listings" />
+              </div>
+            </section>
+            <section>
+              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted">Operations & platform</h3>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                <Command href="/admin/mastering" title="Mastering" detail="Internal tool for preparing streaming copies" />
+                <Command href="/admin/users" title="Users & Access" detail="Internal users, roles, organisation verification" />
+                <Command href="/admin/services" title="Service Readiness" detail="Verify configured rates and fulfilment availability" />
+                <Command href="/cms?tab=ingest" title="Direct Ingest / Create Title" detail="Create canonical title · Upload masters" />
+                <Command href="/admin/database" title="Database Updates" detail="Apply registered production updates" />
+                <Command href="/admin-cms" title="Website CMS" detail="Public website content" />
+              </div>
+            </section>
           </div>
         </MoreSection>
       </div>

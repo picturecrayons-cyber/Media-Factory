@@ -85,30 +85,34 @@ function Home() {
           <div className="mx-auto grid max-w-6xl items-center gap-8 px-5 pb-16 pt-6 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:gap-10 lg:pb-24 lg:pt-20">
             <div className="order-2 lg:order-1">
               <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">
-                Film rights · Production · Worldwide licensing · Media services
+                Film &amp; IP submissions · Secure storage · Licensing · Distribution · Syndication
               </p>
               <h1 className="mt-5 font-display text-[2.6rem] font-semibold leading-[1.02] tracking-[-0.03em] sm:text-6xl lg:text-7xl">
-                Your film. A confirmed stage.
+                Your film &amp; IP.
                 <br />
-                Worldwide buyers.
+                Ready for business.
               </h1>
               <p className="mt-6 max-w-xl text-lg leading-8 text-white/70">
-                Submit a film or story. We review it, then take it to buyers and investors
-                worldwide.
+                Create film metadata or submit a story / concept. Purchase secure storage before
+                uploading trailers, artwork, documents or masters. Bridge connects eligible rights
+                holders with buyers, distributors and investors.
               </p>
               <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <Link to="/signup" search={{ role: "creator" }}>
+                <Link to="/submit-film">
                   <Button className="h-12 rounded-full px-7 text-base font-semibold">
-                    Submit a film
+                    Submit Finished Film
                   </Button>
                 </Link>
-                <a href="/buyer">
+                <Link to="/submit-concept">
                   <Button
                     variant="outline"
                     className="h-12 rounded-full border-white/30 bg-transparent px-7 text-base font-semibold text-white hover:bg-white/10 hover:text-white"
                   >
-                    Buyer dashboard
+                    Submit Story / Concept
                   </Button>
+                </Link>
+                <a href="/buyer" className="inline-flex min-h-12 items-center px-3 text-sm font-semibold text-white/75 hover:text-white">
+                  Buyer access ↗
                 </a>
               </div>
             </div>
@@ -162,55 +166,55 @@ function Home() {
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Story / Concept</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One payment, one submission credit. Reviewed for original series, film or
-                documentary.
+                One payment, one submission credit. Submit an original story, script, screenplay
+                or concept for Bridge review.
               </p>
-              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
-                <Button className="h-11 w-full rounded-full font-semibold">Submit a story</Button>
+              <Link to="/submit-concept" className="mt-7">
+                <Button className="h-11 w-full rounded-full font-semibold">Submit Story / Concept</Button>
               </Link>
             </article>
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Free submission
+                Metadata first · storage required for uploads
               </span>
               <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                One clean submission. After review and agreement, offered for worldwide licensing
-                to buyers and investors.
+                Create a film record and submit its metadata. Purchase storage before uploading the
+                trailer, artwork, supporting documents or master film.
               </p>
-              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
+              <Link to="/submit-film" className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  Submit a film
+                  Create film record
                 </Button>
               </Link>
             </article>
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Quote on enquiry
+                Paid plans · capacity based
               </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Production</h3>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Secure Media Storage</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                Production planning, on-set coordination, DIT, post-production and delivery —
-                scoped to each project.
+                Storage for film masters, trailers, artwork, scripts and supporting documents.
+                Capacity, retention and recovery terms are confirmed before an order.
               </p>
-              <Link to="/contact" search={{ service: "production" }} className="mt-7">
+              <a href="/media-storage" className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  Discuss a project
+                  Explore storage options
                 </Button>
-              </Link>
+              </a>
             </article>
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Quote on enquiry
+                Business opportunities
               </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Media Services</h3>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Licensing &amp; Distribution</h3>
               <p className="mt-2 flex-1 leading-7 text-muted">
-                Cloud storage, DIT Agent, post-production, QC and delivery — scoped and priced per
-                project.
+                Explore film rights, territory licensing, distribution, syndication and IP deals.
+                Publication and listing remain subject to independent approvals.
               </p>
-              <a href="/services" className="mt-7">
+              <a href="/film-licensing" className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  See services &amp; prices
+                  Explore business opportunities
                 </Button>
               </a>
             </article>
@@ -358,8 +362,8 @@ function Home() {
             <div className="rounded-3xl border border-line bg-surface p-7">
               <h2 className="font-display text-2xl font-semibold">Media services</h2>
               <p className="mt-2 leading-7 text-muted">
-                Cloud storage · DIT Agent · Mastering · Post-production · QC · Subtitles ·
-                Delivery — quote on enquiry, priced per project.
+                DIT Agent, camera-card verification, catalogue preparation and authorised media
+                handover — paid services scoped to the Studio and project.
               </p>
               <a href="/services" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
                 See services &amp; prices →
