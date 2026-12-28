@@ -46,15 +46,21 @@ function WebsiteCmsOnly({ actor }: { actor: any }) {
 function CmsBody({ actor }: { actor: any }) {
   const search = Route.useSearch() as { tab?: Tab };
   const tab: Tab = tabs.some((item) => item.id === search.tab) ? (search.tab as Tab) : "ingest";
-  const titlesQ = useQuery({ queryKey: ["bridge-titles", actor.userId], queryFn: () => listTitles() });
+  const titlesQ = useQuery({ queryKey: ["bridge-titles", actor.userId], queryFn: () => listTitles(), enabled: tab !== "website" });
   const pubQ = useQuery({
     queryKey: ["loop-publication-readiness"],
     queryFn: () => listLoopPublicationReadiness(),
+    enabled: tab !== "website",
   });
   const licensingQ = useQuery({
     queryKey: ["cms-licensing-status"],
     queryFn: () => listCmsLicensingStatus(),
+    enabled: tab !== "website",
   });
+
+  if (tab === "website") {
+    return <BridgeShell actor={actor} title="Bridge CMS"><div className="space-y-5"><header><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Unified CMS</p><h2 className="mt-2 font-display text-3xl font-semibold">Website Content</h2><p className="mt-2 text-sm text-muted">Manage approved public homepage copy. Film Operations remain in their own protected workspace.</p></header><WebsiteCmsEditor /></div></BridgeShell>;
+  }
 
   if (titlesQ.isPending || pubQ.isPending || licensingQ.isPending) {
     return <BridgeShell actor={actor} title="Bridge CMS"><div className="rounded-2xl border border-line bg-surface p-8 text-sm text-muted">Loading control desk…</div></BridgeShell>;
