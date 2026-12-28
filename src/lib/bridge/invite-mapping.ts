@@ -283,6 +283,244 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
     }
   });
 
+/* ---------------- Super Admin account intelligence ---------------- */
+
+export const listAccountIntelligence = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+
+    const profiles = await sql<any>`
+      select user_id, email, display_name, account_type, organization_name,
+             email_verified, to_jsonb(bridge_profiles)->>'organization_id' as organization_id,
+             created_at
+      from bridge_profiles
+      where internal_role is null
+        and account_type in ('independent_creator', 'studio', 'buyer', 'investor')
+      order by created_at desc
+      limit 500
+    `;
+
+    let organizationRows: any[] = [];
+    let organizationEvidenceAvailable = true;
+    try {
+      organizationRows = await sql<any>`
+        select bp.user_id,
+               o.legal_name as organization_legal_name,
+               o.status as organization_status,
+               m.membership_role,
+               m.status as membership_status,
+               op.verification_status as organization_verification_status,
+               (select count(*)::int from bridge_organization_documents d
+                 where d.user_id = bp.user_id and d.status = 'VERIFIED') as verified_document_count,
+               (select count(*)::int from bridge_organization_documents d
+                 where d.user_id = bp.user_id and d.status = 'PENDING_REVIEW') as pending_document_count
+        from bridge_profiles bp
+        left join bridge_organizations o
+          on o.id::text = to_jsonb(bp)->>'organization_id'
+        left join bridge_organization_memberships m
+          on m.user_id = bp.user_id and m.organization_id = o.id
+        left join bridge_organization_profiles op on op.user_id = bp.user_id
+        where bp.internal_role is null
+          and bp.account_type in ('independent_creator', 'studio', 'buyer', 'investor')
+      `;
+    } catch {
+      // Optional organization migrations must never turn unknown into verified.
+      organizationEvidenceAvailable = false;
+      organizationRows = [];
+    }
+
+    let channelRows: any[] = [];
+    let channelAccessAvailable = true;
+    try {
+      channelRows = await sql<any>`
+        select user_id, channel, status, note, requested_at, decided_at
+        from bridge_channel_access
+        where channel in ('buyer', 'investor')
+      `;
+    } catch { channelAccessAvailable = false; channelRows = []; }
+
+    let inviteRows: any[] = [];
+    let invitationsAvailable = true;
+    try {
+      inviteRows = await sql<any>`
+        select email, invite_role, accepted_at, revoked_at, expires_at, created_at
+        from bridge_role_invites
+        order by created_at desc limit 1000
+      `;
+    } catch { invitationsAvailable = false; inviteRows = []; }
+
+    let mappingRows: any[] = [];
+    let mappingsAvailable = true;
+    try {
+      mappingRows = await sql<any>`
+        select user_id, channel, count(*)::int as mapping_count
+        from bridge_title_audience_maps
+        where status = 'active' and user_id is not null
+        group by user_id, channel
+      `;
+    } catch { mappingsAvailable = false; mappingRows = []; }
+
+    let finishedSubmissionRows: any[] = [];
+    let finishedSubmissionsAvailable = true;
+    try {
+      finishedSubmissionRows = await sql<any>`
+        select owner_user_id, count(*)::int as submission_count
+        from bridge_title_owner_submissions
+        group by owner_user_id
+      `;
+    } catch { finishedSubmissionsAvailable = false; finishedSubmissionRows = []; }
+
+    let conceptSubmissionRows: any[] = [];
+    let conceptSubmissionsAvailable = true;
+    try {
+      conceptSubmissionRows = await sql<any>`
+        select t.owner_user_id, count(*)::int as submission_count
+        from bridge_story_concept_submissions s
+        join bridge_titles t on t.id = s.title_id
+        group by t.owner_user_id
+      `;
+    } catch { conceptSubmissionsAvailable = false; conceptSubmissionRows = []; }
+
+    const orgByUser = new Map(organizationRows.map((r: any) => [r.user_id, r]));
+    const channelByUser = new Map(channelRows.map((r: any) => [`${r.user_id}:${r.channel}`, r]));
+    const mapsByUser = new Map(mappingRows.map((r: any) => [`${r.user_id}:${r.channel}`, Number(r.mapping_count)]));
+    const finishedByUser = new Map(finishedSubmissionRows.map((r: any) => [r.owner_user_id, Number(r.submission_count)]));
+    const conceptsByUser = new Map(conceptSubmissionRows.map((r: any) => [r.owner_user_id, Number(r.submission_count)]));
+
+    return {
+      available: true as const,
+      accounts: profiles.map((p: any) => {
+        const accountType = p.account_type === "independent_creator" ? "creator" : p.account_type;
+        const channel = accountType === "buyer" || accountType === "investor" ? accountType : null;
+        const org = orgByUser.get(p.user_id) as any;
+        const access = channel ? channelByUser.get(`${p.user_id}:${channel}`) as any : null;
+        const pendingInvites = inviteRows.filter((i: any) =>
+          String(i.email).toLowerCase() === String(p.email).toLowerCase()
+          && (i.invite_role === accountType || (accountType === "creator" && i.invite_role === "cinema_owner"))
+          && !i.accepted_at && !i.revoked_at && new Date(i.expires_at).getTime() > Date.now()
+        ).length;
+        const organizationId = p.organization_id ?? null;
+        const organizationVerification = org?.organization_verification_status ?? null;
+        const membershipActive = org?.membership_status === "active" && org?.organization_status === "active";
+        const verified = Boolean(p.email_verified);
+        const nextAction = !verified ? "Verify email"
+          : (accountType === "studio" || Boolean(p.organization_name) || Boolean(organizationId))
+            && organizationVerification !== "verified" ? "Review organization evidence"
+          : channel && access?.status === "pending" ? "Review channel access request"
+          : channel && !access ? "No access request recorded"
+          : pendingInvites ? "Review pending invitation"
+          : "No pending action identified";
+        return {
+          userId: p.user_id,
+          email: p.email,
+          displayName: p.display_name,
+          accountType,
+          emailVerified: verified,
+          profileComplete: Boolean(p.display_name && p.email),
+          organizationName: p.organization_name ?? org?.organization_legal_name ?? null,
+          organizationId,
+          organizationStatus: org?.organization_status ?? null,
+          organizationVerificationStatus: organizationVerification,
+          membershipRole: org?.membership_role ?? null,
+          membershipStatus: org?.membership_status ?? null,
+          membershipActive: membershipActive,
+          verifiedDocumentCount: organizationEvidenceAvailable && org ? Number(org.verified_document_count ?? 0) : null,
+          pendingDocumentCount: organizationEvidenceAvailable && org ? Number(org.pending_document_count ?? 0) : null,
+          accessStatus: access?.status ?? null,
+          accessNote: access?.note ?? null,
+          directTitleMappings: channel ? (mappingsAvailable ? mapsByUser.get(`${p.user_id}:${channel}`) ?? 0 : null) : 0,
+          finishedFilmSubmissions: accountType === "creator" || accountType === "studio" ? (finishedSubmissionsAvailable ? finishedByUser.get(p.user_id) ?? 0 : null) : null,
+          storyConceptSubmissions: accountType === "creator" || accountType === "studio" ? (conceptSubmissionsAvailable ? conceptsByUser.get(p.user_id) ?? 0 : null) : null,
+          pendingInvitations: invitationsAvailable ? pendingInvites : null,
+          nextAction,
+          evidenceAvailability: {
+            organization: organizationEvidenceAvailable,
+            channelAccess: channelAccessAvailable,
+            titleMappings: mappingsAvailable,
+            invitations: invitationsAvailable,
+            finishedSubmissions: finishedSubmissionsAvailable,
+            storyConceptSubmissions: conceptSubmissionsAvailable,
+          },
+        };
+      }),
+    };
+  });
+
+export const decideChannelAccess = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    userId: z.string().min(1),
+    channel: z.enum(["buyer", "investor"]),
+    decision: z.enum(["approved", "rejected"]),
+    note: z.string().trim().min(3).max(1000),
+  }))
+  .handler(async ({ context, data }) => {
+    assertNotDevUser(context.userId);
+    const actor = await requireVerifiedActor(context.userId);
+    assertSuperAdmin(actor);
+    const sql = await getSql();
+
+    const [target] = await sql<any>`
+      select bp.user_id, bp.account_type, bp.email_verified,
+             op.verification_status as organization_verification_status,
+             exists(
+               select 1 from bridge_organization_memberships m
+               join bridge_organizations o on o.id = m.organization_id
+               where m.user_id = bp.user_id and m.status = 'active' and o.status = 'active'
+             ) as active_membership
+      from bridge_profiles bp
+      left join bridge_organization_profiles op on op.user_id = bp.user_id
+      where bp.user_id = ${data.userId} and bp.internal_role is null
+      limit 1
+    `;
+    if (!target || target.account_type !== data.channel) {
+      throw new Error(`Selected account is not a ${data.channel} account`);
+    }
+    if (data.decision === "approved") {
+      if (!target.email_verified) throw new Error("Verified email is required before channel approval");
+      if (target.organization_verification_status !== "verified" || !target.active_membership) {
+        throw new Error("Verified organization evidence and an active organization membership are required before channel approval");
+      }
+    }
+
+    await sql.transaction(async (tx) => {
+      const [request] = await tx<any>`
+        select status from bridge_channel_access
+        where user_id = ${data.userId} and channel = ${data.channel}
+        for update
+      `;
+      if (!request || request.status !== "pending") {
+        throw new Error("Only an existing pending access request can be approved or rejected");
+      }
+      await tx`
+        update bridge_channel_access
+        set status = ${data.decision}, note = ${data.note},
+            decided_by = ${actor.userId}, decided_at = now(), updated_at = now()
+        where user_id = ${data.userId} and channel = ${data.channel} and status = 'pending'
+      `;
+      await writeAudit({
+        actorUserId: actor.userId,
+        action: data.decision === "approved" ? "channel_access.approved" : "channel_access.rejected",
+        entityType: "bridge_channel_access",
+        entityId: `${data.userId}:${data.channel}`,
+        metadata: {
+          targetUserId: data.userId,
+          channel: data.channel,
+          decision: data.decision,
+          note: data.note,
+          organizationVerificationStatus: target.organization_verification_status ?? "not_available",
+          activeMembership: Boolean(target.active_membership),
+          titleMappingPerformed: false,
+        },
+      }, tx);
+    });
+    return { decided: true, decision: data.decision };
+  });
+
 /* ---------------- Role invitations ---------------- */
 
 const roleInviteInput = z.object({
