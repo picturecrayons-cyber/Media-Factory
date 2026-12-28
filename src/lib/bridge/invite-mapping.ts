@@ -38,7 +38,7 @@ import {
 
 function isMissingSchema(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /bridge_(role_invites|title_audience_maps|loop_viewer_invites)/.test(message)
+  return /bridge_(role_invites|title_audience_maps|loop_viewer_invites|channel_access|organization_profiles|organization_documents)/.test(message)
     && /(does not exist|relation|undefined_table|42P01)/i.test(message);
 }
 
