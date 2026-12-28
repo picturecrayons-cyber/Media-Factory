@@ -69,9 +69,9 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <FilmStatusCards actor={actor} />
       <section aria-label="Secure media storage" className="mb-5 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Paid product</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">OCI-backed workflow</p>
           <h2 className="mt-1 font-display text-lg font-semibold">Secure Media Storage</h2>
-          <p className="mt-1 text-sm text-muted">Choose storage for film masters, trailers, artwork and documents. Storage is purchased separately from metadata entry.</p>
+          <p className="mt-1 text-sm text-muted">Open authorised title assets to upload, verify and retrieve media through Bridge’s OCI workflow.</p>
         </div>
         <a href="/storage" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-line px-4 py-2 text-sm font-semibold hover:border-accent">Open My Storage →</a>
       </section>
@@ -88,7 +88,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           items={[
             { title: "My Films & IP", description: "Open your film and intellectual-property workspace.", action: () => setSection("titles") },
             { title: "My Submissions", description: "Track separate film and Story / Concept submissions.", action: () => setSection("submissions") },
-            { title: "My Storage", description: "View paid storage options for your media and documents.", to: "/storage" },
+            { title: "My Storage", description: "Open title-linked OCI media assets and available upload/retrieval actions.", to: "/storage" },
             { title: "Title Documents & Rights", description: "Open title-scoped agreements and ownership documents from My Films & IP.", action: () => setSection("titles") },
             { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
             { title: "Account", description: "Profile, organisation, invoices and payout details.", to: "/account" },
