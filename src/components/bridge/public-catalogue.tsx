@@ -262,4 +262,5 @@ export function ServiceGroups() {
         {" · "}Investing or partnering? <a href="/pricing#partners" className="font-semibold text-accent hover:underline">See pricing &amp; partners →</a>
       </p>
     </>
+  );
 }
