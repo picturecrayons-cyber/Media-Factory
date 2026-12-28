@@ -431,10 +431,10 @@ test("Publishing artwork provenance is pointer-specific and recognises sealed ow
   assert.ok(end > 0, "Publishing readiness artwork provenance query must exist");
   const start = source.lastIndexOf("exists(", end);
   const query = source.slice(start, end);
-  assert.match(query, /a\.s3_key=b\.poster_key/);
-  assert.match(query, /a\.verified_object_key=b\.poster_key/);
-  assert.match(query, /a\.s3_key \|\| '\.verified\\/' \|\| a\.id::text = b\.poster_key/);
-  assert.match(query, /a\.s3_key like '%\.verified\\/' \|\| a\.id::text/);
+  assert.ok(query.includes("a.s3_key=b.poster_key"));
+  assert.ok(query.includes("a.verified_object_key=b.poster_key"));
+  assert.ok(query.includes("a.s3_key || '.verified/' || a.id::text = b.poster_key"));
+  assert.ok(query.includes("a.s3_key like ('%.verified/' || a.id::text)"));
   assert.match(query, /storage_business_state/);
   assert.match(query, /restore_state/);
   assert.match(query, /legal_hold/);
