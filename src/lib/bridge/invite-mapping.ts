@@ -271,6 +271,10 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
                     where lower(ri.email) = lower(p.email)
                       and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
                       and ri.revoked_at is null) as invitation_count,
+                   (select count(*)::int from bridge_role_invites ri
+                    where lower(ri.email) = lower(p.email)
+                      and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+                      and ri.accepted_at is null and ri.revoked_at is null and ri.expires_at > now()) as pending_invitation_count,
                    (select count(*)::int from bridge_title_audience_maps tm
                     where tm.user_id = p.user_id and tm.status = 'active') as mapped_title_count,
                    (select count(*)::int from bridge_organization_documents od
@@ -328,6 +332,7 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
           organizationVerification: a.organization_verification ?? "not_submitted",
           accessStatus: a.access_status ?? "not_requested",
           invitationCount: Number(a.invitation_count ?? 0),
+          pendingInvitationCount: Number(a.pending_invitation_count ?? 0),
           mappedTitleCount: Number(a.mapped_title_count ?? 0),
           documentAttentionCount: Number(a.document_attention_count ?? 0),
           approved: a.account_type === "buyer" ? approvedBuyers.has(a.user_id)
