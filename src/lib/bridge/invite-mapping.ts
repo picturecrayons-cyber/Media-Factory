@@ -546,17 +546,24 @@ export async function applyConsumedRoleInvite(
   const channel = channelForInviteRole(role);
   const titleIds: string[] = Array.isArray(inv.title_ids) ? inv.title_ids.map(String) : [];
   let mappingSkipped: string | null = null;
+  const organizationVerified = channel === "buyer" || channel === "investor"
+    ? await hasVerifiedOrganization(sql, opts.userId)
+    : true;
   if (channel && titleIds.length) {
-    try {
-      await assertTitlesMappable(sql, titleIds, channel);
-      await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
-    } catch (error) {
-      // Title became ineligible since the invite: accept the account,
-      // never map externally. Super Admin can re-map once gates pass.
-      mappingSkipped = error instanceof Error ? error.message : "Title no longer eligible";
+    if (!organizationVerified) {
+      mappingSkipped = "Organisation verification pending; title mapping was withheld.";
+    } else {
+      try {
+        await assertTitlesMappable(sql, titleIds, channel);
+        await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
+      } catch (error) {
+        // Title became ineligible since the invite: accept the account,
+        // never map externally. Super Admin can re-map once gates pass.
+        mappingSkipped = error instanceof Error ? error.message : "Title no longer eligible";
+      }
     }
   }
-  if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by);
+  if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by, organizationVerified);
   await sql`update bridge_role_invites
             set accepted_at = now(), accepted_user_id = ${opts.userId}, updated_at = now()
             where id = ${inv.id} and accepted_at is null`;
