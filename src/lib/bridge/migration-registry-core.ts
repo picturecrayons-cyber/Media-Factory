@@ -61,6 +61,43 @@ export interface RegisteredMigration {
 
 export const MIGRATION_REGISTRY: readonly RegisteredMigration[] = [
   {
+    id: "20261229100000_bridge_asset_display_label_events",
+    label: "Bridge asset display-label history",
+    feature: "Super Admin-only display labels in Title Management Media Vault",
+    autoApply: false,
+    statements: [
+      "create table if not exists public.bridge_asset_display_label_events (id uuid primary key default gen_random_uuid(), asset_id text not null references public.bridge_assets(id) on delete restrict, title_id text not null references public.bridge_titles(id) on delete restrict, previous_label text not null check (char_length(trim(previous_label)) between 1 and 80), display_label text not null check (char_length(trim(display_label)) between 1 and 80), changed_by text not null references public.bridge_profiles(user_id) on delete restrict, created_at timestamptz not null default now())",
+      "create index if not exists bridge_asset_display_label_events_asset_idx on public.bridge_asset_display_label_events (asset_id, created_at desc, id desc)",
+      "create index if not exists bridge_asset_display_label_events_title_idx on public.bridge_asset_display_label_events (title_id, created_at desc)",
+      "alter table public.bridge_asset_display_label_events enable row level security",
+      "alter table public.bridge_asset_display_label_events force row level security",
+      "revoke all on public.bridge_asset_display_label_events from public, anon, authenticated, service_role",
+      "grant select, insert on public.bridge_asset_display_label_events to service_role",
+      "drop policy if exists deny_browser_bridge_asset_display_label_events on public.bridge_asset_display_label_events",
+      "create policy deny_browser_bridge_asset_display_label_events on public.bridge_asset_display_label_events for all to anon, authenticated using (false) with check (false)",
+      "comment on table public.bridge_asset_display_label_events is 'Append-only Super Admin display-label history for Bridge title assets. Technical asset kind and stored object are unchanged.'"
+    ],
+    verify: {
+      tables: ["bridge_asset_display_label_events"],
+      columns: [
+        ["bridge_asset_display_label_events", "id"],
+        ["bridge_asset_display_label_events", "asset_id"],
+        ["bridge_asset_display_label_events", "title_id"],
+        ["bridge_asset_display_label_events", "previous_label"],
+        ["bridge_asset_display_label_events", "display_label"],
+        ["bridge_asset_display_label_events", "changed_by"],
+        ["bridge_asset_display_label_events", "created_at"]
+      ],
+      indexes: [
+        "bridge_asset_display_label_events_asset_idx",
+        "bridge_asset_display_label_events_title_idx"
+      ],
+      policies: [
+        ["bridge_asset_display_label_events", "deny_browser_bridge_asset_display_label_events"]
+      ]
+    }
+  },
+  {
     id: STORY_CREDITS_MIGRATION_ID,
     label: "Story / Concept paid credits",
     feature: "Creator Pay \u20b9999 story submission credits",
