@@ -47,7 +47,7 @@ function Account() {
               </section>
 
               {actor.accountType === "independent_creator" || actor.accountType === "studio" ? (
-                <OrganizationProfileSection accountPrefill={{ displayName: actor.displayName, email: actor.email, organizationName: actor.organizationName }} />
+                <OrganizationProfileSection accountPrefill={{ displayName: actor.displayName, email: actor.email }} />
               ) : null}
 
               {isInternal ? (
