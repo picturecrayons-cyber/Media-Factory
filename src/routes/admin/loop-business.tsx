@@ -160,6 +160,8 @@ function LoopBusinessBody() {
               {split.paid !== null ? ` (${split.paid} paid · ${split.voucher} voucher)` : " (paid/voucher split unavailable)"}
               {" "}· {t.users} user{t.users === 1 ? "" : "s"} · Plans {money(t.subscriptionRevenuePaise)} · Rentals {money(t.rentalRevenuePaise)}
               {(t.rentalRevenueUnknownCount ?? 0) > 0 ? ` · ${t.rentalRevenueUnknownCount} rental amount not verified yet` : ""}
+              {(t.unfulfilledCapturedRentals ?? 0) > 0 ? ` · ${t.unfulfilledCapturedRentals} captured rentals awaiting access review` : ""}
+              {(t.legacyPlanRevenuePaise ?? 0) > 0 ? ` · Legacy pass collected ${money(t.legacyPlanRevenuePaise)} (access not restored)` : ""}
             </p>
             <div className="mt-3 flex flex-wrap gap-2" aria-label="Where users are stuck">
               {[
