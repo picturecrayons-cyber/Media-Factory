@@ -430,16 +430,8 @@ export const revokeInternalRole = createServerFn({ method: "POST" })
       if (!target.internal_role) {
         return { revoked: false, reason: "no_internal_role" as const };
       }
-      if (target.internal_role === "super_admin") {
-        const remainingSuperAdmins = await tx<{ count: string }>`
-          select count(*)::text as count
-          from bridge_profiles
-          where internal_role = 'super_admin'
-            and user_id <> ${target.user_id}
-        `;
-        if (Number(remainingSuperAdmins[0]?.count ?? 0) === 0) {
-          throw new Error("The final Super Admin assignment cannot be revoked.");
-        }
+      if (target.email.trim().toLowerCase() === CANONICAL_SUPER_ADMIN_EMAIL) {
+        throw new Error("The canonical Super Admin identity is protected.");
       }
 
       const updated = await tx<{ user_id: string }>`
