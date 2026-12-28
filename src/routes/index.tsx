@@ -8,15 +8,11 @@ import { getPublicStoryConceptFee } from "@/lib/bridge/story-concept-api";
 
 export const Route = createFileRoute("/")({ component: Home });
 
-// Simple homepage (cleanup 2026-12-27): hero → Start here → licensing
-// stage → one services strip + one partners strip → Loop banner →
-// final CTA. Each offer appears once; prices up front; honest badges
-// only. Jananam is the only featured title whose rights, legal and QC
-// have actually cleared (VALID worldwide Malayalam TVOD grant, legal
-// APPROVED, QC PASSED), so it alone carries the cleared badge.
-// Pranayam 1947 (Telugu grant/legal pending) and Malayalakkara
-// Residency (chain-of-title/legal pending) stay enquiry-open and
-// Coming soon — never marketed as rights-cleared or watchable.
+// Homepage: hero → Start here → licensing stage → distribution
+// track record → services/partners → final CTA. Public rights badges
+// are fail-closed: unresolved or conflicting grant/legal records are
+// never presented as cleared. Distribution history below is separate
+// from current licensing availability and does not grant new rights.
 // Public content renders immediately (no blank
 // blank first paint hiding home from crawlers/share previews);
 // a signed-in visitor is still redirected to their workspace once
@@ -28,7 +24,7 @@ const FEATURED = [
     meta: "Malayalam · 2024 · Drama",
     poster: "/api/public/featured-poster?slug=jananam-1947-pranayam-thudarunnu&variant=vertical",
     focal: "50% 30%",
-    liveOnLoop: true,
+    liveOnLoop: false,
   },
   {
     title: "Pranayam 1947",
@@ -354,6 +350,52 @@ function Home() {
                 ))}
               </ul>
             </div>
+          </div>
+        </section>
+
+        <section id="distribution-track-record" className="bg-surface-secondary">
+          <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 lg:py-20">
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
+              Selected completed distribution deals
+            </p>
+            <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+              Distribution track record
+            </h2>
+            <p className="mt-3 max-w-2xl leading-7 text-muted">
+              Previous distribution and broadcast-rights transactions from Crayons Pictures.
+              These completed deals are shown as company track record, not as current licensing
+              availability for the titles.
+            </p>
+            <div className="mt-8 grid gap-4 md:grid-cols-2">
+              <article className="rounded-3xl border border-line bg-surface p-7">
+                <h3 className="font-display text-2xl font-semibold">Kolumittayi</h3>
+                <p className="mt-2 text-sm text-muted">Completed distribution</p>
+                <dl className="mt-5 space-y-3 text-sm">
+                  <div className="flex flex-wrap justify-between gap-2 border-b border-line pb-3">
+                    <dt className="text-muted">Digital streaming rights</dt>
+                    <dd className="font-semibold">Sun NXT</dd>
+                  </div>
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <dt className="text-muted">Television rights</dt>
+                    <dd className="font-semibold">Surya TV</dd>
+                  </div>
+                </dl>
+              </article>
+              <article className="rounded-3xl border border-line bg-surface p-7">
+                <h3 className="font-display text-2xl font-semibold">Jananam 1947 Pranayam Thudarunnu</h3>
+                <p className="mt-2 text-sm text-muted">Satellite television distribution</p>
+                <dl className="mt-5 space-y-3 text-sm">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <dt className="text-muted">Satellite television rights</dt>
+                    <dd className="font-semibold">Asianet</dd>
+                  </div>
+                </dl>
+              </article>
+            </div>
+            <p className="mt-5 text-xs leading-5 text-muted">
+              Historical distribution information only. Any new territory, platform, window or
+              licensing availability is subject to current title-specific rights verification.
+            </p>
           </div>
         </section>
 
