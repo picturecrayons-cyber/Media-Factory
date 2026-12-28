@@ -11,11 +11,16 @@ test("licensing stage mood without faking rights/QC clearance", () => {
   for (const chip of ["Rights checked", "QC reviewed", "Worldwide buyers", "Terms in writing"]) {
     assert.match(home, new RegExp(chip));
   }
-  // The cleared badge exists exactly once and is gated on liveOnLoop,
-  // which only Jananam (VALID grant + legal APPROVED + QC PASSED) has.
-  assert.equal((home.match(/Rights cleared · QC passed/g) ?? []).length, 1);
-  assert.equal((home.match(/liveOnLoop: true/g) ?? []).length, 1);
-  assert.equal((home.match(/liveOnLoop: false/g) ?? []).length, 2);
+  // Production rights/legal evidence currently conflicts for Jananam too.
+  // All featured titles must therefore remain enquiry-only until reconciled.
+  assert.equal((home.match(/liveOnLoop: true/g) ?? []).length, 0);
+  assert.equal((home.match(/liveOnLoop: false/g) ?? []).length, 3);
+  assert.match(home, /Distribution track record/);
+  assert.match(home, /Kolumittayi/);
+  assert.match(home, /Sun NXT/);
+  assert.match(home, /Surya TV/);
+  assert.match(home, /Asianet/);
+  assert.match(home, /Historical distribution information only/);
   assert.match(home, /film\.liveOnLoop\s*\?\s*"✓ Rights cleared · QC passed/);
   // Legal-pending titles stay enquiry-open / Coming soon, never cleared.
   assert.match(home, /Licensing enquiries open · Buyer dashboard/);
