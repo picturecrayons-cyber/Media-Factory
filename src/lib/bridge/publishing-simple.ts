@@ -239,7 +239,7 @@ export function evaluatePublishPreflight(facts: PublishFacts): OneMissing | null
     );
   if ((terms.model ?? "").toUpperCase() !== "TVOD" || terms.rentInr !== 99)
     return resign(
-      `Signed model on record is ${terms.model ?? "not recorded"} at ₹${terms.rentInr}, not TVOD rent ₹99. Re-sign corrected terms.`,
+      `Signed model on record is ${terms.model ?? "not recorded"} at ${terms.rentInr == null ? "rent not recorded" : `₹${terms.rentInr}`}, not TVOD rent ₹99. Re-sign corrected terms.`,
     );
   const expectedYears = EXPECTED_TERM_YEARS[facts.titleId];
   if (expectedYears != null) {
