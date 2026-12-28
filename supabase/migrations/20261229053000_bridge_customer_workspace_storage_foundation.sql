@@ -45,7 +45,8 @@ create table if not exists public.bridge_storage_entitlements (
   ),
   check (ends_at is null or starts_at is null or ends_at > starts_at),
   unique (grant_idempotency_key),
-  unique (id, owner_type, owner_user_id, organization_id)
+  unique (id, owner_type, owner_user_id),
+  unique (id, owner_type, organization_id)
 );
 
 create unique index if not exists bridge_storage_entitlements_one_active_creator
@@ -82,8 +83,11 @@ create table if not exists public.bridge_storage_upload_reservations (
     (owner_type = 'STUDIO' and owner_user_id is null and organization_id is not null)
   ),
   unique (owner_type, owner_user_id, organization_id, idempotency_key),
-  foreign key (entitlement_id, owner_type, owner_user_id, organization_id)
-    references public.bridge_storage_entitlements(id, owner_type, owner_user_id, organization_id)
+  foreign key (entitlement_id, owner_type, owner_user_id)
+    references public.bridge_storage_entitlements(id, owner_type, owner_user_id)
+    on delete restrict,
+  foreign key (entitlement_id, owner_type, organization_id)
+    references public.bridge_storage_entitlements(id, owner_type, organization_id)
     on delete restrict
 );
 
