@@ -84,26 +84,28 @@ async function notifyUser(sql: Sql, opts: {
  */
 async function approvedChannelUserIds(sql: Sql, channel: string): Promise<Set<string>> {
   const ids = new Set<string>();
+  const [reg] = await sql<{ reg: string | null }>`
+    select to_regclass('public.bridge_channel_access')::text as reg
+  `.catch(() => [{ reg: null }]);
+  if (reg?.reg) {
+    // Explicit access decisions are authoritative; an accepted invite alone
+    // must not bypass a pending or rejected channel-access decision.
+    const approved = await sql<{ user_id: string }>`
+      select user_id from bridge_channel_access
+      where channel = ${channel} and status = 'approved'
+    `.catch(() => []);
+    for (const r of approved) ids.add(r.user_id);
+    return ids;
+  }
+  // Legacy fallback only when the explicit access table is not installed.
   const invited = await sql<{ accepted_user_id: string }>`
     select accepted_user_id from bridge_role_invites
     where invite_role = ${channel} and accepted_at is not null
       and accepted_user_id is not null and revoked_at is null
   `.catch(() => []);
   for (const r of invited) ids.add(r.accepted_user_id);
-  const [reg] = await sql<{ reg: string | null }>`
-    select to_regclass('public.bridge_channel_access')::text as reg
-  `.catch(() => [{ reg: null }]);
-  if (reg?.reg) {
-    const approved = await sql<{ user_id: string }>`
-      select user_id from bridge_channel_access
-      where channel = ${channel} and status = 'approved'
-    `.catch(() => []);
-    for (const r of approved) ids.add(r.user_id);
-  }
   return ids;
 }
-
-/** Channels-flow integration, best-effort until that PR lands. */
 async function syncChannelListing(sql: Sql, titleId: string, channel: string, listed: boolean, actorId: string) {
   if (channel !== "buyer" && channel !== "investor") return;
   await sql`
