@@ -17,7 +17,7 @@ import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/studio")({ component: Studio });
 
-type StudioSection = "library" | "submissions" | "productions" | "dit" | null;
+type StudioSection = "library" | "submissions" | "dit" | null;
 
 function Studio() {
   return (
@@ -74,6 +74,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             studio
             onOpenLibrary={() => setSection("library")}
             onOpenSubmissions={() => setSection("submissions")}
+            onOpenDit={() => setSection("dit")}
           />
           <NotificationsPanel actor={actor} />
           <FilmStatusCards actor={actor} />
@@ -84,7 +85,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-display text-xl font-semibold">
-              {section === "library" ? "Studio Library" : section === "submissions" ? "Studio Submissions" : section === "productions" ? "Productions" : "DIT Agent"}
+              {section === "library" ? "Studio Library" : section === "submissions" ? "Studio Submissions" : "DIT Agent"}
             </h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
               Back to Self-Service
