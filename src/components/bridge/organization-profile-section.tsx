@@ -8,6 +8,7 @@ import {
   confirmOrganizationDocumentUpload,
   getOwnOrganizationProfile,
   listOrganizationAssociationRequests,
+  rejectOrganizationAssociationRequest,
   requestOrganizationAssociation,
   requestOrganizationDocumentDownload,
   searchExistingOrganizations,
@@ -96,6 +97,16 @@ export function OrganizationProfileSection({
       queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Could not authorise association"),
+  });
+
+  const rejectAssociation = useMutation({
+    mutationFn: (request: { organizationId: string; requesterUserId: string }) =>
+      rejectOrganizationAssociationRequest({ data: request }),
+    onSuccess: () => {
+      toast("Association request declined. No membership was created.");
+      queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not decline association"),
   });
 
   const profile = query.data?.profile ?? null;
@@ -316,14 +327,25 @@ export function OrganizationProfileSection({
                     <p className="font-medium">{request.requesterName}</p>
                     <p className="break-all text-xs text-muted">{request.requesterEmail} · {request.legalName}</p>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={approveAssociation.isPending}
-                    onClick={() => approveAssociation.mutate({ organizationId: request.organizationId, requesterUserId: request.requesterUserId })}
-                  >
-                    Authorise association
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={approveAssociation.isPending || rejectAssociation.isPending}
+                      onClick={() => approveAssociation.mutate({ organizationId: request.organizationId, requesterUserId: request.requesterUserId })}
+                    >
+                      Authorise association
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={approveAssociation.isPending || rejectAssociation.isPending}
+                      onClick={() => rejectAssociation.mutate({ organizationId: request.organizationId, requesterUserId: request.requesterUserId })}
+                    >
+                      Decline
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
