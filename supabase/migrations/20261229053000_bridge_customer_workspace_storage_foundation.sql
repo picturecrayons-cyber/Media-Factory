@@ -126,8 +126,11 @@ create table if not exists public.bridge_storage_objects (
     (owner_type = 'STUDIO' and owner_user_id is null and organization_id is not null)
   ),
   check ((status = 'TOMBSTONED') = (tombstoned_at is not null)),
-  foreign key (entitlement_id, owner_type, owner_user_id, organization_id)
-    references public.bridge_storage_entitlements(id, owner_type, owner_user_id, organization_id)
+  foreign key (entitlement_id, owner_type, owner_user_id)
+    references public.bridge_storage_entitlements(id, owner_type, owner_user_id)
+    on delete restrict,
+  foreign key (entitlement_id, owner_type, organization_id)
+    references public.bridge_storage_entitlements(id, owner_type, organization_id)
     on delete restrict
 );
 
