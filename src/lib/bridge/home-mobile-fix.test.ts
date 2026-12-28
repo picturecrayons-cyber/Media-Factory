@@ -5,11 +5,11 @@ const home = readFileSync(new URL("../../routes/index.tsx", import.meta.url), "u
 const css = readFileSync(new URL("../../styles.css", import.meta.url), "utf8");
 test("mobile home: no blank reveal, honest Loop state, poster fill eager", () => {
   assert.doesNotMatch(css, /bridge-reveal-in \{ from \{ opacity: 0/);
-  // Only Jananam is live on Loop; legal-blocked titles are Coming soon,
-  // never marketed with a generic trailer/plans button (2026-12-27).
-  assert.equal((home.match(/liveOnLoop: false/g) ?? []).length, 2);
-  assert.equal((home.match(/liveOnLoop: true/g) ?? []).length, 1);
-  assert.match(home, /Coming soon/);
+  // Conflicting Production rights/legal evidence keeps all featured
+  // titles enquiry-only until the independent records are reconciled.
+  assert.equal((home.match(/liveOnLoop: false/g) ?? []).length, 3);
+  assert.equal((home.match(/liveOnLoop: true/g) ?? []).length, 0);
+  assert.match(home, /Licensing enquiries open · Buyer dashboard/);
   assert.doesNotMatch(home, /Watch trailer with plan|crayonsloop\.in\/plans/);
   assert.doesNotMatch(home, /Opening workspace/);
   assert.match(home, /absolute inset-0 block h-full w-full object-cover/);
