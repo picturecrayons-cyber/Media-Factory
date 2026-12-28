@@ -215,6 +215,11 @@ export function OrganizationProfileSection({
             </span>
           </p>
         ) : null}
+        {!association ? (
+          <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm text-muted">
+            No organisation association is recorded for this account yet. Completing or saving this private profile does not itself confirm an organisation association or documentary verification. Follow the next step shown here for Bridge review.
+          </p>
+        ) : null}
         {nextStep ? (
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
             <span className="font-semibold">👉 Do this next:</span> {nextStep.label}
