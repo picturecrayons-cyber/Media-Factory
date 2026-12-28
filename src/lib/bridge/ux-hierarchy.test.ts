@@ -56,7 +56,7 @@ test("studio dashboard cleanup: test titles hidden, agreement action first", () 
 
 test("film status separations: draft, submitted, under review, licensed", () => {
   const card = read("../../components/bridge/film-status-card.tsx");
-  for (const heading of ["Drafts", "Submitted", "Under review by Bridge", "Ready & licensed"]) {
+  for (const heading of ["Drafts", "Submitted", "Under review by Bridge", "Rights, legal & QC cleared"]) {
     assert.ok(card.includes(heading), heading);
   }
   assert.ok(card.includes("Films by stage"), "stage counts summary at top");
