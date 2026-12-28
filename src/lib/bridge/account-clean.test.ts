@@ -24,11 +24,11 @@ test("organisation page leads with next step and collapses the checklist", () =>
 
 test("organisation form is grouped and CIN only shows for LLP/companies", () => {
   for (const label of [
-    "1 · Organisation details",
-    "2 · Address &amp; billing",
-    "3 · GST &amp; PAN",
-    "4 · Payout bank",
-    "5 · ID / KYC documents",
+    "1 · Agreement and legal identity",
+    "2 · Invoice and billing details",
+    "3 · Tax identity",
+    "4 · Revenue payout details",
+    "5 · KYC documents and verification",
   ]) {
     assert.ok(org.includes(label), label);
   }
