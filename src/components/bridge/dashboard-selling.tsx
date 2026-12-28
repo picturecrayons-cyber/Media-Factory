@@ -109,7 +109,7 @@ export function ManageList({ items, label }: { items: ManageItem[]; label: strin
           <li key={item.title}>
             {item.to ? (
               <Link
-                to={item.to}
+                to={item.to as never}
                 className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 transition hover:bg-accent-soft/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
                 <span>
