@@ -302,16 +302,15 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const sql = await getSql();
     const email = data.email.trim().toLowerCase();
     const role = data.role as InviteRole;
-    const { token, hash } = tokenPair();
-    const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
     const inviteChannel = channelForInviteRole(role);
     if (titleIds.length && !inviteChannel) {
-      throw new Error("Titles can only be mapped on Buyer, Investor or Cinema Owner invites");
+      throw new Error("Titles can only be suggested for Buyer, Investor or Cinema Owner invitations");
     }
     if (titleIds.length && inviteChannel) await assertTitlesMappable(sql, titleIds, inviteChannel);
-    const [existing] = await sql<{ user_id: string; account_type: string }>`
-      select user_id, account_type from bridge_profiles
+
+    const [existing] = await sql<{ user_id: string }>`
+      select user_id from bridge_profiles
       where lower(email) = ${email} and internal_role is null limit 1
     `;
     if (existing) {
@@ -320,6 +319,18 @@ export const createRoleInvite = createServerFn({ method: "POST" })
       );
     }
 
+    const [duplicate] = await sql<{ id: string }>`
+      select id from bridge_role_invites
+      where lower(email) = ${email} and invite_role = ${role}
+        and accepted_at is null and revoked_at is null and expires_at > now()
+      order by created_at desc limit 1
+    `;
+    if (duplicate) {
+      throw new Error("A pending invitation already exists for this email and role. Review or resend the existing invitation instead of creating a duplicate.");
+    }
+
+    const { token, hash } = tokenPair();
+    const id = randomBytes(16).toString("hex");
     await sql`
       insert into bridge_role_invites (id, email, display_name, invite_role, title_ids, token_hash, invited_by, expires_at)
       values (${id}, ${email}, ${data.displayName?.trim() || null}, ${role}, ${titleIds}, ${hash},
@@ -329,30 +340,7 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const emailError = await mailBestEffort(
       email,
       `You are invited to Crayons Bridge as ${inviteRoleLabel(role)}`,
-      `Hello${data.displayName ? ` ${data.displayName}` : ""},\\n\\nYou are invited to join Crayons Bridge as ${inviteRoleLabel(role)}.\\n\\nAccept your invitation:\\n${url}\\n\\nThis link expires in 14 days.\\n`,
-    );
-    await sql`update bridge_role_invites
-                set accepted_at = now(), accepted_user_id = ${existing.user_id}, updated_at = now()
-                where id = ${id}`;
-      await notifyUser(sql, {
-        recipientUserId: existing.user_id,
-        eventKey: `role-invite-applied:${id}`,
-        title: `You were added as ${inviteRoleLabel(role)}`,
-        message: titleIds.length
-          ? `${titleIds.length} title(s) are now mapped to your account. Open your dashboard to view them.`
-          : "Your Bridge access was updated by Super Admin.",
-        targetPath: channel === "buyer" ? "/buyer" : channel === "investor" ? "/investor" : "/creator",
-        sourceId: titleIds[0] ?? id,
-      });
-      appliedToExisting = true;
-    }
-
-    const emailError = await mailBestEffort(
-      email,
-      `You are invited to Crayons Bridge as ${inviteRoleLabel(role)}`,
-      appliedToExisting
-        ? `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nCrayons Bridge Super Admin added you as ${inviteRoleLabel(role)}${titleIds.length ? ` and mapped ${titleIds.length} title(s) to your account` : ""}. Sign in to view your dashboard.\n`
-        : `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nYou are invited to join Crayons Bridge as ${inviteRoleLabel(role)}${titleIds.length ? `, with ${titleIds.length} title(s) mapped to your account` : ""}.\n\nAccept your invitation:\n${url}\n\nThis link expires in 14 days.\n`,
+      `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nYou are invited to join Crayons Bridge as ${inviteRoleLabel(role)}.\n\nAccept your invitation:\n${url}\n\nThis link expires in 14 days.\n`,
     );
     await sql`update bridge_role_invites
               set email_sent_at = ${emailError ? null : new Date().toISOString()},
@@ -361,9 +349,9 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     await writeAudit({
       actorUserId: actor.userId, action: "invite.role_created",
       entityType: "bridge_role_invite", entityId: id,
-      metadata: { email, role, titleIds, appliedToExisting, emailSent: !emailError },
+      metadata: { email, role, titleSuggestions: titleIds, existingAccount: false, emailSent: !emailError },
     });
-    return { id, inviteUrl: url, emailSent: !emailError, emailError, appliedToExisting };
+    return { id, inviteUrl: url, emailSent: !emailError, emailError, appliedToExisting: false };
   });
 
 export const resendRoleInvite = createServerFn({ method: "POST" })
