@@ -211,13 +211,25 @@ test("draft can be prepared incomplete; submit still requires legal details", ()
   );
 });
 
+test("a profile name never counts as organisation association", () => {
+  const unassociated = { ...record, legalName: "Example Media Pvt Ltd", organizationId: null };
+  const steps = organizationWorkflowSteps({
+    profile: unassociated,
+    association: null,
+    documents: [],
+  });
+  assert.equal(steps[0]?.key, "association");
+  assert.equal(steps[0]?.state, "next");
+  assert.match(steps[0]?.label ?? "", /existing organisation/i);
+});
+
 test("private limited workflow: association done, profile is next, not submitted", () => {
   const profile: OrganizationProfileRecord = {
     ...record,
     organizationId: "org-1",
-    bannerName: "STREAMVISTA OPC PVT LTD",
+    bannerName: "Example Media Pvt Ltd",
     entityType: "private_limited",
-    legalName: "STREAMVISTA OPC PVT LTD",
+    legalName: "Example Media Pvt Ltd",
     signatoryName: null,
     signatoryRole: null,
     verificationStatus: "not_submitted",
@@ -233,7 +245,7 @@ test("private limited workflow: association done, profile is next, not submitted
     profile,
     association: {
       organizationId: "org-1",
-      legalName: "STREAMVISTA OPC PVT LTD",
+      legalName: "Example Media Pvt Ltd",
       role: "owner",
       status: "invited",
     },
