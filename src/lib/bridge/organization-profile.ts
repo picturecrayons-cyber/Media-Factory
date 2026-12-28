@@ -312,6 +312,14 @@ export function validateOrganizationProfile(
 }
 
 
+export type OrganizationAssociation = {
+  organizationId: string;
+  legalName: string;
+  role: "owner";
+  /** invited means an active organisation owner authorised the association; documentary review remains separate. */
+  status: "invited" | "active";
+};
+
 /** Documents needed before documentary verification can be completed. */
 export function requiredOrganizationDocuments(
   profile: Pick<OrganizationProfileRecord, "entityType" | "gstRegistered"> | null,
