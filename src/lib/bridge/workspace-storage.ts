@@ -171,6 +171,7 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     const reservation = rows[0];
     if (!reservation) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
     if (reservation.status === "VERIFIED") return { verified: true, duplicate: true };
+    if (reservation.status === "QUARANTINED") return { verified: false, quarantined: true, duplicate: true };
     if (reservation.status !== "RESERVED" || new Date(reservation.expires_at).getTime() <= Date.now()) {
       throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
     }
@@ -190,6 +191,7 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
       );
       if (!locked[0]) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
       if (locked[0].status === "VERIFIED") return { verified: true, quarantined: false, duplicate: true };
+      if (locked[0].status === "QUARANTINED") return { verified: false, quarantined: true, duplicate: true };
       if (locked[0].status !== "RESERVED" || new Date(locked[0].expires_at).getTime() <= Date.now()) {
         throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
       }
@@ -198,12 +200,27 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
         throw new Error("STORAGE_RESERVATION_FORBIDDEN");
       }
 
-      const entitlementRows = await tx.query<{ allocated_bytes: number; status: string }>(
-        "select allocated_bytes,status from public.bridge_storage_entitlements where id=$1 for update",
+      const entitlementRows = await tx.query<{
+        allocated_bytes: number; status: string; starts_at: string | null; ends_at: string | null;
+        plan_status: string; effective_from: string | null; effective_to: string | null; account_type: string;
+      }>(
+        `select e.allocated_bytes,e.status,e.starts_at,e.ends_at,
+                p.status as plan_status,p.effective_from,p.effective_to,p.account_type
+           from public.bridge_storage_entitlements e
+           join public.bridge_storage_plans p on p.id=e.plan_id
+          where e.id=$1
+            and p.account_type = case e.owner_type when 'CREATOR' then 'independent_creator' else 'studio' end
+          for update of e`,
         [locked[0].entitlement_id],
       );
       const entitlement = entitlementRows[0];
-      if (!entitlement || entitlement.status !== "ACTIVE") throw new Error("STORAGE_ENTITLEMENT_NOT_ACTIVE");
+      if (!entitlement) throw new Error("STORAGE_ENTITLEMENT_NOT_FOUND");
+      const now = Date.now();
+      const entitlementActive = entitlement.status === "ACTIVE" && entitlement.plan_status === "ACTIVE" &&
+        (!entitlement.starts_at || new Date(entitlement.starts_at).getTime() <= now) &&
+        (!entitlement.ends_at || new Date(entitlement.ends_at).getTime() > now) &&
+        (!entitlement.effective_from || new Date(entitlement.effective_from).getTime() <= now) &&
+        (!entitlement.effective_to || new Date(entitlement.effective_to).getTime() > now);
 
       const usageRows = await tx.query<{ used_bytes: string; reserved_bytes: string }>(
         `select
@@ -214,7 +231,8 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
       const available = BigInt(entitlement.allocated_bytes) -
         BigInt(usageRows[0]?.used_bytes ?? "0") -
         BigInt(usageRows[0]?.reserved_bytes ?? "0");
-      const quarantined = BigInt(verified.byteSize) > BigInt(locked[0].requested_bytes) ||
+      const quarantined = !entitlementActive ||
+        BigInt(verified.byteSize) > BigInt(locked[0].requested_bytes) ||
         BigInt(verified.byteSize) > available;
       const objectRows = await tx.query<{ id: string }>(
         `insert into public.bridge_storage_objects
