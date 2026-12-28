@@ -66,11 +66,11 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <NotificationsPanel actor={actor} />
       <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <section aria-label="Studio resources" className="mb-5 grid gap-3 sm:grid-cols-3">
-        <a href="/media-storage" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent">
+        <a href="/storage" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent">Paid product</p>
           <h2 className="mt-1 font-display text-lg font-semibold">Studio Storage</h2>
           <p className="mt-1 text-sm text-muted">Review storage options for productions, masters, trailers and creator allocations.</p>
-          <span className="mt-3 inline-block text-sm font-semibold">Storage options →</span>
+          <span className="mt-3 inline-block text-sm font-semibold">Open Studio Storage →</span>
         </a>
         <button type="button" onClick={() => setSection("dit")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
           <p className="text-xs font-semibold uppercase tracking-wide text-accent">Studio operations</p>
@@ -99,7 +99,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
             { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
             { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
-            { title: "Studio Storage", description: "View paid storage options and capacity enquiries.", to: "/media-storage" },
+            { title: "Studio Storage", description: "View paid storage options and capacity enquiries.", to: "/storage" },
             { title: "Title Documents & Rights", description: "Open title-scoped agreements and ownership documents from Studio Titles.", action: () => setSection("titles") },
             { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
             { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
