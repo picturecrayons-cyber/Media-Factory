@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CUSTOMER_PRODUCTS, REVENUE_PRODUCTS, customerProductForService, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
+import { CUSTOMER_PRODUCTS, REVENUE_PRODUCTS, customerProductForService, customerServiceProductsFor, revenueProductsFor, revenueProductByCode } from "./revenue-catalog.ts";
 
 test("no product claims a hardcoded public rate when the server rate is authoritative", () => {
   for (const p of REVENUE_PRODUCTS) assert.notEqual(p.priceStatus, "server_rate");
@@ -52,4 +52,16 @@ test("five customer products map every revenue service exactly once", () => {
   assert.equal(customerProductForService("featured_listing")?.code, "media_services");
   assert.equal(CUSTOMER_PRODUCTS.find((p) => p.code === "media_services")?.serviceCodes.length, 11);
   assert.equal(customerProductForService("buyer_access_plus")?.code, "buyers");
+});
+
+
+test("customer service quote lists exclude film submission, priority updates and featured promotion", () => {
+  for (const audience of ["creator", "studio"] as const) {
+    const codes = customerServiceProductsFor(audience).map((p) => p.code);
+    assert.ok(!codes.includes("finished_film_submission"), "film submission remains a separate free workflow");
+    assert.ok(!codes.includes("priority_review"), "priority updates are not for sale");
+    assert.ok(!codes.includes("featured_listing"), "featured placement is not a general service quote");
+    assert.ok(codes.includes("poster_artwork"), "artwork help remains available as a service add-on");
+    assert.ok(codes.includes("qc_report"), "technical QC reports remain available without guaranteeing QC approval");
+  }
 });
