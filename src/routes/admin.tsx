@@ -28,12 +28,12 @@ function AdminBody({ actor }: { actor: any }) {
     <BridgeShell actor={actor} title="Super Admin">
       <div className="bridge-dashboard space-y-6">
         <a
-          href="/admin/invitations#buyer-invite-form"
+          href="/admin/invitations#account-intelligence"
           className="flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-accent bg-surface px-5 py-4 transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <span>
-            <span className="block font-semibold">Invite a Buyer</span>
-            <span className="mt-1 block text-xs text-muted">Review the buyer account, send a secure invitation and manage private title access.</span>
+            <span className="block font-semibold">Invite &amp; Review Accounts</span>
+            <span className="mt-1 block text-xs text-muted">Intelligence and safe invitations for Buyers, Creators, Studios and Investors.</span>
           </span>
           <span aria-hidden="true" className="shrink-0 text-lg text-accent">→</span>
         </a>
