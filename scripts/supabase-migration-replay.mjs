@@ -100,6 +100,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261219180000_bridge_licence_schedule_fix.sql",
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
+  "20261229053000_bridge_customer_workspace_storage_foundation.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -791,6 +792,11 @@ try {
       bytes: 689,
       sha256: "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
     },
+    {
+      name: "20261229053000_bridge_customer_workspace_storage_foundation.sql",
+      bytes: 10655,
+      sha256: "793aae9dde4528aec6a0b25155dc285fcec7b4e2d1f797550ce955088eacc049",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -857,7 +863,21 @@ try {
         select 1 from pg_indexes
         where schemaname = 'public' and tablename = 'bridge_paid_plans'
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
-      ) as paid_plan_reference_unique_index
+      ) as paid_plan_reference_unique_index,
+      (
+        select count(*)::int from pg_class c
+        join pg_namespace n on n.oid=c.relnamespace
+        where n.nspname='public'
+          and c.relname = any(array[
+            'bridge_storage_plans','bridge_storage_entitlements',
+            'bridge_storage_upload_reservations','bridge_storage_objects',
+            'bridge_storage_usage_events'
+          ])
+          and c.relrowsecurity and c.relforcerowsecurity
+      ) = 5 as workspace_storage_rls_forced,
+      not has_table_privilege('anon','public.bridge_storage_objects','select')
+        and not has_table_privilege('authenticated','public.bridge_storage_objects','select')
+        as workspace_storage_client_access_denied
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -865,11 +885,13 @@ try {
     !candidateState.licence_schedule_constraint_not_valid ||
     !candidateState.streaming_copy_kind_constraint ||
     !candidateState.paid_plan_reference_column ||
-    !candidateState.paid_plan_reference_unique_index
+    !candidateState.paid_plan_reference_unique_index ||
+    !candidateState.workspace_storage_rls_forced ||
+    !candidateState.workspace_storage_client_access_denied
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
-  console.log("[migration-replay] PASS: three post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
+  console.log("[migration-replay] PASS: four post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,
