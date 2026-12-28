@@ -105,7 +105,7 @@ function AccountIntelligencePanel() {
                 <strong>{a.displayName || "Name not available"}</strong>
                 <span className={chipCls}>{label}</span>
                 <span className={chipCls}>{a.emailVerified ? "Email verified" : "Email not verified"}</span>
-                {a.pendingInvitations > 0 ? <span className={chipCls}>{a.pendingInvitations} pending invite(s)</span> : null}
+                {a.pendingInvitations === null ? <span className={chipCls}>Invitation history unavailable</span> : a.pendingInvitations > 0 ? <span className={chipCls}>{a.pendingInvitations} pending invite(s)</span> : null}
               </div>
               <p className="mt-1 text-sm text-muted">{a.email}</p>
               <div className="mt-2 grid gap-1 sm:grid-cols-2">
@@ -118,7 +118,7 @@ function AccountIntelligencePanel() {
                 {a.accountType === "buyer" || a.accountType === "investor" ? (
                   <>
                     <EvidenceValue label="Private-channel access" value={access} />
-                    <EvidenceValue label="Direct title mappings" value={String(a.directTitleMappings)} />
+                    <EvidenceValue label="Direct title mappings" value={a.directTitleMappings === null ? "Not available" : String(a.directTitleMappings)} />
                   </>
                 ) : (
                   <>
@@ -255,9 +255,7 @@ export function InvitationsDesk() {
           onClick={() => run(async () => {
             const r = await createRoleInvite({ data: { email: email.trim(), displayName: name.trim() || undefined, role, titleIds: inviteTitleIds } });
             setEmail(""); setName(""); setInviteTitleIds([]);
-            return r.appliedToExisting
-              ? `Done — existing account updated and notified${r.emailSent ? ", email sent" : `, email failed (${r.emailError})`}.`
-              : r.emailSent
+            return r.emailSent
                 ? `Invite sent to ${email} as ${inviteRoleLabel(role)}.`
                 : `Invite created but email failed (${r.emailError}). Copyable link: ${r.inviteUrl}`;
           })}>
@@ -272,7 +270,7 @@ export function InvitationsDesk() {
                 <span className="text-muted">{inv.email}</span>
                 <span className={chipCls}>{inviteRoleLabel(inv.role)}</span>
                 <StatusChip status={inv.status} />
-                {inv.titleIds.length ? <span className="text-muted">{inv.titleIds.length} title(s) mapped</span> : null}
+                {inv.titleIds.length ? <span className="text-muted">{inv.titleIds.length} title suggestion(s) — not mapped</span> : null}
                 {inv.emailError ? <span className="text-accent">email failed</span> : null}
                 {inv.status === "pending" || inv.status === "expired" ? (
                   <>
