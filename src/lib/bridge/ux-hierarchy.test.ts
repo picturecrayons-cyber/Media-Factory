@@ -11,7 +11,7 @@ test("first-click hierarchy: one primary, ghost secondaries, numbered steps", ()
 
   const selling = read("../../components/bridge/dashboard-selling.tsx");
   assert.ok(!selling.includes("bg-accent px-5"), "choice cards must not be filled primaries");
-  assert.ok(selling.includes("2 · Choose one"));
+  assert.ok(selling.includes("Start here"));
 
   const queue = read("../../components/bridge/next-actions.tsx");
   assert.ok(queue.includes("index === 0 ? hierarchy.primary : hierarchy.secondary"));
@@ -56,7 +56,7 @@ test("studio dashboard cleanup: test titles hidden, agreement action first", () 
 
 test("film status separations: draft, submitted, under review, licensed", () => {
   const card = read("../../components/bridge/film-status-card.tsx");
-  for (const heading of ["Drafts", "Submitted", "Under review by Bridge", "Ready & licensed"]) {
+  for (const heading of ["Drafts", "Submitted", "Under review by Bridge", "Rights, legal & QC cleared"]) {
     assert.ok(card.includes(heading), heading);
   }
   assert.ok(card.includes("Films by stage"), "stage counts summary at top");
