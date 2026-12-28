@@ -136,6 +136,7 @@ export function InvitationsDesk() {
                   <span className="col-span-2">Document verification: <strong>{String(a.organizationVerification).replaceAll("_", " ")}</strong></span>
                   <span>Access: <strong>{String(a.accessStatus).replaceAll("_", " ")}</strong></span>
                   <span>Invitations: <strong>{a.invitationCount}</strong></span>
+                  <span>Pending: <strong>{a.pendingInvitationCount}</strong></span>
                   <span>Title mappings: <strong>{a.mappedTitleCount}</strong></span>
                   <span>Documents needing attention: <strong>{a.documentAttentionCount}</strong></span>
                 </div>
@@ -150,7 +151,7 @@ export function InvitationsDesk() {
         <h4 className="font-semibold">Invite a person</h4>
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Invite role">
           {INVITE_ROLES.map((r) => (
-            <button key={r} type="button" aria-pressed={role === r} onClick={() => setRole(r)}
+            <button key={r} type="button" aria-pressed={role === r} onClick={() => { setRole(r); setConfirmExistingAccess(false); }}
               className={`${chipCls} min-h-11 px-4 ${role === r ? "border-accent text-accent" : "text-muted"}`}>
               {inviteRoleLabel(r)}
             </button>
