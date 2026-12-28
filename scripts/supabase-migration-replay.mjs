@@ -100,6 +100,9 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261219180000_bridge_licence_schedule_fix.sql",
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
+  "20261221130000_streamvista_processing_worker.sql",
+  "20261221140000_streamvista_processing_source_asset_size.sql",
+  "20261221143000_streamvista_processing_claim_ambiguity_fix.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(

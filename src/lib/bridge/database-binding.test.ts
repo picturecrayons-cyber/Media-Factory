@@ -78,3 +78,25 @@ test("Production and local environments retain their explicitly configured bindi
   assert.equal(resolveBridgeDatabaseUrl({ VERCEL_ENV: "production", DATABASE_URL: directUrl }), directUrl);
   assert.equal(resolveBridgeDatabaseUrl({ DATABASE_URL: directUrl }), directUrl);
 });
+
+test("STAGING Preview rejects any project other than the owner-approved Testing project", () => {
+  const productionUrl = "postgresql://postgres:example@db.mlmgugivsyoxzdgwkbpu.supabase.co:5432/postgres";
+  assert.throws(
+    () => resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "preview",
+      BRIDGE_DATABASE_TARGET: "staging",
+      DATABASE_URL: productionUrl,
+      SUPABASE_URL: stagingApi,
+    }),
+    /does not match the configured STAGING Supabase project/,
+  );
+  assert.throws(
+    () => resolveBridgeDatabaseUrl({
+      VERCEL_ENV: "preview",
+      BRIDGE_DATABASE_TARGET: "staging",
+      DATABASE_URL: directUrl,
+      SUPABASE_URL: "https://mlmgugivsyoxzdgwkbpu.supabase.co",
+    }),
+    /owner-approved Testing Supabase project/,
+  );
+});

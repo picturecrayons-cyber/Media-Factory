@@ -1,9 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import { resolveCanonicalSupabaseUrl } from "./supabase-url.ts";
+import { resolveBridgeSupabaseUrl } from "./supabase-url.ts";
 
-const supabaseUrl = resolveCanonicalSupabaseUrl(
-  import.meta.env.VITE_SUPABASE_URL as string | undefined,
-  import.meta.env.NEXT_PUBLIC_SUPABASE_URL as string | undefined,
+const supabaseUrl = resolveBridgeSupabaseUrl(
+  [
+    import.meta.env.VITE_SUPABASE_URL as string | undefined,
+    import.meta.env.NEXT_PUBLIC_SUPABASE_URL as string | undefined,
+  ],
+  import.meta.env.VITE_VERCEL_ENV as string | undefined,
+  import.meta.env.VITE_BRIDGE_DATABASE_TARGET as string | undefined,
 );
 const supabasePublishableKey =
   (import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ||
@@ -12,7 +16,6 @@ const supabasePublishableKey =
 if (!supabaseUrl) {
   throw new Error("CONFIG_MISSING: Supabase URL configuration is missing.");
 }
-
 if (!supabasePublishableKey) {
   throw new Error("CONFIG_MISSING: Supabase publishable key configuration is missing.");
 }
