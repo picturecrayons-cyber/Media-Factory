@@ -61,7 +61,7 @@ export function OrganizationProfileSection({
     retry: 1,
   });
   const [form, setForm] = useState<OrganizationProfileInput>(EMPTY_ORGANIZATION_PROFILE);
-  const [docType, setDocType] = useState<OrganizationDocumentType>("GST_CERTIFICATE");
+  const [docType, setDocType] = useState<OrganizationDocumentType>("PAN_CARD");
   const [editing, setEditing] = useState<boolean | null>(null);
   const [organizationSearch, setOrganizationSearch] = useState("");
   const [showOrganizationFinder, setShowOrganizationFinder] = useState(false);
@@ -402,9 +402,11 @@ export function OrganizationProfileSection({
         }}
       >
         <fieldset disabled={!isEditing} className="space-y-5 disabled:opacity-70">
-        <div>
-          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted">1 · Organisation details</p>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <details open className="rounded-2xl border border-line p-4">
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
+            1 · Agreement and legal identity
+          </summary>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <Field label="Banner / production house name">
             <input className={inputClass} value={form.bannerName} onChange={(e) => set("bannerName", e.target.value)} />
           </Field>
@@ -429,12 +431,12 @@ export function OrganizationProfileSection({
           <Field label="Signatory role" hint="Proprietor, Director, Partner…">
             <input className={inputClass} value={form.signatoryRole} onChange={(e) => set("signatoryRole", e.target.value)} />
           </Field>
-        </div>
-        </div>
+          </div>
+        </details>
 
         <details open={!completeness.invoiceReady} className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-            2 · Address &amp; billing {completeness.invoiceReady ? "✓" : ""}
+            2 · Invoice and billing details {completeness.invoiceReady ? "✓" : ""}
           </summary>
           <div className="mt-4 space-y-4">
         <Field label="Registered address">
@@ -459,7 +461,7 @@ export function OrganizationProfileSection({
 
         <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-            3 · GST &amp; PAN
+            3 · Tax identity
           </summary>
           <div className="mt-4 space-y-4">
           <label className="flex items-center gap-3 text-sm font-medium">
@@ -491,7 +493,7 @@ export function OrganizationProfileSection({
 
         <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
-            4 · Payout bank {completeness.payoutReady ? "✓" : ""}
+            4 · Revenue payout details {completeness.payoutReady ? "✓" : ""}
           </summary>
           <div className="mt-4 space-y-4">
           {payoutOnFile ? (
@@ -563,7 +565,7 @@ export function OrganizationProfileSection({
       </form>
 
       <div className="space-y-4 rounded-2xl border border-line p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">5 · ID / KYC documents</p>
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted">5 · KYC documents and verification</p>
         <p className="text-sm text-muted">
           PDF or image, up to 10 MB. Private — only you and Bridge Super Admin can open them.
         </p>
