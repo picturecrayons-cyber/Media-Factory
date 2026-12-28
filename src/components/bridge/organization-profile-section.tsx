@@ -583,7 +583,7 @@ export function OrganizationProfileSection({
         <div className="flex flex-wrap items-end gap-3">
           <Field label="Document type">
             <select className={inputClass} value={docType} onChange={(e) => setDocType(e.target.value as OrganizationDocumentType)}>
-              {ORGANIZATION_DOCUMENT_TYPES.map((type) => (
+              {requiredDocuments.map((type) => (
                 <option key={type} value={type}>{ORGANIZATION_DOCUMENT_LABELS[type]}</option>
               ))}
             </select>
