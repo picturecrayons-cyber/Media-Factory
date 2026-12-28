@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -8,11 +8,12 @@ import { listTitles } from "@/lib/bridge/titles";
 import { listCmsLicensingStatus } from "@/lib/bridge/cms-licensing-status";
 import { listLoopPublicationReadiness } from "@/lib/bridge/loop-publication";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { WebsiteCmsEditor } from "@/components/bridge/website-cms-editor";
 
 export const Route = createFileRoute("/cms")({
   component: OperationalCms,
-  validateSearch: (search: Record<string, unknown>): { tab?: "ingest" | "licensing" | "publishing" } => ({
-    tab: ["ingest", "licensing", "publishing"].includes(String(search.tab)) ? (search.tab as "ingest" | "licensing" | "publishing") : undefined,
+  validateSearch: (search: Record<string, unknown>): { tab?: "ingest" | "licensing" | "publishing" | "website" } => ({
+    tab: ["ingest", "licensing", "publishing", "website"].includes(String(search.tab)) ? (search.tab as "ingest" | "licensing" | "publishing" | "website") : undefined,
   }),
 });
 
@@ -20,6 +21,7 @@ const tabs = [
   { id: "ingest", label: "Ingest", number: "01" },
   { id: "licensing", label: "Rights", number: "02" },
   { id: "publishing", label: "Loop", number: "03" },
+  { id: "website", label: "Website Content", number: "04" },
 ] as const;
 type Tab = (typeof tabs)[number]["id"];
 
@@ -30,7 +32,15 @@ const ACTIVE_FILM_IDS = new Set([
 ]);
 
 function OperationalCms() {
-  return <RequireBridge allow="super_admin">{(actor) => <CmsBody actor={actor} />}</RequireBridge>;
+  return <RequireBridge allow="internal">{(actor) => {
+    if (actor.internalRole === "super_admin") return <CmsBody actor={actor} />;
+    if (actor.internalRole === "admin") return <WebsiteCmsOnly actor={actor} />;
+    return <Navigate to="/" />;
+  }}</RequireBridge>;
+}
+
+function WebsiteCmsOnly({ actor }: { actor: any }) {
+  return <BridgeShell actor={actor} title="Bridge CMS"><div className="space-y-5"><header><p className="text-[11px] font-bold uppercase tracking-[0.18em] text-accent">Crayons Bridge · Unified CMS</p><h2 className="mt-2 font-display text-3xl font-semibold">Website Content</h2><p className="mt-2 text-sm text-muted">Manage approved public homepage copy. Film operations remain restricted to Super Admin.</p></header><WebsiteCmsEditor /></div></BridgeShell>;
 }
 
 function CmsBody({ actor }: { actor: any }) {
@@ -86,7 +96,7 @@ function CmsBody({ actor }: { actor: any }) {
           </div>
         </section>
 
-        <nav aria-label="CMS workflow" className="grid grid-cols-3 gap-2 rounded-2xl border border-line bg-elevated/50 p-1.5">
+        <nav aria-label="CMS workflow" className="grid grid-cols-2 gap-2 rounded-2xl sm:grid-cols-4 border border-line bg-elevated/50 p-1.5">
           {tabs.map((item) => (
             <Link key={item.id} to="/cms" search={{ tab: item.id }} aria-current={tab === item.id ? "page" : undefined}
               className={`flex min-h-14 items-center justify-center gap-2 rounded-xl px-2 text-sm font-semibold transition-all ${tab === item.id ? "bg-fg text-bg shadow-sm" : "text-muted hover:bg-surface hover:text-fg"}`}>
@@ -100,6 +110,7 @@ function CmsBody({ actor }: { actor: any }) {
             {tab === "ingest" ? <IngestDesk actor={actor} titles={titles} /> : null}
             {tab === "licensing" ? <LicensingDesk titles={titles} /> : null}
             {tab === "publishing" ? <PublishingDesk publications={publications} /> : null}
+            {tab === "website" ? <WebsiteCmsEditor /> : null}
           </div>
           <aside className="h-fit rounded-2xl border border-line bg-surface p-5">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Release rule</p>
