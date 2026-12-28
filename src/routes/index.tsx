@@ -113,13 +113,13 @@ function Home() {
               </div>
             </div>
             <div
-              className="order-1 grid grid-cols-3 gap-2.5 sm:gap-3 lg:order-2"
-              aria-hidden="true"
+              className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 lg:order-2 lg:mx-0 lg:max-w-full lg:px-0"
+              aria-label="Featured films" role="region" tabIndex={0}
             >
               {FEATURED.map((film, i) => (
                 <div
                   key={film.title}
-                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
+                  className={`bridge-poster relative aspect-[2/3] w-[42%] min-w-[150px] shrink-0 snap-center overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 sm:w-[34%] lg:w-[31%] ${i === 1 ? "bridge-hero-poster-delayed" : "bridge-hero-poster"}`}
                 >
                   <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
                     {film.title}
@@ -155,7 +155,7 @@ function Home() {
             Start here
           </h2>
           <p className="mt-2 text-muted">Prices up front. No surprises.</p>
-          <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
                 {feeLabel}
@@ -181,21 +181,6 @@ function Home() {
               <Link to="/signup" search={{ role: "creator" }} className="mt-7">
                 <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
                   Submit a film
-                </Button>
-              </Link>
-            </article>
-            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
-              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
-                Quote on enquiry
-              </span>
-              <h3 className="mt-5 font-display text-2xl font-semibold">Production</h3>
-              <p className="mt-2 flex-1 leading-7 text-muted">
-                Production planning, on-set coordination, DIT, post-production and delivery —
-                scoped to each project.
-              </p>
-              <Link to="/contact" search={{ service: "production" }} className="mt-7">
-                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
-                  Discuss a project
                 </Button>
               </Link>
             </article>
@@ -258,11 +243,11 @@ function Home() {
                 Open buyer dashboard →
               </a>
             </div>
-            <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
+            <div aria-label="Featured licensing titles" role="region" tabIndex={0} className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-3 sm:mx-0 sm:gap-5 sm:px-0">
               {FEATURED.map((film) => (
                 <article
                   key={film.title}
-                  className="bridge-card w-[82%] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-auto"
+                  className="bridge-card w-[82%] max-w-[340px] shrink-0 snap-center overflow-hidden rounded-3xl bg-white/[0.06] ring-1 ring-white/10 sm:w-[340px]"
                 >
                   <a
                     href="/buyer"
@@ -324,72 +309,27 @@ function Home() {
                 </article>
               ))}
             </div>
-            <div className="mt-10 rounded-2xl bg-white/[0.06] p-6 ring-1 ring-white/10 sm:p-8">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    More titles open for buyer enquiry
-                  </h3>
-                  <p className="mt-1 text-sm text-white/60">
-                    Availability, rights and terms confirmed during enquiry.
-                  </p>
-                </div>
-                <a href="/buyer" className="text-sm font-semibold text-brand-cyan hover:underline">Open buyer dashboard →</a>
-              </div>
-              <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
-                {SELECTED_CATALOGUE.map((title) => (
-                  <li key={title} className="border-b border-white/10 py-3 text-sm">
-                    <a
-                      href="/buyer"
-                      className="flex items-center justify-between gap-3 hover:underline"
-                    >
-                      <span className="font-medium">{title}</span>
-                      <span className="shrink-0 text-brand-cyan">Buyer dashboard →</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-5 py-14 sm:px-6">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-3xl border border-line bg-surface p-7">
-              <h2 className="font-display text-2xl font-semibold">Media services</h2>
-              <p className="mt-2 leading-7 text-muted">
-                Cloud storage · DIT Agent · Mastering · Post-production · QC · Subtitles ·
-                Delivery — quote on enquiry, priced per project.
-              </p>
-              <a href="/services" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
-                See services &amp; prices →
-              </a>
-            </div>
-            <div className="rounded-3xl border border-line bg-surface p-7">
-              <h2 className="font-display text-2xl font-semibold">Earn with Bridge</h2>
-              <p className="mt-2 leading-7 text-muted">
-                Refer a film or buyer, sponsor a release, or partner for festivals, markets and
-                territories. Terms confirmed in writing; no earnings guaranteed.
-              </p>
-              <a href="/pricing#partners" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
-                Partner channels →
-              </a>
-            </div>
-          </div>
-          <div className="mt-14 text-center">
-            <h2 className="font-display text-3xl font-semibold tracking-tight sm:text-4xl">
-              Your stage is waiting.
-            </h2>
-            <Link to="/signup" className="mt-7 inline-block">
-              <Button className="h-12 rounded-full px-8 text-base font-semibold">
-                Create account
-              </Button>
-            </Link>
-            <p className="mx-auto mt-5 max-w-xl text-xs leading-5 text-muted">
-              Access and fulfilment are subject to eligibility, review, availability and applicable
-              agreements.
-            </p>
-          </div>
+        <section className="mx-auto max-w-6xl px-5 py-12 text-center sm:px-6">
+          <p className="text-sm text-muted">
+            Need a production or media service?{" "}
+            <a href="/services" className="font-semibold text-accent hover:underline">View services</a>
+            {" "}·{" "}
+            <a href="/pricing#partners" className="font-semibold text-accent hover:underline">Partner with Bridge</a>
+          </p>
+          <h2 className="mt-10 font-display text-3xl font-semibold tracking-tight sm:text-4xl">
+            Your stage is waiting.
+          </h2>
+          <Link to="/signup" className="mt-6 inline-block">
+            <Button className="h-12 rounded-full px-8 text-base font-semibold">
+              Create account
+            </Button>
+          </Link>
+          <p className="mx-auto mt-5 max-w-xl text-xs leading-5 text-muted">
+            Access and fulfilment are subject to eligibility, review, availability and applicable agreements.
+          </p>
         </section>
     </PublicShell>
   );
