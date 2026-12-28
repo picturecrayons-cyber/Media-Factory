@@ -3,6 +3,7 @@
 -- No asset rows, object keys, files, checksums or verification state are modified.
 create table if not exists public.bridge_asset_display_label_events (
   id uuid primary key default gen_random_uuid(),
+  event_order bigint generated always as identity unique,
   asset_id text not null references public.bridge_assets(id) on delete restrict,
   title_id text not null references public.bridge_titles(id) on delete restrict,
   previous_label text not null check (char_length(trim(previous_label)) between 1 and 80),
@@ -12,10 +13,10 @@ create table if not exists public.bridge_asset_display_label_events (
 );
 
 create index if not exists bridge_asset_display_label_events_asset_idx
-  on public.bridge_asset_display_label_events (asset_id, created_at desc, id desc);
+  on public.bridge_asset_display_label_events (asset_id, event_order desc);
 
 create index if not exists bridge_asset_display_label_events_title_idx
-  on public.bridge_asset_display_label_events (title_id, created_at desc);
+  on public.bridge_asset_display_label_events (title_id, event_order desc);
 
 alter table public.bridge_asset_display_label_events enable row level security;
 alter table public.bridge_asset_display_label_events force row level security;
