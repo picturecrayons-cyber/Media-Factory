@@ -4,9 +4,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { SaveEditActions } from "@/components/bridge/save-edit-actions";
 import {
+  approveOrganizationAssociationRequest,
   confirmOrganizationDocumentUpload,
   getOwnOrganizationProfile,
+  listOrganizationAssociationRequests,
+  requestOrganizationAssociation,
   requestOrganizationDocumentDownload,
+  searchExistingOrganizations,
   requestOrganizationDocumentUpload,
   saveOrganizationProfile,
 } from "@/lib/bridge/organization-profile-api";
@@ -58,6 +62,40 @@ export function OrganizationProfileSection({
   const [form, setForm] = useState<OrganizationProfileInput>(EMPTY_ORGANIZATION_PROFILE);
   const [docType, setDocType] = useState<OrganizationDocumentType>("GST_CERTIFICATE");
   const [editing, setEditing] = useState<boolean | null>(null);
+  const [organizationSearch, setOrganizationSearch] = useState("");
+  const [showOrganizationFinder, setShowOrganizationFinder] = useState(false);
+  const [requestedOrganizationId, setRequestedOrganizationId] = useState<string | null>(null);
+  const organizationSearchQ = useQuery({
+    queryKey: ["organization-search", organizationSearch.trim()],
+    queryFn: () => searchExistingOrganizations({ data: { query: organizationSearch.trim() } }),
+    enabled: showOrganizationFinder && organizationSearch.trim().length >= 2,
+    retry: false,
+  });
+  const associationRequestsQ = useQuery({
+    queryKey: ["organization-association-requests"],
+    queryFn: () => listOrganizationAssociationRequests(),
+    enabled: query.data?.enabled === true,
+    retry: false,
+  });
+  const requestAssociation = useMutation({
+    mutationFn: (organizationId: string) => requestOrganizationAssociation({ data: { organizationId } }),
+    onSuccess: (result, organizationId) => {
+      setRequestedOrganizationId(organizationId);
+      toast(result.status === "already_requested" ? "An association request already exists" : "Request sent to the organisation owner");
+      queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not request organisation association"),
+  });
+  const approveAssociation = useMutation({
+    mutationFn: (request: { organizationId: string; requesterUserId: string }) =>
+      approveOrganizationAssociationRequest({ data: request }),
+    onSuccess: () => {
+      toast("Association authorised. Documentary verification is still separate.");
+      queryClient.invalidateQueries({ queryKey: ["organization-association-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["organization-profile"] });
+    },
+    onError: (err) => toast(err instanceof Error ? err.message : "Could not authorise association"),
+  });
 
   const profile = query.data?.profile ?? null;
   useEffect(() => {
@@ -207,13 +245,82 @@ export function OrganizationProfileSection({
         </p>
         {association ? (
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm font-medium">
-            ✓ Associated as authorised owner — {association.legalName}
+            ✓ Organisation: {association.legalName}
             <span className="block font-normal text-muted">
               {association.status === "active"
-                ? "Organisation association is active."
-                : "Recorded subject to documentary verification. No duplicate organisation was created."}
+                ? "Association active. Legal/documentary verification is tracked separately."
+                : "The organisation owner authorised this association. Documentary verification is still pending."}
             </span>
           </p>
+        ) : (
+          <div className="mt-3 rounded-2xl border border-line bg-surface p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold">No organisation associated</p>
+                <p className="mt-1 text-xs text-muted">Choose an existing organisation. Bridge will ask its active owner to authorise the association. No organisation will be created automatically.</p>
+              </div>
+              <Button type="button" variant="outline" onClick={() => setShowOrganizationFinder((value) => !value)}>
+                {showOrganizationFinder ? "Close finder" : "Find existing organisation"}
+              </Button>
+            </div>
+            {showOrganizationFinder ? (
+              <div className="mt-3 space-y-3">
+                <label className="block space-y-1.5">
+                  <span className={labelClass}>Search by legal organisation name</span>
+                  <input className={inputClass} value={organizationSearch} onChange={(event) => setOrganizationSearch(event.target.value)} placeholder="Enter at least 2 characters" />
+                </label>
+                {organizationSearch.trim().length < 2 ? (
+                  <p className="text-xs text-muted">Enter at least 2 characters to search existing active organisations.</p>
+                ) : organizationSearchQ.isPending ? (
+                  <p className="text-sm text-muted">Searching organisations…</p>
+                ) : organizationSearchQ.isError ? (
+                  <p role="alert" className="text-sm text-accent">Could not search organisations. Try again.</p>
+                ) : organizationSearchQ.data?.organizations.length ? (
+                  <ul className="divide-y divide-line rounded-xl border border-line">
+                    {organizationSearchQ.data.organizations.map((organization) => (
+                      <li key={organization.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
+                        <span className="min-w-0 text-sm font-medium">{organization.legalName}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={requestAssociation.isPending || requestedOrganizationId === organization.id}
+                          onClick={() => requestAssociation.mutate(organization.id)}
+                        >
+                          {requestedOrganizationId === organization.id ? "Request sent" : "Request association"}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm text-muted">No matching active organisation found. Check the legal name or ask the organisation owner to invite your account.</p>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+        {associationRequestsQ.data?.requests.length ? (
+          <div className="mt-3 rounded-2xl border border-line p-3">
+            <p className="text-sm font-semibold">Organisation requests awaiting your approval</p>
+            <p className="mt-1 text-xs text-muted">Only an active organisation owner can authorise these requests. Approval creates an invited association; it does not verify legal documents.</p>
+            <ul className="mt-2 divide-y divide-line">
+              {associationRequestsQ.data.requests.map((request) => (
+                <li key={request.organizationId + ":" + request.requesterUserId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium">{request.requesterName}</p>
+                    <p className="break-all text-xs text-muted">{request.requesterEmail} · {request.legalName}</p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={approveAssociation.isPending}
+                    onClick={() => approveAssociation.mutate({ organizationId: request.organizationId, requesterUserId: request.requesterUserId })}
+                  >
+                    Authorise association
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
         {nextStep ? (
           <p className="mt-3 rounded-2xl border border-line bg-surface p-3 text-sm">
@@ -335,15 +442,17 @@ export function OrganizationProfileSection({
             GST registered
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="GSTIN"
-              hint={profile?.gstinMasked ? `On file: ${profile.gstinMasked}. Leave blank to keep.` : "15 characters"}
-            >
-              <input className={inputClass} value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} disabled={!form.gstRegistered} placeholder={form.gstRegistered ? "32ABCDE1234F1Z5" : "Not GST registered"} />
-            </Field>
+            {form.gstRegistered ? (
+              <Field
+                label="GSTIN"
+                hint={profile?.gstinMasked ? `On file: ${profile.gstinMasked}. Leave blank to keep.` : "Required because you marked this entity as GST registered."}
+              >
+                <input className={inputClass} value={form.gstin} onChange={(e) => set("gstin", e.target.value.toUpperCase())} placeholder="32ABCDE1234F1Z5" />
+              </Field>
+            ) : null}
             <Field
               label="PAN"
-              hint={profile?.panMasked ? `On file: ${profile.panMasked}. Leave blank to keep.` : "For TDS and payout records"}
+              hint={profile?.panMasked ? `On file: ${profile.panMasked}. Leave blank to keep.` : "Required for tax identity, TDS reporting and payout compliance, including when not GST registered."}
             >
               <input className={inputClass} value={form.pan} onChange={(e) => set("pan", e.target.value.toUpperCase())} placeholder="ABCDE1234F" />
             </Field>
@@ -404,12 +513,11 @@ export function OrganizationProfileSection({
 
         {isEditing ? (
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" disabled={save.isPending}>
+            <Button type="submit" variant="outline" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save draft"}
             </Button>
             <Button
               type="button"
-              variant="outline"
               disabled={save.isPending}
               onClick={() => save.mutate("submit")}
             >
