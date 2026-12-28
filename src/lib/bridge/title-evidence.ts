@@ -95,7 +95,7 @@ export const confirmTitleEvidenceUpload = createServerFn({ method: "POST" })
     if (doc.status === "VERIFIED") {
       return { documentId: doc.id, status: "RECEIVED" as const, reviewStatus: "LEGAL_REVIEW_PENDING" as const };
     }
-    if (doc.status !== "PENDING_UPLOAD" || doc.byte_size !== data.byteSize ||
+    if (doc.status !== "PENDING_UPLOAD" || Number(doc.byte_size) !== data.byteSize ||
         doc.owner_account_type !== title.ownerAccountType ||
         doc.owner_organization_id !== (title.ownerOrganizationId ?? null)) {
       throw new Error("Evidence upload metadata does not match this title or file");
@@ -164,7 +164,7 @@ export const confirmTitleEvidenceUpload = createServerFn({ method: "POST" })
         select ${`title-evidence-received:${doc.id}:`} || recipients.user_id,
           recipients.user_id,'LICENSING','Chain-of-title evidence received',
           ${`The owner uploaded chain-of-title evidence for ${title.name}. It is sealed in the private vault and awaits independent Legal review.`},
-          ${`/title/${title.id}?tab=licensing`,'bridge_title',${title.id}
+          ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
         from (
           select user_id from bridge_profiles where internal_role='super_admin'
           union
