@@ -14,6 +14,7 @@ import { downloadDecision } from "./delivery-policy";
 import { uploadUrlLifetimeSeconds } from "./upload-url-lifetime";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_GB } from "./multipart-upload";
 import { validateOttIngestFile, type OttIngestKind } from "./ott-ingest-spec";
+import { defaultAssetDisplayLabel } from "./asset-display-label-core";
 import {
   REPLACEMENT_ASSET_KINDS,
   REPLACEMENT_KINDS,
@@ -35,15 +36,6 @@ async function hasAssetDisplayLabelTable(sql: SqlClient): Promise<boolean> {
   return Boolean(rows[0]?.exists);
 }
 
-export function defaultAssetDisplayLabel(kind: string): string {
-  const labels: Record<string, string> = {
-    master: "Master", streaming_copy: "Streaming Copy", poster: "Poster",
-    poster_vertical: "Vertical Poster", poster_horizontal: "Horizontal Poster",
-    thumbnail: "Thumbnail", subtitle: "Subtitle", screener: "Trailer",
-    censor_certificate: "Censor Certificate", technical: "Technical Document",
-  };
-  return labels[kind] ?? kind.replaceAll("_", " ").replace(/\\b\\w/g, (letter) => letter.toUpperCase());
-}
 
 
 async function hasAssetArchiveColumn(sql: SqlClient): Promise<boolean> {
