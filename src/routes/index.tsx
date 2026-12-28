@@ -114,7 +114,7 @@ function Home() {
             </div>
             <div
               className="-mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 lg:order-2 lg:mx-0 lg:max-w-full lg:px-0"
-              aria-hidden="true"
+              aria-label="Featured films" role="region" tabIndex={0}
             >
               {FEATURED.map((film, i) => (
                 <div
@@ -155,7 +155,35 @@ function Home() {
             Start here
           </h2>
           <p className="mt-2 text-muted">Prices up front. No surprises.</p>
-          <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="mt-9 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
+              <span className="w-fit rounded-full bg-accent px-3 py-1 text-xs font-bold text-accent-fg">
+                {feeLabel}
+              </span>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Story / Concept</h3>
+              <p className="mt-2 flex-1 leading-7 text-muted">
+                One payment, one submission credit. Reviewed for original series, film or
+                documentary.
+              </p>
+              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
+                <Button className="h-11 w-full rounded-full font-semibold">Submit a story</Button>
+              </Link>
+            </article>
+            <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
+              <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
+                Free submission
+              </span>
+              <h3 className="mt-5 font-display text-2xl font-semibold">Finished Film</h3>
+              <p className="mt-2 flex-1 leading-7 text-muted">
+                One clean submission. After review and agreement, offered for worldwide licensing
+                to buyers and investors.
+              </p>
+              <Link to="/signup" search={{ role: "creator" }} className="mt-7">
+                <Button variant="outline" className="h-11 w-full rounded-full font-semibold">
+                  Submit a film
+                </Button>
+              </Link>
+            </article>
             <article className="bridge-card bridge-reveal flex flex-col rounded-3xl border border-line bg-surface p-7">
               <span className="w-fit rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
                 Quote on enquiry
