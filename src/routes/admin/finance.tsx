@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import type { ReactNode } from "react";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { DeskHeader } from "@/components/bridge/ia-clarity";
@@ -90,4 +91,4 @@ function FinancePanel({ tab, data, onDownload }: { tab: FinanceTab; data: Financ
 }
 
 function Kpi({label,value,detail}:{label:string;value:string;detail:string}) { return <article className="rounded-2xl border border-line bg-surface p-4"><p className="text-[11px] font-bold uppercase tracking-wider text-muted">{label}</p><p className="mt-1 font-display text-2xl font-semibold tabular-nums">{value}</p><p className="mt-1 text-xs text-muted">{detail}</p></article>; }
-function Rows({headers,rows,empty}:{headers:string[];rows:React.ReactNode[][];empty?:string}) { return <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b border-line text-xs text-muted">{headers.map(h=><th key={h} className="px-3 py-3 font-semibold">{h}</th>)}</tr></thead><tbody>{rows.length ? rows.map((r,i)=><tr key={i} className="border-b border-line last:border-0">{r.map((cell,j)=><td key={j} className="px-3 py-3 align-top">{cell}</td>)}</tr>) : <tr><td colSpan={headers.length} className="px-3 py-8 text-center text-sm text-muted">{empty ?? "No records found."}</td></tr>}</tbody></table></div>; }
+function Rows({headers,rows,empty}:{headers:string[];rows:ReactNode[][];empty?:string}) { return <div className="mt-4 overflow-x-auto"><table className="w-full min-w-[720px] text-left text-sm"><thead><tr className="border-b border-line text-xs text-muted">{headers.map(h=><th key={h} className="px-3 py-3 font-semibold">{h}</th>)}</tr></thead><tbody>{rows.length ? rows.map((r,i)=><tr key={i} className="border-b border-line last:border-0">{r.map((cell,j)=><td key={j} className="px-3 py-3 align-top">{cell}</td>)}</tr>) : <tr><td colSpan={headers.length} className="px-3 py-8 text-center text-sm text-muted">{empty ?? "No records found."}</td></tr>}</tbody></table></div>; }
