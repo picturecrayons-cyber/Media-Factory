@@ -305,6 +305,7 @@ export const listAccountIntelligence = createServerFn({ method: "GET" })
     `;
 
     let organizationRows: any[] = [];
+    let organizationEvidenceAvailable = true;
     try {
       organizationRows = await sql<any>`
         select bp.user_id,
@@ -328,28 +329,32 @@ export const listAccountIntelligence = createServerFn({ method: "GET" })
       `;
     } catch {
       // Optional organization migrations must never turn unknown into verified.
+      organizationEvidenceAvailable = false;
       organizationRows = [];
     }
 
     let channelRows: any[] = [];
+    let channelAccessAvailable = true;
     try {
       channelRows = await sql<any>`
         select user_id, channel, status, note, requested_at, decided_at
         from bridge_channel_access
         where channel in ('buyer', 'investor')
       `;
-    } catch { channelRows = []; }
+    } catch { channelAccessAvailable = false; channelRows = []; }
 
     let inviteRows: any[] = [];
+    let invitationsAvailable = true;
     try {
       inviteRows = await sql<any>`
         select email, invite_role, accepted_at, revoked_at, expires_at, created_at
         from bridge_role_invites
         order by created_at desc limit 1000
       `;
-    } catch { inviteRows = []; }
+    } catch { invitationsAvailable = false; inviteRows = []; }
 
     let mappingRows: any[] = [];
+    let mappingsAvailable = true;
     try {
       mappingRows = await sql<any>`
         select user_id, channel, count(*)::int as mapping_count
@@ -357,18 +362,20 @@ export const listAccountIntelligence = createServerFn({ method: "GET" })
         where status = 'active' and user_id is not null
         group by user_id, channel
       `;
-    } catch { mappingRows = []; }
+    } catch { mappingsAvailable = false; mappingRows = []; }
 
     let finishedSubmissionRows: any[] = [];
+    let finishedSubmissionsAvailable = true;
     try {
       finishedSubmissionRows = await sql<any>`
         select owner_user_id, count(*)::int as submission_count
         from bridge_title_owner_submissions
         group by owner_user_id
       `;
-    } catch { finishedSubmissionRows = []; }
+    } catch { finishedSubmissionsAvailable = false; finishedSubmissionRows = []; }
 
     let conceptSubmissionRows: any[] = [];
+    let conceptSubmissionsAvailable = true;
     try {
       conceptSubmissionRows = await sql<any>`
         select t.owner_user_id, count(*)::int as submission_count
@@ -376,7 +383,7 @@ export const listAccountIntelligence = createServerFn({ method: "GET" })
         join bridge_titles t on t.id = s.title_id
         group by t.owner_user_id
       `;
-    } catch { conceptSubmissionRows = []; }
+    } catch { conceptSubmissionsAvailable = false; conceptSubmissionRows = []; }
 
     const orgByUser = new Map(organizationRows.map((r: any) => [r.user_id, r]));
     const channelByUser = new Map(channelRows.map((r: any) => [`${r.user_id}:${r.channel}`, r]));
@@ -421,21 +428,22 @@ export const listAccountIntelligence = createServerFn({ method: "GET" })
           membershipRole: org?.membership_role ?? null,
           membershipStatus: org?.membership_status ?? null,
           membershipActive: membershipActive,
-          verifiedDocumentCount: org ? Number(org.verified_document_count ?? 0) : null,
-          pendingDocumentCount: org ? Number(org.pending_document_count ?? 0) : null,
+          verifiedDocumentCount: organizationEvidenceAvailable && org ? Number(org.verified_document_count ?? 0) : null,
+          pendingDocumentCount: organizationEvidenceAvailable && org ? Number(org.pending_document_count ?? 0) : null,
           accessStatus: access?.status ?? null,
           accessNote: access?.note ?? null,
-          directTitleMappings: channel ? mapsByUser.get(`${p.user_id}:${channel}`) ?? 0 : 0,
-          finishedFilmSubmissions: accountType === "creator" || accountType === "studio" ? finishedByUser.get(p.user_id) ?? 0 : null,
-          storyConceptSubmissions: accountType === "creator" || accountType === "studio" ? conceptsByUser.get(p.user_id) ?? 0 : null,
-          pendingInvitations: pendingInvites,
+          directTitleMappings: channel ? (mappingsAvailable ? mapsByUser.get(`${p.user_id}:${channel}`) ?? 0 : null) : 0,
+          finishedFilmSubmissions: accountType === "creator" || accountType === "studio" ? (finishedSubmissionsAvailable ? finishedByUser.get(p.user_id) ?? 0 : null) : null,
+          storyConceptSubmissions: accountType === "creator" || accountType === "studio" ? (conceptSubmissionsAvailable ? conceptsByUser.get(p.user_id) ?? 0 : null) : null,
+          pendingInvitations: invitationsAvailable ? pendingInvites : null,
           nextAction,
           evidenceAvailability: {
-            organization: organizationRows.length > 0,
-            channelAccess: channelRows.length > 0,
-            titleMappings: mappingRows.length > 0,
-            finishedSubmissions: finishedSubmissionRows.length > 0,
-            storyConceptSubmissions: conceptSubmissionRows.length > 0,
+            organization: organizationEvidenceAvailable,
+            channelAccess: channelAccessAvailable,
+            titleMappings: mappingsAvailable,
+            invitations: invitationsAvailable,
+            finishedSubmissions: finishedSubmissionsAvailable,
+            storyConceptSubmissions: conceptSubmissionsAvailable,
           },
         };
       }),
