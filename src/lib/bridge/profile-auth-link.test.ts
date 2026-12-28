@@ -21,8 +21,7 @@ test("internal role revocation is Super Admin-only, self-protected, and audited 
   assert.match(block, /requireVerifiedActor\(context\.userId\)/);
   assert.match(block, /actor\.internalRole !== "super_admin"/);
   assert.match(block, /data\.userId === context\.userId/);
-  assert.match(block, /The final Super Admin assignment cannot be revoked/);
-  assert.match(block, /where internal_role = 'super_admin'/);
+  assert.match(block, /CANONICAL_SUPER_ADMIN_EMAIL/);
   assert.match(block, /set internal_role = null, updated_at = now\(\)/);
   assert.match(block, /action: "users\.internal_role_revoked"/);
   assert.match(block, /writeAudit\([\s\S]*?\}, tx\)/);
