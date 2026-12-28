@@ -128,7 +128,7 @@ export const requestWorkspaceStorageUpload = createServerFn({ method: "POST" })
       });
       return { reservationId: reservation.id, ...signed, expiresAt: reservation.expires_at };
     } catch (error) {
-      await releaseWorkspaceReservation(reservation.id, actor.userId, "SIGNING_FAILED");
+      await releaseWorkspaceReservation(reservation.id, actor.userId, scope, "SIGNING_FAILED");
       throw error;
     }
   });
@@ -145,10 +145,9 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     const sql = await getSql();
     const rows = await sql.query<{
       id: string; entitlement_id: string; object_key: string; content_type: string;
-      requested_bytes: number; status: string; bucket_name: string | null;
+      requested_bytes: number; status: string;
     }>(
-      `select r.id,r.entitlement_id,r.object_key,r.content_type,r.requested_bytes,r.status,
-              (select nullif(current_setting('bridge.storage_bucket',true),'') ) as bucket_name
+      `select r.id,r.entitlement_id,r.object_key,r.content_type,r.requested_bytes,r.status
          from public.bridge_storage_upload_reservations r
         where r.id=$1 and r.owner_type=$2
           and r.owner_user_id is not distinct from $3
@@ -160,7 +159,6 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     if (!reservation) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
     if (reservation.status === "VERIFIED") return { verified: true, duplicate: true };
     if (reservation.status !== "RESERVED") throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
-    if (reservation.bucket_name) throw new Error("Unexpected bucket configuration");
 
     // verifyObject reads the provider's authoritative HEAD metadata. Browser-supplied
     // byte counts are never accepted as final usage.
@@ -170,13 +168,17 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
     }
 
     const result = await sql.transaction(async (tx) => {
-      const locked = await tx.query<{ status: string; requested_bytes: number; entitlement_id: string }>(
-        "select status,requested_bytes,entitlement_id from public.bridge_storage_upload_reservations where id=$1 for update",
+      const locked = await tx.query<{ status: string; requested_bytes: number; entitlement_id: string; owner_type: string; owner_user_id: string | null; organization_id: string | null; created_by: string }>(
+        "select status,requested_bytes,entitlement_id,owner_type,owner_user_id,organization_id,created_by from public.bridge_storage_upload_reservations where id=$1 for update",
         [reservation.id],
       );
       if (!locked[0]) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
       if (locked[0].status === "VERIFIED") return { verified: true, quarantined: false, duplicate: true };
       if (locked[0].status !== "RESERVED") throw new Error("STORAGE_RESERVATION_NOT_ACTIVE");
+      if (locked[0].owner_type !== scope.ownerType || locked[0].owner_user_id !== scope.ownerUserId ||
+          locked[0].organization_id !== scope.organizationId || locked[0].created_by !== actor.userId) {
+        throw new Error("STORAGE_RESERVATION_FORBIDDEN");
+      }
 
       const entitlementRows = await tx.query<{ allocated_bytes: number; status: string }>(
         "select allocated_bytes,status from public.bridge_storage_entitlements where id=$1 for update",
@@ -234,6 +236,7 @@ export const confirmWorkspaceStorageUpload = createServerFn({ method: "POST" })
 export async function releaseWorkspaceReservation(
   reservationId: string,
   actorUserId: string,
+  scope: StorageOwnerScope,
   reason = "CLIENT_ABORTED",
 ) {
   const sql = await getSql();
@@ -247,9 +250,10 @@ export async function releaseWorkspaceReservation(
     );
     const reservation = rows[0];
     if (!reservation || reservation.status !== "RESERVED") return false;
-    const scopeMatches = reservation.owner_type === "CREATOR"
-      ? reservation.owner_user_id === actorUserId && reservation.organization_id === null
-      : reservation.organization_id !== null;
+    const scopeMatches = reservation.owner_type === scope.ownerType &&
+      reservation.owner_user_id === scope.ownerUserId &&
+      reservation.organization_id === scope.organizationId &&
+      (reservation.owner_type !== "CREATOR" || reservation.owner_user_id === actorUserId);
     if (!scopeMatches) throw new Error("STORAGE_RESERVATION_FORBIDDEN");
     await tx.query(
       "update public.bridge_storage_upload_reservations set status='RELEASED',completed_at=now() where id=$1",
@@ -283,5 +287,5 @@ export const releaseWorkspaceStorageUpload = createServerFn({ method: "POST" })
       [data.reservationId, scope.ownerType, scope.ownerUserId, scope.organizationId, actor.userId],
     );
     if (!owns[0]) throw new Error("STORAGE_RESERVATION_NOT_FOUND");
-    return { released: await releaseWorkspaceReservation(data.reservationId, actor.userId) };
+    return { released: await releaseWorkspaceReservation(data.reservationId, actor.userId, scope) };
   });
