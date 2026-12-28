@@ -80,6 +80,8 @@ export const createStoragePlanCheckout = createServerFn({ method: "POST" })
              price_paise,currency,status,economics_verified_at,economics_snapshot
         from bridge_storage_plans
        where id = ${data.planId}
+         and (effective_from is null or effective_from <= now())
+         and (effective_to is null or effective_to > now())
        limit 1
     `;
     const plan = plans[0];
