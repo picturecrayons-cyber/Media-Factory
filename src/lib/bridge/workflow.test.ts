@@ -115,9 +115,13 @@ async function fixture() {
       recipient_user_id text, category text, title text, message text,
       target_path text, source_type text, source_id text,
       read_at timestamptz, created_at timestamptz default now());
-    create table bridge_profiles(user_id text, internal_role text, email_verified boolean not null default true);
-    insert into bridge_profiles(user_id,internal_role,email_verified) values
-      ('super-admin','super_admin',true),('legal-reviewer','legal_reviewer',true);
+    create table bridge_profiles(
+      user_id text, internal_role text, email_verified boolean not null default true,
+      account_type text not null default 'independent_creator', organization_id uuid
+    );
+    insert into bridge_profiles(user_id,internal_role,email_verified,account_type,organization_id) values
+      ('super-admin','super_admin',true,'independent_creator',null),
+      ('legal-reviewer','legal_reviewer',true,'independent_creator',null);
     create table bridge_title_legal_reviewer_assignments(
       id uuid primary key default gen_random_uuid(), title_id text, reviewer_user_id text,
       status text, revoked_at timestamptz, reviewer_role text
