@@ -27,8 +27,8 @@ function PriceBadge({ children, tone = "accent" }: { children: React.ReactNode; 
 
 const cardBaseClass =
   "group flex min-h-0 flex-col rounded-2xl border p-4 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const filmCardClass = `${cardBaseClass} border-accent/40 bg-surface hover:border-accent`;
-const storyCardClass = `${cardBaseClass} border-accent/60 bg-accent-soft/25 hover:border-accent`;
+const filmCardClass = `${cardBaseClass} border-line bg-surface hover:border-accent`;
+const storyCardClass = `${cardBaseClass} border-line bg-surface hover:border-accent`;
 const ctaClass =
   "mt-5 inline-flex min-h-11 items-center justify-center self-start rounded-full bg-fg px-5 py-2.5 text-sm font-semibold text-bg transition group-hover:opacity-90";
 const ctaOutlineClass =
@@ -46,9 +46,9 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
         : `Pay ${feeLabel} & submit`;
   return (
     <section aria-label="Start here" className="mb-5">
-      <div className="mb-4">
-        <p className={hierarchy.label}>GET STARTED</p>
-        <h2 className="mt-1 font-display text-xl font-semibold">What would you like to submit?</h2>
+      <div className="mb-3">
+        <h2 className="font-display text-xl font-semibold">What would you like to do?</h2>
+        <p className="mt-1 text-sm text-muted">Choose one option to get started.</p>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Link to="/submit-film" className={filmCardClass}>
@@ -104,8 +104,6 @@ export type ManageItem = {
 export function ManageList({ items, label }: { items: ManageItem[]; label: string }) {
   return (
     <section aria-label={label} className="mb-6">
-      <p className={`mb-1 ${hierarchy.label}`}>3 · Manage</p>
-      <p className={`mb-3 ${hierarchy.caption}`}>Your films, submissions and account.</p>
       <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
         {items.map((item) => (
           <li key={item.title}>
