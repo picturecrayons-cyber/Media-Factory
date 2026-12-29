@@ -778,6 +778,11 @@ try {
   // Production migrations and are never applied to a hosted database.
   const candidateFiles = [
     {
+      name: "20261214133000_bridge_business_enquiries_service_availability.sql",
+      bytes: 3685,
+      sha256: "c1732589fd47f89e5b20636dca9926271fececbe81b3d9de7336f654f19aabb0",
+    },
+    {
       name: "20261219180000_bridge_licence_schedule_fix.sql",
       bytes: 1547,
       sha256: "482da64bcd4e3716ebc1b9943d0e3b2ff7699913aeb9e147a9ee4e7afaf3d881",
