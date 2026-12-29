@@ -155,6 +155,27 @@ function createPostgresSql(): Promise<Sql> {
       idleTimeoutMillis: 30_000,
       query_timeout: 15_000,
     });
+    // Application connections must use a dedicated non-bypass role.
+    // RLS being enabled on tables is insufficient when the connection role
+    // has BYPASSRLS or superuser privileges (for example postgres/service_role).
+    const roleCheck = await pool.query<{
+      role_name: string;
+      bypasses_rls: boolean;
+      is_superuser: boolean;
+    }>(`
+      select r.rolname as role_name,
+             r.rolbypassrls as bypasses_rls,
+             r.rolsuper as is_superuser
+      from pg_catalog.pg_roles r
+      where r.rolname = current_user
+    `);
+    const appRole = roleCheck.rows[0];
+    if (!appRole || appRole.bypasses_rls || appRole.is_superuser) {
+      await pool.end();
+      throw new Error(
+        "Bridge database connection rejected: configure a dedicated application role without BYPASSRLS or superuser privileges.",
+      );
+    }
     const runPool: Run = async <T>(text: string, params: unknown[]) => {
       const res = await pool.query(text, params);
       return res.rows as T[];
