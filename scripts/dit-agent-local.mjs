@@ -2,7 +2,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { constants } from "node:fs";
 import { createServer } from "node:http";
-import { createReadStream } from "node:fs";
 import { lstat, open, readdir } from "node:fs/promises";
 import path from "node:path";
 
@@ -88,7 +87,8 @@ async function main() {
       res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "Origin not allowed" }));
       return;
     }
-    if (req.headers.host !== "127.0.0.1" && req.headers.host !== "localhost") {
+    const requestHost = new URL("http://" + (req.headers.host ?? "")).hostname;
+    if (!["127.0.0.1", "localhost"].includes(requestHost)) {
       res.writeHead(403).end();
       return;
     }
