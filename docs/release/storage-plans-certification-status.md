@@ -10,34 +10,26 @@ No customer-facing storage checkout, paid capacity allocation, tariff activation
 
 A passing CI run is not a customer payment E2E test, profitability certification, provider-side quota proof, or Production deployment certification.
 
-## Migration reconciliation — BLOCKED
+## Migration reconciliation — SOURCE RESTORED; LOCAL REPLAY PENDING
 
-Read-only Production inspection of Supabase project `mlmgugivsyoxzdgwkbpu` on 2026-12-29 returned **112** rows in `supabase_migrations.schema_migrations`, from version `20260925141006` through `20261224114046`.
+Read-only Production inspection of Supabase project `mlmgugivsyoxzdgwkbpu` returned **112** rows in `supabase_migrations.schema_migrations`, from version `20260925141006` through `20261224114046`.
 
-The repository's historical reconciliation manifest `docs/release/bridge-supabase-migration-reconciliation-2026-11-16.md` declares **106** exact source files. Comparing version/name pairs found six Production ledger entries absent from that manifest and absent as SQL files on the inspected `main` branch:
+The historical reconciliation manifest previously declared 106 entries. Six additional Production ledger rows were missing from the repository source directory. Their original SQL statements were recovered from the Production migration ledger's `statements` column, joined with LF exactly as the repository replay manifest specifies. The six canonical SQL files have now been restored on this non-production branch. Each restored file was fetched back from GitHub and compared byte-for-byte at the text level with its Production statement source; the byte count and SHA-256 were independently computed from the stored Production statements.
 
-| Production version | Production migration name | Source file |
-|---|---|---|
-| 20261214084802 | bridge_table_privilege_least_privilege_20261214 | NOT FOUND |
-| 20261214190235 | bridge_business_enquiries_service_availability_20261214 | NOT FOUND |
-| 20261215094143 | loop_rental_fulfillment_readiness_fail_closed_20261215 | NOT FOUND |
-| 20261217211137 | bridge_loop_hls_package_resource_registry_20261217 | NOT FOUND |
-| 20261218085917 | bridge_title_agreement_schema_reconciliation | NOT FOUND |
-| 20261224114046 | deduplicate_public_loop_catalog_by_loop_title | NOT FOUND |
+| Production version | Restored source file | Bytes | SHA-256 |
+|---|---|---:|---|
+| 20261214084802 | bridge_table_privilege_least_privilege_20261214.sql | 1,179 | `8cb7005a903b607b573518002470962e6ba125d02d4f0f6ed58b2ca3ff0edc75` |
+| 20261214190235 | bridge_business_enquiries_service_availability_20261214.sql | 3,684 | `c3746d3ec476f2c6a371e1584966bb424d553d9b7fd05fde51cbad485b0b7212` |
+| 20261215094143 | loop_rental_fulfillment_readiness_fail_closed_20261215.sql | 3,260 | `2387436c5dc7d79af78116dd95ac6350f0bb8e65bc3ffdaee25901fb7411adba` |
+| 20261217211137 | bridge_loop_hls_package_resource_registry_20261217.sql | 12,621 | `eef9bb7346de7d937bce5206cf4a4ede12cde2c4328dc7ce43c4dc59a2d8da7b` |
+| 20261218085917 | bridge_title_agreement_schema_reconciliation.sql | 9,304 | `63d0933eec270f5c75c1ea4b48d3ec5e88ca65ed6068a6fc7b83daed4b1f573a` |
+| 20261224114046 | deduplicate_public_loop_catalog_by_loop_title.sql | 5,707 | `ac6cce962f4c6ebe9f3d6cfcc5f5bccf094239b77f80e91a64b192b88b69d8bd` |
 
-All 106 manifest entries were present in the Production ledger; the six entries above were additional Production ledger rows. GitHub commit search did not recover the missing source files. The Supabase migration-list endpoint returned version/name metadata only, not the original SQL statements.
+The historical manifest is now **112 entries / 293,560 SQL bytes**, matching the Production ledger's 112 version/name pairs. The replay runner and its regression test have been updated from 106 to 112 expected historical migrations.
 
-**Required resolution:** recover the exact original SQL statements and source hashes from an authoritative backup, deployment artifact or database administrator's migration archive; restore canonical files; regenerate the manifest and controlled replay checks; replay all 112 exact migrations on a disposable local Supabase stack. Do not synthesize replacement SQL from the current schema and do not mark these six as reconciled based on names alone.
+**Remaining verification:** the updated exact-head CI must complete the full disposable local Supabase replay and candidate migration replay. Until that succeeds, migration-source reconciliation is PASS, but full migration replay certification remains NOT VERIFIED. No migration was applied to Production.
 
-Read-only schema checks also found the customer workspace storage tables absent in Production:
-- `bridge_storage_plans`
-- `bridge_storage_entitlements`
-- `bridge_storage_purchase_orders`
-- `bridge_storage_objects`
-- `bridge_storage_usage_events`
-- `bridge_storage_upload_reservations`
-
-The two customer storage candidate migrations are not in the Production ledger. This is expected for unmerged/unreleased feature work; it is not authorization to apply them.
+Read-only schema checks still show the customer workspace storage tables absent in Production. The two customer storage candidate migrations remain unmerged/unapplied and are not part of the 112-entry historical Production ledger.
 
 ## Economics model — PARTIAL IMPLEMENTATION, NOT PROFITABILITY CERTIFIED
 
@@ -96,7 +88,7 @@ Independent security review and signed evidence are still required.
 
 | Gate | Status |
 |---|---|
-| Production migration source reconciliation | BLOCKED — 6 missing source migrations |
+| Production migration source reconciliation | PASS — all 112 ledger sources accounted for; local replay pending |
 | Storage economics calculator | PARTIAL PASS — implementation added; real inputs/stress results not verified |
 | Final prices | NOT APPROVED |
 | Applicable tax configuration | NOT VERIFIED |
