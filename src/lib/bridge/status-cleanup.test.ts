@@ -98,3 +98,14 @@ test("Super Admin owner desk does not offer duplicate assignment or acceptance",
   assert.ok(stepper.includes("Only the action that can be taken now is shown."));
   assert.ok(!stepper.includes("remaining.map((step, i)"));
 });
+
+
+test("creator dashboard avoids duplicate empty-inbox labels and unexplained step numbers", () => {
+  const notifications = read("../../components/bridge/notifications-panel.tsx");
+  const selling = read("../../components/bridge/dashboard-selling.tsx");
+  const creator = read("../../routes/creator.tsx");
+  assert.ok(!notifications.includes('items.length > 0 && badge === 0'));
+  assert.ok(!selling.includes("2 · Choose one"));
+  assert.ok(!selling.includes("3 · Manage"));
+  assert.ok(creator.includes(">Storage plans</p>"));
+});

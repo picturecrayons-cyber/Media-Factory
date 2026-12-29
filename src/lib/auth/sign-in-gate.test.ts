@@ -57,4 +57,10 @@ describe("resolvePostLoginDestination", () => {
     const { resolvePostLoginDestination } = await import("./sign-in-gate.ts");
     assert.equal(resolvePostLoginDestination({ next: "/account", sessionHome: "/creator" }), "/account");
   });
+
+  it("does not send an authenticated user to the public homepage when a root next value is supplied", async () => {
+    const { resolvePostLoginDestination } = await import("./sign-in-gate.ts");
+    assert.equal(resolvePostLoginDestination({ next: "/", sessionHome: "/creator" }), "/creator");
+    assert.equal(resolvePostLoginDestination({ next: "/", sessionHome: "/studio" }), "/studio");
+  });
 });

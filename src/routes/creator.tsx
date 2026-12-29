@@ -69,7 +69,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
       <FilmStatusCards actor={actor} />
       <section aria-label="Secure media storage" className="mb-5 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Paid product</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Storage plans</p>
           <h2 className="mt-1 font-display text-lg font-semibold">Secure Media Storage</h2>
           <p className="mt-1 text-sm text-muted">Choose storage for film masters, trailers, artwork and documents. Storage is purchased separately from metadata entry.</p>
         </div>
