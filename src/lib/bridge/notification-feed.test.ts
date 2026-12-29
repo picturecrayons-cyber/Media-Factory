@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  filterCompactNotifications,
   formatNotificationTime,
   isActionNeeded,
   isTerminalStoryConceptNotice,
@@ -39,6 +40,8 @@ describe("notification feed", () => {
     const legal = item({ title: "Chain-of-title document needed: പ്രണയം 1947" });
     assert.equal(isTerminalStoryConceptNotice(rejected), true);
     assert.equal(isTerminalStoryConceptNotice(legal), false);
+    assert.deepEqual(filterCompactNotifications([rejected, legal], true).map((entry) => entry.id), [legal.id]);
+    assert.deepEqual(filterCompactNotifications([rejected, legal], false).map((entry) => entry.id), [rejected.id, legal.id]);
   });
 
   it("only allows on-site target paths", () => {
