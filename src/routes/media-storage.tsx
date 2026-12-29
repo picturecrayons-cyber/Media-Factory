@@ -13,11 +13,9 @@ export const Route = createFileRoute("/media-storage")({
     cta="Enquire about media storage"
     ctaSearch={{ service: "cloud-storage" }}
     sections={[
-      { title: "Master and source assets", body: "Keep accepted source masters and supporting media organised under the relevant title and access controls." },
-      { title: "Proxy and review files", body: "Separate review-friendly derivatives from authoritative master assets and preserve asset lineage." },
-      { title: "Recovery and archive", body: "Discuss recovery copies, archive retention, retrieval requirements and applicable lifecycle rules." },
-      { title: "Transfer and delivery", body: "Plan large-file ingest, checksum verification and authorised delivery based on the configured service." },
+      { title: "Film files", body: "Store masters, trailers, artwork and supporting production files." },
+      { title: "Capacity and protection", body: "Choose the storage capacity, backup and recovery options your production needs." },
     ]}
-    steps={["Describe your title, asset types and storage requirement.", "Confirm capacity, access, retention and recovery needs.", "Receive a scoped service proposal and verified pricing.", "Complete the required agreement and payment steps.", "Use the authorised upload, storage and retrieval workflow."]}
+    steps={["Tell us about your film and storage needs.", "Review the plan and total price Bridge sends you.", "Accept the quote and pay securely before uploading."]}
   />
 });
