@@ -261,7 +261,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   );
   const legalDone = Boolean(valid); // current valid grant only — a historical approval must not hide a replacement review
   const showPrimaryApprove = Boolean(
-    ownerAcceptedLicense && !valid && hasPermission(actor, "title.rights_review"),
+    ownerAcceptedLicense && !valid && actor.internalRole === "super_admin",
   );
   // Chain/legal cleanup (Abijith 2026-12-20): Approve must not be offered
   // only to fail on a missing chain-of-title document. Until a verified
@@ -509,9 +509,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   <div>
                     <h3 className="text-lg font-semibold">Legal approve</h3>
                     <p className="text-sm text-muted">
-                      Owner signed. Tick once and Approve — Bridge attaches the signed
-                      agreement and chain-of-title evidence automatically. Nothing else
-                      to click here; Publish to Loop is the next step after approval.
+                      Owner signed. Confirm that the independent Legal Reviewer has accepted both the executed agreement and chain-of-title evidence. Approve records the separate Super Admin final authorization.
                     </p>
                   </div>
                   {input("Legal review note", note, setNote)}
@@ -523,9 +521,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       className="mt-1"
                     />
                     <span>
-                      I have reviewed the signed agreement and chain of title for this
-                      film. This approval is recorded in the audit trail under my legal
-                      reviewer role.
+                      I confirm the latest independent Legal assessments are accepted for the executed agreement and chain of title. This is Super Admin final authorization, not a Legal evidence review.
                     </span>
                   </label>
                   <button
@@ -773,10 +769,10 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         !workflow.data?.licenses?.some((item) => item.rights_grant_id === selectedGrant.id) &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "super_admin" ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Approve existing rights grant as Legal Reviewer",
+                              "Final authorization as Super Admin",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
