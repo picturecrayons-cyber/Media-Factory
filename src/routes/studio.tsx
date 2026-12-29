@@ -36,32 +36,30 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       {section ? null : (<>
-        {/* Keep the home screen focused: one pending-action feed, two submission choices and storage. */}
-        <NotificationsPanel actor={actor} />
+        {/* One simple home: next action, submission choices, storage and optional studio links. */}
+        <NotificationsPanel actor={actor} compact />
         <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-        <a href="/media-storage" className="mb-5 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 transition hover:border-accent sm:flex-row sm:items-center sm:justify-between">
+        <a href="/media-storage" className="mb-5 flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 transition hover:border-accent sm:flex-row sm:items-center sm:justify-between">
           <span className="min-w-0">
-            <strong className="block font-display text-lg">Need storage for your film?</strong>
-            <span className="mt-1 block text-sm text-muted">See storage options and request a price before you pay.</span>
+            <strong className="block font-display text-base">Studio Storage</strong>
+            <span className="mt-1 block text-sm text-muted">See options and request a price before you pay.</span>
           </span>
-          <span className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-line-strong px-5 text-sm font-semibold">View storage options →</span>
+          <span className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full border border-line-strong px-4 text-sm font-semibold">View options →</span>
         </a>
-        <div className="mt-5 border-t border-line pt-4">
+        <div className="mt-4 border-t border-line pt-4">
           <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
             className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
-            {showMore ? "Hide studio tools ↑" : "My films, account & studio tools ↓"}
+            {showMore ? "Hide My Studio ↑" : "My Studio ↓"}
           </button>
         </div>
         {showMore ? (
           <ManageList
-            label="My films, account and studio tools"
+            label="My Studio"
             items={[
-              { title: "My Films & Submissions", description: "View film details, story submissions, agreements and rights requests.", action: () => setSection("titles") },
-              { title: "Productions", description: "Production activity and verified media handover.", action: () => setSection("productions") },
-              { title: "DIT Agent", description: "Register camera-card copies and record handover.", action: () => setSection("dit") },
-              { title: "Studio Storage", description: "View storage options and request a quote.", to: "/media-storage" },
-              { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
-              { title: "Account & Organisation", description: "Manage studio profile, GST, invoices and payout details.", to: "/account" },
+              { title: "My Films & Submissions", description: "Films, stories, agreements and rights.", action: () => setSection("titles") },
+              { title: "Productions & DIT", description: "Production activity and media handover.", action: () => setSection("productions") },
+              { title: "Deal Deliveries", description: "Files shared through authorised deals.", to: "/deliveries" },
+              { title: "Account", description: "Studio profile, organisation and payments.", to: "/account" },
             ]}
           />
         ) : null}
