@@ -36,15 +36,14 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       {section ? null : (<>
-        {/* One simple home: next action, submission choices, storage and optional studio links. */}
         <NotificationsPanel actor={actor} compact />
         <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
         <a href="/media-storage" className="mb-5 flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 transition hover:border-accent sm:flex-row sm:items-center sm:justify-between">
           <span className="min-w-0">
-            <strong className="block font-display text-base">Studio Storage</strong>
-            <span className="mt-1 block text-sm text-muted">See options and request a price before you pay.</span>
+            <strong className="block font-display text-base">My Storage</strong>
+            <span className="mt-1 block text-sm text-muted">Open your film library and manage stored media files.</span>
           </span>
-          <span className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full border border-line-strong px-4 text-sm font-semibold">View options →</span>
+          <span className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full border border-line-strong px-4 text-sm font-semibold">Open storage →</span>
         </a>
         <div className="mt-4 border-t border-line pt-4">
           <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
@@ -71,9 +70,7 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
             <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Films & Submissions" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
-
           {section === "titles" ? <><TitleList empty="No finished films are currently returned for this studio account." actor={actor} /><MyChannelStatus actor={actor} /><MyStoryConcepts actor={actor} /></> : null}
-
           {section === "productions" ? (
             <div className="space-y-5">
               <div className="rounded-xl border border-line bg-surface p-4">
@@ -84,7 +81,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
               </div>
             </div>
           ) : null}
-
           {section === "dit" ? <DitAgentDesk actor={actor} /> : null}
         </section>
       ) : null}
