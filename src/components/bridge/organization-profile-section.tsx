@@ -296,7 +296,7 @@ export function OrganizationProfileSection({
         </div>
         </div>
 
-        <details open={!completeness.invoiceReady} className="rounded-2xl border border-line p-4">
+        <details className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
             2 · Address &amp; billing {completeness.invoiceReady ? "✓" : ""}
           </summary>
@@ -321,7 +321,7 @@ export function OrganizationProfileSection({
           </div>
         </details>
 
-        <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
+        <details className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
             3 · GST &amp; PAN
           </summary>
@@ -351,7 +351,7 @@ export function OrganizationProfileSection({
           </div>
         </details>
 
-        <details open={!completeness.payoutReady} className="rounded-2xl border border-line p-4">
+        <details className="rounded-2xl border border-line p-4">
           <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">
             4 · Payout bank {completeness.payoutReady ? "✓" : ""}
           </summary>
@@ -425,8 +425,9 @@ export function OrganizationProfileSection({
         )}
       </form>
 
-      <div className="space-y-4 rounded-2xl border border-line p-4">
-        <p className="text-xs font-semibold uppercase tracking-wider text-muted">5 · ID / KYC documents</p>
+      <details className="rounded-2xl border border-line p-4">
+        <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted">5 · ID / KYC documents</summary>
+        <div className="mt-4 space-y-4">
         <p className="text-sm text-muted">
           PDF or image, up to 10 MB. Private — only you and Bridge Super Admin can open them.
         </p>
@@ -497,7 +498,8 @@ export function OrganizationProfileSection({
         ) : (
           <p className="text-sm text-muted">No documents uploaded yet.</p>
         )}
-      </div>
+        </div>
+      </details>
 
       {query.data.agreementParty ? (
         <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
