@@ -89,7 +89,7 @@ export function NextActionsPanel({
         <p className="text-sm text-muted">All caught up. Nothing needs your decision right now.</p>
       ) : (
         <ol className="space-y-2">
-          {actions.slice(0, 5).map((action, index) => (
+          {actions.slice(0, 1).map((action, index) => (
             <li
               key={action.id}
               className={index === 0
@@ -114,8 +114,8 @@ export function NextActionsPanel({
           ))}
         </ol>
       )}
-      {actions.length > 5 ? (
-        <p className="text-xs text-muted">+{actions.length - 5} more waiting — open the desk below that matches it. Top 5 only here, so this page stays clear.</p>
+      {actions.length > 1 ? (
+        <p className="text-xs text-muted">+{actions.length - 1} more waiting — open the matching workspace below. Only the highest-priority action is shown here.</p>
       ) : null}
       {incomplete ? (
         <p role="alert" className="text-xs text-accent">
