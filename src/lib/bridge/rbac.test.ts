@@ -331,13 +331,16 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
+  it("rejects conflicting Super Admin and affiliated Legal Reviewer assignments", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "legal_reviewer", "crayons-org"), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "legal_reviewer", "crayons-org"), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "legal_reviewer", null), true);
   });
 });
 
