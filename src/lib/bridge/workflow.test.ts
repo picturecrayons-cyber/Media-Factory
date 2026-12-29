@@ -129,7 +129,7 @@ async function fixture() {
     create table bridge_creator_documents(
       id text primary key, document_type text, file_name text, status text,
       revoked_at timestamptz, verified_at timestamptz, owner_user_id text,
-      owner_organization_id uuid);
+      owner_organization_id uuid, created_by text);
     create table bridge_title_document_links(
       document_id text, title_id text, evidence_type text);
     create table bridge_legal_evidence_reviews(
