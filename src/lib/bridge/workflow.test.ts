@@ -410,7 +410,7 @@ test("verified Super Admin can approve their own license draft as the single Bri
           grantId: saved.grantId,
         }),
       ),
-      /Explicit legal confirmation is required/,
+      /Explicit final authorization confirmation is required after independent Legal assessment/,
     );
     await assert.rejects(
       f.sql.transaction((tx) =>
