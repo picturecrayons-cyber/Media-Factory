@@ -107,8 +107,15 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * known invalid Studio/Buyer/Investor combinations while preserving the
  * explicitly assigned independent-creator founder dual-capability account.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+export function isValidInternalRoleAssignment(
+  accountType: AccountType,
+  internalRole: InternalRole | null,
+  organizationId?: string | null,
+): boolean {
+  if (internalRole === "super_admin" && accountType !== "independent_creator") return false;
+  // Legal Reviewer is an independent external assessor, never a Studio-affiliated staff role.
+  if (internalRole === "legal_reviewer" && (accountType !== "independent_creator" || organizationId != null)) return false;
+  return true;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
