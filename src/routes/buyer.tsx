@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
 import type { BridgeActor } from "@/lib/bridge/session";
@@ -93,7 +92,6 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
   }
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
-      <NotificationsPanel actor={actor} />
       <PrimaryNextStep title="Your next step" waitingOn="user"
         detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
         actionLabel="Discover titles" onAction={() => setWorkspace("discover")} />
