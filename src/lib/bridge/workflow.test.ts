@@ -115,8 +115,13 @@ async function fixture() {
       recipient_user_id text, category text, title text, message text,
       target_path text, source_type text, source_id text,
       read_at timestamptz, created_at timestamptz default now());
-    create table bridge_profiles(user_id text, internal_role text);
-    insert into bridge_profiles values ('super-admin','super_admin');
+    create table bridge_profiles(user_id text, internal_role text, email_verified boolean not null default true);
+    insert into bridge_profiles(user_id,internal_role,email_verified) values
+      ('super-admin','super_admin',true),('legal-reviewer','legal_reviewer',true);
+    create table bridge_title_legal_reviewer_assignments(
+      id uuid primary key default gen_random_uuid(), title_id text, reviewer_user_id text,
+      status text, revoked_at timestamptz, reviewer_role text
+    );
     create table bridge_creator_documents(
       id text primary key, document_type text, file_name text, status text,
       revoked_at timestamptz, verified_at timestamptz, owner_user_id text,
@@ -126,7 +131,8 @@ async function fixture() {
     create table bridge_legal_evidence_reviews(
       id uuid primary key default gen_random_uuid(), title_id text,
       source_kind text, document_id text, decision text,
-      reviewer_user_id text, reviewed_at timestamptz default now());`);
+      reviewer_user_id text, reviewer_role text not null default 'LEGAL',
+      reviewed_at timestamptz default now());`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -546,8 +552,12 @@ async function soloLicenceFixture(evidence: unknown) {
      values ('agreement-doc-1','${SOLO_TITLE_ID}','DISTRIBUTION_AGREEMENT')`,
   );
   await f.sql.query(
-    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id)
-     values ('${SOLO_TITLE_ID}','creator_document','agreement-doc-1','ACCEPTED_AS_EVIDENCE','super-admin')`,
+    `insert into bridge_title_legal_reviewer_assignments(title_id,reviewer_user_id,status,reviewer_role)
+     values ('${SOLO_TITLE_ID}','legal-reviewer','ACTIVE','LEGAL')`,
+  );
+  await f.sql.query(
+    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id,reviewer_role)
+     values ('${SOLO_TITLE_ID}','creator_document','agreement-doc-1','ACCEPTED_AS_EVIDENCE','legal-reviewer','LEGAL')`,
   );
   await f.sql.query(
     `insert into bridge_creator_documents(id,document_type,file_name,status,verified_at,owner_user_id)
@@ -558,8 +568,8 @@ async function soloLicenceFixture(evidence: unknown) {
      values ('ownership-doc-1','${SOLO_TITLE_ID}','OWNERSHIP_CHAIN_OF_TITLE')`,
   );
   await f.sql.query(
-    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id)
-     values ('${SOLO_TITLE_ID}','creator_document','ownership-doc-1','ACCEPTED_AS_EVIDENCE','super-admin')`,
+    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id,reviewer_role)
+     values ('${SOLO_TITLE_ID}','creator_document','ownership-doc-1','ACCEPTED_AS_EVIDENCE','legal-reviewer','LEGAL')`,
   );
   await f.sql.query(
     `update bridge_title_licenses set agreement_document_id='agreement-doc-1' where id='${licenseId}'`,
@@ -655,7 +665,7 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
       "select metadata from bridge_audit_logs where action='license.digital_approved'",
     );
     assert.equal(auditRows.length, 1);
-    assert.match(auditRows[0].metadata, /"actedAsRole":"legal_reviewer"/);
+    assert.match(auditRows[0].metadata, /"actedAsRole":"super_admin_final_approver"/);
     assert.match(auditRows[0].metadata, /"sameOperator":true/);
     assert.match(auditRows[0].metadata, /"legalConfirmation":true/);
   } finally {
