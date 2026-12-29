@@ -3,21 +3,23 @@
 ## Purpose
 The DIT Agent registers camera-card source evidence, uploads original files to the OCI Primary Vault, creates an independent OCI Recovery Vault copy, reads both objects back, and checks each SHA-256 value before allowing sign-off.
 
-## One-time source scan on the DIT workstation
-The browser cannot safely calculate streaming SHA-256 checksums for very large camera files without a local hashing process. Use the included scanner to create the source manifest; it reads the card and does not move, rename, or delete footage.
+## Managed local DIT Agent
+The local companion scans the camera card and calculates SHA-256 with streaming file reads. It does not load whole camera files into memory and never moves, renames or deletes footage.
+
+Run it on the DIT workstation using the exact public Bridge origin (the same origin shown in the browser address bar):
 
 ```bash
-node scripts/dit-manifest.mjs "/path/to/camera-card" --camera A --card A001 --output ./A001-source.json
+node scripts/dit-agent-local.mjs "/path/to/camera-card" --camera A --card A001 --origin "https://YOUR-BRIDGE-ORIGIN"
 ```
 
-Use camera A, B or C. Keep the camera card and original folder hierarchy intact. The scanner rejects symlinks and manifests larger than 10,000 files.
+Use camera A, B or C. The agent binds only to 127.0.0.1 on a random port, generates a one-time 256-bit pairing token, and allows the configured Bridge origin only. Keep the terminal open while Bridge imports the scan. Stop it with Ctrl+C after the handoff. Symlinks are rejected; a card is limited to 10,000 files. A file that changes during hashing fails the scan.
 
 ## Start ingest in Bridge
-1. Open Studio → DIT Agent.
-2. Select the finished-film record and camera unit.
-3. Select the checksum manifest JSON and the original camera-card folder.
-4. Bridge fills the card label, source volume and source folder label from the selected folder. Confirm the card label and shoot date.
-5. Select **Start secure ingest**.
+1. Open Studio → DIT Agent and select the finished-film record.
+2. Run the local DIT Agent command above on the workstation connected to the camera card.
+3. Copy the local endpoint and one-time pairing token printed by the agent into Bridge, then select **Connect and import scan**.
+4. Select the original camera-card folder in Bridge so the browser can upload the original media. It must be the same card scanned by the local agent.
+5. Confirm the detected card label and shoot date, then select **Start secure ingest**.
 
 Do not disconnect or eject the source card until the ingest is complete and DIT sign-off has been recorded.
 
@@ -40,4 +42,6 @@ The DIT operator must still confirm folder structure, original filenames and ret
 - DIT sessions, file manifests and copy evidence are server-only tables with RLS enabled and browser Data API privileges revoked.
 - Every source registration, per-file verification and sign-off writes a Bridge audit event.
 - OCI Primary and Recovery must be distinct configured buckets. Missing configuration or checksum mismatch blocks sign-off.
-- The source manifest remains a local DIT workstation step in this version. Do not describe browser-only ingest as a complete automatic card scanner until a managed local DIT agent is implemented and tested.
+- The local DIT companion is an opt-in workstation helper. The operator must start it and pair it with Bridge; this is not a silently installed background service or a signed desktop installer.
+- The browser still requires the original card folder selection for the existing OCI upload flow. The JSON manifest file upload is removed; manifest handoff uses the one-time local pairing token and an origin-restricted loopback endpoint.
+- Do not call this a fully managed desktop installation until packaging, OS-level signing, installer/update flow and workstation acceptance tests are complete.
