@@ -29,7 +29,7 @@ const ACTION_TITLE_PATTERNS = [
 // dashboard action. Keep it in the owner's submission history, but don't
 // repeat it in the prominent notification feed.
 export function isTerminalStoryConceptNotice(item: BridgeNotificationItem): boolean {
-  return /story\\s*\\/\\s*concept not taken forward/i.test(item.title);
+  return /story\s*\/\s*concept not taken forward/i.test(item.title);
 }
 
 export function isActionNeeded(item: BridgeNotificationItem): boolean {
