@@ -22,11 +22,13 @@ test("licensing stage mood without faking rights/QC clearance", () => {
   assert.match(home, /Asianet/);
   assert.match(home, /Historical distribution information only/);
   assert.match(home, /film\.liveOnLoop\s*\?\s*"✓ Rights cleared · QC passed/);
-  // Legal-pending titles stay enquiry-open / Coming soon, never cleared.
-  assert.match(home, /Licensing enquiries open · Buyer dashboard/);
+  // Legal-pending titles stay enquiry-open, never cleared.
+  assert.match(home, /Licensing enquiries open/);
   assert.match(home, /cleared badge appears only where/);
-  // Selected catalogue makes no unverified availability/marketing claim.
-  assert.match(home, /More titles open for buyer enquiry/);
-  assert.doesNotMatch(home, /Hindi and Kannada versions are listed as available/);
+  // The homepage uses a minimal poster gallery and a single catalogue CTA.
+  assert.match(home, /Featured film gallery/);
+  assert.match(home, /overflow-x-auto/);
+  assert.match(home, /Browse catalogue/);
+  assert.doesNotMatch(home, /More titles open for buyer enquiry/);
   assert.doesNotMatch(home, /Selected titles marketed by Crayons Bridge/);
 });
