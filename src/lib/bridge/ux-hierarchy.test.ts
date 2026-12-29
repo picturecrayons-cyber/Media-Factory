@@ -105,3 +105,11 @@ test("dashboard title caches are isolated by authenticated account", () => {
   const story = read("../../components/bridge/my-story-concepts.tsx");
   assert.ok(story.includes('["my-story-concepts", actor.userId]'));
 });
+ 
+test("creator notifications: no duplicate or misleading all-caught-up status", () => {
+  const panel = read("../../components/bridge/notifications-panel.tsx");
+  assert.ok(panel.includes("No new updates. Your next action is shown above."));
+  assert.ok(panel.includes("No new notifications right now."));
+  assert.ok(panel.includes("visible.length === 0"), "empty state follows visible notifications");
+  assert.ok(!panel.includes("All caught up"), "avoid duplicate/conflicting status labels");
+});

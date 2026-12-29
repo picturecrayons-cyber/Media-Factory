@@ -84,11 +84,7 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
             <span className="bridge-badge-pop rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
               {actionCount > 0 ? `${badge} need action` : `${badge} new`}
             </span>
-          ) : (
-            <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">
-              All caught up
-            </span>
-          )}
+          ) : null}
         </h2>
         {unread > 0 ? (
           <button
@@ -99,8 +95,6 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
           >
             {markAllRead.isPending ? "Marking…" : "Mark all read"}
           </button>
-        ) : items.length > 0 && badge === 0 ? (
-          <span className="text-sm text-muted">All caught up</span>
         ) : null}
       </div>
 
@@ -113,11 +107,11 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
           </button>
         </p>
       ) : null}
-      {!inbox.isPending && !inbox.isError && items.length === 0 ? (
+      {!inbox.isPending && !inbox.isError && visible.length === 0 ? (
         <p className="mt-2 text-sm text-muted">
-          {actor.internalRole
-            ? "Nothing needs you here right now."
-            : "Nothing needs you here right now."}
+          {hideActionItems
+            ? "No new updates. Your next action is shown above."
+            : "No new notifications right now."}
         </p>
       ) : null}
 
