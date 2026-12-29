@@ -134,7 +134,7 @@ async function fixture() {
       document_id text, title_id text, evidence_type text);
     create table bridge_legal_evidence_reviews(
       id uuid primary key default gen_random_uuid(), title_id text,
-      source_kind text, document_id text, decision text,
+      source_kind text, document_id text, decision text, reason text,
       reviewer_user_id text, reviewer_role text not null default 'LEGAL',
       reviewed_at timestamptz default now());`);
     await db.exec(
@@ -677,7 +677,7 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
           { licenseId, note, legalConfirmation: true },
         ),
       ),
-      /Only the verified Super Admin may approve their own licence draft/,
+      /Only a verified Super Admin may perform final licence authorization after independent Legal assessment/,
     );
     // Ordinary creator/owner accounts cannot self-approve at all.
     await assert.rejects(
