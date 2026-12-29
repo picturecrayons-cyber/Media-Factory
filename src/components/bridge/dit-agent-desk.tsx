@@ -18,15 +18,12 @@ type StudioActor = {
 };
 type ManifestDraft = {
   root?: string;
+  cameraUnit?: "A" | "B" | "C";
+  cardLabel?: string;
   files: Array<{ relativePath: string; byteSize: number; sha256: string }>;
 };
 type Attestations = { folders: boolean; names: boolean; card: boolean };
 
-async function readManifest(file: File): Promise<ManifestDraft> {
-  const value = JSON.parse(await file.text()) as Partial<ManifestDraft>;
-  if (!Array.isArray(value.files)) throw new Error("The selected JSON is not a DIT manifest");
-  return { root: typeof value.root === "string" ? value.root : undefined, files: value.files };
-}
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -46,6 +43,8 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [sourceVolume, setSourceVolume] = useState("");
   const [sourceRoot, setSourceRoot] = useState("");
   const [sourceManifest, setSourceManifest] = useState<ManifestDraft | null>(null);
+  const [localAgentUrl, setLocalAgentUrl] = useState("http://127.0.0.1:43127/manifest");
+  const [localAgentToken, setLocalAgentToken] = useState("");
   const [sourceMediaFiles, setSourceMediaFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -151,16 +150,37 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
     onSuccess: refresh,
   });
 
-  const handleSourceFile = async (file?: File) => {
-    if (!file) return;
+  const connectLocalAgent = async () => {
     try {
       setFileError("");
-      const manifest = await readManifest(file);
+      const endpoint = new URL(localAgentUrl);
+      if (endpoint.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(endpoint.hostname)) {
+        throw new Error("The DIT Agent must connect through a localhost address");
+      }
+      if (!localAgentToken.trim()) throw new Error("Enter the one-time pairing token shown by the local DIT Agent");
+      const response = await fetch(endpoint.toString(), {
+        method: "GET",
+        headers: { Authorization: "Bearer " + localAgentToken.trim() },
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error(response.status === 401 ? "Pairing token was not accepted" : "Local DIT Agent returned " + response.status);
+      const value = await response.json() as Partial<ManifestDraft>;
+      if (!Array.isArray(value.files) || value.files.length === 0) throw new Error("The local DIT Agent returned an empty or invalid scan");
+      const manifest: ManifestDraft = {
+        root: typeof value.root === "string" ? value.root : undefined,
+        cameraUnit: value.cameraUnit,
+        cardLabel: typeof value.cardLabel === "string" ? value.cardLabel : undefined,
+        files: value.files,
+      };
       setSourceManifest(manifest);
-      if (!sourceRoot) setSourceRoot(manifest.root || file.name.replace(/\.json$/i, ""));
+      if (manifest.cameraUnit) setCameraUnit(manifest.cameraUnit);
+      if (manifest.cardLabel) setCardLabel(manifest.cardLabel);
+      if (manifest.root) setSourceRoot(manifest.root);
+      setSourceVolume(manifest.root?.split(/[\\/]/).filter(Boolean).at(-1) || manifest.cardLabel || "Camera card");
     } catch (error) {
       setSourceManifest(null);
-      setFileError(error instanceof Error ? error.message : "Could not read the manifest");
+      setFileError(error instanceof Error ? error.message : "Could not connect to the local DIT Agent");
     }
   };
   const handleSourceFolder = (files: FileList | null) => {
@@ -209,11 +229,26 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
             <span className="font-medium">Shoot date</span>
             <input type="date" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={shootDate} onChange={(event) => setShootDate(event.target.value)} />
           </label>
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium">Camera-card checksum manifest</span>
-            <input type="file" accept="application/json,.json" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:font-semibold file:text-fg" onChange={(event) => void handleSourceFile(event.target.files?.[0])} />
-            {sourceManifest ? <span className="block text-xs text-muted">{sourceManifest.files.length} files · {formatBytes(sourceManifest.files.reduce((total, file) => total + file.byteSize, 0))} · checksum manifest loaded</span> : <span className="block text-xs text-muted">Select the JSON created by the DIT card scanner. It contains file paths, sizes and SHA-256 checksums.</span>}
-          </label>
+          <div className="space-y-3 rounded-xl border border-line p-3 sm:col-span-2">
+            <div>
+              <p className="font-medium text-sm">Managed local DIT Agent</p>
+              <p className="mt-1 text-xs text-muted">Run the local scanner on the DIT workstation. It calculates streaming SHA-256 checksums and securely hands the scan to this Bridge session—no JSON file upload.</p>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="space-y-1 text-sm">
+                <span className="text-xs font-medium">Local Agent endpoint</span>
+                <input className="h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm" value={localAgentUrl} onChange={(event) => setLocalAgentUrl(event.target.value)} />
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-xs font-medium">One-time pairing token</span>
+                <input type="password" autoComplete="off" className="h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm" value={localAgentToken} onChange={(event) => setLocalAgentToken(event.target.value)} placeholder="Paste token from local agent" />
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" disabled={!localAgentToken.trim()} onClick={() => void connectLocalAgent()}>Connect and import scan</Button>
+              {sourceManifest ? <span className="text-xs text-muted">{sourceManifest.files.length} files · {formatBytes(sourceManifest.files.reduce((total, file) => total + file.byteSize, 0))} · manifest imported</span> : <span className="text-xs text-muted">Pairing token is valid only while the local agent is running.</span>}
+            </div>
+          </div>
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="font-medium">Original camera-card folder</span>
             <input
