@@ -225,7 +225,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
                   : { turn: "super_admin", action: "Send the agreement to owner", detail: STATUS_LABEL[latest.status] ?? latest.status };
         return (
           <>
-            <NextMovementBanner {...movement} />
+            {!isOwner ? <NextMovementBanner {...movement} /> : null}
             {latest.status === "SENT" && isSuperAdmin && !viewerIsOwner ? (
               <OwnerReminderModule titleId={title.id} ownerName={prefillOwnerName} />
             ) : null}
