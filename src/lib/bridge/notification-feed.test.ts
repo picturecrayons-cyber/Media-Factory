@@ -2,7 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   formatNotificationTime,
-  isActionNeeded,\n  isTerminalStoryConceptNotice,
+  isActionNeeded,
+  isTerminalStoryConceptNotice,
   safeTargetPath,
   sortNotifications,
   unreadCount,
