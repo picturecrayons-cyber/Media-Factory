@@ -3,9 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { markOwnTitleNotificationRead } from "@/lib/bridge/title-licensing";
 import { getRoleNotifications, markAllOwnNotificationsRead } from "@/lib/bridge/notifications";
 import {
-  filterCompactNotifications,
   formatNotificationTime,
   isActionNeeded,
+  isTerminalStoryConceptNotice,
   safeTargetPath,
   sortNotifications,
   unreadCount,
@@ -61,10 +61,8 @@ export function NotificationsPanel({ actor, hideActionItems = false, compact = f
     onSuccess: invalidate,
   });
 
-  const allItems = filterCompactNotifications(
-    sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items),
-    compact,
-  );
+  const allItems = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items)
+    .filter((item) => !isTerminalStoryConceptNotice(item));
   const items = hideActionItems ? allItems.filter((item) => !isActionNeeded(item)) : allItems;
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
