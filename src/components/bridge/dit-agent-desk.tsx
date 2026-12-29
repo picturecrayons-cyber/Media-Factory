@@ -43,7 +43,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   const [sourceVolume, setSourceVolume] = useState("");
   const [sourceRoot, setSourceRoot] = useState("");
   const [sourceManifest, setSourceManifest] = useState<ManifestDraft | null>(null);
-  const [localAgentUrl, setLocalAgentUrl] = useState("http://127.0.0.1:43127/manifest");
+  const [localAgentUrl, setLocalAgentUrl] = useState("");
   const [localAgentToken, setLocalAgentToken] = useState("");
   const [sourceMediaFiles, setSourceMediaFiles] = useState<File[]>([]);
   const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
@@ -237,7 +237,7 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="space-y-1 text-sm">
                 <span className="text-xs font-medium">Local Agent endpoint</span>
-                <input className="h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm" value={localAgentUrl} onChange={(event) => setLocalAgentUrl(event.target.value)} />
+                <input className="h-10 w-full rounded-lg border border-line bg-bg px-3 text-sm" value={localAgentUrl} onChange={(event) => setLocalAgentUrl(event.target.value)} placeholder="http://127.0.0.1:PORT/manifest" />
               </label>
               <label className="space-y-1 text-sm">
                 <span className="text-xs font-medium">One-time pairing token</span>
