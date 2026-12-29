@@ -1,19 +1,36 @@
 # Bridge Cloudflare Preview — Verification Report
 
-Date: 2026-12-01
+Date: 2026-12-29
 
 ## Scope
 
 Repository: `picturecrayons-cyber/Media-Factory`  
 Branch: `cloudflare/bridge-preview`  
-Verified commit: `bf4c237a3fcb5ce897253f6ca4d2b609364e915b`  
 Pull request: #983
 
-## Repository and local Worker verification — PASS
+## ₹0 cost target — official pricing checked
 
-GitHub Actions CI run `46679947896` (run #6211) completed with conclusion `success`.
+Cloudflare's current official documentation states:
 
-| Job / check | Result |
+- Workers Free: 100,000 requests per day across Worker scripts and 10 ms CPU per request.
+- Hyperdrive is included in Workers Free with 100,000 database queries per day. Queries include reads, writes and schema statements. The daily allowance resets at 00:00 UTC; excess operations fail at the Free-plan limit.
+- Workers Paid starts at $5/month. This project must not upgrade to it.
+- Cloudflare Free zone features may cover DNS, CDN and basic DDoS protection; paid add-ons must remain disabled.
+- R2 is not appropriate for the 50 TB primary media vault. OCI remains the primary media object store.
+
+Official sources:
+- [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+- [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+- [Cloudflare plans](https://www.cloudflare.com/plans/)
+
+This verifies that Hyperdrive is not inherently a paid-only dependency. It does **not** verify the user's Cloudflare account plan, active subscriptions, invoice balance or actual usage. An authorized account audit is still required before claiming the account bill is $0.
+
+## Repository and local Worker verification — previously PASS
+
+The recorded GitHub Actions CI run `46679947896` (run #6211) completed with conclusion `success` on the previously tested runtime commit `bf4c237a3fcb5ce897253f6ca4d2b609364e915b`.
+
+| Job / check | Recorded result |
 |---|---|
 | npm lockfile regeneration and `npm ci` | PASS |
 | Existing Vercel-targeted build | PASS |
@@ -28,6 +45,8 @@ GitHub Actions CI run `46679947896` (run #6211) completed with conclusion `succe
 | Local `workerd` Worker smoke with isolated ephemeral PostgreSQL | PASS |
 
 The local Worker smoke returned the expected Testing target and completed `SELECT` plus a read-only transaction against the CI PostgreSQL service. It did **not** connect to the Supabase Testing project through a real Cloudflare Hyperdrive resource.
+
+The current documentation-only cost-guardrail commit has not yet been re-verified by a new CI run.
 
 ## Implemented in this branch
 
@@ -48,10 +67,11 @@ The local Worker smoke returned the expected Testing target and completed `SELEC
 - `wrangler.jsonc` intentionally has no fake Hyperdrive ID. The local-only `wrangler.test.jsonc` uses a test binding override with ephemeral PostgreSQL.
 - No remote `workers.dev` deployment or remote HTTP/Hyperdrive smoke test has occurred.
 - Preview secrets for OCI and any optional HTTP mail token have not been configured in Cloudflare secret storage.
+- Account billing, plan, active subscriptions, invoice balance, Workers requests and Hyperdrive query usage remain unverified.
 
 ### Vercel
 
-The combined GitHub commit status still reports `Vercel – bridge` and `Vercel – media-factory` as `failure`, with Vercel's account-deployment-blocked help URL. This is an external account/billing restriction, not a failing repository build. No Vercel Production deployment was initiated by this PR.
+The previously recorded combined GitHub commit status reported `Vercel – bridge` and `Vercel – media-factory` as account-deployment-blocked. This is an external account restriction, not proof of a failing repository build. No Vercel Production deployment was initiated by this PR.
 
 ### Application workflows
 
@@ -66,10 +86,12 @@ Existing Supabase Testing review findings still require a targeted security revi
 
 ## Required next gates
 
-- [ ] Authenticate an authorized Cloudflare account session and confirm account plan/limits.
-- [ ] Create a dedicated Hyperdrive resource connected only to Supabase Testing project `jbymleftneggcgutlcqu`; add the real resource ID as the `HYPERDRIVE` binding in deployment configuration.
+- [ ] Obtain authorized Cloudflare account access and verify the Free plan, billing overview, invoices and active subscriptions.
+- [ ] Confirm account-wide Workers requests stay below 100,000/day and each request fits the 10 ms CPU limit.
+- [ ] Create a dedicated Hyperdrive resource connected only to Supabase Testing project `jbymleftneggcgutlcqu`; keep database statements within 100,000/day.
+- [ ] Add the real resource ID as the `HYPERDRIVE` binding in deployment configuration.
 - [ ] Configure only Preview-scoped secrets outside source control. Never use Production Supabase ref `mlmgugivsyoxzdgwkbpu` or Production credentials.
-- [ ] Deploy only to the Cloudflare-managed `workers.dev` hostname and verify remote HTTP smoke, database SELECT, transaction and cleanup.
+- [ ] Deploy only to the Cloudflare-managed `workers.dev` hostname and verify remote HTTP smoke, database SELECT, transaction and cleanup without upgrading to Workers Paid.
 - [ ] Verify remote Supabase Auth/session/RBAC, OCI media operations and protected playback.
 - [ ] Verify Razorpay Test Mode only; no live transaction.
 - [ ] Keep outbound mail disabled unless the HTTP API secret is deliberately configured and delivery tested.
@@ -88,4 +110,6 @@ Existing Supabase Testing review findings still require a targeted security revi
 
 - Cloudflare: [Migrate TanStack Start from Vercel to Workers](https://developers.cloudflare.com/workers/static-assets/migration-guides/vercel-to-workers/tanstack-start/)
 - Cloudflare: [Connect to PostgreSQL with Hyperdrive](https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/)
+- Cloudflare: [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+- Cloudflare: [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
 - TanStack: [Hosting guide](https://tanstack.com/start/latest/docs/framework/react/guide/hosting)
