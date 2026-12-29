@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { IntelligentAutomationPanel } from "@/components/bridge/intelligent-automation-panel";
 import { SalesCommand } from "@/components/bridge/sales-command";
 import { MoreSection } from "@/components/bridge/ia-clarity";
@@ -29,8 +28,7 @@ function Dashboard() {
             <MoreSection title="Automation & notifications" hint="Bulk safe steps and the internal inbox — open only when needed.">
               <div className="space-y-5">
                 <IntelligentAutomationPanel titles={titles} publications={publications} />
-                <NotificationsPanel actor={actor} />
-              </div>
+                              </div>
             </MoreSection>
           </div>
         </BridgeShell>
