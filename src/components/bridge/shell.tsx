@@ -36,22 +36,22 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/submit-film", label: "Submit Finished Film", icon: Film },
     { to: "/submit-concept", label: "Submit Story / Concept", icon: Lightbulb },
     { to: "/media-storage", label: "Studio Storage", icon: HardDrive },
-    { to: "/deliveries", label: "Deal Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: "/deliveries", label: "Deal Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
   if (actor.accountType === "independent_creator") return [
     { to: "/creator", label: "Overview", icon: LayoutDashboard },
-    { to: "/submit-film", label: "Submit Finished Film" },
-    { to: "/submit-concept", label: "Submit Story / Concept" },
+    { to: "/submit-film", label: "Submit Finished Film", icon: Film },
+    { to: "/submit-concept", label: "Submit Story / Concept", icon: Lightbulb },
     { to: "/media-storage", label: "My Storage", icon: HardDrive },
-    { to: "/deliveries", label: "Deal Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: "/deliveries", label: "Deal Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
   const home = actor.accountType === "buyer" ? "/buyer" : "/investor";
   return [
     { to: home, label: "Overview", icon: LayoutDashboard },
-    { to: "/deliveries", label: "Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: "/deliveries", label: "Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
 }
 
