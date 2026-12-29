@@ -81,6 +81,7 @@ async function main() {
   };
   const token = randomBytes(32).toString("hex");
   const allowedOrigin = originUrl.origin;
+  let paired = false;
   const server = createServer((req, res) => {
     const requestOrigin = req.headers.origin;
     if (requestOrigin !== allowedOrigin) {
@@ -102,13 +103,18 @@ async function main() {
       res.writeHead(404).end();
       return;
     }
+    if (paired) {
+      res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "This pairing token has already been used" }));
+      return;
+    }
     const supplied = (req.headers.authorization ?? "").replace(/^Bearer\s+/i, "");
     if (!safeEqual(supplied, token)) {
       res.writeHead(401, { "content-type": "application/json" }).end(JSON.stringify({ error: "Invalid pairing token" }));
       return;
     }
     res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
-    res.end(JSON.stringify(manifest));
+    paired = true;
+    res.end(JSON.stringify(manifest), () => server.close());
   });
   server.listen(0, "127.0.0.1", () => {
     const address = server.address();
