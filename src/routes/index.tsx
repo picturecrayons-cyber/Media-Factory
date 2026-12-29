@@ -255,7 +255,7 @@ function Home() {
                 href="/buyer"
                 className="text-sm font-semibold text-brand-cyan hover:underline"
               >
-                Open buyer dashboard →
+                Explore catalogue →
               </a>
             </div>
             <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
@@ -266,7 +266,7 @@ function Home() {
                 >
                   <a
                     href="/buyer"
-                    aria-label={`Open ${film.title} in the buyer dashboard`}
+                    aria-label={`View ${film.title} in the film gallery`}
                     className="block"
                   >
                     {film.poster ? (
@@ -310,45 +310,30 @@ function Home() {
                     >
                       {film.liveOnLoop
                         ? "✓ Rights cleared · QC passed · Licensing open"
-                        : "Licensing enquiries open · Buyer dashboard"}
+                        : "Licensing enquiries open"}
                     </span>
                     <div className="mt-5">
                       <a
                         href="/buyer"
                         className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
-                        Open in buyer dashboard →
+                        View title →
                       </a>
                     </div>
                   </div>
                 </article>
               ))}
             </div>
-            <div className="mt-10 rounded-2xl bg-white/[0.06] p-6 ring-1 ring-white/10 sm:p-8">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    More titles open for buyer enquiry
-                  </h3>
-                  <p className="mt-1 text-sm text-white/60">
-                    Availability, rights and terms confirmed during enquiry.
-                  </p>
-                </div>
-                <a href="/buyer" className="text-sm font-semibold text-brand-cyan hover:underline">Open buyer dashboard →</a>
+            <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:flex-row sm:items-center sm:p-8">
+              <div>
+                <h3 className="font-display text-2xl font-semibold">Explore the full film catalogue</h3>
+                <p className="mt-1 text-sm text-white/60">
+                  Browse available titles and send a buyer enquiry. Rights, availability and terms are confirmed title by title.
+                </p>
               </div>
-              <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
-                {SELECTED_CATALOGUE.map((title) => (
-                  <li key={title} className="border-b border-white/10 py-3 text-sm">
-                    <a
-                      href="/buyer"
-                      className="flex items-center justify-between gap-3 hover:underline"
-                    >
-                      <span className="font-medium">{title}</span>
-                      <span className="shrink-0 text-brand-cyan">Buyer dashboard →</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <a href="/buyer" className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                Browse catalogue →
+              </a>
             </div>
           </div>
         </section>
