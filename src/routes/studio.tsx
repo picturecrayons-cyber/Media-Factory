@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
@@ -37,7 +36,6 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       {section ? null : (<>
         {/* One simple home: next action, submission choices, storage and optional studio links. */}
-        <NotificationsPanel actor={actor} compact />
         <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
         <a href="/media-storage" className="mb-5 flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 transition hover:border-accent sm:flex-row sm:items-center sm:justify-between">
           <span className="min-w-0">
