@@ -2,6 +2,26 @@
 
 This branch is an isolated migration target for **Crayons Bridge only**. Keep PR #983 Draft and unmerged until remote Cloudflare and application gates have evidence. Do not use this branch to change Vercel Production, existing domains or DNS.
 
+## ₹0 cost objective and verified Free-plan limits
+
+The target is to operate Cloudflare resources at **$0/month**, using only the Cloudflare Free plans and their published limits. This is a usage-bounded target, not a guarantee that every StreamVista workload can run on Cloudflare for free.
+
+According to Cloudflare's current published pricing documentation:
+
+- Workers Free: 100,000 requests per day across the account's Worker scripts, with 10 ms CPU time per request.
+- Hyperdrive is included in Workers Free with up to 100,000 database queries per day. A query includes SELECT, INSERT, UPDATE, DELETE and schema statements. The limit resets daily at 00:00 UTC; exceeding the Free limit causes further operations to fail rather than silently granting unlimited usage.
+- Workers Paid starts at $5/month. Do not enable or upgrade to it for this project.
+- R2 has only a limited free allowance; it is not suitable for the 50 TB media vault. Do not provision R2 for primary media storage.
+- Free DNS/CDN/basic DDoS features may be used where supported by the zone's Free plan. Do not activate paid zone add-ons.
+
+Official references:
+- [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+- [Hyperdrive pricing](https://developers.cloudflare.com/hyperdrive/platform/pricing/)
+- [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+- [Cloudflare plans](https://www.cloudflare.com/plans/)
+
+**Cost guard:** Do not upgrade to Workers Paid, enable paid add-ons, provision paid storage, or attach any product that creates a billable commitment. If workload limits are exceeded, fail safely and report the limit; do not auto-upgrade. Before declaring $0, verify the account's plan, active subscriptions, invoices and usage in the authorized Cloudflare dashboard.
+
 ## Safety boundaries
 
 - Worker name: `crayons-bridge-preview`
@@ -31,7 +51,7 @@ The Cloudflare Worker resolves `env.HYPERDRIVE.connectionString` through the typ
 
 The DB factory in `src/lib/db.ts` uses the request-scoped Hyperdrive connection in Cloudflare build mode. The SQL client is closed during request cleanup. The local `workerd` CI smoke verifies SELECT and a read-only transaction against an isolated ephemeral PostgreSQL service.
 
-**Remote Hyperdrive is still not provisioned.** The deploy config `wrangler.jsonc` intentionally contains no fabricated resource ID. The local-only `wrangler.test.jsonc` supplies a test binding override; it is not a deployable Hyperdrive resource.
+**Hyperdrive itself is eligible for the Workers Free plan** within its published allowance of 100,000 database queries per day. The real resource has not yet been provisioned in the Cloudflare account. The deploy config `wrangler.jsonc` intentionally contains no fabricated resource ID. The local-only `wrangler.test.jsonc` supplies a test binding override; it is not a deployable Hyperdrive resource.
 
 Do not replace the database layer with Supabase REST without a separate query/transaction compatibility review.
 
@@ -41,7 +61,7 @@ Keep OCI as the only media object store. The Cloudflare Worker has not yet been 
 
 ## Transactional email
 
-A Cloudflare-compatible Hostinger HTTPS API adapter exists. The Worker does not use Nodemailer SMTP. Without the HTTP API token, delivery fails closed. Outbound mail is optional for the initial launch and should remain disabled unless the Preview secret is deliberately configured and delivery is tested. Never send production mail from Preview.
+A Cloudflare-compatible Hostinger HTTPS API adapter exists. The Worker does not use Nodemailer SMTP. Without the API token, delivery fails closed. Outbound mail is optional for the initial launch and should remain disabled unless the Preview secret is deliberately configured and delivery is tested. Never send production mail from Preview.
 
 ## Authentication and payments
 
@@ -59,12 +79,13 @@ See [CLOUDFLARE_PREVIEW_VERIFICATION.md](CLOUDFLARE_PREVIEW_VERIFICATION.md) for
 
 ## Required before remote Preview deployment
 
-- [ ] Authenticate an authorized Cloudflare account and confirm account plan/limits.
-- [ ] Create a dedicated Hyperdrive resource connected only to Supabase Testing project `jbymleftneggcgutlcqu`.
+- [ ] Authenticate an authorized Cloudflare account and verify the account is on the Free plan.
+- [ ] Confirm Workers Free usage can accommodate the app: 100,000 requests/day and 10 ms CPU/request.
+- [ ] Create a dedicated Hyperdrive resource connected only to Supabase Testing project `jbymleftneggcgutlcqu`; keep database queries within 100,000/day.
 - [ ] Add its real resource ID as the `HYPERDRIVE` binding in `wrangler.jsonc`; never use a placeholder ID.
 - [ ] Configure Preview-only Supabase and OCI credentials in Cloudflare secret storage; keep all secrets out of Git.
 - [ ] Keep Hostinger mail disabled unless the HTTP API token is explicitly configured.
-- [ ] Deploy only to the Cloudflare-managed `workers.dev` hostname.
+- [ ] Deploy only to the Cloudflare-managed `workers.dev` hostname, without enabling a paid plan.
 - [ ] Verify remote HTTP smoke, Hyperdrive SELECT, transaction and cleanup.
 - [ ] Verify Supabase Auth/session/RBAC, title workflows, OCI signed upload/download/checksum and protected playback.
 - [ ] Verify Razorpay Test Mode only.
@@ -72,7 +93,7 @@ See [CLOUDFLARE_PREVIEW_VERIFICATION.md](CLOUDFLARE_PREVIEW_VERIFICATION.md) for
 
 ## Current external blockers
 
-- No authorized Cloudflare account session is available in this execution; no remote Hyperdrive resource or Worker deployment exists.
+- No authorized Cloudflare account session is available in this execution; no remote Hyperdrive resource or Worker deployment exists. Account billing and actual usage therefore remain unverified.
 - Vercel commit checks are account-deployment-blocked. Vercel's API rejected Loop domain attachment with HTTP 402 due to overdue balance. Resolve this separately before attaching `crayonsloop.in` to the intended Loop project; preserve Hostinger DNS.
 - Bridge publication grants, rights holder evidence, territory/language/window and Loop catalogue eligibility must be verified title by title. Do not bypass QC/legal/rights gates or approve Pranayam 1947 rights without the required evidence.
 
