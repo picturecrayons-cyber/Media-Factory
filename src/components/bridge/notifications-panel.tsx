@@ -89,7 +89,7 @@ export function NotificationsPanel({ actor, hideActionItems = false, compact = f
               {actionCount > 0 ? `${badge} need action` : `${badge} new`}
             </span>
           ) : (
-            {compact ? null : <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">All caught up</span>}
+            compact ? null : <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">All caught up</span>
           )}
         </h2>
         {unread > 0 ? (
