@@ -37,3 +37,20 @@ test("agreement: prefilled owner, term + chain selectors, no typing", () => {
   const workflow = read("../../components/bridge/workflow-desk.tsx");
   assert.ok(workflow.includes("prefillOwnerName={workflow.data?.owner"));
 });
+
+test("agreement owner access follows title ownership even when the profile has an internal role", () => {
+  const service = read("./agreement-drafts.ts");
+  const desk = read("../../components/bridge/agreement-desk.tsx");
+  const title = read("../../routes/title.$id.tsx");
+  assert.ok(service.includes("const isOwner = title.owner_user_id === actor.userId;"));
+  assert.ok(desk.includes("const isOwner = title.ownerUserId === actor.userId;"));
+  assert.ok(title.includes("actor.userId === titleQ.data?.title?.ownerUserId"));
+  assert.ok(title.includes("{ownerTurn ? ("));
+});
+
+test("organisation billing, payout and KYC details are collapsed by default", () => {
+  const account = read("../../components/bridge/organization-profile-section.tsx");
+  assert.ok(!account.includes("<details open={!completeness.invoiceReady}"));
+  assert.ok(!account.includes("<details open={!completeness.payoutReady}"));
+  assert.ok(account.includes("<summary className=\"cursor-pointer text-xs font-semibold uppercase tracking-wider text-muted\">5 · ID / KYC documents</summary>"));
+});
