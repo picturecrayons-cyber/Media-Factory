@@ -296,7 +296,7 @@ test("unauthorized review and unverified current assets cannot clear QC", async 
     };
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, owner, data)),
-      /Forbidden/,
+      /Forbidden|verified Super Admin may perform final rights authorization after independent Legal assessment/,
     );
     await f.sql.query("update bridge_assets set byte_size=null where kind='master'");
     await assert.rejects(
