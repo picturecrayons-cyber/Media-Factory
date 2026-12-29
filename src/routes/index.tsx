@@ -47,8 +47,6 @@ const FEATURED = [
   },
 ];
 
-const SELECTED_CATALOGUE = ["Vaathil", "Swapna Sundari", "Anjaam Vedham", "Jamalinte Punjiri"];
-
 function Home() {
   const { user, isPending } = useCurrentUserState();
   const storyFeeQ = useQuery({
