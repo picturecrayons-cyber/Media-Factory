@@ -754,9 +754,8 @@ const reviewInput = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   note: z.string().trim().min(8).max(2000),
   grantId: z.string().uuid().optional(),
-  // Required server-side for LEGAL APPROVE (see reviewWorkflow): the reviewer
-  // must explicitly confirm they reviewed the executed agreement and chain
-  // of title. Optional in the schema so QC / REJECT calls are unaffected.
+  // Required for Super Admin final authorization after independent Legal
+  // evidence assessments. Optional in the schema so QC / REJECT calls are unaffected.
   legalConfirmation: z.boolean().optional(),
 });
 
@@ -795,7 +794,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
   } else {
     if (data.decision === "APPROVE" && data.legalConfirmation !== true)
       throw new Error(
-        "Explicit legal confirmation is required: confirm you reviewed the executed agreement and chain of title",
+        "Explicit final authorization confirmation is required after independent Legal assessment of the executed agreement and chain of title",
       );
     if (!data.grantId) throw new Error("Select a license draft");
     const [grant] = await tx<{
