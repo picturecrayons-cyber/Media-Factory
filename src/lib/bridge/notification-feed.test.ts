@@ -1,8 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  filterCompactNotifications,
   formatNotificationTime,
   isActionNeeded,
+  isTerminalStoryConceptNotice,
   safeTargetPath,
   sortNotifications,
   unreadCount,
@@ -31,6 +33,15 @@ describe("notification feed", () => {
     assert.equal(isActionNeeded(action), true);
     assert.equal(isActionNeeded({ ...action, read_at: "2026-12-19T06:00:00.000Z" }), false);
     assert.equal(unreadCount([read, info, action]), 2);
+  });
+
+  it("keeps terminal Story / Concept outcomes out of the dashboard notification feed", () => {
+    const rejected = item({ title: "Story / Concept not taken forward", message: '"hgujlh" was not taken forward.' });
+    const legal = item({ title: "Chain-of-title document needed: പ്രണയം 1947" });
+    assert.equal(isTerminalStoryConceptNotice(rejected), true);
+    assert.equal(isTerminalStoryConceptNotice(legal), false);
+    assert.deepEqual(filterCompactNotifications([rejected, legal], true).map((entry) => entry.id), [legal.id]);
+    assert.deepEqual(filterCompactNotifications([rejected, legal], false).map((entry) => entry.id), [rejected.id, legal.id]);
   });
 
   it("only allows on-site target paths", () => {

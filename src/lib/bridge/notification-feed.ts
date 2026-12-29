@@ -25,6 +25,18 @@ const ACTION_TITLE_PATTERNS = [
   /(agreement|licen[cs]e).*(ready to sign|review and sign|accept)/i,
 ];
 
+// A rejected Story / Concept is a final informational outcome, not a
+// dashboard action. Keep it in the owner's submission history, but don't
+// repeat it in the prominent notification feed.
+export function isTerminalStoryConceptNotice(item: BridgeNotificationItem): boolean {
+  return /story\s*\/\s*concept not taken forward/i.test(item.title);
+}
+
+/** Hide terminal Story / Concept outcomes only in the compact Studio next-step feed. */
+export function filterCompactNotifications<T extends BridgeNotificationItem>(items: T[], compact: boolean): T[] {
+  return compact ? items.filter((item) => !isTerminalStoryConceptNotice(item)) : items;
+}
+
 export function isActionNeeded(item: BridgeNotificationItem): boolean {
   if (item.markable === false) return Boolean(item.actionNeeded);
   return !item.read_at && ACTION_TITLE_PATTERNS.some((pattern) => pattern.test(item.title));

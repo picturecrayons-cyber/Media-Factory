@@ -2,12 +2,9 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
-import { getRoleNotifications } from "@/lib/bridge/notifications";
-import { isActionNeeded, safeTargetPath, sortNotifications } from "@/lib/bridge/notification-feed";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
-import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
 import { TitleList } from "@/components/bridge/title-desk";
 import { MyStoryConcepts } from "@/components/bridge/my-story-concepts";
@@ -18,7 +15,6 @@ import type { BridgeActor } from "@/lib/bridge/session";
 export const Route = createFileRoute("/studio")({ component: Studio });
 
 type StudioSection = "titles" | "productions" | "dit" | null;
-
 
 function Studio() {
   return (
@@ -36,82 +32,43 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
   const [section, setSection] = useState<StudioSection>(null);
   const [showMore, setShowMore] = useState(false);
   const storyAccessQ = useQuery({ queryKey: ["story-concept-access", actor.userId], queryFn: () => getStoryConceptAccess(), retry: 1, enabled: true });
-  const notificationsQ = useQuery({
-    queryKey: ["bridge-role-notifications", actor.userId],
-    queryFn: () => getRoleNotifications(),
-    enabled: !actor.internalRole,
-  });
-  const nextAction = sortNotifications(notificationsQ.data?.notifications ?? [])
-    .find((item) => isActionNeeded(item));
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
       <p className="mb-3 text-sm text-muted">Welcome, {actor.organizationName || actor.displayName}</p>
       {section ? null : (<>
-      {/* Creator pattern: one real next step, notifications, film
-          status — everything else collapsed behind More. */}
-      <section aria-label="Action required" className="mb-4 rounded-2xl border border-accent/40 bg-surface p-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-wide text-accent">{nextAction ? "Action required" : "Next step"}</p>
-            <h2 className="mt-1 font-display text-lg font-semibold">{nextAction?.title ?? (notificationsQ.isPending ? "Checking your films…" : notificationsQ.isError ? "Could not check your next step" : "No action required")}</h2>
-            <p className="mt-1 text-sm text-muted">{nextAction?.message ?? (notificationsQ.isPending ? " " : notificationsQ.isError ? "Try again to refresh your status." : "Upload files, sign agreements and see what is next — in Studio Titles.")}</p>
-          </div>
-          {nextAction ? (
-            <a href={safeTargetPath(nextAction.target_path)} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-5 py-2 text-sm font-semibold text-bg">View request →</a>
-          ) : (
-            <button type="button" onClick={() => notificationsQ.isError ? void notificationsQ.refetch() : setSection("titles")} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full border border-line px-4 py-2 text-sm font-semibold">{notificationsQ.isError ? "Retry" : "Studio Titles"}</button>
-          )}
-        </div>
-      </section>
-      <NotificationsPanel actor={actor} />
-      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
-      <section aria-label="Studio resources" className="mb-5 grid gap-3 sm:grid-cols-3">
-        <a href="/media-storage" className="rounded-2xl border border-line bg-surface p-4 transition hover:border-accent">
-          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Paid product</p>
-          <h2 className="mt-1 font-display text-lg font-semibold">Studio Storage</h2>
-          <p className="mt-1 text-sm text-muted">Review storage options for productions, masters, trailers and creator allocations.</p>
-          <span className="mt-3 inline-block text-sm font-semibold">Storage options →</span>
+        {/* One simple home: next action, submission choices, storage and optional studio links. */}
+        <NotificationsPanel actor={actor} compact />
+        <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
+        <a href="/media-storage" className="mb-5 flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 transition hover:border-accent sm:flex-row sm:items-center sm:justify-between">
+          <span className="min-w-0">
+            <strong className="block font-display text-base">Studio Storage</strong>
+            <span className="mt-1 block text-sm text-muted">See options and request a price before you pay.</span>
+          </span>
+          <span className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full border border-line-strong px-4 text-sm font-semibold">View options →</span>
         </a>
-        <button type="button" onClick={() => setSection("dit")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
-          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Studio operations</p>
-          <h2 className="mt-1 font-display text-lg font-semibold">DIT Agent</h2>
-          <p className="mt-1 text-sm text-muted">Register camera-card manifests, verify copies and record handover.</p>
-          <span className="mt-3 inline-block text-sm font-semibold">Open DIT Agent →</span>
-        </button>
-        <button type="button" onClick={() => setSection("titles")} className="rounded-2xl border border-line bg-surface p-4 text-left transition hover:border-accent">
-          <p className="text-xs font-semibold uppercase tracking-wide text-accent">Business catalogue</p>
-          <h2 className="mt-1 font-display text-lg font-semibold">Catalogue Listings</h2>
-          <p className="mt-1 text-sm text-muted">Prepare eligible films and IP for buyer and licensing channels.</p>
-          <span className="mt-3 inline-block text-sm font-semibold">Manage listings →</span>
-        </button>
-      </section>
-      <FilmStatusCards actor={actor} />
-      <div className="mt-6">
-        <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
-          className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
-          {showMore ? "Hide studio tools ↑" : "More studio tools ↓"}
-        </button>
-      </div>
-      {showMore ? (<>
-        <ManageList
-          label="Manage your studio"
-          items={[
-            { title: "Studio Titles", description: "Finished films and story concepts.", action: () => setSection("titles") },
-            { title: "Productions", description: "Production activity, DIT ingest and verified media handover.", action: () => setSection("productions") },
-            { title: "DIT Agent", description: "Register camera-card manifests, verify copies and record DIT sign-off.", action: () => setSection("dit") },
-            { title: "Studio Storage", description: "View paid storage options and capacity enquiries.", to: "/media-storage" },
-            { title: "Title Documents & Rights", description: "Open title-scoped agreements and ownership documents from Studio Titles.", action: () => setSection("titles") },
-            { title: "Deal Deliveries", description: "View authorised delivery activity.", to: "/deliveries" },
-            { title: "Account & Organisation", description: "Studio profile, organisation, GST, invoice and payout details.", to: "/account" },
-          ]}
-        />
-      </>) : null}
+        <div className="mt-4 border-t border-line pt-4">
+          <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
+            className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
+            {showMore ? "Hide My Studio ↑" : "My Studio ↓"}
+          </button>
+        </div>
+        {showMore ? (
+          <ManageList
+            label="My Studio"
+            items={[
+              { title: "My Films & Submissions", description: "Films, stories, agreements and rights.", action: () => setSection("titles") },
+              { title: "Productions & DIT", description: "Production activity and media handover.", action: () => setSection("productions") },
+              { title: "Deal Deliveries", description: "Files shared through authorised deals.", to: "/deliveries" },
+              { title: "Account", description: "Studio profile, organisation and payments.", to: "/account" },
+            ]}
+          />
+        ) : null}
       </>)}
 
       {section ? (
         <section className="space-y-4" aria-live="polite">
           <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "Studio Titles" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
+            <h2 className="font-display text-xl font-semibold">{section === "titles" ? "My Films & Submissions" : section === "productions" ? "Productions" : "DIT Agent"}</h2>
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">Back to home</button>
           </div>
 

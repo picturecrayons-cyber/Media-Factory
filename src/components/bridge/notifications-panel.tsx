@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { markOwnTitleNotificationRead } from "@/lib/bridge/title-licensing";
 import { getRoleNotifications, markAllOwnNotificationsRead } from "@/lib/bridge/notifications";
 import {
+  filterCompactNotifications,
   formatNotificationTime,
   isActionNeeded,
   safeTargetPath,
@@ -22,12 +23,14 @@ const VISIBLE_COUNT = 2;
 // (publish requests, QC/rights/legal pending, waiting acceptances, new
 // submissions) that clear when the underlying action is done.
 // Real records only, scoped server-side to the signed-in account/role.
-export function NotificationsPanel({ actor, hideActionItems = false }: {
+export function NotificationsPanel({ actor, hideActionItems = false, compact = false }: {
   actor: BridgeActor;
   /** Only for homes with a real action card that already surfaces the
    *  top action item (creator) — everywhere else action-needed items
    *  must show here, or a signature/enquiry action is invisible. */
   hideActionItems?: boolean;
+  /** Minimal single-next-action presentation for the Studio home. */
+  compact?: boolean;
 }) {
   const qc = useQueryClient();
   const [showAll, setShowAll] = useState(false);
@@ -58,7 +61,10 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
     onSuccess: invalidate,
   });
 
-  const allItems = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items);
+  const allItems = filterCompactNotifications(
+    sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items),
+    compact,
+  );
   const items = hideActionItems ? allItems.filter((item) => !isActionNeeded(item)) : allItems;
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
@@ -68,26 +74,24 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
   // into one muted line, tap to open. Nothing is deleted.
   const activeItems = items.filter((item) => isActionNeeded(item) || (item.markable && !item.read_at));
   const doneItems = items.filter((item) => !activeItems.includes(item));
-  const visible = showAll ? activeItems : activeItems.slice(0, VISIBLE_COUNT);
+  const visible = compact ? activeItems.slice(0, 1) : showAll ? activeItems : activeItems.slice(0, VISIBLE_COUNT);
 
 
   return (
     <section
       id="notifications"
       aria-label="Notifications"
-      className={`mb-4 scroll-mt-28 rounded-xl border bg-surface p-3 ${badge > 0 ? "border-accent/50" : "border-line"}`}
+      className={`${compact ? "mb-5 rounded-xl border-0 bg-transparent p-0" : "mb-4 scroll-mt-28 rounded-xl border bg-surface p-3"} ${badge > 0 && !compact ? "border-accent/50" : compact ? "" : "border-line"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 font-display text-lg font-semibold">
-          Notifications
+          {compact ? "Next step" : "Notifications"}
           {badge > 0 ? (
             <span className="bridge-badge-pop rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-accent-fg">
               {actionCount > 0 ? `${badge} need action` : `${badge} new`}
             </span>
           ) : (
-            <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">
-              All caught up
-            </span>
+            compact ? null : <span className="rounded-full border border-line px-2.5 py-0.5 text-xs font-semibold text-muted">All caught up</span>
           )}
         </h2>
         {unread > 0 ? (
@@ -121,6 +125,10 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
         </p>
       ) : null}
 
+      {compact && !inbox.isPending && !inbox.isError && visible.length === 0 ? (
+        <p className="mt-1 text-sm text-muted">No action needed right now.</p>
+      ) : null}
+
       {visible.length > 0 ? (
         <ul className="mt-3 space-y-2">
           {visible.map((item) => {
@@ -145,7 +153,7 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
                         window.location.href = target;
                       });
                   }}
-                  className={`block rounded-lg border p-2.5 transition-colors hover:border-accent ${
+                  className={compact ? "block rounded-lg border border-accent/40 bg-surface p-3 transition-colors hover:border-accent" : `block rounded-lg border p-2.5 transition-colors hover:border-accent ${
                     highlighted ? "border-accent/50 bg-accent-soft/60" : "border-line opacity-80"
                   }`}
                 >
@@ -179,7 +187,7 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
         </ul>
       ) : null}
 
-      {activeItems.length > VISIBLE_COUNT ? (
+      {!compact && activeItems.length > VISIBLE_COUNT ? (
         <button
           type="button"
           onClick={() => setShowAll((value) => !value)}
@@ -189,7 +197,7 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
         </button>
       ) : null}
 
-      {doneItems.length > 0 ? (
+      {!compact && doneItems.length > 0 ? (
         <details className="group mt-3">
           <summary className="cursor-pointer list-none text-xs font-medium text-muted underline-offset-4 hover:text-fg hover:underline [&::-webkit-details-marker]:hidden">
             ✓ {doneItems.length} done / read — <span className="group-open:hidden">show</span><span className="hidden group-open:inline">hide</span>

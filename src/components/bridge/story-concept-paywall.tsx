@@ -193,23 +193,17 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
         For creator accounts
       </p>
       <h2 className="mt-2 font-display text-2xl font-semibold">
-        Submit your story / concept for Bridge review
+        Submit your story or concept
       </h2>
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        Studio accounts submit as part of their studio access. Creator
-        accounts can submit per story: pay once, get 1 submission credit,
-        then complete the submission form. Your credit stays on your account
-        until you submit, even if you leave and come back later.
+        Pay once to receive one submission credit. After payment is confirmed, complete the form to submit your story. Your credit stays on your account until you use it.
       </p>
       <p className="mt-4 text-3xl font-semibold">
         {access.feeLabel}
         <span className="ml-2 text-sm font-normal text-muted">per submission</span>
       </p>
       <div className="mt-4 rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted">
-        The fee covers submission and review consideration by the Bridge
-        curation team. It does not guarantee acceptance, production,
-        financing, or introduction to buyers. If your concept is not taken
-        forward, the submission fee is not refunded for that reason alone.
+        The fee covers submission and review consideration by the Bridge curation team. It does not guarantee acceptance, production, financing, or introduction to buyers. If your concept is not taken forward, the submission fee is not refunded for that reason alone.
       </div>
       {payError ? (
         <p role="alert" className="mt-4 rounded-xl border border-accent px-4 py-3 text-sm">
@@ -226,11 +220,10 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
           ? "Verifying payment…"
           : pay.isPending
             ? "Opening secure checkout…"
-            : `Pay ${access.feeLabel} & submit`}
+            : `Pay ${access.feeLabel} securely`}
       </Button>
       <p className="mt-3 text-xs text-muted">
-        Secure payment by Razorpay (UPI, cards, netbanking). Your credit is
-        added only after the payment is confirmed.
+        Secure Razorpay checkout. Your credit is added only after payment is confirmed.
       </p>
     </section>
   );
