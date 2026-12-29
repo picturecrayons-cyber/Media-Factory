@@ -6,7 +6,6 @@ import { isActionNeeded, safeTargetPath, sortNotifications } from "@/lib/bridge/
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { FilmStatusCards } from "@/components/bridge/film-status-card";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { ManageList, SellingHero } from "@/components/bridge/dashboard-selling";
@@ -64,8 +63,7 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           )}
         </div>
       </section>
-      <NotificationsPanel actor={actor} hideActionItems />
-      <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
+            <SellingHero story={storyAccessQ.data} storyLoading={storyAccessQ.isPending} storyError={storyAccessQ.isError} onStoryRetry={() => void storyAccessQ.refetch()} />
       <FilmStatusCards actor={actor} />
       <section aria-label="Secure media storage" className="mb-5 flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
