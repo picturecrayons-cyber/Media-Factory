@@ -14,6 +14,7 @@ export type ContactContext = {
   enquiryType: ContactEnquiryType;
   message: string;
   label: string;
+  productCode?: string;
 };
 
 const FLAGSHIP: Record<string, ContactContext> = {
@@ -48,7 +49,7 @@ export function resolveContactContext(search: Record<string, unknown>): ContactC
         : product.priceStatus === "free_submission"
           ? `${product.name}: ${product.benefit} Please share the submission requirements and next steps (title details to confirm).`
           : `${product.name} quote request: ${product.benefit} Please scope it and reply with price and next steps (project details to confirm).`;
-    return { category, enquiryType: product.enquiryType, label: product.name, message };
+    return { category, enquiryType: product.enquiryType, label: product.name, message, productCode: product.code };
   }
 
   const film = clean(search.film, 120);

@@ -6,6 +6,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { listBusinessEnquiries, updateBusinessEnquiry } from "@/lib/bridge/business-enquiries";
+import { revenueProductByCode } from "@/lib/bridge/revenue-catalog";
 
 export const Route = createFileRoute("/admin/enquiries")({ component: EnquiryDesk });
 
@@ -72,6 +73,9 @@ function EnquiryCard({item,assignees,saving,onSave}:{item:any;assignees:Array<{u
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
         <p className="text-xs text-muted">Enquiry: <strong className="text-fg">{String(item.enquiry_type).replaceAll("_"," ")}</strong></p>
+        {item.product_code ? (
+          <p className="text-xs text-muted">Product: <strong className="text-fg">{revenueProductByCode(String(item.product_code))?.name ?? String(item.product_code)}</strong> <span className="font-mono text-[10px] text-muted">({String(item.product_code)})</span></p>
+        ) : null}
         <p className="text-xs text-muted">Account: <strong className="text-fg">{String(item.category).replaceAll("_"," ")}</strong></p>
       </div>
       <p className="mt-3 whitespace-pre-wrap rounded-xl bg-white p-4 text-sm leading-6">{item.message}</p>

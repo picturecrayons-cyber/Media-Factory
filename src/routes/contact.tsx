@@ -34,6 +34,7 @@ const ACCOUNT_TYPES = [
 ] as const;
 type ContactForm = {
   category: "PRODUCER" | "STUDIO" | "BUYER" | "DISTRIBUTOR" | "OTHER";
+  productCode: string | null;
   enquiryType: "FILM_SUBMISSION" | "BUYER_ACCESS" | "FILM_LICENSING" | "MEDIA_SERVICES" | "MEDIA_STORAGE" | "DISTRIBUTION_PARTNERSHIP" | "OTHER";
   contactName: string; email: string; companyName: string; phone: string;
   country: string; message: string; website: string;
@@ -46,6 +47,7 @@ function Contact() {
     // Neutral generic defaults: an unscoped visitor is not assumed to
     // be a producer submitting a film.
     category: context?.category ?? "OTHER",
+    productCode: context?.productCode ?? null,
     enquiryType: context?.enquiryType ?? "OTHER",
     contactName: "",
     email: "", companyName: "", phone: "", country: "India",

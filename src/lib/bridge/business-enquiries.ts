@@ -19,6 +19,7 @@ const enquirySchema = z.object({
   phone: z.string().trim().max(40).optional().default(""),
   country: z.string().trim().min(2).max(80).default("India"),
   message: z.string().trim().min(20).max(3000),
+  productCode: z.string().trim().min(2).max(100).nullable().optional().default(null),
   website: z.string().max(200).optional().default(""),
 });
 
@@ -64,12 +65,12 @@ export const submitBusinessEnquiry = createServerFn({ method: "POST" })
       await tx`
         insert into bridge_business_enquiries (
           id, category, enquiry_type, contact_name, email, company_name,
-          phone, country, message, source, status, submitter_user_id,
+          phone, country, message, product_code, source, status, submitter_user_id,
           created_at, updated_at
         ) values (
           ${id}, ${data.category}, ${data.enquiryType}, ${data.contactName},
           ${email}, ${data.companyName}, ${data.phone || null},
-          ${data.country}, ${data.message}, 'bridge_public_website',
+          ${data.country}, ${data.message}, ${data.productCode ?? null}, 'bridge_public_website',
           'NEW', ${submitter?.userId ?? null}, now(), now()
         )
       `;
@@ -84,7 +85,7 @@ export const listBusinessEnquiries = createServerFn({ method: "GET" })
     const sql = await getSql();
     const [enquiries, assignees] = await Promise.all([
       sql`
-        select e.id, e.category, e.enquiry_type, e.contact_name, e.email,
+        select e.id, e.category, e.enquiry_type, e.product_code, e.contact_name, e.email,
           e.company_name, e.phone, e.country, e.message, e.source, e.status,
           e.assigned_to, e.admin_notes, e.created_at, e.updated_at,
           e.reviewed_at, e.reviewed_by, p.display_name as assigned_name
