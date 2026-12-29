@@ -368,14 +368,14 @@ export async function recordLegalEvidenceReview(
   // Super Admin must never create an independent Legal evidence decision.
   if (!actor.emailVerified || actor.internalRole !== "legal_reviewer")
     throw new Error("Only a verified Legal Reviewer may record an independent evidence assessment");
-  const [reviewer] = await tx<{ user_id: string }>`
-    select user_id from bridge_profiles
+  const [reviewer] = await tx<{ user_id: string; account_type: string; organization_id: string | null }>`
+    select user_id, account_type, organization_id from bridge_profiles
     where user_id = ${actor.userId}
       and internal_role = 'legal_reviewer'
       and email_verified = true
     limit 1`;
-  if (!reviewer)
-    throw new Error("The signed-in account is not an active, verified Legal Reviewer");
+  if (!reviewer || reviewer.account_type !== "independent_creator" || reviewer.organization_id)
+    throw new Error("The Legal Reviewer must be a verified, unaffiliated independent account");
   const [assignment] = await tx<{ id: string }>`
     select id from bridge_title_legal_reviewer_assignments
     where title_id = ${data.titleId}
@@ -386,9 +386,9 @@ export async function recordLegalEvidenceReview(
     limit 1`;
   if (!assignment)
     throw new Error("An active title-specific Legal Reviewer assignment is required");
-  const [document] = await tx<{ id: string; evidence_type: string; owner_user_id: string; title_owner_user_id: string; owner_organization_id: string | null; title_owner_organization_id: string | null }>`
-    select d.id, dl.evidence_type, d.owner_user_id, t.owner_user_id as title_owner_user_id,
-      d.owner_organization_id, t.owner_organization_id as title_owner_organization_id
+  const [document] = await tx<{ id: string; evidence_type: string; owner_user_id: string; created_by: string; title_owner_user_id: string; title_owner_organization_id: string | null }>`
+    select d.id, dl.evidence_type, d.owner_user_id, d.created_by, t.owner_user_id as title_owner_user_id,
+      t.owner_organization_id as title_owner_organization_id
     from bridge_creator_documents d
     join bridge_title_document_links dl on dl.document_id = d.id and dl.title_id = ${data.titleId}
     join bridge_titles t on t.id = dl.title_id
@@ -398,8 +398,9 @@ export async function recordLegalEvidenceReview(
     throw new Error("Verified document linked to this title was not found");
   if (
     document.owner_user_id === actor.userId ||
+    document.created_by === actor.userId ||
     document.title_owner_user_id === actor.userId ||
-    (document.owner_organization_id && document.owner_organization_id === document.title_owner_organization_id)
+    (reviewer.organization_id && reviewer.organization_id === document.title_owner_organization_id)
   )
     throw new Error("A title owner or affiliated document owner cannot independently review this evidence");
   const [review] = await tx<{ id: string }>`
@@ -570,6 +571,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
         and latest.reviewer_role = 'LEGAL'
         and p.internal_role = 'legal_reviewer'
         and p.email_verified = true
+        and p.account_type = 'independent_creator'
+        and p.organization_id is null
         and latest.reviewer_user_id <> ${actor.userId}
       limit 1`;
     if (!assessment)
