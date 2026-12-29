@@ -380,6 +380,7 @@ export async function recordLegalEvidenceReview(
     select id from bridge_title_legal_reviewer_assignments
     where title_id = ${data.titleId}
       and reviewer_user_id = ${actor.userId}
+      and reviewer_role = 'LEGAL'
       and status = 'ACTIVE'
       and revoked_at is null
     limit 1`;
@@ -451,11 +452,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error("This approved 80:20 TVOD licence flow is limited to the three production films");
   if (lic.title_status !== "RIGHTS_REVIEW")
     throw new Error("The title must remain in RIGHTS_REVIEW until this legal approval");
-  // Solo-operator mode (owner decision 2026-12-19): the verified Super Admin
-  // holds every internal role and may approve a draft he created himself, as
-  // a separate confirmed legal action. Any other internal role still cannot
-  // approve its own draft, and creator/owner accounts have no rights-review
-  // permission at all. External owner acceptance above remains mandatory.
+  // Super Admin is the final authorization authority, not the Legal assessor.
+  // The independent title-assigned Legal Reviewer must have accepted both
+  // required documents before this separate final action can proceed.
   const sameOperator = lic.created_by === actor.userId;
   if (sameOperator && actor.internalRole !== "super_admin")
     throw new Error("Only the verified Super Admin may approve their own licence draft");
@@ -472,13 +471,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     window_end: string;
   }>`select status,evidence,window_start,window_end from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
-  // Backend automation (Abijith 2026-12-19: one Approve click, no manual
-  // attach/evidence steps): the approver's explicit legal confirmation
-  // covers inspecting the signed agreement + chain of title, so attach the
-  // verified title-linked documents to this draft and record them as
-  // accepted legal evidence in the same audited action. Genuine documents
-  // are still required — nothing is invented, and a missing verified
-  // document stops approval with a plain message.
+  // Verified title-linked documents may be attached to the draft for traceability.
+  // This step never creates or substitutes an independent Legal assessment.
   // A recorded/attached document is never substituted: if the licence's
   // signed agreement is unavailable or revoked, approval stops plainly.
   const findVerifiedDocument = async (
@@ -569,6 +563,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       join bridge_title_legal_reviewer_assignments a
         on a.title_id = latest.title_id
         and a.reviewer_user_id = latest.reviewer_user_id
+        and a.reviewer_role = 'LEGAL'
         and a.status = 'ACTIVE'
         and a.revoked_at is null
       where latest.decision = 'ACCEPTED_AS_EVIDENCE'
