@@ -255,25 +255,28 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Ownership and agreement verified",
-        grantId: saved.grantId,
-        legalConfirmation: true,
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, legal, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Ownership and agreement verified",
+          grantId: saved.grantId,
+          legalConfirmation: true,
+        }),
+      ),
+      /Legal Reviewers record independent evidence assessments/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
@@ -405,33 +408,30 @@ test("verified Super Admin can approve their own license draft as the single Bri
       ),
       /Explicit legal confirmation is required/,
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-        legalConfirmation: true,
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Super Admin reviewed the recorded rights agreement evidence",
+          grantId: saved.grantId,
+          legalConfirmation: true,
+        }),
+      ),
+      /Independent Legal Reviewer assessments require/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
     assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
-    const legalAudit = await f.sql.query<{ metadata: string }>(
-      "select metadata from bridge_audit_logs where action='workflow.legal.approve'",
-    );
-    assert.match(legalAudit[0].metadata, /"actedAsRole":"legal_reviewer"/);
-    assert.match(legalAudit[0].metadata, /"sameOperator":true/);
-    assert.match(legalAudit[0].metadata, /"legalConfirmation":true/);
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
@@ -457,7 +457,7 @@ test("license author cannot approve their own agreement", async () => {
           legalConfirmation: true,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /Legal Reviewers record independent evidence assessments/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
