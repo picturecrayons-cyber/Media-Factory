@@ -111,13 +111,15 @@ function Home() {
               </div>
             </div>
             <div
-              className="order-1 grid grid-cols-3 gap-2.5 sm:gap-3 lg:order-2"
-              aria-hidden="true"
+              className="order-1 -mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-3 sm:mx-0 sm:gap-4 sm:px-0 lg:order-2"
+              aria-label="Featured film gallery"
             >
               {FEATURED.map((film, i) => (
-                <div
+                <a
                   key={film.title}
-                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
+                  href="/buyer"
+                  aria-label={`View ${film.title}`}
+                  className={`bridge-poster relative aspect-[2/3] w-[42%] shrink-0 snap-center overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 sm:w-[38%] lg:w-[31%] ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
                 >
                   <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
                     {film.title}
@@ -125,24 +127,18 @@ function Home() {
                   {film.poster ? (
                     <img
                       src={film.poster}
-                      alt=""
+                      alt={`${film.title} poster`}
                       width={480}
                       height={720}
-                      sizes="(max-width: 640px) 33vw, 220px"
+                      sizes="(max-width: 640px) 42vw, (max-width: 1024px) 38vw, 31vw"
                       style={{ objectPosition: film.focal }}
                       className="absolute inset-0 block h-full w-full object-cover"
                       loading="eager"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       decoding="async"
                     />
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4">
-                      <span className="font-display text-lg font-semibold leading-tight">
-                        {film.title}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                  ) : null}
+                </a>
               ))}
             </div>
           </div>
