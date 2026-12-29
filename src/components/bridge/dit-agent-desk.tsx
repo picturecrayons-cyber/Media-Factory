@@ -165,7 +165,15 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
   };
   const handleSourceFolder = (files: FileList | null) => {
     setFileError("");
-    setSourceMediaFiles(files ? Array.from(files) : []);
+    const selected = files ? Array.from(files) : [];
+    setSourceMediaFiles(selected);
+    const firstPath = selected[0]?.webkitRelativePath || selected[0]?.name || "";
+    const folderName = firstPath.split("/").filter(Boolean)[0] || "";
+    if (folderName) {
+      setSourceRoot(folderName);
+      setSourceVolume(folderName);
+      setCardLabel((current) => current.trim() || folderName);
+    }
   };
   const sessions = workspace.data?.sessions ?? [];
 
@@ -194,10 +202,6 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
             </select>
           </label>
           <label className="space-y-1 text-sm">
-            <span className="font-medium">Camera label</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={cameraLabel} onChange={(event) => setCameraLabel(event.target.value)} />
-          </label>
-          <label className="space-y-1 text-sm">
             <span className="font-medium">Card label</span>
             <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="A001 / CARD-01" value={cardLabel} onChange={(event) => setCardLabel(event.target.value)} />
           </label>
@@ -205,18 +209,10 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
             <span className="font-medium">Shoot date</span>
             <input type="date" className="h-11 w-full rounded-lg border border-line bg-bg px-3" value={shootDate} onChange={(event) => setShootDate(event.target.value)} />
           </label>
-          <label className="space-y-1 text-sm">
-            <span className="font-medium">Source volume / card</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="CAM-A-CARD-01" value={sourceVolume} onChange={(event) => setSourceVolume(event.target.value)} />
-          </label>
           <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium">Source folder path</span>
-            <input className="h-11 w-full rounded-lg border border-line bg-bg px-3" placeholder="Path shown in the DIT manifest" value={sourceRoot} onChange={(event) => setSourceRoot(event.target.value)} />
-          </label>
-          <label className="space-y-1 text-sm sm:col-span-2">
-            <span className="font-medium">Source-card manifest (JSON)</span>
+            <span className="font-medium">Camera-card checksum manifest</span>
             <input type="file" accept="application/json,.json" className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:font-semibold file:text-fg" onChange={(event) => void handleSourceFile(event.target.files?.[0])} />
-            {sourceManifest ? <span className="block text-xs text-muted">{sourceManifest.files.length} manifest entries · {formatBytes(sourceManifest.files.reduce((total, file) => total + file.byteSize, 0))}</span> : null}
+            {sourceManifest ? <span className="block text-xs text-muted">{sourceManifest.files.length} files · {formatBytes(sourceManifest.files.reduce((total, file) => total + file.byteSize, 0))} · checksum manifest loaded</span> : <span className="block text-xs text-muted">Select the JSON created by the DIT card scanner. It contains file paths, sizes and SHA-256 checksums.</span>}
           </label>
           <label className="space-y-1 text-sm sm:col-span-2">
             <span className="font-medium">Original camera-card folder</span>
@@ -228,18 +224,18 @@ export function DitAgentDesk({ actor }: { actor: StudioActor }) {
               onChange={(event) => handleSourceFolder(event.target.files)}
               {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
             />
-            <span className="block text-xs text-muted">{sourceMediaFiles.length} original files selected. Files upload directly from this browser to OCI.</span>
+            <span className="block text-xs text-muted">{sourceMediaFiles.length} original files selected. Card name and source volume are filled from the selected folder.</span>
           </label>
         </div>
         {fileError ? <p role="alert" className="mt-3 text-sm text-red-600">{fileError}</p> : null}
         {createMutation.error ? <p role="alert" className="mt-3 text-sm text-red-600">{createMutation.error.message}</p> : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button disabled={createMutation.isPending || !titleId || !cardLabel.trim() || !sourceVolume.trim() || !sourceRoot.trim() || !sourceManifest || !sourceMediaFiles.length} onClick={() => createMutation.mutate()}>
-            {createMutation.isPending ? "Uploading and verifying…" : activeSessionId ? "Resume camera-card ingest" : "Register and ingest camera card"}
+            {createMutation.isPending ? "Ingesting and verifying both vaults…" : activeSessionId ? "Resume camera-card ingest" : "Start secure ingest"}
           </Button>
-          <span className="text-xs text-muted">Original files upload to OCI Primary; Bridge creates and verifies the Recovery copy independently.</span>
+          <span className="text-xs text-muted">Bridge uploads to OCI Primary, creates the Recovery copy and verifies both against the source checksums.</span>
         </div>
-        {uploadProgress ? <p className="mt-3 text-xs text-muted" aria-live="polite">Verified {uploadProgress.completed} of {uploadProgress.total} source files in Primary and Recovery Vaults.</p> : null}
+        {uploadProgress ? <div className="mt-3 space-y-1" aria-live="polite"><div className="flex justify-between text-xs text-muted"><span>Primary upload + Recovery copy + SHA-256 verification</span><span>{uploadProgress.completed}/{uploadProgress.total}</span></div><div className="h-2 overflow-hidden rounded-full bg-muted/20"><div className="h-full rounded-full bg-accent transition-all" style={{ width: `${Math.round((uploadProgress.completed / Math.max(uploadProgress.total, 1)) * 100)}%` }} /></div></div> : null}
       </section>
 
       <section className="space-y-3">
