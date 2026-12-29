@@ -47,8 +47,6 @@ const FEATURED = [
   },
 ];
 
-const SELECTED_CATALOGUE = ["Vaathil", "Swapna Sundari", "Anjaam Vedham", "Jamalinte Punjiri"];
-
 function Home() {
   const { user, isPending } = useCurrentUserState();
   const storyFeeQ = useQuery({
@@ -113,13 +111,15 @@ function Home() {
               </div>
             </div>
             <div
-              className="order-1 grid grid-cols-3 gap-2.5 sm:gap-3 lg:order-2"
-              aria-hidden="true"
+              className="order-1 -mx-5 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-3 sm:mx-0 sm:gap-4 sm:px-0 lg:order-2"
+              aria-label="Featured film gallery"
             >
               {FEATURED.map((film, i) => (
-                <div
+                <a
                   key={film.title}
-                  className={`bridge-poster relative aspect-[2/3] overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
+                  href="/buyer"
+                  aria-label={`View ${film.title}`}
+                  className={`bridge-poster relative aspect-[2/3] w-[42%] shrink-0 snap-center overflow-hidden rounded-2xl bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy shadow-2xl shadow-black/40 ring-1 ring-white/15 sm:w-[38%] lg:w-[31%] ${i === 1 ? "bridge-hero-poster-delayed lg:mt-8" : "bridge-hero-poster"}`}
                 >
                   <span className="absolute inset-0 grid place-items-center p-3 text-center font-display text-sm font-semibold leading-tight text-white/80">
                     {film.title}
@@ -127,24 +127,18 @@ function Home() {
                   {film.poster ? (
                     <img
                       src={film.poster}
-                      alt=""
+                      alt={`${film.title} poster`}
                       width={480}
                       height={720}
-                      sizes="(max-width: 640px) 33vw, 220px"
+                      sizes="(max-width: 640px) 42vw, (max-width: 1024px) 38vw, 31vw"
                       style={{ objectPosition: film.focal }}
                       className="absolute inset-0 block h-full w-full object-cover"
                       loading="eager"
                       fetchPriority={i === 0 ? "high" : "auto"}
                       decoding="async"
                     />
-                  ) : (
-                    <div className="flex aspect-[2/3] items-end bg-gradient-to-br from-brand-deep via-brand-blue to-brand-navy p-4">
-                      <span className="font-display text-lg font-semibold leading-tight">
-                        {film.title}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                  ) : null}
+                </a>
               ))}
             </div>
           </div>
@@ -255,7 +249,7 @@ function Home() {
                 href="/buyer"
                 className="text-sm font-semibold text-brand-cyan hover:underline"
               >
-                Open buyer dashboard →
+                Explore catalogue →
               </a>
             </div>
             <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
@@ -266,7 +260,7 @@ function Home() {
                 >
                   <a
                     href="/buyer"
-                    aria-label={`Open ${film.title} in the buyer dashboard`}
+                    aria-label={`View ${film.title} in the film gallery`}
                     className="block"
                   >
                     {film.poster ? (
@@ -310,45 +304,30 @@ function Home() {
                     >
                       {film.liveOnLoop
                         ? "✓ Rights cleared · QC passed · Licensing open"
-                        : "Licensing enquiries open · Buyer dashboard"}
+                        : "Licensing enquiries open"}
                     </span>
                     <div className="mt-5">
                       <a
                         href="/buyer"
                         className="inline-flex min-h-11 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                       >
-                        Open in buyer dashboard →
+                        View title →
                       </a>
                     </div>
                   </div>
                 </article>
               ))}
             </div>
-            <div className="mt-10 rounded-2xl bg-white/[0.06] p-6 ring-1 ring-white/10 sm:p-8">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                <div>
-                  <h3 className="font-display text-2xl font-semibold">
-                    More titles open for buyer enquiry
-                  </h3>
-                  <p className="mt-1 text-sm text-white/60">
-                    Availability, rights and terms confirmed during enquiry.
-                  </p>
-                </div>
-                <a href="/buyer" className="text-sm font-semibold text-brand-cyan hover:underline">Open buyer dashboard →</a>
+            <div className="mt-10 flex flex-col items-start justify-between gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-6 sm:flex-row sm:items-center sm:p-8">
+              <div>
+                <h3 className="font-display text-2xl font-semibold">Explore the full film catalogue</h3>
+                <p className="mt-1 text-sm text-white/60">
+                  Browse available titles and send a buyer enquiry. Rights, availability and terms are confirmed title by title.
+                </p>
               </div>
-              <ul className="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
-                {SELECTED_CATALOGUE.map((title) => (
-                  <li key={title} className="border-b border-white/10 py-3 text-sm">
-                    <a
-                      href="/buyer"
-                      className="flex items-center justify-between gap-3 hover:underline"
-                    >
-                      <span className="font-medium">{title}</span>
-                      <span className="shrink-0 text-brand-cyan">Buyer dashboard →</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <a href="/buyer" className="inline-flex min-h-11 shrink-0 items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-brand-navy transition hover:bg-brand-sky focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+                Browse catalogue →
+              </a>
             </div>
           </div>
         </section>
@@ -412,13 +391,14 @@ function Home() {
               </a>
             </div>
             <div className="rounded-3xl border border-line bg-surface p-7">
-              <h2 className="font-display text-2xl font-semibold">Earn with Bridge</h2>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Bridge commercial terms</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold">Explore pricing &amp; partnerships</h2>
               <p className="mt-2 leading-7 text-muted">
-                Refer a film or buyer, sponsor a release, or partner for festivals, markets and
-                territories. Terms confirmed in writing; no earnings guaranteed.
+                See submission fees, storage options, Studio service pricing, referral terms and
+                territory partnership information in one place.
               </p>
-              <a href="/pricing#partners" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
-                Partner channels →
+              <a href="/pricing" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
+                View all pricing &amp; partnerships →
               </a>
             </div>
           </div>
