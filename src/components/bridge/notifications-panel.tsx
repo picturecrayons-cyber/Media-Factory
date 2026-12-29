@@ -4,7 +4,7 @@ import { markOwnTitleNotificationRead } from "@/lib/bridge/title-licensing";
 import { getRoleNotifications, markAllOwnNotificationsRead } from "@/lib/bridge/notifications";
 import {
   formatNotificationTime,
-  isActionNeeded,
+  isActionNeeded,\n  isTerminalStoryConceptNotice,
   safeTargetPath,
   sortNotifications,
   unreadCount,
@@ -58,7 +58,7 @@ export function NotificationsPanel({ actor, hideActionItems = false }: {
     onSuccess: invalidate,
   });
 
-  const allItems = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items);
+  const allItems = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items)\n    .filter((item) => !isTerminalStoryConceptNotice(item));
   const items = hideActionItems ? allItems.filter((item) => !isActionNeeded(item)) : allItems;
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
