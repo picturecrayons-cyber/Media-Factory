@@ -206,7 +206,8 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   qc_reviewer: [],
   legal_reviewer: [],
   finance: [],
-  admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
+  // Independent Legal Reviewer appointments are reserved to Super Admin.
+  admin: ["viewer", "qc_reviewer", "finance", "admin"],
   super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
 };
 
