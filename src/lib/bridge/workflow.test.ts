@@ -212,6 +212,7 @@ async function fixture() {
       review: exports.reviewWorkflow,
       acceptLicense: licensingExports.acceptDigitalLicense,
       approveLicense: licensingExports.approveDigitalLicense,
+      recordEvidenceReview: licensingExports.recordLegalEvidenceReview,
     };
   } catch (error) {
     await db.close();
@@ -589,6 +590,36 @@ const soloEvidence = [
   },
   { type: "OWNERSHIP_CHAIN_OF_TITLE", documentId: "ownership-doc-1" },
 ];
+
+test("only an assigned independent Legal Reviewer can record evidence assessments", async () => {
+  const { f } = await soloLicenceFixture(soloEvidence);
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const legalReviewer = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
+    const input = {
+      titleId: SOLO_TITLE_ID,
+      documentId: "agreement-doc-1",
+      decision: "ACCEPTED_AS_EVIDENCE" as const,
+      reason: "Executed agreement inspected and evidence accepted",
+      reviewedConfirmation: true as const,
+    };
+    await assert.rejects(
+      f.sql.transaction((tx) => f.recordEvidenceReview(tx, superAdmin, input)),
+      /Only a verified Legal Reviewer/,
+    );
+    const result = await f.sql.transaction((tx) => f.recordEvidenceReview(tx, legalReviewer, input));
+    assert.equal((result as { decision: string }).decision, "ACCEPTED_AS_EVIDENCE");
+    const latest = await f.sql.query<{ reviewer_user_id: string; reviewer_role: string }>(
+      `select reviewer_user_id,reviewer_role from bridge_legal_evidence_reviews
+       where title_id='${SOLO_TITLE_ID}' and document_id='agreement-doc-1'
+       order by reviewed_at desc,id desc limit 1`,
+    );
+    assert.equal(latest[0].reviewer_user_id, "legal-reviewer");
+    assert.equal(latest[0].reviewer_role, "LEGAL");
+  } finally {
+    await f.db.close();
+  }
+});
 
 test("solo operator: Super Admin approves own owner-accepted licence with explicit legal confirmation", async () => {
   const { f, grantId, licenseId } = await soloLicenceFixture(soloEvidence);
