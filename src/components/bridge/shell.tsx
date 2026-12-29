@@ -10,40 +10,25 @@ import { cn } from "@/lib/cn";
 type NavItem = { to: string; label: string };
 
 function navigationFor(actor: BridgeActor): NavItem[] {
-  if (actor.internalRole === "super_admin") return [
-    { to: "/dashboard", label: "Sales" },
-    { to: "/admin", label: "Do next" },
-    { to: "/admin/licensing", label: "Licensing" },
-    { to: "/admin/publishing", label: "Publishing" },
-    { to: "/admin/channels", label: "Channels" },
-    { to: "/admin/loop-business", label: "Loop Business" },
-  ];
-  if (actor.internalRole) return [
-    { to: "/internal", label: "Desk" },
-    { to: "/deliveries", label: "Deliveries" },
-    { to: "/account", label: "Account" },
-  ];
-  if (actor.accountType === "studio") return [
-    { to: "/studio", label: "Overview" },
-    { to: "/submit-film", label: "Submit Finished Film" },
-    { to: "/submit-concept", label: "Submit Story / Concept" },
-    { to: "/media-storage", label: "Studio Storage" },
-    { to: "/deliveries", label: "Deal Deliveries" },
-    { to: "/account", label: "Account" },
-  ];
-  if (actor.accountType === "independent_creator") return [
-    { to: "/creator", label: "Overview" },
-    { to: "/submit-film", label: "Submit Finished Film" },
-    { to: "/submit-concept", label: "Submit Story / Concept" },
-    { to: "/media-storage", label: "My Storage" },
-    { to: "/deliveries", label: "Deal Deliveries" },
-    { to: "/account", label: "Account" },
-  ];
-  const home = actor.accountType === "buyer" ? "/buyer" : "/investor";
+  // Keep the same four primary destinations for every role.
+  // Existing routes and server-side role gates continue to control access.
+  const overview = actor.internalRole === "super_admin"
+    ? "/admin"
+    : actor.internalRole
+      ? "/internal"
+      : actor.accountType === "studio"
+        ? "/studio"
+        : actor.accountType === "independent_creator"
+          ? "/creator"
+          : actor.accountType === "buyer"
+            ? "/buyer"
+            : "/investor";
+
   return [
-    { to: home, label: "Overview" },
-    { to: "/deliveries", label: "Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: overview, label: "Overview" },
+    { to: "/workspace", label: "My Films" },
+    { to: "/media-storage", label: "My Storage" },
+    { to: "/deliveries", label: "Deals" },
   ];
 }
 
