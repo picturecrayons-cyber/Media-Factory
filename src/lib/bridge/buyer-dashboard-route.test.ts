@@ -8,8 +8,10 @@ const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8"
 // not Crayons Loop and not a generic contact form (Abijith, 2026-12-27).
 test("buyer-intent surfaces route to /buyer, never Loop or contact", () => {
   const home = read("../../routes/index.tsx");
-  assert.match(home, /Buyer dashboard/);
-  assert.match(home, /Open in buyer dashboard/);
+  assert.match(home, /Explore catalogue/);
+  assert.match(home, /Browse catalogue/);
+  assert.match(home, /href="\/buyer"/);
+  assert.doesNotMatch(home, /Open buyer dashboard/);
   assert.doesNotMatch(home, /crayonsloop\.in/);
   assert.doesNotMatch(home, /href="\/for-buyers"/);
   assert.doesNotMatch(home, /search=\{\{ film:/);
