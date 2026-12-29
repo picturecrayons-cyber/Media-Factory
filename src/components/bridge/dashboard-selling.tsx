@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 import { hierarchy } from "@/components/bridge/ia-clarity";
 
 // Separate, prominent film and Story / Concept actions. Film metadata can
@@ -97,6 +98,7 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
 export type ManageItem = {
   title: string;
   description: string;
+  icon?: ReactNode;
   to?: "/deliveries" | "/account" | "/contact" | "/media-storage";
   action?: () => void;
 };
@@ -112,9 +114,12 @@ export function ManageList({ items, label }: { items: ManageItem[]; label: strin
                 to={item.to}
                 className="flex min-h-14 items-center justify-between gap-3 px-4 py-3 transition hover:bg-accent-soft/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
-                <span>
-                  <strong className="block text-sm">{item.title}</strong>
-                  <span className="block text-xs text-muted">{item.description}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  {item.icon ? <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">{item.icon}</span> : null}
+                  <span className="min-w-0">
+                    <strong className="block text-sm">{item.title}</strong>
+                    <span className="block text-xs text-muted">{item.description}</span>
+                  </span>
                 </span>
                 <span aria-hidden="true" className="text-muted">→</span>
               </Link>
