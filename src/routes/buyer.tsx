@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
@@ -93,11 +92,15 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
   }
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
-      <NotificationsPanel actor={actor} />
-      <PrimaryNextStep title="Your next step" waitingOn="user"
-        detail="Discover titles mapped for you below. When you send an enquiry it goes to Bridge; replies return in Notifications above."
-        actionLabel="Discover titles" onAction={() => setWorkspace("discover")} />
-      <MappedTitlesForMe heading="Mapped for you" actor={actor} />
+      <NotificationsPanel actor={actor} compact />
+      <section aria-label="Buyer workspace" className="mb-5 rounded-2xl border border-line bg-surface p-4">
+        <h2 className="font-display text-xl font-semibold">Find films to license</h2>
+        <p className="mt-1 text-sm text-muted">Browse titles available to your account, review the terms and send your request.</p>
+        <button type="button" onClick={() => setWorkspace("discover")}
+          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 py-2 text-sm font-semibold text-bg">
+          Discover titles
+        </button>
+      </section>
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
@@ -105,6 +108,7 @@ function BuyerHome({ actor }: { actor: BridgeActor }) {
         </button>
       </div>
       {showMore ? (<>
+        <MappedTitlesForMe heading="Titles shared with you" actor={actor} />
         <RevenueCatalogue audience="buyer" />
         <section aria-label="Buyer navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {cards.map((card) => (
