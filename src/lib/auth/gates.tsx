@@ -70,7 +70,7 @@ export function UserButton() {
           {label.charAt(0).toUpperCase()}
         </span>
       )}
-      <span className="text-sm font-medium">{label}</span>
+      <span className="hidden max-w-[12rem] truncate text-sm font-medium sm:block" title={label}>{label}</span>
       {authEnabled && (
         <button
           type="button"
@@ -79,7 +79,8 @@ export function UserButton() {
             setSigningOut(true);
             void signOut().catch(() => setSigningOut(false));
           }}
-          className="cursor-pointer text-sm underline-offset-4 opacity-70 hover:underline disabled:cursor-wait disabled:no-underline"
+          className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full border border-line px-3 text-xs font-semibold text-fg hover:border-accent hover:text-accent disabled:cursor-wait disabled:opacity-60"
+          aria-label="Sign out"
         >
           {signingOut ? "Signing out…" : "Sign out"}
         </button>
