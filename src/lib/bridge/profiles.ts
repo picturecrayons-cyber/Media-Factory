@@ -6,7 +6,7 @@ import { ACCOUNT_TYPES, INTERNAL_ROLES } from "./types";
 import { writeAudit } from "./audit";
 import { loadActor, requireVerifiedActor } from "./session";
 import { verificationProfileId } from "./verification-profile-id";
-import { assertPermission, canGrantInternalRole, workspaceHome } from "./rbac";
+import { assertPermission, canGrantInternalRole, isEligibleLegalReviewerInviteEmail, workspaceHome } from "./rbac";
 import { createHash, randomBytes } from "node:crypto";
 import { bridgeEnv } from "./env";
 import { bridgeInvitationUrl, bridgeVerificationUrl } from "./origin";
@@ -265,6 +265,10 @@ export const completeOnboarding = createServerFn({ method: "POST" })
       inviteId = inv.id;
     }
 
+    if (internalRole === "legal_reviewer" && data.accountType !== "independent_creator") {
+      throw new Error("Legal Reviewer invitations require an independent Creator account with no organization affiliation.");
+    }
+
     const bridgeUserId = context.userId;
     try {
       const invitedRole = await sql.transaction(async (tx) => {
@@ -512,7 +516,15 @@ export const listAdminProfiles = createServerFn({ method: "GET" })
 
 export const inviteInternalRole = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator(z.object({ email: z.string().email().refine((e) => e.toLowerCase().endsWith("@crayonspictures.in"), "Internal invites use the @crayonspictures.in domain only"), role: z.enum(INTERNAL_ROLES) }))
+  .validator(z.object({ email: z.string().email(), role: z.enum(INTERNAL_ROLES) }).superRefine((invite, ctx) => {
+    if (invite.role === "legal_reviewer") {
+      if (!isEligibleLegalReviewerInviteEmail(invite.email)) {
+        ctx.addIssue({ code: "custom", path: ["email"], message: "Independent Legal Reviewer invites must use an unaffiliated external email address" });
+      }
+    } else if (!invite.email.toLowerCase().endsWith("@crayonspictures.in")) {
+      ctx.addIssue({ code: "custom", path: ["email"], message: "Internal invites use the @crayonspictures.in domain only" });
+    }
+  }))
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     assertPermission(actor, "users.invite_internal");
