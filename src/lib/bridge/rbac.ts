@@ -107,8 +107,22 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * known invalid Studio/Buyer/Investor combinations while preserving the
  * explicitly assigned independent-creator founder dual-capability account.
  */
-export function isValidInternalRoleAssignment(accountType: AccountType, internalRole: InternalRole | null): boolean {
-  return !(internalRole === "super_admin" && accountType !== "independent_creator");
+/** Internal company mailboxes cannot establish independent Legal Reviewer eligibility. */
+export function isEligibleLegalReviewerInviteEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  const domain = normalized.split("@").at(-1) ?? "";
+  return Boolean(domain) && !["crayonspictures.in", "crayonspictures.com", "streamvista.in"].includes(domain);
+}
+
+export function isValidInternalRoleAssignment(
+  accountType: AccountType,
+  internalRole: InternalRole | null,
+  organizationId?: string | null,
+): boolean {
+  if (internalRole === "super_admin" && accountType !== "independent_creator") return false;
+  // Legal Reviewer is an independent external assessor, never a Studio-affiliated staff role.
+  if (internalRole === "legal_reviewer" && (accountType !== "independent_creator" || organizationId != null)) return false;
+  return true;
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
@@ -192,7 +206,8 @@ const ROLE_GRANTS: Record<InternalRole, readonly InternalRole[]> = {
   qc_reviewer: [],
   legal_reviewer: [],
   finance: [],
-  admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin"],
+  // Independent Legal Reviewer appointments are reserved to Super Admin.
+  admin: ["viewer", "qc_reviewer", "finance", "admin"],
   super_admin: ["viewer", "qc_reviewer", "legal_reviewer", "finance", "admin", "super_admin"],
 };
 

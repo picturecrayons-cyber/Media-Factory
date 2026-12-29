@@ -33,12 +33,13 @@ function mapRow(r: BridgeProfileRow): BridgeActor {
   const internalRoleAssignmentInvalid = !isValidInternalRoleAssignment(
     r.account_type as AccountType,
     internalRole,
+    r.organization_id,
   );
-  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole)) {
-    // Preserve the valid account workspace, but never inherit a conflicting
-    // Super Admin grant. This is an in-memory fail-closed resolution only;
-    // the stored profile is not changed by session loading.
-    console.warn("[bridge-session] invalid Super Admin/account-type combination; applying account-only permissions", {
+  if (!isValidInternalRoleAssignment(r.account_type as AccountType, internalRole, r.organization_id)) {
+    // Preserve the valid account workspace, but reject internal roles that
+    // conflict with account type or organizational affiliation. This is an
+    // in-memory fail-closed resolution only; the stored profile is unchanged.
+    console.warn("[bridge-session] invalid internal role/account affiliation; applying account-only permissions", {
       userId: r.user_id,
       accountType: r.account_type,
     });
@@ -64,7 +65,7 @@ async function loadActorByBridgeUserId(userId: string): Promise<BridgeActor | nu
   // In particular, the production super-admin profile is an independent_creator.
   const rows = await sql<BridgeProfileRow>`
     select bp.user_id, bp.email, bp.display_name, bp.account_type, bp.organization_name,
-      null::text as organization_id, bp.internal_role, bp.email_verified
+      bp.organization_id::text as organization_id, bp.internal_role, bp.email_verified
     from bridge_profiles bp where bp.user_id = ${userId} limit 1
   `;
   if (!rows[0]) return null;

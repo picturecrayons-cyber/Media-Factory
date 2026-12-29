@@ -115,18 +115,28 @@ async function fixture() {
       recipient_user_id text, category text, title text, message text,
       target_path text, source_type text, source_id text,
       read_at timestamptz, created_at timestamptz default now());
-    create table bridge_profiles(user_id text, internal_role text);
-    insert into bridge_profiles values ('super-admin','super_admin');
+    create table bridge_profiles(
+      user_id text, internal_role text, email_verified boolean not null default true,
+      account_type text not null default 'independent_creator', organization_id uuid
+    );
+    insert into bridge_profiles(user_id,internal_role,email_verified,account_type,organization_id) values
+      ('super-admin','super_admin',true,'independent_creator',null),
+      ('legal-reviewer','legal_reviewer',true,'independent_creator',null);
+    create table bridge_title_legal_reviewer_assignments(
+      id uuid primary key default gen_random_uuid(), title_id text, reviewer_user_id text,
+      status text, revoked_at timestamptz, reviewer_role text
+    );
     create table bridge_creator_documents(
       id text primary key, document_type text, file_name text, status text,
       revoked_at timestamptz, verified_at timestamptz, owner_user_id text,
-      owner_organization_id uuid);
+      owner_organization_id uuid, created_by text);
     create table bridge_title_document_links(
       document_id text, title_id text, evidence_type text);
     create table bridge_legal_evidence_reviews(
       id uuid primary key default gen_random_uuid(), title_id text,
-      source_kind text, document_id text, decision text,
-      reviewer_user_id text, reviewed_at timestamptz default now());`);
+      source_kind text, document_id text, decision text, reason text,
+      reviewer_user_id text, reviewer_role text not null default 'LEGAL',
+      reviewed_at timestamptz default now());`);
     await db.exec(
       readFileSync(
         new URL("../../../migrations/0010_bridge_prd_phase1.sql", import.meta.url),
@@ -206,6 +216,7 @@ async function fixture() {
       review: exports.reviewWorkflow,
       acceptLicense: licensingExports.acceptDigitalLicense,
       approveLicense: licensingExports.approveDigitalLicense,
+      recordEvidenceReview: licensingExports.recordLegalEvidenceReview,
     };
   } catch (error) {
     await db.close();
@@ -248,25 +259,28 @@ test("real SQL services persist QC, independently approved license, lifecycle an
         note: "Playback and codec checked",
       }),
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, legal, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Ownership and agreement verified",
-        grantId: saved.grantId,
-        legalConfirmation: true,
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, legal, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Ownership and agreement verified",
+          grantId: saved.grantId,
+          legalConfirmation: true,
+        }),
+      ),
+      /Legal Reviewers record independent evidence assessments/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
@@ -282,7 +296,7 @@ test("unauthorized review and unverified current assets cannot clear QC", async 
     };
     await assert.rejects(
       f.sql.transaction((tx) => f.review(tx, owner, data)),
-      /Forbidden/,
+      /Forbidden|verified Super Admin may perform final rights authorization after independent Legal assessment/,
     );
     await f.sql.query("update bridge_assets set byte_size=null where kind='master'");
     await assert.rejects(
@@ -396,35 +410,32 @@ test("verified Super Admin can approve their own license draft as the single Bri
           grantId: saved.grantId,
         }),
       ),
-      /Explicit legal confirmation is required/,
+      /Explicit final authorization confirmation is required after independent Legal assessment/,
     );
-    await f.sql.transaction((tx) =>
-      f.review(tx, superAdmin, {
-        titleId: "title-123",
-        stage: "LEGAL",
-        decision: "APPROVE",
-        note: "Super Admin reviewed the recorded rights agreement evidence",
-        grantId: saved.grantId,
-        legalConfirmation: true,
-      }),
+    await assert.rejects(
+      f.sql.transaction((tx) =>
+        f.review(tx, superAdmin, {
+          titleId: "title-123",
+          stage: "LEGAL",
+          decision: "APPROVE",
+          note: "Super Admin reviewed the recorded rights agreement evidence",
+          grantId: saved.grantId,
+          legalConfirmation: true,
+        }),
+      ),
+      /Independent Legal Reviewer assessments require/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_titles"))[0].status,
-      "LICENSING_READY",
+      "RIGHTS_REVIEW",
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
-      "VALID",
+      "DRAFT",
     );
     assert.equal((await f.sql.query("select * from bridge_qc_cases where status='PASSED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 1);
-    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 3);
-    const legalAudit = await f.sql.query<{ metadata: string }>(
-      "select metadata from bridge_audit_logs where action='workflow.legal.approve'",
-    );
-    assert.match(legalAudit[0].metadata, /"actedAsRole":"legal_reviewer"/);
-    assert.match(legalAudit[0].metadata, /"sameOperator":true/);
-    assert.match(legalAudit[0].metadata, /"legalConfirmation":true/);
+    assert.equal((await f.sql.query("select * from bridge_legal_cases where status='APPROVED'")).length, 0);
+    assert.equal((await f.sql.query("select * from bridge_audit_logs")).length, 2);
   } finally {
     await f.db.close();
   }
@@ -450,7 +461,7 @@ test("license author cannot approve their own agreement", async () => {
           legalConfirmation: true,
         }),
       ),
-      /Only the verified Super Admin may approve their own license draft/,
+      /Legal Reviewers record independent evidence assessments/,
     );
     assert.equal(
       (await f.sql.query<{ status: string }>("select status from bridge_rights_grants"))[0].status,
@@ -546,8 +557,12 @@ async function soloLicenceFixture(evidence: unknown) {
      values ('agreement-doc-1','${SOLO_TITLE_ID}','DISTRIBUTION_AGREEMENT')`,
   );
   await f.sql.query(
-    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id)
-     values ('${SOLO_TITLE_ID}','creator_document','agreement-doc-1','ACCEPTED_AS_EVIDENCE','super-admin')`,
+    `insert into bridge_title_legal_reviewer_assignments(title_id,reviewer_user_id,status,reviewer_role)
+     values ('${SOLO_TITLE_ID}','legal-reviewer','ACTIVE','LEGAL')`,
+  );
+  await f.sql.query(
+    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id,reviewer_role)
+     values ('${SOLO_TITLE_ID}','creator_document','agreement-doc-1','ACCEPTED_AS_EVIDENCE','legal-reviewer','LEGAL')`,
   );
   await f.sql.query(
     `insert into bridge_creator_documents(id,document_type,file_name,status,verified_at,owner_user_id)
@@ -558,8 +573,8 @@ async function soloLicenceFixture(evidence: unknown) {
      values ('ownership-doc-1','${SOLO_TITLE_ID}','OWNERSHIP_CHAIN_OF_TITLE')`,
   );
   await f.sql.query(
-    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id)
-     values ('${SOLO_TITLE_ID}','creator_document','ownership-doc-1','ACCEPTED_AS_EVIDENCE','super-admin')`,
+    `insert into bridge_legal_evidence_reviews(title_id,source_kind,document_id,decision,reviewer_user_id,reviewer_role)
+     values ('${SOLO_TITLE_ID}','creator_document','ownership-doc-1','ACCEPTED_AS_EVIDENCE','legal-reviewer','LEGAL')`,
   );
   await f.sql.query(
     `update bridge_title_licenses set agreement_document_id='agreement-doc-1' where id='${licenseId}'`,
@@ -579,6 +594,36 @@ const soloEvidence = [
   },
   { type: "OWNERSHIP_CHAIN_OF_TITLE", documentId: "ownership-doc-1" },
 ];
+
+test("only an assigned independent Legal Reviewer can record evidence assessments", async () => {
+  const { f } = await soloLicenceFixture(soloEvidence);
+  try {
+    const superAdmin = { ...owner, userId: "super-admin", internalRole: "super_admin" as const };
+    const legalReviewer = { ...owner, userId: "legal-reviewer", internalRole: "legal_reviewer" as const };
+    const input = {
+      titleId: SOLO_TITLE_ID,
+      documentId: "agreement-doc-1",
+      decision: "ACCEPTED_AS_EVIDENCE" as const,
+      reason: "Executed agreement inspected and evidence accepted",
+      reviewedConfirmation: true as const,
+    };
+    await assert.rejects(
+      f.sql.transaction((tx) => f.recordEvidenceReview(tx, superAdmin, input)),
+      /Only a verified Legal Reviewer/,
+    );
+    const result = await f.sql.transaction((tx) => f.recordEvidenceReview(tx, legalReviewer, input));
+    assert.equal((result as { decision: string }).decision, "ACCEPTED_AS_EVIDENCE");
+    const latest = await f.sql.query<{ reviewer_user_id: string; reviewer_role: string }>(
+      `select reviewer_user_id,reviewer_role from bridge_legal_evidence_reviews
+       where title_id='${SOLO_TITLE_ID}' and document_id='agreement-doc-1'
+       order by reviewed_at desc,id desc limit 1`,
+    );
+    assert.equal(latest[0].reviewer_user_id, "legal-reviewer");
+    assert.equal(latest[0].reviewer_role, "LEGAL");
+  } finally {
+    await f.db.close();
+  }
+});
 
 test("solo operator: Super Admin approves own owner-accepted licence with explicit legal confirmation", async () => {
   const { f, grantId, licenseId } = await soloLicenceFixture(soloEvidence);
@@ -632,14 +677,14 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
           { licenseId, note, legalConfirmation: true },
         ),
       ),
-      /Only the verified Super Admin may approve their own licence draft/,
+      /Only a verified Super Admin may perform final licence authorization after independent Legal assessment/,
     );
     // Ordinary creator/owner accounts cannot self-approve at all.
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.approveLicense(tx, owner, { licenseId, note, legalConfirmation: true }),
       ),
-      /Forbidden/,
+      /Only a verified Super Admin may perform final licence authorization after independent Legal assessment/,
     );
     const result = (await f.sql.transaction((tx) =>
       f.approveLicense(tx, superAdmin, { licenseId, note, legalConfirmation: true }),
@@ -655,7 +700,7 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
       "select metadata from bridge_audit_logs where action='license.digital_approved'",
     );
     assert.equal(auditRows.length, 1);
-    assert.match(auditRows[0].metadata, /"actedAsRole":"legal_reviewer"/);
+    assert.match(auditRows[0].metadata, /"actedAsRole":"super_admin_final_approver"/);
     assert.match(auditRows[0].metadata, /"sameOperator":true/);
     assert.match(auditRows[0].metadata, /"legalConfirmation":true/);
   } finally {

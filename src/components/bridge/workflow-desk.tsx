@@ -261,7 +261,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
   );
   const legalDone = Boolean(valid); // current valid grant only — a historical approval must not hide a replacement review
   const showPrimaryApprove = Boolean(
-    ownerAcceptedLicense && !valid && hasPermission(actor, "title.rights_review"),
+    ownerAcceptedLicense && !valid && actor.internalRole === "super_admin",
   );
   // Chain/legal cleanup (Abijith 2026-12-20): Approve must not be offered
   // only to fail on a missing chain-of-title document. Until a verified
@@ -509,9 +509,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                   <div>
                     <h3 className="text-lg font-semibold">Legal approve</h3>
                     <p className="text-sm text-muted">
-                      Owner signed. Tick once and Approve — Bridge attaches the signed
-                      agreement and chain-of-title evidence automatically. Nothing else
-                      to click here; Publish to Loop is the next step after approval.
+                      Owner signed. Confirm that the independent Legal Reviewer has accepted both the executed agreement and chain-of-title evidence. Approve records the separate Super Admin final authorization.
                     </p>
                   </div>
                   {input("Legal review note", note, setNote)}
@@ -523,9 +521,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       className="mt-1"
                     />
                     <span>
-                      I have reviewed the signed agreement and chain of title for this
-                      film. This approval is recorded in the audit trail under my legal
-                      reviewer role.
+                      I confirm the latest independent Legal assessments are accepted for the executed agreement and chain of title. This is Super Admin final authorization, not a Legal evidence review.
                     </span>
                   </label>
                   <button
@@ -554,7 +550,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               {!valid && !showPrimaryApprove && hasPermission(actor, "title.license") ? (
                 <OwnerReminderModule titleId={title.id} />
               ) : null}
-              {hasPermission(actor, "title.rights_review") && !showPrimaryApprove && !legalDone ? (
+              {(actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin") && !showPrimaryApprove && !legalDone ? (
                 <>
                   {input("Legal review note", note, setNote)}
                   <p className="text-xs text-muted" aria-live="polite">
@@ -562,28 +558,31 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                       ? `Enter at least 8 characters (${note.trim().length}/8).`
                       : "Review note meets the minimum length."}
                   </p>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={legalConfirmation}
-                      onChange={(event) => setLegalConfirmation(event.target.checked)}
-                      className="mt-1"
-                    />
-                    <span>
-                      I have reviewed the executed agreement and chain of title for this title.
-                      Legal approval is a separate action, recorded in the audit trail under my
-                      legal reviewer role.
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={legalEvidenceConfirm}
-                      onChange={(e) => setLegalEvidenceConfirm(e.target.checked)}
-                      className="mt-1"
-                    />
-                    <span>I have inspected the actual document and confirm this legal evidence decision.</span>
-                  </label>
+                  {actor.internalRole === "super_admin" ? (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={legalConfirmation}
+                        onChange={(event) => setLegalConfirmation(event.target.checked)}
+                        className="mt-1"
+                      />
+                      <span>
+                        I confirm the latest independent Legal assessments are accepted for the
+                        executed agreement and chain of title. This is Super Admin final authorization.
+                      </span>
+                    </label>
+                  ) : null}
+                  {actor.internalRole === "legal_reviewer" ? (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={legalEvidenceConfirm}
+                        onChange={(e) => setLegalEvidenceConfirm(e.target.checked)}
+                        className="mt-1"
+                      />
+                      <span>I have inspected the actual document and confirm this legal evidence decision.</span>
+                    </label>
+                  ) : null}
                 </>
               ) : !actor.internalRole ? (
                 <section className="space-y-2 rounded-xl border border-line p-4">
@@ -773,10 +772,10 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                         {selectedGrant.status === "DRAFT" &&
                         title.status === "RIGHTS_REVIEW" &&
                         !workflow.data?.licenses?.some((item) => item.rights_grant_id === selectedGrant.id) &&
-                        hasPermission(actor, "title.rights_review") ? (
+                        actor.internalRole === "super_admin" ? (
                           <div className="flex flex-wrap gap-2 border-t border-line pt-3">
                             {button(
-                              "Approve existing rights grant as Legal Reviewer",
+                              "Final authorization as Super Admin",
                               () =>
                                 reviewTitleWorkflow({
                                   data: {
@@ -808,15 +807,17 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
               {actor.internalRole === "super_admin" || hasPermission(actor, "title.rights_review") ? (
                 <details className="space-y-3 rounded-xl border border-line p-4">
                   <summary className="cursor-pointer font-semibold">Evidence &amp; records — only if needed (tap to open)</summary>
-                  <label className="flex items-start gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={legalEvidenceConfirm}
-                      onChange={(e) => setLegalEvidenceConfirm(e.target.checked)}
-                      className="mt-1"
-                    />
-                    <span>I have inspected the actual document and confirm this legal evidence decision.</span>
-                  </label>
+                  {actor.internalRole === "legal_reviewer" ? (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={legalEvidenceConfirm}
+                        onChange={(e) => setLegalEvidenceConfirm(e.target.checked)}
+                        className="mt-1"
+                      />
+                      <span>I have inspected the actual document and confirm this legal evidence decision.</span>
+                    </label>
+                  ) : null}
                   <div>
                     <h3 id="auto-rights-snapshot" className="font-semibold">Automatically loaded title and rights record</h3>
                     <p className="text-xs text-muted">Read-only snapshot from the canonical title, rights-grant and reviewer records. Missing evidence stays pending.</p>
@@ -861,7 +862,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                           {document.verified_at ? <p className="text-muted">Document verified: {safeDateLabel(document.verified_at)}</p> : null}
                           {document.status === "VERIFIED" && !document.revoked_at &&
                           document.legal_review_decision !== "ACCEPTED_AS_EVIDENCE" &&
-                          hasPermission(actor, "title.rights_review") ? (
+                          actor.internalRole === "legal_reviewer" ? (
                             <div className="mt-2 flex flex-wrap gap-2">
                               {button(
                                 "Accept as legal evidence",

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canManageDeliveryJobs, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canViewOwnDeliveryStatus, isValidInternalRoleAssignment, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canManageDeliveryJobs, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canViewOwnDeliveryStatus, isValidInternalRoleAssignment, isEligibleLegalReviewerInviteEmail, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -122,10 +122,12 @@ describe("PRD authorization matrix", () => {
     }
   });
 
-  it("ordinary admins cannot grant super admin while super admin has an explicit grant matrix", () => {
+  it("ordinary admins cannot appoint Legal Reviewers or Super Admins", () => {
     assert.equal(canGrantInternalRole(admin(), "viewer"), true);
     assert.equal(canGrantInternalRole(admin(), "admin"), true);
+    assert.equal(canGrantInternalRole(admin(), "legal_reviewer"), false);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
+    assert.equal(canGrantInternalRole(superAdmin(), "legal_reviewer"), true);
     assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
     assert.equal(canGrantInternalRole(qc, "viewer"), false);
     assert.equal(canGrantInternalRole(actor("unverified", "independent_creator", "admin", false), "viewer"), false);
@@ -331,13 +333,23 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
-  it("rejects Super Admin role on Studio, Buyer and Investor profiles", () => {
+  it("requires an external email for independent Legal Reviewer invitations", () => {
+    assert.equal(isEligibleLegalReviewerInviteEmail("external.counsel@gmail.com"), true);
+    assert.equal(isEligibleLegalReviewerInviteEmail("reviewer@crayonspictures.in"), false);
+    assert.equal(isEligibleLegalReviewerInviteEmail("reviewer@crayonspictures.com"), false);
+    assert.equal(isEligibleLegalReviewerInviteEmail("reviewer@streamvista.in"), false);
+  });
+
+  it("rejects conflicting Super Admin and affiliated Legal Reviewer assignments", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("investor", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("independent_creator", "super_admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", "admin"), true);
     assert.equal(isValidInternalRoleAssignment("studio", null), true);
+    assert.equal(isValidInternalRoleAssignment("studio", "legal_reviewer", "crayons-org"), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "legal_reviewer", "crayons-org"), false);
+    assert.equal(isValidInternalRoleAssignment("independent_creator", "legal_reviewer", null), true);
   });
 });
 

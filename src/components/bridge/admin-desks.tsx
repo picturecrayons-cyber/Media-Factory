@@ -373,8 +373,7 @@ export function ReleasePreflight({ titles, publications, requests, publicationQu
                   <a className="font-semibold text-accent hover:underline" href={"/title/" + title.id}>
                     open this film's Business desk
                   </a>{" "}
-                  → create the draft rights grant → owner accepts in their dashboard → legal reviewer approves
-                  (grant becomes VALID) → come back and Re-check gates.
+                  → create the draft rights grant → owner accepts in their dashboard → independent Legal Reviewer assesses the executed agreement and chain of title → Super Admin gives final authorization (grant becomes VALID) → re-check gates.
                 </p>
               </>
             ) : null}

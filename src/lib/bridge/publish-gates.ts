@@ -109,7 +109,7 @@ export function buildPublishChecklist(
       done: state.validGrant,
       actor: "bridge",
       nextAction: licenceAccepted
-        ? "Bridge legal: attach the verified executed agreement to the draft, record its legal evidence review as ACCEPTED_AS_EVIDENCE, then approve the owner-accepted licence in Business — that marks the grant VALID."
+        ? "Independent Legal Reviewer: inspect the executed agreement and chain-of-title documents and record separate ACCEPTED_AS_EVIDENCE decisions. Super Admin then gives final authorization in Business — that marks the grant VALID."
         : "Bridge legal approval happens after the owner accepts the licence proposal.",
     },
     {
