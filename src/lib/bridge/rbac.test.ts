@@ -331,6 +331,13 @@ describe("server-side reviewer data isolation", () => {
     }
   });
 
+  it("requires an external email for independent Legal Reviewer invitations", () => {
+    assert.equal(isEligibleLegalReviewerInviteEmail("external.counsel@gmail.com"), true);
+    assert.equal(isEligibleLegalReviewerInviteEmail("reviewer@crayonspictures.in"), false);
+    assert.equal(isEligibleLegalReviewerInviteEmail("reviewer@crayonspictures.com"), false);
+    assert.equal(isEligibleLegalReviewerInviteEmail("reviewer@streamvista.in"), false);
+  });
+
   it("rejects conflicting Super Admin and affiliated Legal Reviewer assignments", () => {
     assert.equal(isValidInternalRoleAssignment("studio", "super_admin"), false);
     assert.equal(isValidInternalRoleAssignment("buyer", "super_admin"), false);
