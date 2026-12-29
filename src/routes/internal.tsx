@@ -41,6 +41,7 @@ function Internal() {
                 userId={actor.userId}
                 canDeleteDrafts={actor.internalRole === "super_admin"}
                 canInvite={hasPermission(actor, "users.invite_internal")}
+                canAppointLegalReviewer={actor.internalRole === "super_admin"}
                 canPublish={hasPermission(actor, "loop.publish")}
                 canRevoke={hasPermission(actor, "loop.revoke")}
               />
@@ -80,12 +81,14 @@ function InternalBody({
   userId,
   canDeleteDrafts,
   canInvite,
+  canAppointLegalReviewer,
   canPublish,
   canRevoke,
 }: {
   userId: string;
   canDeleteDrafts: boolean;
   canInvite: boolean;
+  canAppointLegalReviewer: boolean;
   canPublish: boolean;
   canRevoke: boolean;
 }) {
@@ -101,7 +104,7 @@ function InternalBody({
       <DistributionDesk canPublish={canPublish} canRevoke={canRevoke} />
 
       {/* 2. Team Invitation Module */}
-      {canInvite ? <InviteForm /> : null}
+      {canInvite ? <InviteForm canAppointLegalReviewer={canAppointLegalReviewer} /> : null}
 
       {/* 3. Catalog Queue */}
       <section className="space-y-4">
@@ -710,7 +713,7 @@ function DistributionDesk({ canPublish, canRevoke }: { canPublish: boolean; canR
   );
 }
 
-function InviteForm() {
+function InviteForm({ canAppointLegalReviewer }: { canAppointLegalReviewer: boolean }) {
   const qc = useQueryClient();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<(typeof INTERNAL_ROLES)[number]>("viewer");
@@ -738,7 +741,7 @@ function InviteForm() {
       <div className="sm:col-span-3">
         <h3 className="font-display text-lg font-semibold text-fg">Team & Permissions</h3>
         <p className="text-xs text-muted">
-          Invite internal team reviewers for QC, Legal, Licensing or Operations.
+          Invite internal staff for QC, Licensing or Operations. Independent Legal Reviewer appointments are restricted to Super Admin.
         </p>
       </div>
 
@@ -747,7 +750,7 @@ function InviteForm() {
         <input
           required
           type="email"
-          placeholder="colleague@crayonspictures.in"
+          placeholder={role === "legal_reviewer" ? "external.reviewer@example.com" : "colleague@crayonspictures.in"}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg placeholder:text-faint focus:border-accent focus:outline-none"
@@ -761,7 +764,7 @@ function InviteForm() {
           onChange={(e) => setRole(e.target.value as (typeof INTERNAL_ROLES)[number])}
           className="mt-1 h-10 w-full rounded-xl border border-line bg-elevated px-3 text-sm text-fg focus:border-accent focus:outline-none"
         >
-          {INTERNAL_ROLES.map((r) => (
+          {INTERNAL_ROLES.filter((r) => r !== "legal_reviewer" || canAppointLegalReviewer).map((r) => (
             <option key={r} value={r}>
               {r.replaceAll("_", " ")}
             </option>
@@ -769,13 +772,19 @@ function InviteForm() {
         </select>
       </label>
 
+      <p className="sm:col-span-3 text-xs text-muted">
+        {role === "legal_reviewer"
+          ? "Use an unaffiliated external reviewer. The invitee must complete onboarding as an independent Creator account with no organization affiliation."
+          : "Internal team invitations require a @crayonspictures.in address."}
+      </p>
+
       <div className="sm:col-span-3">
         <Button
           type="submit"
           disabled={mut.isPending}
           className="rounded-full px-5 text-xs font-semibold"
         >
-          {mut.isPending ? "Sending invite…" : "Send internal invitation"}
+          {mut.isPending ? "Sending invite…" : role === "legal_reviewer" ? "Send independent reviewer invitation" : "Send internal invitation"}
         </Button>
       </div>
     </form>
