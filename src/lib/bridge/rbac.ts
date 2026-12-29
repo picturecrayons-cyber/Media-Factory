@@ -107,6 +107,13 @@ export function permissionForTransition(from: TitleStatus, to: TitleStatus): Per
  * known invalid Studio/Buyer/Investor combinations while preserving the
  * explicitly assigned independent-creator founder dual-capability account.
  */
+/** Internal company mailboxes cannot establish independent Legal Reviewer eligibility. */
+export function isEligibleLegalReviewerInviteEmail(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  const domain = normalized.split("@").at(-1) ?? "";
+  return Boolean(domain) && !["crayonspictures.in", "crayonspictures.com", "streamvista.in"].includes(domain);
+}
+
 export function isValidInternalRoleAssignment(
   accountType: AccountType,
   internalRole: InternalRole | null,
