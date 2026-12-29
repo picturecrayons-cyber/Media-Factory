@@ -26,7 +26,7 @@ function PriceBadge({ children, tone = "accent" }: { children: React.ReactNode; 
 }
 
 const cardBaseClass =
-  "group flex min-h-60 flex-col rounded-2xl border p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
+  "group flex min-h-0 flex-col rounded-2xl border p-4 transition-colors hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const filmCardClass = `${cardBaseClass} border-accent/40 bg-surface hover:border-accent`;
 const storyCardClass = `${cardBaseClass} border-accent/60 bg-accent-soft/25 hover:border-accent`;
 const ctaClass =
@@ -45,33 +45,30 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
         ? "Submit Story / Concept"
         : `Pay ${feeLabel} & submit`;
   return (
-    <section aria-label="Start here" className="mb-7">
+    <section aria-label="Start here" className="mb-5">
       <div className="mb-4">
-        <p className={hierarchy.label}>START A NEW SUBMISSION</p>
-        <h2 className="mt-1 font-display text-2xl font-semibold">Bring your film or story to Crayons Bridge</h2>
-        <p className={hierarchy.caption}>Choose a service to begin. Fees and requirements are shown before you commit.</p>
+        <p className={hierarchy.label}>GET STARTED</p>
+        <h2 className="mt-1 font-display text-xl font-semibold">What would you like to submit?</h2>
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Link to="/submit-film" className={filmCardClass}>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-bold uppercase tracking-[0.14em] text-accent">01 · Film intake</span>
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">Finished film</span>
             <PriceBadge tone="muted">Metadata first</PriceBadge>
           </div>
-          <strong className="mt-3 font-display text-xl">Submit Finished Film</strong>
+          <strong className="mt-2 font-display text-lg">Submit a finished film</strong>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
-            Create your film record and submit its metadata first. Purchase a storage plan before
-            uploading the master, trailer, artwork or supporting documents. Rights and publication
-            approvals remain separate.
+            Add your film details first. Choose storage before uploading the master and other files.
           </p>
           <span className={ctaClass}>Create film record <span aria-hidden="true" className="ml-2">→</span></span>
         </Link>
 
         <Link to="/submit-concept" className={storyCardClass}>
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-bold uppercase tracking-[0.14em] text-accent">02 · Paid submission</span>
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted">Story or concept</span>
             <PriceBadge>{story?.creditsAvailable ? "Credit available" : feeLabel ? `${feeLabel} / submission` : storyLoading ? "Loading price…" : "Price shown before payment"}</PriceBadge>
           </div>
-          <strong className="mt-3 font-display text-xl">Submit Story / Concept</strong>
+          <strong className="mt-2 font-display text-lg">Submit a story or concept</strong>
           <p className="mt-2 flex-1 text-sm leading-6 text-muted">
             {storyError
               ? "Price could not be loaded just now — retry, or open the submission page to see it before paying."
@@ -81,7 +78,7 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
                   ? `Launching soon at ${feeLabel} per submission. One payment gives one submission credit.`
                   : story.creditsAvailable > 0
                     ? `${story.creditsAvailable} submission credit${story.creditsAvailable === 1 ? "" : "s"} available — ready when you are.`
-                    : `One payment of ${feeLabel} gives one submission credit, used only when you submit.`}
+                    : `Pay ${feeLabel} once to receive one submission credit. It is used when you submit.`}
           </p>
           <span className={story && !story.enabled ? ctaOutlineClass : ctaClass}>
             {storyCta} <span aria-hidden="true" className="ml-2">→</span>
