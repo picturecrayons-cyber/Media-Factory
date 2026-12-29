@@ -44,6 +44,8 @@ This branch adds a pure calculation module at `src/lib/bridge/storage-economics.
 
 It fails closed if the tier mix is invalid, the plan price/capacity is non-positive, no stress scenario is supplied, contribution is non-positive, or the minimum margin floor is missed.
 
+**Code verification note:** the first CI run for this branch failed TypeScript checking because of escaped newline characters in the scenario-validation block. That syntax was corrected in commit `b64c264a08d4e57ee9f7fc02148aefdf089f0acb`. The exact latest head has successful Vercel Preview statuses, but no new GitHub CI run is recorded for that exact SHA; TypeScript, lint, full tests and disposable migration replay therefore remain NOT VERIFIED after the fix.
+
 **Important:** the calculator is not yet connected to Finance-approved, source-evidenced cost inputs or plan activation. No scenario result from illustrative test fixtures is a claim of actual profitability. Finance must populate verified current vendor prices, actual usage distributions, tax/accounting treatment and fully loaded operating costs, then run realistic and downside cases for each proposed plan and add-on.
 
 Founder-supplied OCI estimates previously recorded for planning (Standard ₹2.37099/GB-month; Infrequent ₹0.9298/GB-month plus ₹0.9298/GB retrieved; Archive ₹0.241748/GB-month with 90-day minimum retention) remain unverified vendor inputs. Archive restore charge and network egress must be confirmed from the actual OCI contract/region/rate card. Do not treat these estimates as complete costs.
