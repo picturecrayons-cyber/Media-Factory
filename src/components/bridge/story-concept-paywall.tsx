@@ -203,7 +203,7 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
         <span className="ml-2 text-sm font-normal text-muted">per submission</span>
       </p>
       <div className="mt-4 rounded-xl border border-line bg-elevated p-4 text-xs leading-relaxed text-muted">
-        This payment covers one submission and review. It does not guarantee acceptance, production or financing.
+        The fee covers submission and review consideration by the Bridge curation team. It does not guarantee acceptance, production, financing, or introduction to buyers. If your concept is not taken forward, the submission fee is not refunded for that reason alone.
       </div>
       {payError ? (
         <p role="alert" className="mt-4 rounded-xl border border-accent px-4 py-3 text-sm">
