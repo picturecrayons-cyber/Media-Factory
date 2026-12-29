@@ -50,7 +50,7 @@ export type StorageStressScenario = {
 
 export type StorageEconomicsResult = {
   monthlyPricePaise: number;
-  storedGbByTier: StorageTierMix;
+  storedGbByTier: { standardGb: number; infrequentGb: number; archiveGb: number };
   costBreakdownPaise: Record<string, number>;
   totalMonthlyCostPaise: number;
   contributionMarginPaise: number;
@@ -96,7 +96,7 @@ export function calculateStorageEconomics(
     "archiveMonthlyRestorePercent" | "monthlyEgressGb"> = input,
 ): StorageEconomicsResult {
   validateInputs(input);
-  for (const [name, value] of Object.entries(scenario)) finiteNonNegative(name, value);
+  for (const [name, value] of Object.entries({\n    occupancyPercent: scenario.occupancyPercent,\n    infrequentMonthlyRetrievalPercent: scenario.infrequentMonthlyRetrievalPercent,\n    archiveMonthlyRestorePercent: scenario.archiveMonthlyRestorePercent,\n    monthlyEgressGb: scenario.monthlyEgressGb,\n  })) finiteNonNegative(name, value);
   if (scenario.occupancyPercent > 100 ||
       scenario.infrequentMonthlyRetrievalPercent > 100 ||
       scenario.archiveMonthlyRestorePercent > 100) {
