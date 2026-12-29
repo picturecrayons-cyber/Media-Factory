@@ -61,8 +61,8 @@ for (const [label, databaseUrl] of rejectedTargets) {
   });
 }
 
-test("post-snapshot candidate migrations remain separate from the historical 106-entry Production ledger", () => {
-  assert.match(replaySource, /const EXPECTED_MIGRATIONS = 106/);
+test("post-snapshot candidate migrations remain separate from the historical 112-entry Production ledger", () => {
+  assert.match(replaySource, /const EXPECTED_MIGRATIONS = 112/);
   assert.match(replaySource, /20261219180000_bridge_licence_schedule_fix\.sql/);
   assert.match(replaySource, /20261220100000_bridge_streaming_copy_kind\.sql/);
   assert.match(replaySource, /20261220160000_bridge_paid_plan_reference\.sql/);
