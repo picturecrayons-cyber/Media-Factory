@@ -762,12 +762,18 @@ const reviewInput = z.object({
 
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
+  if (data.stage === "LEGAL" && (!actor.emailVerified || actor.internalRole !== "super_admin")) {
+    throw new Error("Only a verified Super Admin may perform final rights authorization after independent Legal assessment");
+  }
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
     poster_key: string | null;
-  }>`select status,master_key,poster_key from bridge_titles where id=${data.titleId} for update`;
+    owner_user_id: string;
+    owner_account_type: string;
+    owner_organization_id: string | null;
+  }>`select status,master_key,poster_key,owner_user_id,owner_account_type,owner_organization_id from bridge_titles where id=${data.titleId} for update`;
   if (!title) throw new Error("Not found");
   let sameOperator = false;
   const expected = data.stage === "QC" ? "QC_REVIEW" : "RIGHTS_REVIEW";
@@ -797,7 +803,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       window_start: string;
       window_end: string;
       created_by: string;
-      evidence: Array<{ agreementReference?: string; ownershipReference?: string }>;
+      evidence: Array<{ agreementReference?: string; ownershipReference?: string; documentId?: string; type?: string }>;
     }>`select status,window_start,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     sameOperator = grant.created_by === actor.userId;
@@ -806,7 +812,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       if (linkedLicense.status !== "OWNER_ACCEPTED" && data.decision === "APPROVE")
         throw new Error("Owner acceptance is required before legal approval");
       throw new Error(
-        "This grant is linked to a title licence; use Approve owner-accepted licence as Legal Reviewer",
+        "This grant is linked to a title licence; use the Super Admin final authorization card after independent Legal assessment",
       );
     }
     if (grant.created_by === actor.userId && actor.internalRole !== "super_admin")
@@ -818,8 +824,67 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         !grantEvidence.some((entry) => entry.ownershipReference?.trim())
       )
         throw new Error(
-          "Executed agreement and ownership/chain-of-title references are required before legal approval",
+          "Executed agreement and ownership/chain-of-title references are required before final authorization",
         );
+      const agreementDocumentIds = grantEvidence
+        .filter((entry) => ["EXECUTED_DISTRIBUTION_AGREEMENT", "FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(entry.type ?? "") && entry.documentId)
+        .map((entry) => entry.documentId as string);
+      const ownershipDocumentIds = grantEvidence
+        .filter((entry) => entry.type === "OWNERSHIP_CHAIN_OF_TITLE" && entry.documentId)
+        .map((entry) => entry.documentId as string);
+      if (!agreementDocumentIds.length || !ownershipDocumentIds.length)
+        throw new Error("Independent Legal Reviewer assessments require linked executed-agreement and chain-of-title documents");
+      const assertIndependentAssessment = async (documentId: string, expectedTypes: string[]) => {
+        const [document] = await tx<{ id: string }>`
+          select d.id
+          from bridge_creator_documents d
+          join bridge_title_document_links dl
+            on dl.document_id = d.id and dl.title_id = ${data.titleId}
+          where d.id = ${documentId}
+            and dl.evidence_type = any(${expectedTypes}::text[])
+            and d.document_type = any(${expectedTypes}::text[])
+            and d.status = 'VERIFIED' and d.revoked_at is null
+            and (
+              d.owner_user_id = ${title.owner_user_id}
+              or (${title.owner_account_type} = 'studio' and d.owner_organization_id = ${title.owner_organization_id})
+            )
+          limit 1`;
+        if (!document) throw new Error("A verified, title-linked executed agreement or chain-of-title document is missing");
+        const [assessment] = await tx<{ id: string }>`
+          select latest.id
+          from (
+            select r.id, r.title_id, r.document_id, r.decision, r.reviewer_user_id, r.reviewer_role
+            from bridge_legal_evidence_reviews r
+            where r.title_id = ${data.titleId}
+              and r.source_kind = 'creator_document'
+              and r.document_id = ${documentId}
+            order by r.reviewed_at desc, r.id desc
+            limit 1
+          ) latest
+          join bridge_profiles p on p.user_id = latest.reviewer_user_id
+          join bridge_title_legal_reviewer_assignments a
+            on a.title_id = latest.title_id
+            and a.reviewer_user_id = latest.reviewer_user_id
+            and a.reviewer_role = 'LEGAL'
+            and a.status = 'ACTIVE'
+            and a.revoked_at is null
+          where latest.decision = 'ACCEPTED_AS_EVIDENCE'
+            and latest.reviewer_role = 'LEGAL'
+            and p.internal_role = 'legal_reviewer'
+            and p.email_verified = true
+            and p.account_type = 'independent_creator'
+            and p.organization_id is null
+            and latest.reviewer_user_id <> ${actor.userId}
+          limit 1`;
+        if (!assessment)
+          throw new Error("The latest evidence decision must be accepted by the independently assigned, verified Legal Reviewer");
+      };
+      for (const documentId of agreementDocumentIds) {
+        await assertIndependentAssessment(documentId, ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"]);
+      }
+      for (const documentId of ownershipDocumentIds) {
+        await assertIndependentAssessment(documentId, ["OWNERSHIP_CHAIN_OF_TITLE"]);
+      }
       if (!(new Date(grant.window_start) < new Date(grant.window_end)))
         throw new Error("License window must end after it starts");
       if (new Date(grant.window_end) <= new Date()) throw new Error("License has expired");
@@ -845,7 +910,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     {
       grantId: data.grantId ?? null,
       internalRole: actor.internalRole,
-      actedAsRole: data.stage === "QC" ? "qc_reviewer" : "legal_reviewer",
+      actedAsRole: data.stage === "QC" ? "qc_reviewer" : "super_admin_final_approver",
       sameOperator,
       legalConfirmation: data.legalConfirmation ?? false,
     },
