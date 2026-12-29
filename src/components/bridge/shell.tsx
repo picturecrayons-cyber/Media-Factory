@@ -6,51 +6,60 @@ import { getRoleNotifications } from "@/lib/bridge/notifications";
 import { isActionNeeded, unreadCount } from "@/lib/bridge/notification-feed";
 import type { BridgeActor } from "@/lib/bridge/session";
 import { cn } from "@/lib/cn";
+import { LayoutDashboard, Film, Lightbulb, HardDrive, Handshake, UserRound, ClipboardList, ShieldCheck, Tv, BriefcaseBusiness, type LucideIcon } from "lucide-react";
 
-type NavItem = { to: string; label: string };
+type NavItem = { to: string; label: string; icon: LucideIcon };
+
+const navIcons: Record<string, LucideIcon> = {
+  Overview: LayoutDashboard, Sales: LayoutDashboard, Desk: ClipboardList, "Do next": ClipboardList,
+  "Submit Finished Film": Film, "Submit Story / Concept": Lightbulb, "Studio Storage": HardDrive, "My Storage": HardDrive,
+  "Deal Deliveries": Handshake, Deliveries: Handshake, Account: UserRound, Licensing: ShieldCheck,
+  Publishing: Film, Channels: Tv, "Loop Business": BriefcaseBusiness,
+};
 
 function navigationFor(actor: BridgeActor): NavItem[] {
   if (actor.internalRole === "super_admin") return [
-    { to: "/dashboard", label: "Sales" },
-    { to: "/admin", label: "Do next" },
-    { to: "/admin/licensing", label: "Licensing" },
-    { to: "/admin/publishing", label: "Publishing" },
-    { to: "/admin/channels", label: "Channels" },
-    { to: "/admin/loop-business", label: "Loop Business" },
+    { to: "/dashboard", label: "Sales", icon: LayoutDashboard },
+    { to: "/admin", label: "Do next", icon: ClipboardList },
+    { to: "/admin/licensing", label: "Licensing", icon: ShieldCheck },
+    { to: "/admin/publishing", label: "Publishing", icon: Film },
+    { to: "/admin/channels", label: "Channels", icon: Tv },
+    { to: "/admin/loop-business", label: "Loop Business", icon: BriefcaseBusiness },
   ];
   if (actor.internalRole) return [
-    { to: "/internal", label: "Desk" },
-    { to: "/deliveries", label: "Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: "/internal", label: "Desk", icon: ClipboardList },
+    { to: "/deliveries", label: "Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
   if (actor.accountType === "studio") return [
-    { to: "/studio", label: "Overview" },
-    { to: "/submit-film", label: "Submit Finished Film" },
-    { to: "/submit-concept", label: "Submit Story / Concept" },
-    { to: "/media-storage", label: "Studio Storage" },
-    { to: "/deliveries", label: "Deal Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: "/studio", label: "Overview", icon: LayoutDashboard },
+    { to: "/submit-film", label: "Submit Finished Film", icon: Film },
+    { to: "/submit-concept", label: "Submit Story / Concept", icon: Lightbulb },
+    { to: "/media-storage", label: "Studio Storage", icon: HardDrive },
+    { to: "/deliveries", label: "Deal Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
   if (actor.accountType === "independent_creator") return [
-    { to: "/creator", label: "Overview" },
-    { to: "/submit-film", label: "Submit Finished Film" },
-    { to: "/submit-concept", label: "Submit Story / Concept" },
-    { to: "/media-storage", label: "My Storage" },
-    { to: "/deliveries", label: "Deal Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: "/creator", label: "Overview", icon: LayoutDashboard },
+    { to: "/submit-film", label: "Submit Finished Film", icon: Film },
+    { to: "/submit-concept", label: "Submit Story / Concept", icon: Lightbulb },
+    { to: "/media-storage", label: "My Storage", icon: HardDrive },
+    { to: "/deliveries", label: "Deal Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
   const home = actor.accountType === "buyer" ? "/buyer" : "/investor";
   return [
-    { to: home, label: "Overview" },
-    { to: "/deliveries", label: "Deliveries" },
-    { to: "/account", label: "Account" },
+    { to: home, label: "Overview", icon: LayoutDashboard },
+    { to: "/deliveries", label: "Deliveries", icon: Handshake },
+    { to: "/account", label: "Account", icon: UserRound },
   ];
 }
 
 function NavLink({ item }: { item: NavItem }) {
   return (
-    <Link to={item.to} className="bridge-nav-item whitespace-nowrap rounded-md px-3 py-2 text-sm"
-      activeProps={{ className: "bridge-nav-item bridge-nav-active whitespace-nowrap rounded-md px-3 py-2 text-sm" }}>
+    <Link to={item.to} className="bridge-nav-item inline-flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm"
+      activeProps={{ className: "bridge-nav-item bridge-nav-active inline-flex items-center gap-2 whitespace-nowrap rounded-md px-3 py-2 text-sm" }}>
+      <item.icon size={16} aria-hidden="true" />
       {item.label}
     </Link>
   );
