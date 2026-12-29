@@ -412,13 +412,14 @@ function Home() {
               </a>
             </div>
             <div className="rounded-3xl border border-line bg-surface p-7">
-              <h2 className="font-display text-2xl font-semibold">Earn with Bridge</h2>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Bridge commercial terms</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold">Explore pricing &amp; partnerships</h2>
               <p className="mt-2 leading-7 text-muted">
-                Refer a film or buyer, sponsor a release, or partner for festivals, markets and
-                territories. Terms confirmed in writing; no earnings guaranteed.
+                See submission fees, storage options, Studio service pricing, referral terms and
+                territory partnership information in one place.
               </p>
-              <a href="/pricing#partners" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
-                Partner channels →
+              <a href="/pricing" className="mt-4 inline-block text-sm font-semibold text-accent hover:underline">
+                View all pricing &amp; partnerships →
               </a>
             </div>
           </div>
