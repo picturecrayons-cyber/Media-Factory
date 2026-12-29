@@ -317,7 +317,7 @@ export async function acceptDigitalLicense(tx: Sql, actor: Actor, data: z.infer<
     )
     select ${`title-license:${lic.id}:owner-accepted-admin:`} || user_id,
            user_id, 'LICENSING', 'Owner accepted licence — legal approval next',
-           'The cinema owner accepted the digital TVOD licence proposal. Review the executed agreement and chain of title, then approve as Legal Reviewer to make the grant VALID.',
+           'The cinema owner accepted the digital TVOD licence proposal. An independent Legal Reviewer must assess the executed agreement and chain of title. Super Admin final authorization follows only after both assessments are accepted.',
            ${`/title/${lic.title_id}?tab=licensing`}, 'bridge_title', ${lic.title_id}
     from bridge_profiles
     where internal_role = 'super_admin'
