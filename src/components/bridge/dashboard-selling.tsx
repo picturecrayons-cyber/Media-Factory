@@ -129,9 +129,12 @@ export function ManageList({ items, label }: { items: ManageItem[]; label: strin
                 onClick={item.action}
                 className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-accent-soft/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               >
-                <span>
-                  <strong className="block text-sm">{item.title}</strong>
-                  <span className="block text-xs text-muted">{item.description}</span>
+                <span className="flex min-w-0 items-center gap-3">
+                  {item.icon ? <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">{item.icon}</span> : null}
+                  <span className="min-w-0">
+                    <strong className="block text-sm">{item.title}</strong>
+                    <span className="block text-xs text-muted">{item.description}</span>
+                  </span>
                 </span>
                 <span aria-hidden="true" className="text-muted">→</span>
               </button>
