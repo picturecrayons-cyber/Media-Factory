@@ -95,7 +95,7 @@ export function SellingHero({ story, storyLoading = false, storyError = false, o
 export type ManageItem = {
   title: string;
   description: string;
-  to?: "/deliveries" | "/account" | "/contact" | "/media-storage";
+  to?: "/deliveries" | "/account" | "/contact" | "/media-storage" | "/storage";
   action?: () => void;
 };
 
