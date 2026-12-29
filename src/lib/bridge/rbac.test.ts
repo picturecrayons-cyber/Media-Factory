@@ -122,10 +122,12 @@ describe("PRD authorization matrix", () => {
     }
   });
 
-  it("ordinary admins cannot grant super admin while super admin has an explicit grant matrix", () => {
+  it("ordinary admins cannot appoint Legal Reviewers or Super Admins", () => {
     assert.equal(canGrantInternalRole(admin(), "viewer"), true);
     assert.equal(canGrantInternalRole(admin(), "admin"), true);
+    assert.equal(canGrantInternalRole(admin(), "legal_reviewer"), false);
     assert.equal(canGrantInternalRole(admin(), "super_admin"), false);
+    assert.equal(canGrantInternalRole(superAdmin(), "legal_reviewer"), true);
     assert.equal(canGrantInternalRole(superAdmin(), "super_admin"), true);
     assert.equal(canGrantInternalRole(qc, "viewer"), false);
     assert.equal(canGrantInternalRole(actor("unverified", "independent_creator", "admin", false), "viewer"), false);
