@@ -44,3 +44,13 @@ test("partner channels scope honestly with no invented rates or guarantees", () 
     assert.doesNotMatch(ctx?.message ?? "", /\d+\s*%|₹|guaranteed earnings|quote request|reply with price/i);
   }
 });
+
+test("service catalogue requests preserve their structured product code", () => {
+  const qc = resolveContactContext({ product: "qc_report" });
+  assert.equal(qc?.productCode, "qc_report");
+  assert.equal(qc?.label, "Technical QC report");
+  const storage = resolveContactContext({ product: "storage_plan" });
+  assert.equal(storage?.productCode, "storage_plan");
+  assert.equal(storage?.enquiryType, "MEDIA_STORAGE");
+  assert.equal(resolveContactContext({ product: "unknown-product" })?.productCode, undefined);
+});
