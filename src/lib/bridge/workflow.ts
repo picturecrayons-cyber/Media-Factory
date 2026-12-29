@@ -180,6 +180,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
             join bridge_title_legal_reviewer_assignments a
               on a.title_id = latest.title_id
               and a.reviewer_user_id = latest.reviewer_user_id
+              and a.reviewer_role = 'LEGAL'
               and a.status = 'ACTIVE'
               and a.revoked_at is null
             where latest.decision = 'ACCEPTED_AS_EVIDENCE'
