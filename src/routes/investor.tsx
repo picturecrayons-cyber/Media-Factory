@@ -5,7 +5,6 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
 import { PrivateListings } from "@/components/bridge/private-listings";
-import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
 import { RevenueCatalogue } from "@/components/bridge/revenue-catalogue";
@@ -51,11 +50,15 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
   }
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
-      <NotificationsPanel actor={actor} />
-      <PrimaryNextStep title="Your next step" waitingOn="user"
-        detail="Review opportunities mapped for you below. When you express interest it goes to Bridge; replies return in Notifications above."
-        actionLabel="See opportunities" onAction={() => setSection("opportunities")} />
-      <MappedTitlesForMe heading="Investment opportunities mapped for you" actor={actor} />
+      <NotificationsPanel actor={actor} compact />
+      <section aria-label="Investor workspace" className="mb-5 rounded-2xl border border-line bg-surface p-4">
+        <h2 className="font-display text-xl font-semibold">Review investment opportunities</h2>
+        <p className="mt-1 text-sm text-muted">Open opportunities shared with your account and review the available information.</p>
+        <button type="button" onClick={() => setSection("opportunities")}
+          className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 py-2 text-sm font-semibold text-bg">
+          See opportunities
+        </button>
+      </section>
       <div className="mt-6">
         <button type="button" aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}
           className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
@@ -63,6 +66,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
         </button>
       </div>
       {showMore ? (<>
+        <MappedTitlesForMe heading="Titles shared with you" actor={actor} />
         <RevenueCatalogue audience="investor" />
         <section aria-label="Investor navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {cards.map((card) => (
