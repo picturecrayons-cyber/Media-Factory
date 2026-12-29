@@ -109,7 +109,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
       </section>
     );
   }
-  if (titlesQ.isError) {
+  if (titlesQ.isError && !titlesQ.data) {
     return (
       <section aria-label="Your film status" className="mb-4 rounded-xl border border-line bg-surface p-4">
         <p className={hierarchy.label}>Your film status</p>
