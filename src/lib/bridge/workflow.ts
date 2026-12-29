@@ -87,6 +87,8 @@ const reviewInput = z.object({
 export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof reviewInput>) {
   data = reviewInput.parse(data);
   assertPermission(actor, data.stage === "QC" ? "title.qc_review" : "title.rights_review");
+  if (data.stage === "LEGAL" && (!actor.emailVerified || actor.internalRole !== "super_admin"))
+    throw new Error("Legal Reviewers record independent evidence assessments; only Super Admin may perform final rights authorization");
   const [title] = await tx<{
     status: string;
     master_key: string | null;
@@ -125,7 +127,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
       window_start: string;
       window_end: string;
       created_by: string;
-      evidence: Array<{ agreementReference?: string; ownershipReference?: string }>;
+      evidence: Array<{ agreementReference?: string; ownershipReference?: string; documentId?: string; type?: string }>;
     }>`select status,window_start,window_end,created_by,evidence from bridge_rights_grants where id=${data.grantId} and title_id=${data.titleId} for update`;
     if (!grant || grant.status !== "DRAFT") throw new Error("License draft is unavailable");
     sameOperator = grant.created_by === actor.userId;
@@ -153,6 +155,44 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
         throw new Error(
           "Executed agreement and ownership/chain-of-title references are required before legal approval",
         );
+      const agreementDocumentIds = grantEvidence
+        .filter((entry) => ["EXECUTED_DISTRIBUTION_AGREEMENT", "FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(entry.type ?? "") && entry.documentId)
+        .map((entry) => entry.documentId as string);
+      const ownershipDocumentIds = grantEvidence
+        .filter((entry) => entry.type === "OWNERSHIP_CHAIN_OF_TITLE" && entry.documentId)
+        .map((entry) => entry.documentId as string);
+      if (!agreementDocumentIds.length || !ownershipDocumentIds.length)
+        throw new Error("Independent Legal Reviewer assessments require the executed agreement and chain-of-title documents to be attached");
+      const requireIndependentAssessment = async (documentIds: string[]) => {
+        for (const documentId of documentIds) {
+          const [assessment] = await tx<{ id: string }>`
+            select latest.id
+            from (
+              select r.id, r.title_id, r.decision, r.reviewer_user_id, r.reviewer_role
+              from bridge_legal_evidence_reviews r
+              where r.title_id = ${data.titleId}
+                and r.source_kind = 'creator_document'
+                and r.document_id = ${documentId}
+              order by r.reviewed_at desc, r.id desc
+              limit 1
+            ) latest
+            join bridge_profiles p on p.user_id = latest.reviewer_user_id
+            join bridge_title_legal_reviewer_assignments a
+              on a.title_id = latest.title_id
+              and a.reviewer_user_id = latest.reviewer_user_id
+              and a.status = 'ACTIVE'
+              and a.revoked_at is null
+            where latest.decision = 'ACCEPTED_AS_EVIDENCE'
+              and latest.reviewer_role = 'LEGAL'
+              and p.internal_role = 'legal_reviewer'
+              and p.email_verified = true
+              and latest.reviewer_user_id <> ${actor.userId}
+            limit 1`;
+          if (!assessment)
+            throw new Error("The latest executed-agreement and chain-of-title decisions must be accepted by the independently assigned, verified Legal Reviewer");
+        }
+      };
+      await requireIndependentAssessment([...agreementDocumentIds, ...ownershipDocumentIds]);
       if (!(new Date(grant.window_start) < new Date(grant.window_end)))
         throw new Error("License window must end after it starts");
       if (new Date(grant.window_end) <= new Date()) throw new Error("License has expired");
@@ -178,7 +218,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
     {
       grantId: data.grantId ?? null,
       internalRole: actor.internalRole,
-      actedAsRole: data.stage === "QC" ? "qc_reviewer" : "legal_reviewer",
+      actedAsRole: data.stage === "QC" ? "qc_reviewer" : "super_admin_final_approver",
       sameOperator,
       legalConfirmation: data.legalConfirmation ?? false,
     },
