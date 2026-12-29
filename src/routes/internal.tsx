@@ -55,8 +55,8 @@ function Internal() {
 }
 
 function LegalHome({ actor }: { actor: BridgeActor }) {
+  const [showMore, setShowMore] = useState(false);
   const cards = [
-    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
     { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
     { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
     { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
@@ -64,16 +64,31 @@ function LegalHome({ actor }: { actor: BridgeActor }) {
     { title: "Account", description: "Manage your account.", to: "/account" },
   ];
   return (
-    <>
-    <NotificationsPanel actor={actor} />
-    <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {cards.map((card) => (
-        <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-          <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+    <div className="space-y-5">
+      <NotificationsPanel actor={actor} compact />
+      <section aria-label="Legal review workspace" className="rounded-2xl border border-line bg-surface p-4">
+        <h2 className="font-display text-xl font-semibold">Review legal and rights submissions</h2>
+        <p className="mt-1 text-sm text-muted">Open the authorised review workspace to inspect title-specific evidence and record your decision.</p>
+        <Link to="/admin/workstations" className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-fg px-5 py-2 text-sm font-semibold text-bg">
+          Open review workspace
         </Link>
-      ))}
-    </section>
-    </>
+      </section>
+      <div>
+        <button type="button" aria-expanded={showMore} onClick={() => setShowMore((value) => !value)}
+          className="text-sm font-semibold text-muted underline-offset-4 hover:text-fg hover:underline">
+          {showMore ? "Hide workspace links ↑" : "More workspace links ↓"}
+        </button>
+      </div>
+      {showMore ? (
+        <section aria-label="Legal workspace links" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {cards.map((card) => (
+            <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
+              <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
+            </Link>
+          ))}
+        </section>
+      ) : null}
+    </div>
   );
 }
 
