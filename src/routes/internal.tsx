@@ -4,7 +4,6 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
-import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { TitlePosterGallery } from "@/components/bridge/title-desk";
 import { Button } from "@/components/ui/button";
 import { inviteInternalRole } from "@/lib/bridge/profiles";
@@ -36,7 +35,6 @@ function Internal() {
               <p className="mb-4 text-xs text-muted">
                 {actor.internalRole?.replaceAll("_", " ")} · {actor.email}
               </p>
-              <NotificationsPanel actor={actor} />
               <InternalBody
                 userId={actor.userId}
                 canDeleteDrafts={actor.internalRole === "super_admin"}
@@ -65,7 +63,6 @@ function LegalHome({ actor }: { actor: BridgeActor }) {
   ];
   return (
     <>
-    <NotificationsPanel actor={actor} />
     <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {cards.map((card) => (
         <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
