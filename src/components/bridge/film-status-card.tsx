@@ -103,9 +103,22 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
 
   if (titlesQ.isPending) {
     return (
-      <section aria-label="Your film status" className="mb-4 rounded-xl border border-line bg-surface p-4">
+      <section aria-label="Your film status" aria-live="polite" className="mb-4 rounded-xl border border-line bg-surface p-4">
         <p className={hierarchy.label}>Your film status</p>
         <p className={`mt-1 ${hierarchy.caption}`}>Checking your films…</p>
+      </section>
+    );
+  }
+  if (titlesQ.isError && !titlesQ.data) {
+    return (
+      <section aria-label="Your film status" className="mb-4 rounded-xl border border-line bg-surface p-4">
+        <p className={hierarchy.label}>Your film status</p>
+        <p role="alert" className="mt-1 text-sm text-muted">
+          We couldn’t load your films. Your records have not been changed.
+        </p>
+        <button type="button" onClick={() => void titlesQ.refetch()} className="mt-3 min-h-10 text-sm font-semibold text-accent underline-offset-4 hover:underline">
+          Retry loading films
+        </button>
       </section>
     );
   }
@@ -133,11 +146,24 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
   const titles = allTitles
     .filter((t) => !isObviousTestTitle(t.name))
     .sort((a, b) => rank(a) - rank(b));
-  if (!titles.length) return null;
+  if (!titles.length) {
+    return (
+      <section aria-label="Your film status" className="mb-5 rounded-xl border border-line bg-surface p-4">
+        <h2 className="font-display text-xl font-semibold">Your film status</h2>
+        <p className="mt-1 text-sm text-muted">
+          {hiddenTestCount > 0
+            ? "No submitted films are currently shown here. Internal test titles are kept out of your creator dashboard."
+            : "No film records yet. Create a film record to begin your submission."}
+        </p>
+        <a href="/submit-film" className={`mt-3 inline-flex min-h-10 items-center ${hierarchy.secondary}`}>
+          Create film record →
+        </a>
+      </section>
+    );
+  }
 
   return (
     <section aria-label="Your film status" className="mb-5">
-      <p className={hierarchy.label}>Your film status</p>
       <h2 className="mt-0.5 font-display text-xl font-semibold">
         {titles.length === 1 ? "Where your film stands" : `Where your ${titles.length} films stand`}
       </h2>
@@ -169,9 +195,13 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
           const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
           // Channel status pending/unavailable is unknown, not "not listed":
           // a published film must never be shown as unlisted.
-          const listed = !channel
+          const listed = channelQ.isPending && !channel
             ? "Checking listing status…"
-            : channel.loopPublished
+            : channelQ.isError && !channel
+              ? "Listing status is temporarily unavailable."
+              : !channel
+                ? "Listing status has not been provided."
+                : channel.loopPublished
               ? "Published on Crayons Loop"
               : channel.buyer.listed || channel.investor.listed
                 ? "Being shown to the right audience"
@@ -207,6 +237,13 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
 
               <ul className="mt-3 space-y-1 text-sm">
                 <li className="text-muted">{listed}</li>
+                {channelQ.isError && !channel ? (
+                  <li>
+                    <button type="button" onClick={() => void channelQ.refetch()} className="text-xs font-semibold text-accent underline-offset-4 hover:underline">
+                      Retry listing status
+                    </button>
+                  </li>
+                ) : null}
                 {channel && channel.enquiryCount > 0 ? (
                   <li className="text-muted">
                     {channel.enquiryCount} enquir{channel.enquiryCount === 1 ? "y" : "ies"} received
