@@ -54,8 +54,6 @@ function Home() {
   const storyFeeQ = useQuery({
     queryKey: ["public-story-fee"],
     queryFn: () => getPublicStoryConceptFee(),
-    initialData: { feePaise: 99900, feeLabel: "₹999", currency: "INR" },
-    initialDataUpdatedAt: 0,
     retry: 1,
   });
   const sessionQ = useQuery({
@@ -73,7 +71,11 @@ function Home() {
     if (sessionQ.data && !sessionQ.data.profile) return <Navigate to="/onboarding" replace />;
   }
 
-  const feeLabel = `${storyFeeQ.data.feeLabel} / submission`;
+  const feeLabel = storyFeeQ.data
+    ? `${storyFeeQ.data.feeLabel} / submission`
+    : storyFeeQ.isError
+      ? "Price temporarily unavailable"
+      : "Loading price…";
 
   return (
     <PublicShell bare>
