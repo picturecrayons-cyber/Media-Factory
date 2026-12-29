@@ -187,6 +187,8 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
               and latest.reviewer_role = 'LEGAL'
               and p.internal_role = 'legal_reviewer'
               and p.email_verified = true
+              and p.account_type = 'independent_creator'
+              and p.organization_id is null
               and latest.reviewer_user_id <> ${actor.userId}
             limit 1`;
           if (!assessment)
