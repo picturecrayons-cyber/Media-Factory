@@ -100,6 +100,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261219180000_bridge_licence_schedule_fix.sql",
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
+  "20261229140000_bridge_business_enquiry_product_code.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -791,6 +792,11 @@ try {
       bytes: 689,
       sha256: "9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d",
     },
+    {
+      name: "20261229140000_bridge_business_enquiry_product_code.sql",
+      bytes: 612,
+      sha256: "a73a11bfa420e2737f8673bafbf0ccb6efbe89c951da640b2d538fbd6bf31330",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -857,7 +863,9 @@ try {
         select 1 from pg_indexes
         where schemaname = 'public' and tablename = 'bridge_paid_plans'
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
-      ) as paid_plan_reference_unique_index
+      ) as paid_plan_reference_unique_index,
+      exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'bridge_business_enquiries' and column_name = 'product_code') as business_enquiry_product_code_column,
+      exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'bridge_business_enquiries' and indexname = 'bridge_business_enquiries_product_code_created_idx') as business_enquiry_product_code_index
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -865,7 +873,9 @@ try {
     !candidateState.licence_schedule_constraint_not_valid ||
     !candidateState.streaming_copy_kind_constraint ||
     !candidateState.paid_plan_reference_column ||
-    !candidateState.paid_plan_reference_unique_index
+    !candidateState.paid_plan_reference_unique_index ||
+    !candidateState.business_enquiry_product_code_column ||
+    !candidateState.business_enquiry_product_code_index
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
