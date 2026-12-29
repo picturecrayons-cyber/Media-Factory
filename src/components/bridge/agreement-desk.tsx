@@ -59,7 +59,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
 }) {
   const qc = useQueryClient();
   const isSuperAdmin = actor.internalRole === "super_admin";
-  const isOwner = !actor.internalRole;
+  const isOwner = title.ownerUserId === actor.userId;
   const defaults = defaultTermsForTitle(title.name, title.language);
   const confirmItems = [...new Set(defaults.confirmations)];
   // Prefilled from records — Super Admin selects, never types (2026-12-19).
