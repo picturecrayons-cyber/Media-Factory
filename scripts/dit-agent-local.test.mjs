@@ -51,6 +51,19 @@ test("local DIT agent streams a card manifest and allows one origin-bound pairin
     await writeFile(path.join(root, "A001", "metadata.xml"), "<camera/>");
     agent = await startAgent(root);
 
+    const preflight = await fetch(agent.endpoint, {
+      method: "OPTIONS",
+      headers: {
+        Origin: origin,
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization",
+        "Access-Control-Request-Private-Network": "true",
+      },
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+    assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
+
     const deniedOrigin = await fetch(agent.endpoint, {
       headers: { Origin: "https://attacker.example", Authorization: "Bearer " + agent.token },
     });
