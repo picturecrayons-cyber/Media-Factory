@@ -62,7 +62,7 @@ export function NotificationsPanel({ actor, hideActionItems = false, compact = f
   });
 
   const allItems = sortNotifications(dedupeNotifications(inbox.data?.notifications ?? []).items)
-    .filter((item) => !isTerminalStoryConceptNotice(item));
+    .filter((item) => !compact || !isTerminalStoryConceptNotice(item));
   const items = hideActionItems ? allItems.filter((item) => !isActionNeeded(item)) : allItems;
   const unread = unreadCount(items.filter((item) => item.markable));
   const actionCount = items.filter((item) => isActionNeeded(item)).length;
