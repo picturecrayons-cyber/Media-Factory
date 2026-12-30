@@ -39,8 +39,12 @@ export type InvestorDealTransitionInput = {
   note: string;
   /** Verified evidence reference recorded by Bridge; never a payment action. */
   fundingEvidenceReference?: string | null;
+  /** Executed agreement document reference, already checked by Bridge. */
+  executedAgreementDocumentId?: string | null;
   /** Actual cleared amount, supplied only after separate reconciliation. */
   verifiedFundingAmountPaise?: number | null;
+  /** Super Admin who completed the separate reconciliation. */
+  fundingVerifiedBy?: string | null;
 };
 
 export function canTransitionInvestorDeal(input: InvestorDealTransitionInput): {
@@ -56,18 +60,29 @@ export function canTransitionInvestorDeal(input: InvestorDealTransitionInput): {
   if (!TRANSITIONS[input.from].includes(input.to)) {
     return { allowed: false, reason: `Transition ${input.from} → ${input.to} is not permitted.` };
   }
+  if (input.to === "AGREEMENT_EXECUTED" && !input.executedAgreementDocumentId?.trim()) {
+    return { allowed: false, reason: "Executed agreement document reference is required." };
+  }
   if (input.to === "FUNDED") {
     if (input.from !== "FUNDING_PENDING") {
       return { allowed: false, reason: "Funding can be recorded only after an executed agreement and funding-pending stage." };
     }
+    if (!input.executedAgreementDocumentId?.trim()) {
+      return { allowed: false, reason: "Executed agreement evidence must already be recorded." };
+    }
     if (!input.fundingEvidenceReference?.trim()) {
       return { allowed: false, reason: "Verified funding evidence reference is required." };
     }
-    if (!Number.isSafeInteger(input.verifiedFundingAmountPaise) || Number(input.verifiedFundingAmountPaise) <= 0) {
+    if (typeof input.verifiedFundingAmountPaise !== "number" ||
+        !Number.isSafeInteger(input.verifiedFundingAmountPaise) ||
+        input.verifiedFundingAmountPaise <= 0) {
       return { allowed: false, reason: "A positive, reconciled funding amount is required." };
     }
+    if (!input.fundingVerifiedBy?.trim()) {
+      return { allowed: false, reason: "A named Bridge verifier is required for funding reconciliation." };
+    }
   }
-  if (input.to !== "FUNDED" && (input.fundingEvidenceReference || input.verifiedFundingAmountPaise != null)) {
+  if (input.to !== "FUNDED" && (input.fundingEvidenceReference || input.verifiedFundingAmountPaise != null || input.fundingVerifiedBy)) {
     return { allowed: false, reason: "Funding evidence is accepted only when recording the FUNDED stage." };
   }
   return { allowed: true };
