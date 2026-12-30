@@ -7,6 +7,7 @@ import {
   approveBridgeDigitalLicense,
   getLegalDeskOverview,
   recordBridgeLegalEvidenceReview,
+  requestLegalEvidenceDocumentDownload,
 } from "@/lib/bridge/title-licensing";
 
 export const Route = createFileRoute("/admin/legal")({ component: Page });
@@ -151,6 +152,18 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
           <p className="text-sm font-medium">{doc.fileName}</p>
           <p className="mt-1 text-xs text-muted">{doc.evidenceType} · {doc.status}{doc.revokedAt ? " · REVOKED" : ""}</p>
           <p className="text-xs text-muted">Latest legal assessment: {doc.latestDecision ?? "Not reviewed"}</p>
+          {doc.status === "VERIFIED" && !doc.revokedAt ? <button type="button" onClick={async () => {
+            const popup = window.open("about:blank", "_blank");
+            if (popup) popup.opener = null;
+            try {
+              const signed = await requestLegalEvidenceDocumentDownload({ data: { titleId: active.id, documentId: doc.id } });
+              if (popup) popup.location.href = signed.url;
+              else window.location.assign(signed.url);
+            } catch (e) {
+              popup?.close();
+              setError(e instanceof Error ? e.message : "Could not open the legal evidence document.");
+            }
+          }} className="mt-2 rounded-lg border border-line px-3 py-2 text-xs font-semibold">Open verified document</button> : null}
           {actorRoleCanReview && doc.status === "VERIFIED" && !doc.revokedAt ? <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "ACCEPTED_AS_EVIDENCE", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Accept as evidence</button>
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "REQUEST_CHANGES", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Request changes</button>
