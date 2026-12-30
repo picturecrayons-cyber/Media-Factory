@@ -95,8 +95,8 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       const otherStart = other.windowStart ? new Date(other.windowStart).getTime() : Number.NEGATIVE_INFINITY;
       const otherEnd = other.windowEnd ? new Date(other.windowEnd).getTime() : Number.POSITIVE_INFINITY;
       const timeOverlap = grantStart < otherEnd && grantEnd > otherStart;
-      const territoryOverlap = (grant.territories ?? []).some((v) => (other.territories ?? []).includes(v) || v === "WORLDWIDE" || (other.territories ?? []).includes("WORLDWIDE"));
-      const languageOverlap = (grant.languages ?? []).some((v) => (other.languages ?? []).includes(v) || ["ALL", "ALL_LANGUAGES"].includes(v) || (other.languages ?? []).some((x) => ["ALL", "ALL_LANGUAGES"].includes(x)));
+      const territoryOverlap = (grant.territories ?? []).some((v) => (other.territories ?? []).includes(v) || ["WORLDWIDE", "*"].includes(v) || (other.territories ?? []).some((x) => ["WORLDWIDE", "*"].includes(x)));
+      const languageOverlap = (grant.languages ?? []).some((v) => (other.languages ?? []).includes(v) || ["ALL", "ALL_LANGUAGES", "*"].includes(v) || (other.languages ?? []).some((x) => ["ALL", "ALL_LANGUAGES", "*"].includes(x)));
       return timeOverlap && territoryOverlap && languageOverlap;
     }));
     const evidenceOutcome = (candidates: DocumentRow[], verified: boolean): "PASS" | "UNLINKED" | "UNVERIFIED" | "BLOCKED" => {
