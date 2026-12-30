@@ -117,7 +117,7 @@ test("Super Admin solo Legal mode preserves real actor attribution and publicati
   const licensing = read("./title-licensing.ts");
   const legal = read("../../routes/admin/legal.tsx");
   assert.match(licensing, /const soloOperatorLegalMode = data\.soloOperatorLegalMode === true/);
-  assert.match(licensing, /actedAsRole: "legal_reviewer"/);
+  assert.match(licensing, /actedAsRole: soloOperatorLegalMode \? "legal_reviewer"/);
   assert.match(licensing, /finalAuthorizationRole: "super_admin"/);
   assert.match(licensing, /soloOperatorMode: soloOperatorLegalMode/);
   assert.match(legal, /Super Admin acts as Legal Reviewer under the Solo-Operator Rule/);
@@ -129,10 +129,14 @@ test("Legal Desk clearance requires owner acceptance, linked verified evidence, 
   const licensing = read("./title-licensing.ts");
   assert.match(legal, /active\.license_status === "OWNER_ACCEPTED"/);
   assert.match(legal, /evidenceType/);
-  assert.match(legal, /scopeRecorded/);
+  assert.match(legal, /grant\.territories/);
   assert.match(legal, /grantWindowValid/);
   assert.match(legal, /confirmed/);
   assert.match(legal, /reason\.trim\(\)\.length < 8/);
+  assert.match(legal, /"UNLINKED"/);
+  assert.match(legal, /"UNVERIFIED"/);
+  assert.match(legal, /"CONFLICT"/);
+  assert.match(legal, /"EXPIRED"/);
   assert.match(licensing, /Overlapping territory\/language rights grant exists/);
 });
 
