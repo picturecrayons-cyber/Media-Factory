@@ -1337,3 +1337,79 @@ export const requestLegalEvidenceDocumentDownload = createServerFn({ method: "PO
     });
     return signed;
   });
+
+
+/**
+ * Attach an already verified OTHER document as explicit Telugu-scope evidence
+ * to a DRAFT grant. This does not approve the grant, alter its status, or
+ * authorize Loop publication.
+ */
+export const attachTeluguRightsEvidence = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    grantId: z.string().uuid(),
+    documentId: z.string().min(8).max(120),
+    reason: z.string().trim().min(8).max(2000),
+    confirmation: z.literal(true),
+  }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin")
+      throw new Error("Only verified Super Admin may attach grant-scope evidence");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [grant] = await tx<{
+        id: string; title_id: string; status: string; languages: string[];
+        evidence: Array<{ type?: string; language?: string; documentId?: string }>;
+        owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
+      }>`select g.id,g.title_id,g.status,g.languages,g.evidence,
+          t.owner_user_id,t.owner_account_type,t.owner_organization_id
+        from bridge_rights_grants g join bridge_titles t on t.id=g.title_id
+        where g.id=${data.grantId} for update of g,t`;
+      if (!grant || grant.status !== "DRAFT")
+        throw new Error("Telugu-specific evidence can only be attached to a DRAFT rights grant");
+      const needsTelugu = (grant.languages ?? []).some((language) =>
+        ["telugu", "all", "all_languages", "*"].includes(language.trim().toLowerCase())
+      );
+      if (!needsTelugu)
+        throw new Error("This rights grant does not include Telugu or an all-language scope");
+      const [document] = await tx<{ id: string; file_name: string }>`select d.id,d.file_name
+        from bridge_creator_documents d
+        join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${grant.title_id}
+        where d.id=${data.documentId}
+          and dl.evidence_type='OTHER' and d.document_type='OTHER'
+          and d.status='VERIFIED' and d.revoked_at is null
+          and (d.owner_user_id=${grant.owner_user_id}
+            or (${grant.owner_account_type}='studio' and d.owner_organization_id=${grant.owner_organization_id}))
+        limit 1`;
+      if (!document)
+        throw new Error("Select a verified, title-linked OTHER document owned by this title owner or Studio");
+      const existing = Array.isArray(grant.evidence) ? [...grant.evidence] : [];
+      if (existing.some((entry) => entry.type === "TELUGU_RIGHTS_CONFIRMATION" && entry.language?.toLowerCase() === "telugu"))
+        throw new Error("A Telugu-specific rights confirmation is already attached; review that evidence before replacing anything");
+      existing.push({
+        type: "TELUGU_RIGHTS_CONFIRMATION",
+        language: "Telugu",
+        documentId: document.id,
+        fileName: document.file_name,
+        reason: data.reason,
+        recordedBy: actor.userId,
+        recordedAt: new Date().toISOString(),
+      } as unknown as (typeof existing)[number]);
+      await tx`update bridge_rights_grants set evidence=${JSON.stringify(existing)}::jsonb
+        where id=${grant.id} and status='DRAFT'`;
+      await audit(tx, actor.userId, grant.title_id, "legal.telugu_rights_evidence_attached", {
+        grantId: grant.id,
+        documentId: document.id,
+        fileName: document.file_name,
+        language: "Telugu",
+        reason: data.reason,
+        internalRole: actor.internalRole,
+        actedAsRole: "super_admin",
+        grantStatusRemains: "DRAFT",
+        rightsGrantValidityChanged: false,
+        loopPublicationAuthorized: false,
+      });
+      return { attached: true, grantId: grant.id, documentId: document.id, grantStatus: "DRAFT" as const };
+    });
+  });
