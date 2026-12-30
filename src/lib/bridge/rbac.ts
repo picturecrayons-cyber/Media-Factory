@@ -291,7 +291,7 @@ export function workspaceHome(actor: Actor): string {
   // Signup query parameters are intent only and never grant privileges.
   if (canAccessDashboard(actor)) return "/dashboard";
   if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
-  if (actor.internalRole === "legal_reviewer") return "/internal?desk=legal";
+  if (actor.internalRole === "legal_reviewer") return "/admin/legal";
   if (actor.internalRole) return "/internal";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";
