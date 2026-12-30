@@ -190,6 +190,30 @@ export const advanceInvestorDeal = createServerFn({ method: "POST" })
       if (!deal) throw new Error("Investor deal not found");
       const executedAgreementDocumentId =
         data.executedAgreementDocumentId ?? deal.executed_agreement_document_id;
+
+      // A string reference alone is not proof of an executed agreement.
+      // Require a verified, non-revoked Bridge vault document linked to this exact title.
+      if (["AGREEMENT_EXECUTED", "FUNDING_PENDING", "FUNDED"].includes(data.to)) {
+        if (!executedAgreementDocumentId) {
+          throw new Error("A verified, title-linked executed agreement is required.");
+        }
+        const [agreementEvidence] = await tx<{ id: string }>`
+          select d.id
+          from bridge_creator_documents d
+          join bridge_title_document_links l on l.document_id = d.id
+          where d.id = ${executedAgreementDocumentId}
+            and l.title_id = ${deal.title_id}
+            and l.evidence_type = 'DISTRIBUTION_AGREEMENT'
+            and d.document_type = 'DISTRIBUTION_AGREEMENT'
+            and d.status = 'VERIFIED'
+            and d.revoked_at is null
+          limit 1
+        `;
+        if (!agreementEvidence) {
+          throw new Error("Executed agreement must be verified in the Bridge document vault and linked to this title.");
+        }
+      }
+
       const policy = canTransitionInvestorDeal({
         from: deal.stage, to: data.to, note: data.note,
         executedAgreementDocumentId,
