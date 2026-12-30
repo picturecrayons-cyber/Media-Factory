@@ -59,15 +59,6 @@ function mapDeal(row: {
   };
 }
 
-const DEAL_SELECT = `
-  select d.id, d.title_id, t.name as title_name, d.stage,
-    d.proposal_amount_paise, d.verified_funding_amount_paise, d.participation_percent,
-    d.investment_reference, d.term_sheet_document_id, d.executed_agreement_document_id,
-    d.funding_evidence_reference, d.created_at, d.updated_at
-  from bridge_investor_deals d
-  join bridge_titles t on t.id = d.title_id
-`;
-
 /** Investor sees only their own Bridge-mediated deal pipeline. */
 export const listMyInvestorDeals = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
