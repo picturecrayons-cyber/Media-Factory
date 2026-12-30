@@ -386,9 +386,9 @@ export async function recordLegalEvidenceReview(
     limit 1`;
   if (!assignment)
     throw new Error("An active title-specific Legal Reviewer assignment is required");
-  const [document] = await tx<{ id: string; evidence_type: string; owner_user_id: string; created_by: string; title_owner_user_id: string; title_owner_organization_id: string | null }>`
-    select d.id, dl.evidence_type, d.owner_user_id, d.created_by, t.owner_user_id as title_owner_user_id,
-      t.owner_organization_id as title_owner_organization_id
+  const [document] = await tx<{ id: string; evidence_type: string; owner_user_id: string; owner_organization_id: string | null; created_by: string; title_owner_user_id: string; title_owner_account_type: string; title_owner_organization_id: string | null }>`
+    select d.id, dl.evidence_type, d.owner_user_id, d.owner_organization_id, d.created_by, t.owner_user_id as title_owner_user_id,
+      t.owner_account_type as title_owner_account_type, t.owner_organization_id as title_owner_organization_id
     from bridge_creator_documents d
     join bridge_title_document_links dl on dl.document_id = d.id and dl.title_id = ${data.titleId}
     join bridge_titles t on t.id = dl.title_id
@@ -396,6 +396,10 @@ export async function recordLegalEvidenceReview(
     limit 1`;
   if (!document)
     throw new Error("Verified document linked to this title was not found");
+  const belongsToTitleOwner = document.owner_user_id === document.title_owner_user_id ||
+    (document.title_owner_account_type === "studio" && document.owner_organization_id === document.title_owner_organization_id);
+  if (!belongsToTitleOwner)
+    throw new Error("The linked document does not belong to this title owner or Studio organization");
   if (
     document.owner_user_id === actor.userId ||
     document.created_by === actor.userId ||
@@ -1209,7 +1213,9 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
         coalesce((select json_agg(json_build_object(
           'id',d.id,'fileName',d.file_name,'documentType',d.document_type,
           'evidenceType',dl.evidence_type,'status',d.status,'revokedAt',d.revoked_at,
-          'verifiedAt',d.verified_at,'latestDecision',latest.decision,
+          'verifiedAt',d.verified_at,
+          'ownerScopeValid',(d.owner_user_id=t.owner_user_id or (t.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id)),
+          'latestDecision',latest.decision,
           'reviewedAt',latest.reviewed_at,'reviewerUserId',latest.reviewer_user_id
         ) order by dl.created_at desc)
           from bridge_title_document_links dl
@@ -1261,7 +1267,9 @@ export const requestLegalEvidenceDocumentDownload = createServerFn({ method: "PO
     const [document] = await sql<{ id: string; file_name: string; storage_key: string; status: string; revoked_at: string | Date | null }>`select d.id,d.file_name,d.storage_key,d.status,d.revoked_at
       from bridge_creator_documents d
       join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${data.titleId}
+      join bridge_titles t on t.id=dl.title_id
       where d.id=${data.documentId}
+        and (d.owner_user_id=t.owner_user_id or (t.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id))
       limit 1`;
     if (!document || document.status !== "VERIFIED" || document.revoked_at)
       throw new Error("Only verified, non-revoked, title-linked legal evidence can be opened");
