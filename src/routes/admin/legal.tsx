@@ -1,0 +1,168 @@
+import { useMemo, useState } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { RequireBridge } from "@/components/bridge/gate";
+import { BridgeShell } from "@/components/bridge/shell";
+import {
+  approveBridgeDigitalLicense,
+  getLegalDeskOverview,
+  recordBridgeLegalEvidenceReview,
+} from "@/lib/bridge/title-licensing";
+
+export const Route = createFileRoute("/admin/legal")({ component: Page });
+
+type DocumentRow = {
+  id: string; fileName: string; documentType: string; evidenceType: string;
+  status: string; revokedAt: string | null; verifiedAt: string | null;
+  latestDecision: string | null; reviewedAt: string | null; reviewerUserId: string | null;
+};
+type GrantRow = {
+  id: string; status: string; territories: string[]; languages: string[];
+  windowStart: string; windowEnd: string; exclusivity: string;
+};
+type LegalTitle = {
+  id: string; name: string; status: string; language: string;
+  license_id: string | null; license_status: string | null;
+  owner_accepted_at: string | null; legal_status: string | null;
+  documents: DocumentRow[]; grants: GrantRow[];
+};
+
+function Page() {
+  return <RequireBridge allow="legal">{(actor) => (
+    <BridgeShell actor={actor} title="Legal Clearance Desk">
+      <LegalDesk />
+    </BridgeShell>
+  )}</RequireBridge>;
+}
+
+function LegalDesk() {
+  const queryClient = useQueryClient();
+  const [selectedId, setSelectedId] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [reviewReason, setReviewReason] = useState("");
+  const [error, setError] = useState("");
+  const overview = useQuery({
+    queryKey: ["bridge-legal-desk"],
+    queryFn: () => getLegalDeskOverview(),
+    retry: false,
+  });
+  const review = useMutation({
+    mutationFn: (input: { titleId: string; documentId: string; decision: "ACCEPTED_AS_EVIDENCE" | "REQUEST_CHANGES"; reason: string }) =>
+      recordBridgeLegalEvidenceReview({ data: { ...input, reviewedConfirmation: true } }),
+    onSuccess: async () => {
+      setError("");
+      setReviewReason("");
+      await queryClient.invalidateQueries({ queryKey: ["bridge-legal-desk"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Evidence review failed."),
+  });
+  const clearance = useMutation({
+    mutationFn: (input: { licenseId: string; note: string }) =>
+      approveBridgeDigitalLicense({ data: { ...input, legalConfirmation: true } }),
+    onSuccess: async () => {
+      setError("");
+      setReason("");
+      setConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["bridge-legal-desk"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Legal clearance failed."),
+  });
+
+  const titles = (overview.data?.titles ?? []) as LegalTitle[];
+  const active = titles.find((item) => item.id === (selectedId || titles[0]?.id)) ?? null;
+  const preflight = useMemo(() => {
+    if (!active) return [];
+    const docs = active.documents ?? [];
+    const agreement = docs.some((d) =>
+      ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType) &&
+      d.status === "VERIFIED" && !d.revokedAt
+    );
+    const chain = docs.some((d) =>
+      d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE" &&
+      d.status === "VERIFIED" && !d.revokedAt
+    );
+    const grant = (active.grants ?? []).find((g) => g.status === "DRAFT");
+    const now = Date.now();
+    const grantWindowValid = Boolean(grant && new Date(grant.windowStart).getTime() < new Date(grant.windowEnd).getTime() && new Date(grant.windowEnd).getTime() > now);
+    const overlapping = (active.grants ?? []).some((a, i, all) => all.slice(i + 1).some((b) => {
+      if (!["DRAFT", "VALID", "SUSPENDED"].includes(a.status) || !["DRAFT", "VALID", "SUSPENDED"].includes(b.status)) return false;
+      const timeOverlap = new Date(a.windowStart).getTime() < new Date(b.windowEnd).getTime() &&
+        new Date(a.windowEnd).getTime() > new Date(b.windowStart).getTime();
+      const territoryOverlap = (a.territories ?? []).some((v) => (b.territories ?? []).includes(v));
+      const languageOverlap = (a.languages ?? []).some((v) => (b.languages ?? []).includes(v));
+      return timeOverlap && territoryOverlap && languageOverlap;
+    }));
+    return [
+      { label: "Owner acceptance", pass: active.license_status === "OWNER_ACCEPTED", detail: active.license_status ?? "No accepted licence" },
+      { label: "Executed agreement", pass: agreement, detail: agreement ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
+      { label: "Chain of title", pass: chain, detail: chain ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
+      { label: "Draft rights grant", pass: Boolean(grant), detail: grant ? grant.id : "No draft grant" },
+      { label: "Grant effective window", pass: grantWindowValid, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
+      { label: "Territory / language overlap", pass: !overlapping, detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
+    ];
+  }, [active]);
+  const ready = preflight.length > 0 && preflight.every((item) => item.pass);
+
+  if (overview.isPending) return <p className="text-sm text-muted">Loading assigned legal records…</p>;
+  if (overview.isError) return <p role="alert" className="text-sm text-accent">Legal records unavailable. No clearance decision is inferred.</p>;
+  if (!titles.length) return <p className="rounded-xl border border-line p-4 text-sm text-muted">No titles are assigned to this Legal Reviewer, or no Bridge titles are available to Super Admin.</p>;
+
+  return <div className="space-y-5">
+    <section className="rounded-2xl border border-line bg-surface p-4">
+      <p className="text-xs font-semibold uppercase tracking-wide text-accent">Bridge-only · evidence and rights review</p>
+      <h2 className="mt-1 text-lg font-semibold">Legal Clearance Desk</h2>
+      <p className="mt-2 text-sm text-muted">Owner acceptance, Legal clearance, rights-grant validity and Loop publication authorization are separate gates. This desk never publishes to Loop.</p>
+      <label className="mt-4 block text-xs text-muted">Assigned title
+        <select value={active?.id ?? ""} onChange={(e) => { setSelectedId(e.target.value); setError(""); }} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
+          {titles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </label>
+    </section>
+    {active ? <>
+      <section className="rounded-2xl border border-line bg-surface p-4">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div><h3 className="text-lg font-semibold">{active.name}</h3><p className="text-xs text-muted">{active.id} · {active.language} · Title status: {active.status}</p></div>
+          <span className="rounded-full border border-line px-3 py-1 text-xs">{active.legal_status ?? "Legal review pending"}</span>
+        </div>
+        <h4 className="mt-5 text-sm font-semibold">One-click legal preflight</h4>
+        <ul className="mt-3 space-y-2">
+          {preflight.map((item) => <li key={item.label} className="flex items-start gap-2 text-sm">
+            <span aria-hidden="true" className={item.pass ? "text-green-700" : "text-red-700"}>{item.pass ? "PASS" : "BLOCKED"}</span>
+            <span><strong>{item.label}</strong><span className="block text-xs text-muted">{item.detail}</span></span>
+          </li>)}
+        </ul>
+        <p className="mt-4 text-xs text-muted">Preflight is read-only. Final server authorization repeats evidence, owner, scope, expiry and overlap checks inside a transaction.</p>
+      </section>
+      <section className="rounded-2xl border border-line bg-surface p-4">
+        <h4 className="text-sm font-semibold">Canonical evidence</h4>
+        {active.documents.length ? <div className="mt-3 space-y-2">{active.documents.map((doc) => <div key={doc.id} className="rounded-xl border border-line p-3">
+          <p className="text-sm font-medium">{doc.fileName}</p>
+          <p className="mt-1 text-xs text-muted">{doc.evidenceType} · {doc.status}{doc.revokedAt ? " · REVOKED" : ""}</p>
+          <p className="text-xs text-muted">Latest legal assessment: {doc.latestDecision ?? "Not reviewed"}</p>
+          {false && doc.status === "VERIFIED" && !doc.revokedAt ? <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "ACCEPTED_AS_EVIDENCE", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Accept as evidence</button>
+            <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "REQUEST_CHANGES", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Request changes</button>
+          </div> : null}
+        </div>)}</div> : <p className="mt-2 text-sm text-muted">No title-linked creator documents found. Missing documents remain blockers.</p>}
+        {false ? <label className="mt-3 block text-xs text-muted">Legal evidence review reason
+          <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="Record what was checked and why…" />
+        </label> : null}
+      </section>
+      {false ? <section className="rounded-2xl border border-line bg-surface p-4">
+        <h4 className="text-sm font-semibold">Final Legal Clearance</h4>
+        <p className="mt-1 text-xs text-muted">Super Admin acts as Legal Reviewer under the Solo-Operator Rule. The audit records the same real user as both acting Legal Reviewer and final Super Admin. No independent reviewer is fabricated.</p>
+        <label className="mt-3 block text-xs text-muted">Clearance reason (minimum 8 characters)
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="State the legal basis and evidence reviewed…" />
+        </label>
+        <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+          I confirm that I personally reviewed the executed agreement, ownership chain, rights scope, effective dates and conflicts.
+        </label>
+        <button type="button" disabled={!ready || active.license_status !== "OWNER_ACCEPTED" || !active.license_id || !confirmed || reason.trim().length < 8 || clearance.isPending} onClick={() => active.license_id && clearance.mutate({ licenseId: active.license_id, note: reason })} className="mt-4 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{clearance.isPending ? "Recording clearance…" : "Confirm and clear rights grant"}</button>
+        {!ready ? <p className="mt-2 text-xs text-red-700">Clearance is disabled while any preflight check is blocked.</p> : null}
+      </section> : null}
+      {error ? <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-700">{error}</p> : null}
+      {clearance.isSuccess ? <p role="status" className="rounded-xl border border-line p-3 text-sm">Legal clearance recorded. Loop publication authorization remains a separate, unissued gate.</p> : null}
+    </> : null}
+  </div>;
+}
