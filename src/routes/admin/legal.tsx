@@ -87,12 +87,12 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const startAt = grant ? new Date(grant.windowStart).getTime() : NaN;
     const endAt = grant ? new Date(grant.windowEnd).getTime() : NaN;
     const grantWindowValid = Boolean(grant && Number.isFinite(startAt) && Number.isFinite(endAt) && startAt < endAt && endAt > now);
-    const overlapping = (active.grants ?? []).some((a, i, all) => all.slice(i + 1).some((b) => {
-      if (!["DRAFT", "VALID"].includes(a.status) || !["DRAFT", "VALID"].includes(b.status)) return false;
-      const timeOverlap = new Date(a.windowStart).getTime() < new Date(b.windowEnd).getTime() &&
-        new Date(a.windowEnd).getTime() > new Date(b.windowStart).getTime();
-      const territoryOverlap = (a.territories ?? []).some((v) => (b.territories ?? []).includes(v) || v === "WORLDWIDE" || (b.territories ?? []).includes("WORLDWIDE"));
-      const languageOverlap = (a.languages ?? []).some((v) => (b.languages ?? []).includes(v) || ["ALL", "ALL_LANGUAGES"].includes(v) || (b.languages ?? []).some((x) => ["ALL", "ALL_LANGUAGES"].includes(x)));
+    const overlapping = Boolean(grant && (active.grants ?? []).some((other) => {
+      if (other.id === grant.id || !["DRAFT", "VALID"].includes(other.status) || !["DRAFT", "VALID"].includes(grant.status)) return false;
+      const timeOverlap = new Date(grant.windowStart).getTime() < new Date(other.windowEnd).getTime() &&
+        new Date(grant.windowEnd).getTime() > new Date(other.windowStart).getTime();
+      const territoryOverlap = (grant.territories ?? []).some((v) => (other.territories ?? []).includes(v) || v === "WORLDWIDE" || (other.territories ?? []).includes("WORLDWIDE"));
+      const languageOverlap = (grant.languages ?? []).some((v) => (other.languages ?? []).includes(v) || ["ALL", "ALL_LANGUAGES"].includes(v) || (other.languages ?? []).some((x) => ["ALL", "ALL_LANGUAGES"].includes(x)));
       return timeOverlap && territoryOverlap && languageOverlap;
     }));
     const evidenceOutcome = (candidates: DocumentRow[], verified: boolean): "PASS" | "UNLINKED" | "UNVERIFIED" | "BLOCKED" => {
