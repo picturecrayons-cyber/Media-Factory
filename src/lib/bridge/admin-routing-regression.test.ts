@@ -190,3 +190,17 @@ test("Legal Desk collects QC context but keeps it a separate gate", () => {
   assert.match(legal, /QC state:/);
   assert.doesNotMatch(legal, /label: "QC state"/);
 });
+
+test("Legal Reviewer UUID actor IDs are cast to text for assignment and independent-review SQL", () => {
+  const licensing = read("./title-licensing.ts");
+  const workflow = read("./workflow.ts");
+  const sources = [licensing, workflow];
+  for (const source of sources) {
+    assert.doesNotMatch(source, /reviewer_user_id\s*=\s*\$\{actor\.userId\}(?!::text)/);
+    assert.doesNotMatch(source, /latest\.reviewer_user_id\s*<>\s*\$\{actor\.userId\}(?!::text)/);
+  }
+  assert.match(licensing, /reviewer_user_id = \$\{actor\.userId\}::text/);
+  assert.match(licensing, /latest\.reviewer_user_id <> \$\{actor\.userId\}::text/);
+  assert.match(workflow, /latest\.reviewer_user_id <> \$\{actor\.userId\}::text/);
+  assert.match(workflow, /reviewer_user_id=\$\{actor\.userId\}::text/);
+});
