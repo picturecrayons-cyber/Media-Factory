@@ -1233,6 +1233,7 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
       license_id: string | null; license_status: string | null; rights_grant_id: string | null;
       license_effective_at: string | Date | null; license_expires_at: string | Date | null;
       owner_accepted_at: string | Date | null;
+      qc_status: string | null; qc_reviewed_at: string | Date | null;
       grants: Array<{
         id: string; status: string; territories: string[]; languages: string[];
         windowStart: string | null; windowEnd: string | null; exclusivity: string;
@@ -1248,6 +1249,8 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
     }>`select t.id,t.name,t.status,t.language,
         l.id as license_id,l.status as license_status,l.rights_grant_id,
         l.effective_at as license_effective_at,l.expires_at as license_expires_at,l.owner_accepted_at,
+        (select q.status from bridge_qc_cases q where q.title_id=t.id order by q.reviewed_at desc nulls last,q.id desc limit 1) as qc_status,
+        (select q.reviewed_at from bridge_qc_cases q where q.title_id=t.id order by q.reviewed_at desc nulls last,q.id desc limit 1) as qc_reviewed_at,
         coalesce((select json_agg(json_build_object(
           'id',g.id,'status',g.status,'territories',g.territories,'languages',g.languages,
           'windowStart',g.window_start,'windowEnd',g.window_end,'exclusivity',g.exclusivity,'evidence',g.evidence
@@ -1294,6 +1297,9 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
           : null,
         owner_accepted_at: row.owner_accepted_at
           ? (row.owner_accepted_at instanceof Date ? row.owner_accepted_at.toISOString() : new Date(row.owner_accepted_at).toISOString())
+          : null,
+        qc_reviewed_at: row.qc_reviewed_at
+          ? (row.qc_reviewed_at instanceof Date ? row.qc_reviewed_at.toISOString() : new Date(row.qc_reviewed_at).toISOString())
           : null,
         grants: Array.isArray(row.grants) ? row.grants : [],
         documents: Array.isArray(row.documents) ? row.documents : [],
