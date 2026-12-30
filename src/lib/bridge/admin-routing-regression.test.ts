@@ -142,7 +142,7 @@ test("Legal Desk clearance requires owner acceptance, linked verified evidence, 
   assert.match(legal, /"CONFLICT"/);
   assert.match(legal, /"EXPIRED"/);
   assert.match(licensing, /Overlapping territory\/language rights grant exists/);
-  assert.match(licensing, /sourceEvidenceRefs: \[agreementDocument\.id, ownershipDocument\.id\]/);
+  assert.match(licensing, /sourceEvidenceRefs: \[agreementDocument\.id,ownershipDocument\.id,\.\.\.languageSpecificEvidenceRefs\]/);
   assert.match(licensing, /soloOperatorLegalMode: z\.boolean\(\)\.default\(false\)/);
   assert.match(licensing, /TELUGU_RIGHTS_CONFIRMATION/);
   assert.match(legal, /Telugu-specific rights evidence/);
