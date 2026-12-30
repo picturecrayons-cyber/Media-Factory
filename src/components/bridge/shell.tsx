@@ -21,7 +21,7 @@ function navigationFor(actor: BridgeActor): NavItem[] {
     { to: "/admin/loop-business", label: "Loop Business" },
   ];
   if (actor.internalRole === "legal_reviewer") return [
-    { to: "/internal?desk=legal", label: "Legal Desk" },
+    { to: "/admin/legal", label: "Legal Desk" },
     { to: "/account", label: "Account" },
   ];
   if (actor.internalRole) return [
