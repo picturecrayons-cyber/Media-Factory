@@ -28,6 +28,11 @@ export const loopLicenseInput = z
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
     if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
       ctx.addIssue({ code: "custom", message: "Rights-holder and distributor shares must total exactly 100%" });
+    // Jananam's executed legacy agreement is contractually fixed at 80:20.
+    // New title-specific proposals use the separate bridge-loop-digital-tvod-v1 template.
+    if (v.titleId === "cb8c141dc72d727a53a4f35d8851e100" &&
+        (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20))
+      ctx.addIssue({ code: "custom", message: "Jananam's existing approved agreement is fixed at 80:20" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
     
