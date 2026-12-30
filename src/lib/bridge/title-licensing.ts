@@ -1238,3 +1238,37 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
       readOnly: true as const,
     };
   });
+
+
+/** Short-lived download capability for an assigned, verified legal evidence file. */
+export const requestLegalEvidenceDocumentDownload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8), documentId: z.string().min(8).max(120) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer")
+      throw new Error("Legal Desk access required");
+    const sql = await getSql();
+    const [document] = await sql<{ id: string; file_name: string; storage_key: string; status: string; revoked_at: string | Date | null }>`select d.id,d.file_name,d.storage_key,d.status,d.revoked_at
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${data.titleId}
+      where d.id=${data.documentId}
+      limit 1`;
+    if (!document || document.status !== "VERIFIED" || document.revoked_at)
+      throw new Error("Only verified, non-revoked, title-linked legal evidence can be opened");
+    if (actor.internalRole === "legal_reviewer") {
+      const [assignment] = await sql<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+        where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+          and reviewer_role='LEGAL' and status='ACTIVE' and revoked_at is null limit 1`;
+      if (!assignment) throw new Error("This title is not assigned to your Legal Reviewer account");
+    }
+    const { signDownload } = await import("./oci-object-storage.server");
+    const signed = await signDownload({ key: document.storage_key, expiresIn: 300 });
+    await audit(sql, actor.userId, data.titleId, "legal.evidence_document_download_signed", {
+      documentId: document.id,
+      fileName: document.file_name,
+      actedAsRole: actor.internalRole === "super_admin" ? "super_admin" : "legal_reviewer",
+      expiresInSeconds: 300,
+    });
+    return signed;
+  });
