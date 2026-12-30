@@ -703,7 +703,10 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                             const terms = evidence.commercialTerms;
                             const ownerShare = terms?.rightsOwnerSharePct;
                             const distributorShare = terms?.distributorSharePct;
-                            const validSplit = ownerShare === 80 && distributorShare === 20 && terms?.exploitationModel === "TVOD";
+                            const validSplit = Number.isInteger(ownerShare) && Number.isInteger(distributorShare) &&
+                              Number(ownerShare) >= 1 && Number(distributorShare) >= 1 &&
+                              Number(ownerShare) + Number(distributorShare) === 100 &&
+                              terms?.exploitationModel === "TVOD";
                             const validWindow =
                               Boolean(selectedGrant.window_start) &&
                               Boolean(selectedGrant.window_end) &&
@@ -715,7 +718,7 @@ export function WorkflowDesk({ title, actor, stage: controlledStage, onStageChan
                               ["Ownership evidence reference recorded", Boolean(evidence.ownershipReference)],
                               ["Agreement reference recorded", Boolean(evidence.agreementReference)],
                               ["NON-EXCLUSIVE terms recorded", selectedGrant.exclusivity === "NON_EXCLUSIVE"],
-                              ["Rights-holder 80% / Loop 20% · TVOD", validSplit],
+                              [`Rights-holder ${ownerShare ?? "?"}% / Loop ${distributorShare ?? "?"}% · TVOD`, validSplit],
                               ["Territory, language and validity window recorded", selectedGrant.territories.length > 0 && selectedGrant.languages.length > 0 && validWindow],
                               ["Super Admin legal approval recorded", selectedGrant.status === "VALID"],
                             ] as const;
