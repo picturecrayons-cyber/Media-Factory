@@ -23,7 +23,7 @@ type GrantRow = {
 type LegalTitle = {
   id: string; name: string; status: string; language: string;
   license_id: string | null; license_status: string | null;
-  owner_accepted_at: string | null; legal_status: string | null;
+  rights_grant_id: string | null; owner_accepted_at: string | null; legal_status: string | null;
   documents: DocumentRow[]; grants: GrantRow[];
 };
 
@@ -82,7 +82,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const verifiedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt);
     const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
-    const grant = (active.grants ?? []).find((g) => g.status === "DRAFT");
+    const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
     const now = Date.now();
     const startAt = grant ? new Date(grant.windowStart).getTime() : NaN;
     const endAt = grant ? new Date(grant.windowEnd).getTime() : NaN;
@@ -106,7 +106,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       { label: "Owner acceptance", status: active.license_status === "OWNER_ACCEPTED" ? "PASS" : "BLOCKED", detail: active.license_status ?? "No accepted licence" },
       { label: "Executed agreement", status: evidenceOutcome(agreementDocs, verifiedAgreement), detail: verifiedAgreement ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
       { label: "Chain of title", status: evidenceOutcome(chainDocs, verifiedChain), detail: verifiedChain ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
-      { label: "Draft rights grant", status: grant ? "PASS" : "BLOCKED", detail: grant ? grant.id : "No draft grant" },
+      { label: "Linked draft rights grant", status: grant?.status === "DRAFT" ? "PASS" : "BLOCKED", detail: grant ? `${grant.id} · ${grant.status}` : "The selected licence has no linked rights grant" },
       { label: "Grant effective window", status: windowOutcome, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
       { label: "Territory / language overlap", status: overlapping ? "CONFLICT" : "PASS", detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
       { label: "Language / territory scope", status: grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0 ? "PASS" : "BLOCKED", detail: grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0 ? `Languages: ${grant.languages.join(", ")} · Territories: ${grant.territories.join(", ")}` : "Explicit language and territory scope is missing" },
