@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import { listInvestorInvestments } from "@/lib/bridge/investor";
-import { PrivateListings } from "@/components/bridge/private-listings";
+import { PrivateListings } from "@/components/bridge/private-listings";\nimport { InvestorDealPipeline } from "@/components/bridge/investor-deal-pipeline";
 import { PrimaryNextStep } from "@/components/bridge/ia-clarity";
 import { NotificationsPanel } from "@/components/bridge/notifications-panel";
 import { MappedTitlesForMe } from "@/components/bridge/invitations-desk";
@@ -43,7 +43,7 @@ function InvestorHome({ actor }: { actor: BridgeActor }) {
             <button type="button" onClick={() => setSection(null)} className="text-sm font-semibold text-accent hover:underline">Back to home</button>
           </div>
           {section === "opportunities"
-            ? <PrivateListings channel="investor" actor={actor} />
+            ? <><PrivateListings channel="investor" actor={actor} /><InvestorDealPipeline /></>
             : <InvestorBody userId={userId} />}
         </section>
       </div>
