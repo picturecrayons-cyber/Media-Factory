@@ -435,6 +435,9 @@ const approveLicenseInput = z.object({
   // The approver must confirm they reviewed the executed agreement and chain
   // of title, even when the same Super Admin created the draft.
   legalConfirmation: z.literal(true),
+  // Explicitly opt into the Solo-Operator Rule; otherwise independent
+  // assigned Legal Reviewer assessments remain mandatory.
+  soloOperatorLegalMode: z.boolean().default(false),
 });
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
@@ -460,7 +463,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   // Founder-approved Solo-Operator Rule: one verified Super Admin may perform
   // Legal assessment and final authorization. Audit records one real actor in
   // two acting capacities; no independent reviewer identity is fabricated.
-  const soloOperatorLegalMode = actor.internalRole === "super_admin";
+  const soloOperatorLegalMode = data.soloOperatorLegalMode === true;
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{
     status: string;
@@ -671,7 +674,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     rights_owner_share_percent=80,distributor_share_percent=20
     where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
+    values (${lic.title_id},'APPROVED',${JSON.stringify([{
+      grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note,
+      performedBy:actor.userId,actingRole:soloOperatorLegalMode ? "legal_reviewer" : "super_admin_final_approver",
+      finalAuthorizationRole:"super_admin",soloOperatorMode:soloOperatorLegalMode,
+      sourceEvidenceRefs:[agreementDocument.id,ownershipDocument.id],
+    }])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
     values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
@@ -691,6 +699,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     actedAsRole: "legal_reviewer",
     finalAuthorizationRole: "super_admin",
     soloOperatorMode: soloOperatorLegalMode,
+    sourceEvidenceRefs: [agreementDocument.id, ownershipDocument.id],
     independentLegalAssessmentRequired: !soloOperatorLegalMode,
     sameOperator,
     legalConfirmation: data.legalConfirmation,
