@@ -4,7 +4,6 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
   qc_reviewer: ["title.read_catalog", "title.qc_review", "asset.sign_download", "audit.read"],
   legal_reviewer: [
-    "title.read_catalog",
     "title.rights_review",
     "asset.sign_download",
     "audit.read",
@@ -183,7 +182,7 @@ export function canAccessAdminWorkstations(actor: Actor): boolean {
 /** Title workspace is for Creator/Studio accounts and internal staff with catalog-read access. */
 export function canAccessTitleWorkspace(actor: Actor): boolean {
   if (!actor.emailVerified) return false;
-  if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
+  if (actor.internalRole) return actor.internalRole !== "legal_reviewer" && hasPermission(actor, "title.read_catalog");
   return (
     (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
     hasPermission(actor, "title.read_own")
