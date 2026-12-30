@@ -609,8 +609,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     select 1 from bridge_rights_grants other
     where other.title_id=${lic.title_id} and other.id<>${lic.rights_grant_id}
       and other.status in ('DRAFT','VALID')
-      and other.window_start < ${grant.window_end}
-      and other.window_end > ${grant.window_start}
+      and coalesce(other.window_start,'-infinity'::timestamptz) < coalesce(${grant.window_end},'infinity'::timestamptz)
+      and coalesce(other.window_end,'infinity'::timestamptz) > coalesce(${grant.window_start},'-infinity'::timestamptz)
       and exists (
         select 1 from jsonb_array_elements_text(coalesce(other.territories,'[]'::jsonb)) ot(value)
         where ot.value='WORLDWIDE'
