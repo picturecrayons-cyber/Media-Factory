@@ -48,8 +48,8 @@ function harness(
     approved_at: "2026-01-01T00:00:00.000Z",
     approved_by: "legal-reviewer",
     exclusivity: "NON_EXCLUSIVE",
-    rights_owner_share_percent: 80,
-    distributor_share_percent: 20,
+    rights_owner_share_percent: commercialTerms.rightsOwnerSharePct,
+    distributor_share_percent: commercialTerms.distributorSharePct,
     approved_rights_model: "DIGITAL_NON_EXCLUSIVE",
     approved_term_type: "FIXED_TERM",
     approved_third_party_distribution_policy: "BRIDGE_APPROVAL_REQUIRED",
@@ -83,7 +83,7 @@ function harness(
         grant_evidence: [{ commercialTerms }],
         grant_window_start: data.windowStart, grant_window_end: data.windowEnd,
         license_status: "APPROVED", owner_accepted_at: "2026-01-01T00:00:00.000Z",
-        rights_owner_share_percent: 80, distributor_share_percent: 20,
+        rights_owner_share_percent: commercialTerms.rightsOwnerSharePct, distributor_share_percent: commercialTerms.distributorSharePct,
       }];
     if (query.includes("from bridge_title_licenses"))
       return licenseAvailable ? [license] : [];
@@ -423,4 +423,44 @@ test("include in plan server action is disabled and writes nothing", async () =>
     /Include in plan is removed/,
   );
   assert.equal(h.writes.length, 0);
+});
+
+test("future title-specific TVOD split is carried into the Loop destination package", async () => {
+  const terms = {
+    rightsOwnerSharePct: 70,
+    distributorSharePct: 30,
+    exploitationModel: "TVOD",
+    agreementVersion: "bridge-loop-digital-tvod-v1",
+  };
+  const h = harness([grant], true, false, undefined, true, terms);
+  const result = await h.authorize({ context, data });
+  assert.equal((result as { status: string }).status, "AUTHORIZED");
+  const destinationPackage = h.writes.find((write) => write.query.includes("insert into bridge_destination_packages"));
+  assert.ok(destinationPackage);
+  assert.ok(destinationPackage.values.includes(30));
+});
+
+test("new title-specific licence input requires explicit shares that total 100 percent", () => {
+  const valid = loopLicenseInput.safeParse({
+    titleId: "future-title-123",
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    windowStart: "2027-01-01T00:00:00.000Z",
+    windowEnd: "2030-01-01T00:00:00.000Z",
+    exclusivity: "NON_EXCLUSIVE",
+    rightsOwnerSharePct: 70,
+    distributorSharePct: 30,
+  });
+  const invalid = loopLicenseInput.safeParse({
+    titleId: "future-title-123",
+    territories: ["WORLDWIDE"],
+    languages: ["Malayalam"],
+    windowStart: "2027-01-01T00:00:00.000Z",
+    windowEnd: "2030-01-01T00:00:00.000Z",
+    exclusivity: "NON_EXCLUSIVE",
+    rightsOwnerSharePct: 70,
+    distributorSharePct: 20,
+  });
+  assert.equal(valid.success, true);
+  assert.equal(invalid.success, false);
 });
