@@ -83,9 +83,9 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const agreementDocs = docs.filter((d) => ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType));
     const chainDocs = docs.filter((d) => d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE");
     const verifiedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid);
-    const verifiedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt);
+    const verifiedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid);
     const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
-    const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
+    const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
     const now = Date.now();
     const startAt = grant?.windowStart ? new Date(grant.windowStart).getTime() : NaN;
