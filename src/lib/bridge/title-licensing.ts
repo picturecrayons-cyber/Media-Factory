@@ -481,6 +481,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       type?: string;
       agreementReference?: string;
       ownershipReference?: string;
+      language?: string;
     }>;
     window_start: string;
     window_end: string;
@@ -612,6 +613,33 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error(
       "Executed agreement and ownership/chain-of-title references are required before legal approval",
     );
+  // A Telugu distribution scope needs a separately linked Telugu-specific
+  // rights confirmation. A title-wide Malayalam case or generic agreement
+  // cannot silently authorize Telugu exploitation.
+  const needsTeluguEvidence = (grant.languages ?? []).some((language) => language.trim().toLowerCase() === "telugu");
+  let languageSpecificEvidenceRefs: string[] = [];
+  if (needsTeluguEvidence) {
+    const teluguEvidence = grantEvidence.find((entry) =>
+      entry.type === "TELUGU_RIGHTS_CONFIRMATION" &&
+      entry.language?.trim().toLowerCase() === "telugu" &&
+      entry.documentId
+    );
+    if (!teluguEvidence?.documentId)
+      throw new Error("Telugu clearance is blocked: attach a verified Telugu-specific rights confirmation to this grant.");
+    const [teluguDocument] = await tx<{ id: string }>`select d.id
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${lic.title_id}
+      where d.id=${teluguEvidence.documentId}
+        and dl.evidence_type='OTHER' and d.document_type='OTHER'
+        and d.status='VERIFIED' and d.revoked_at is null
+        and (d.owner_user_id=${lic.title_owner_user_id}
+          or (${lic.title_owner_account_type}='studio' and d.owner_organization_id=${lic.title_owner_organization_id}))
+      limit 1`;
+    if (!teluguDocument)
+      throw new Error("Telugu clearance is blocked: the Telugu-specific rights confirmation must be verified, title-linked and owned by this title owner.");
+    if (!soloOperatorLegalMode) await assertIndependentAssessment(teluguDocument.id);
+    languageSpecificEvidenceRefs = [teluguDocument.id];
+  }
   if (!(new Date(grant.window_start) < new Date(grant.window_end)))
     throw new Error("Rights grant window must end after it starts");
   if (!Array.isArray(grant.territories) || !grant.territories.length ||
@@ -690,7 +718,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note,
       performedBy:actor.userId,actingRole:soloOperatorLegalMode ? "legal_reviewer" : "super_admin_final_approver",
       finalAuthorizationRole:"super_admin",soloOperatorMode:soloOperatorLegalMode,
-      sourceEvidenceRefs:[agreementDocument.id,ownershipDocument.id],
+      sourceEvidenceRefs:[agreementDocument.id,ownershipDocument.id,...languageSpecificEvidenceRefs],
     }])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
@@ -711,7 +739,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     actedAsRole: soloOperatorLegalMode ? "legal_reviewer" : "super_admin_final_approver",
     finalAuthorizationRole: "super_admin",
     soloOperatorMode: soloOperatorLegalMode,
-    sourceEvidenceRefs: [agreementDocument.id, ownershipDocument.id],
+    sourceEvidenceRefs: [agreementDocument.id, ownershipDocument.id, ...languageSpecificEvidenceRefs],
     independentLegalAssessmentRequired: !soloOperatorLegalMode,
     sameOperator,
     legalConfirmation: data.legalConfirmation,
@@ -1206,6 +1234,7 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
       grants: Array<{
         id: string; status: string; territories: string[]; languages: string[];
         windowStart: string | null; windowEnd: string | null; exclusivity: string;
+        evidence: Array<{ type?: string; language?: string; documentId?: string }>;
       }>;
       documents: Array<{
         id: string; fileName: string; documentType: string; evidenceType: string;
@@ -1219,7 +1248,7 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
         l.effective_at as license_effective_at,l.expires_at as license_expires_at,l.owner_accepted_at,
         coalesce((select json_agg(json_build_object(
           'id',g.id,'status',g.status,'territories',g.territories,'languages',g.languages,
-          'windowStart',g.window_start,'windowEnd',g.window_end,'exclusivity',g.exclusivity
+          'windowStart',g.window_start,'windowEnd',g.window_end,'exclusivity',g.exclusivity,'evidence',g.evidence
         ) order by g.created_at desc) from bridge_rights_grants g where g.title_id=t.id),'[]'::json) as grants,
         coalesce((select json_agg(json_build_object(
           'id',d.id,'fileName',d.file_name,'documentType',d.document_type,
