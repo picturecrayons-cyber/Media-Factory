@@ -126,10 +126,15 @@ export function isValidInternalRoleAssignment(
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
+export function canAccessLegalDesk(actor: Actor): boolean {
+  // Legal is a narrow data boundary: assigned Legal Reviewers and verified
+  // Super Admin only. Admin Workstations access must never widen this scope.
+  return actor.emailVerified &&
+    (actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin");
+}
+
 export function canReadLegalReviewData(actor: Actor): boolean {
-  // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
-  // and Super Admin receive the dedicated rights-review permission/action.
-  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
+  return canAccessLegalDesk(actor);
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
@@ -286,6 +291,7 @@ export function workspaceHome(actor: Actor): string {
   // Signup query parameters are intent only and never grant privileges.
   if (canAccessDashboard(actor)) return "/dashboard";
   if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
+  if (actor.internalRole === "legal_reviewer") return "/internal?desk=legal";
   if (actor.internalRole) return "/internal";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";
