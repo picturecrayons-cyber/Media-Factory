@@ -85,8 +85,8 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
     const now = Date.now();
-    const startAt = grant ? new Date(grant.windowStart).getTime() : NaN;
-    const endAt = grant ? new Date(grant.windowEnd).getTime() : NaN;
+    const startAt = grant?.windowStart ? new Date(grant.windowStart).getTime() : NaN;
+    const endAt = grant?.windowEnd ? new Date(grant.windowEnd).getTime() : NaN;
     const grantWindowValid = Boolean(grant && Number.isFinite(startAt) && Number.isFinite(endAt) && startAt < endAt && endAt > now);
     const overlapping = Boolean(grant && (active.grants ?? []).some((other) => {
       if (other.id === grant.id || !["DRAFT", "VALID"].includes(other.status) || !["DRAFT", "VALID"].includes(grant.status)) return false;
