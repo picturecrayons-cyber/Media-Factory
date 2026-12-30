@@ -544,7 +544,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
           ? { ownershipReference: document.id }
           : { agreementReference: document.id }),
         fileName: document.file_name,
-        verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+        verificationStatus: soloOperatorLegalMode
+          ? "DOCUMENT_VERIFIED_SOLO_OPERATOR_LEGAL_REVIEWED"
+          : "DOCUMENT_VERIFIED_LEGAL_REVIEW_ACCEPTED",
+        legalAssessmentSource: soloOperatorLegalMode ? "super_admin_solo_operator" : "assigned_legal_reviewer",
         source: "bridge_creator_documents",
         recorded_at: new Date().toISOString(),
       } as unknown as (typeof evidenceNow)[number]);
