@@ -113,6 +113,8 @@ test("Legal Desk is a narrow verified role boundary, not Admin Workstations acce
   assert.match(legal, /recordBridgeLegalEvidenceReview/);
   assert.match(legal, /requestLegalEvidenceDocumentDownload/);
   assert.match(legal, /Open verified document/);
+  assert.match(legal, /reviewConfirmed/);
+  assert.match(legal, /I opened and personally inspected this source document/);
 });
 
 test("Super Admin solo Legal mode preserves real actor attribution and publication separation", () => {
@@ -160,6 +162,8 @@ test("Legal Reviewer has no broad catalog permission or workstation navigation",
 test("Legal Desk document access is assigned, verified, short-lived and audited", () => {
   const licensing = read("./title-licensing.ts");
   assert.match(licensing, /requestLegalEvidenceDocumentDownload/);
+  assert.match(licensing, /belongsToTitleOwner/);
+  assert.match(licensing, /ownerScopeValid/);
   assert.match(licensing, /document\.status !== "VERIFIED" \|\| document\.revoked_at/);
   assert.match(licensing, /reviewer_role='LEGAL' and status='ACTIVE'/);
   assert.match(licensing, /signDownload\(\{ key: document\.storage_key, expiresIn: 300 \}\)/);
