@@ -70,7 +70,7 @@ export function UserButton() {
           {label.charAt(0).toUpperCase()}
         </span>
       )}
-      <span className="hidden max-w-[12rem] truncate text-sm font-medium sm:block" title={label}>{label}</span>
+      <span className="hidden max-w-[12rem] truncate text-sm font-medium lg:block" title={label}>{label}</span>
       {authEnabled && (
         <button
           type="button"
