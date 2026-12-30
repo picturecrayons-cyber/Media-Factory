@@ -30,12 +30,12 @@ type LegalTitle = {
 function Page() {
   return <RequireBridge allow="legal">{(actor) => (
     <BridgeShell actor={actor} title="Legal Clearance Desk">
-      <LegalDesk />
+      <LegalDesk isSuperAdmin={actor.internalRole === "super_admin"} actorRoleCanReview={actor.internalRole === "legal_reviewer"} />
     </BridgeShell>
   )}</RequireBridge>;
 }
 
-function LegalDesk() {
+function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean; actorRoleCanReview: boolean }) {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState("");
   const [reason, setReason] = useState("");
@@ -140,16 +140,16 @@ function LegalDesk() {
           <p className="text-sm font-medium">{doc.fileName}</p>
           <p className="mt-1 text-xs text-muted">{doc.evidenceType} · {doc.status}{doc.revokedAt ? " · REVOKED" : ""}</p>
           <p className="text-xs text-muted">Latest legal assessment: {doc.latestDecision ?? "Not reviewed"}</p>
-          {false && doc.status === "VERIFIED" && !doc.revokedAt ? <div className="mt-2 flex flex-wrap gap-2">
+          {actorRoleCanReview && doc.status === "VERIFIED" && !doc.revokedAt ? <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "ACCEPTED_AS_EVIDENCE", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Accept as evidence</button>
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "REQUEST_CHANGES", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Request changes</button>
           </div> : null}
         </div>)}</div> : <p className="mt-2 text-sm text-muted">No title-linked creator documents found. Missing documents remain blockers.</p>}
-        {false ? <label className="mt-3 block text-xs text-muted">Legal evidence review reason
+        {actorRoleCanReview ? <label className="mt-3 block text-xs text-muted">Legal evidence review reason
           <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="Record what was checked and why…" />
         </label> : null}
       </section>
-      {false ? <section className="rounded-2xl border border-line bg-surface p-4">
+      {isSuperAdmin ? <section className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="text-sm font-semibold">Final Legal Clearance</h4>
         <p className="mt-1 text-xs text-muted">Super Admin acts as Legal Reviewer under the Solo-Operator Rule. The audit records the same real user as both acting Legal Reviewer and final Super Admin. No independent reviewer is fabricated.</p>
         <label className="mt-3 block text-xs text-muted">Clearance reason (minimum 8 characters)
