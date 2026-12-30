@@ -597,6 +597,22 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     );
   if (!(new Date(grant.window_start) < new Date(grant.window_end)))
     throw new Error("Rights grant window must end after it starts");
+  const [scopeConflict] = await tx<{ conflict: boolean }>`select exists(
+    select 1 from bridge_rights_grants other
+    where other.title_id=${lic.title_id} and other.id<>${lic.rights_grant_id}
+      and other.status in ('DRAFT','VALID','SUSPENDED')
+      and other.window_start < ${grant.window_end}
+      and other.window_end > ${grant.window_start}
+      and exists (
+        select 1 from jsonb_array_elements_text(coalesce(other.territories,'[]'::jsonb)) ot(value)
+        where ot.value in (select jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+      )
+      and exists (
+        select 1 from jsonb_array_elements_text(coalesce(other.languages,'[]'::jsonb)) ol(value)
+        where ol.value in (select jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+      )
+  ) as conflict`;
+  if (scopeConflict?.conflict) throw new Error("Overlapping territory/language rights grant exists for this effective window; legal clearance is blocked.");
   const attachedAgreementIds = (grant.evidence ?? [])
     .filter((entry) => entry.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && entry.documentId)
     .map((entry) => entry.documentId as string);
@@ -607,12 +623,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and d.document_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
       and d.status='VERIFIED' and d.revoked_at is null
       and (d.id=${lic.agreement_document_id} or d.id=any(${attachedAgreementIds}::text[]))
-      and (
+      and (${soloOperatorLegalMode} or (
         select r.decision from bridge_legal_evidence_reviews r
         where r.title_id=${lic.title_id} and r.source_kind='creator_document'
           and r.document_id=d.id
         order by r.reviewed_at desc, r.id desc limit 1
-      ) = 'ACCEPTED_AS_EVIDENCE'
+      ) = 'ACCEPTED_AS_EVIDENCE')
     order by d.verified_at desc nulls last limit 1`;
   if (!agreementDocument)
     throw new Error("Signed agreement document could not be verified. Check the signed agreement, then Approve again.");
@@ -629,12 +645,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
       and d.status='VERIFIED' and d.revoked_at is null
       and d.id=any(${attachedOwnershipIds}::text[])
-      and (
+      and (${soloOperatorLegalMode} or (
         select r.decision from bridge_legal_evidence_reviews r
         where r.title_id=${lic.title_id} and r.source_kind='creator_document'
           and r.document_id=d.id
         order by r.reviewed_at desc, r.id desc limit 1
-      ) = 'ACCEPTED_AS_EVIDENCE'
+      ) = 'ACCEPTED_AS_EVIDENCE')
     order by d.verified_at desc nulls last limit 1`;
   if (!ownershipDocument)
     throw new Error("Chain-of-title document could not be verified. Check the document, then Approve again.");
