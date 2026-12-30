@@ -15,7 +15,8 @@ export const Route = createFileRoute("/admin/legal")({ component: Page });
 type DocumentRow = {
   id: string; fileName: string; documentType: string; evidenceType: string;
   status: string; revokedAt: string | null; verifiedAt: string | null;
-  latestDecision: string | null; reviewedAt: string | null; reviewerUserId: string | null;
+  ownerScopeValid: boolean; latestDecision: string | null;
+  reviewedAt: string | null; reviewerUserId: string | null;
 };
 type GrantRow = {
   id: string; status: string; territories: string[]; languages: string[];
@@ -81,9 +82,9 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const docs = active.documents ?? [];
     const agreementDocs = docs.filter((d) => ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType));
     const chainDocs = docs.filter((d) => d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE");
-    const verifiedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt);
+    const verifiedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid);
     const verifiedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt);
-    const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
+    const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
     const now = Date.now();
@@ -104,14 +105,15 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const evidenceOutcome = (candidates: DocumentRow[], verified: boolean): "PASS" | "UNLINKED" | "UNVERIFIED" | "BLOCKED" => {
       if (!candidates.length) return "UNLINKED";
       if (verified) return "PASS";
+      if (candidates.some((d) => d.status === "VERIFIED" && !d.revokedAt && !d.ownerScopeValid)) return "BLOCKED";
       if (candidates.some((d) => d.revokedAt || d.status === "REVOKED")) return "BLOCKED";
       return "UNVERIFIED";
     };
     const windowOutcome = !grant ? "BLOCKED" : !Number.isFinite(endAt) || endAt <= now ? "EXPIRED" : grantWindowValid ? "PASS" : "BLOCKED";
     return [
       { label: "Owner acceptance", status: active.license_status === "OWNER_ACCEPTED" ? "PASS" : "BLOCKED", detail: active.license_status ?? "No accepted licence" },
-      { label: "Executed agreement", status: evidenceOutcome(agreementDocs, verifiedAgreement), detail: verifiedAgreement ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
-      { label: "Chain of title", status: evidenceOutcome(chainDocs, verifiedChain), detail: verifiedChain ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
+      { label: "Executed agreement", status: evidenceOutcome(agreementDocs, verifiedAgreement), detail: verifiedAgreement ? "Verified, title-linked and owner-scoped" : "Missing, unverified, revoked, unlinked or outside title-owner scope" },
+      { label: "Chain of title", status: evidenceOutcome(chainDocs, verifiedChain), detail: verifiedChain ? "Verified, title-linked and owner-scoped" : "Missing, unverified, revoked, unlinked or outside title-owner scope" },
       { label: "Linked draft rights grant", status: grant?.status === "DRAFT" ? "PASS" : "BLOCKED", detail: grant ? `${grant.id} · ${grant.status}` : "The selected licence has no linked rights grant" },
       { label: "Grant effective window", status: windowOutcome, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
       { label: "Territory / language overlap", status: overlapping ? "CONFLICT" : "PASS", detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
