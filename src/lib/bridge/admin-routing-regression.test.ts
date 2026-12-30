@@ -171,3 +171,14 @@ test("Legal Desk document access is assigned, verified, short-lived and audited"
   assert.match(licensing, /signDownload\(\{ key: document\.storage_key, expiresIn: 300 \}\)/);
   assert.match(licensing, /legal\.evidence_document_download_signed/);
 });
+
+test("Telugu language scope cannot clear without a separate verified Telugu rights confirmation", () => {
+  const licensing = read("./title-licensing.ts");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(licensing, /TELUGU_RIGHTS_CONFIRMATION/);
+  assert.match(licensing, /Telugu clearance is blocked/);
+  assert.match(licensing, /grant\.status !== "DRAFT"/);
+  assert.match(licensing, /rightsGrantValidityChanged: false/);
+  assert.match(legal, /Attach Telugu rights evidence/);
+  assert.match(legal, /Telugu-specific rights evidence/);
+});
