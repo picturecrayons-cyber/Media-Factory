@@ -468,7 +468,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   // Legal assessment and final authorization. Audit records one real actor in
   // two acting capacities; no independent reviewer identity is fabricated.
   const soloOperatorLegalMode = data.soloOperatorLegalMode === true;
-  if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
+  const licenceStart = new Date(lic.effective_at);
+  const licenceEnd = new Date(lic.expires_at);
+  if (!Number.isFinite(licenceStart.getTime()) || licenceStart > new Date())
+    throw new Error("Licence effective date has not started");
+  if (!Number.isFinite(licenceEnd.getTime()) || licenceEnd <= new Date())
+    throw new Error("Licence term has expired");
   const [grant] = await tx<{
     status: string;
     evidence: Array<{
@@ -1193,6 +1198,7 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
     const rows = await sql<{
       id: string; name: string; status: string; language: string;
       license_id: string | null; license_status: string | null; rights_grant_id: string | null;
+      license_effective_at: string | Date | null; license_expires_at: string | Date | null;
       owner_accepted_at: string | Date | null;
       grants: Array<{
         id: string; status: string; territories: string[]; languages: string[];
@@ -1206,7 +1212,8 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
       }>;
       legal_status: string | null;
     }>`select t.id,t.name,t.status,t.language,
-        l.id as license_id,l.status as license_status,l.rights_grant_id,l.owner_accepted_at,
+        l.id as license_id,l.status as license_status,l.rights_grant_id,
+        l.effective_at as license_effective_at,l.expires_at as license_expires_at,l.owner_accepted_at,
         coalesce((select json_agg(json_build_object(
           'id',g.id,'status',g.status,'territories',g.territories,'languages',g.languages,
           'windowStart',g.window_start,'windowEnd',g.window_end,'exclusivity',g.exclusivity
@@ -1232,7 +1239,7 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
           order by lc.created_at desc limit 1) as legal_status
       from bridge_titles t
       left join lateral (
-        select l0.id,l0.status,l0.rights_grant_id,l0.owner_accepted_at
+        select l0.id,l0.status,l0.rights_grant_id,l0.effective_at,l0.expires_at,l0.owner_accepted_at
         from bridge_title_licenses l0 where l0.title_id=t.id
         order by l0.created_at desc limit 1
       ) l on true
@@ -1245,6 +1252,12 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
     return {
       titles: rows.map((row) => ({
         ...row,
+        license_effective_at: row.license_effective_at
+          ? (row.license_effective_at instanceof Date ? row.license_effective_at.toISOString() : new Date(row.license_effective_at).toISOString())
+          : null,
+        license_expires_at: row.license_expires_at
+          ? (row.license_expires_at instanceof Date ? row.license_expires_at.toISOString() : new Date(row.license_expires_at).toISOString())
+          : null,
         owner_accepted_at: row.owner_accepted_at
           ? (row.owner_accepted_at instanceof Date ? row.owner_accepted_at.toISOString() : new Date(row.owner_accepted_at).toISOString())
           : null,
