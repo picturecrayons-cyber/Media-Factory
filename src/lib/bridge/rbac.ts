@@ -133,7 +133,10 @@ export function canAccessLegalDesk(actor: Actor): boolean {
 }
 
 export function canReadLegalReviewData(actor: Actor): boolean {
-  return canAccessLegalDesk(actor);
+  // Existing verified Admin workstation access is retained for Admin/Super
+  // Admin. Legal Reviewer receives only the dedicated rights-review permission;
+  // that permission does not grant the broader workstation route or catalog.
+  return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
 }
 
 export function canReadQcReviewData(actor: Actor): boolean {
