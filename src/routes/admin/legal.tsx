@@ -76,46 +76,44 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
   const preflight = useMemo(() => {
     if (!active) return [];
     const docs = active.documents ?? [];
-    const agreement = docs.some((d) =>
-      ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType) &&
-      d.status === "VERIFIED" && !d.revokedAt
-    );
-    const chain = docs.some((d) =>
-      d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE" &&
-      d.status === "VERIFIED" && !d.revokedAt
-    );
+    const agreementDocs = docs.filter((d) => ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType));
+    const chainDocs = docs.filter((d) => d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE");
+    const verifiedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt);
+    const verifiedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt);
+    const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
+    const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.status === "DRAFT");
     const now = Date.now();
-    const grantWindowValid = Boolean(grant && new Date(grant.windowStart).getTime() < new Date(grant.windowEnd).getTime() && new Date(grant.windowEnd).getTime() > now);
-    const scopeRecorded = Boolean(grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0);
-    const acceptedAgreement = docs.some((d) =>
-      ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType) &&
-      d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE"
-    );
-    const acceptedChain = docs.some((d) =>
-      d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE" &&
-      d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE"
-    );
+    const startAt = grant ? new Date(grant.windowStart).getTime() : NaN;
+    const endAt = grant ? new Date(grant.windowEnd).getTime() : NaN;
+    const grantWindowValid = Boolean(grant && Number.isFinite(startAt) && Number.isFinite(endAt) && startAt < endAt && endAt > now);
     const overlapping = (active.grants ?? []).some((a, i, all) => all.slice(i + 1).some((b) => {
       if (!["DRAFT", "VALID"].includes(a.status) || !["DRAFT", "VALID"].includes(b.status)) return false;
       const timeOverlap = new Date(a.windowStart).getTime() < new Date(b.windowEnd).getTime() &&
         new Date(a.windowEnd).getTime() > new Date(b.windowStart).getTime();
-      const territoryOverlap = (a.territories ?? []).some((v) => (b.territories ?? []).includes(v));
-      const languageOverlap = (a.languages ?? []).some((v) => (b.languages ?? []).includes(v));
+      const territoryOverlap = (a.territories ?? []).some((v) => (b.territories ?? []).includes(v) || v === "WORLDWIDE" || (b.territories ?? []).includes("WORLDWIDE"));
+      const languageOverlap = (a.languages ?? []).some((v) => (b.languages ?? []).includes(v) || ["ALL", "ALL_LANGUAGES"].includes(v) || (b.languages ?? []).some((x) => ["ALL", "ALL_LANGUAGES"].includes(x)));
       return timeOverlap && territoryOverlap && languageOverlap;
     }));
+    const evidenceOutcome = (candidates: DocumentRow[], verified: boolean): "PASS" | "UNLINKED" | "UNVERIFIED" | "BLOCKED" => {
+      if (!candidates.length) return "UNLINKED";
+      if (verified) return "PASS";
+      if (candidates.some((d) => d.revokedAt || d.status === "REVOKED")) return "BLOCKED";
+      return "UNVERIFIED";
+    };
+    const windowOutcome = !grant ? "BLOCKED" : !Number.isFinite(endAt) || endAt <= now ? "EXPIRED" : grantWindowValid ? "PASS" : "BLOCKED";
     return [
-      { label: "Owner acceptance", pass: active.license_status === "OWNER_ACCEPTED", detail: active.license_status ?? "No accepted licence" },
-      { label: "Executed agreement", pass: agreement, detail: agreement ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
-      { label: "Chain of title", pass: chain, detail: chain ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
-      { label: "Draft rights grant", pass: Boolean(grant), detail: grant ? grant.id : "No draft grant" },
-      { label: "Grant effective window", pass: grantWindowValid, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
-      { label: "Language / territory scope", pass: scopeRecorded, detail: scopeRecorded ? `Languages: ${grant?.languages.join(", ")} · Territories: ${grant?.territories.join(", ")}` : "Explicit language and territory scope is missing" },
-      { label: "Legal evidence assessment", pass: soloLegal || (acceptedAgreement && acceptedChain), detail: soloLegal ? "Solo-Operator Legal mode explicitly selected" : acceptedAgreement && acceptedChain ? "Both required documents accepted by Legal Reviewer" : "Latest accepted legal assessments are missing" },
-      { label: "Territory / language overlap", pass: !overlapping, detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
+      { label: "Owner acceptance", status: active.license_status === "OWNER_ACCEPTED" ? "PASS" : "BLOCKED", detail: active.license_status ?? "No accepted licence" },
+      { label: "Executed agreement", status: evidenceOutcome(agreementDocs, verifiedAgreement), detail: verifiedAgreement ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
+      { label: "Chain of title", status: evidenceOutcome(chainDocs, verifiedChain), detail: verifiedChain ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
+      { label: "Draft rights grant", status: grant ? "PASS" : "BLOCKED", detail: grant ? grant.id : "No draft grant" },
+      { label: "Grant effective window", status: windowOutcome, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
+      { label: "Territory / language overlap", status: overlapping ? "CONFLICT" : "PASS", detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
+      { label: "Language / territory scope", status: grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0 ? "PASS" : "BLOCKED", detail: grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0 ? `Languages: ${grant.languages.join(", ")} · Territories: ${grant.territories.join(", ")}` : "Explicit language and territory scope is missing" },
+      { label: "Legal evidence assessment", status: soloLegal || (acceptedAgreement && acceptedChain) ? "PASS" : "BLOCKED", detail: soloLegal ? "Solo-Operator Legal mode explicitly selected" : acceptedAgreement && acceptedChain ? "Both required documents accepted by Legal Reviewer" : "Latest accepted legal assessments are missing" },
     ];
   }, [active, soloLegal]);
-  const ready = preflight.length > 0 && preflight.every((item) => item.pass);
+  const ready = preflight.length > 0 && preflight.every((item) => item.status === "PASS");
 
   if (overview.isPending) return <p className="text-sm text-muted">Loading assigned legal records…</p>;
   if (overview.isError) return <p role="alert" className="text-sm text-accent">Legal records unavailable. No clearance decision is inferred.</p>;
@@ -141,7 +139,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">One-click legal preflight</h4><button type="button" onClick={() => void overview.refetch()} disabled={overview.isFetching} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{overview.isFetching ? "Refreshing…" : "Refresh preflight"}</button></div>
         <ul className="mt-3 space-y-2">
           {preflight.map((item) => <li key={item.label} className="flex items-start gap-2 text-sm">
-            <span aria-hidden="true" className={item.pass ? "text-green-700" : "text-red-700"}>{item.pass ? "PASS" : "BLOCKED"}</span>
+            <span aria-hidden="true" className={item.status === "PASS" ? "text-green-700" : item.status === "CONFLICT" || item.status === "EXPIRED" || item.status === "BLOCKED" ? "text-red-700" : "text-amber-700"}>{item.status}</span>
             <span><strong>{item.label}</strong><span className="block text-xs text-muted">{item.detail}</span></span>
           </li>)}
         </ul>
