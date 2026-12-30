@@ -56,11 +56,7 @@ function Internal() {
 
 function LegalHome({ actor }: { actor: BridgeActor }) {
   const cards = [
-    { title: "Pending Reviews", description: "Open the authorized review workstation.", to: "/admin/workstations" },
-    { title: "Rights & Agreements", description: "Review rights evidence and agreement records.", to: "/admin/workstations" },
-    { title: "Ownership Evidence", description: "Inspect title ownership submissions.", to: "/workspace" },
-    { title: "Legal Cases", description: "Open title-scoped legal review records.", to: "/admin/workstations" },
-    { title: "Approved Records", description: "View title records available to your role.", to: "/workspace" },
+    { title: "Legal Clearance Desk", description: "Open only the titles assigned to your Legal Reviewer account.", to: "/admin/legal" },
     { title: "Account", description: "Manage your account.", to: "/account" },
   ];
   return (

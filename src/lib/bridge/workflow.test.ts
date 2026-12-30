@@ -677,17 +677,17 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
           { licenseId, note, legalConfirmation: true },
         ),
       ),
-      /Only a verified Super Admin may perform final licence authorization after independent Legal assessment/,
+      /Only a verified Super Admin may perform final licence authorization/,
     );
     // Ordinary creator/owner accounts cannot self-approve at all.
     await assert.rejects(
       f.sql.transaction((tx) =>
         f.approveLicense(tx, owner, { licenseId, note, legalConfirmation: true }),
       ),
-      /Only a verified Super Admin may perform final licence authorization after independent Legal assessment/,
+      /Only a verified Super Admin may perform final licence authorization/,
     );
     const result = (await f.sql.transaction((tx) =>
-      f.approveLicense(tx, superAdmin, { licenseId, note, legalConfirmation: true }),
+      f.approveLicense(tx, superAdmin, { licenseId, note, legalConfirmation: true, soloOperatorLegalMode: true }),
     )) as { status: string };
     assert.equal(result.status, "APPROVED");
     assert.equal(
@@ -700,7 +700,9 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
       "select metadata from bridge_audit_logs where action='license.digital_approved'",
     );
     assert.equal(auditRows.length, 1);
-    assert.match(auditRows[0].metadata, /"actedAsRole":"super_admin_final_approver"/);
+    assert.match(auditRows[0].metadata, /"actedAsRole":"legal_reviewer"/);
+    assert.match(auditRows[0].metadata, /"finalAuthorizationRole":"super_admin"/);
+    assert.match(auditRows[0].metadata, /"soloOperatorMode":true/);
     assert.match(auditRows[0].metadata, /"sameOperator":true/);
     assert.match(auditRows[0].metadata, /"legalConfirmation":true/);
   } finally {
@@ -730,6 +732,7 @@ test("solo operator: legal approval still requires a genuine chain-of-title docu
           licenseId,
           note: "Executed agreement and chain of title reviewed",
           legalConfirmation: true,
+          soloOperatorLegalMode: true,
         }),
       ),
       /Chain-of-title document is missing/,
@@ -762,6 +765,7 @@ test("legal approve: one click auto-attaches verified agreement and chain-of-tit
         licenseId,
         note: "Executed agreement and chain of title reviewed",
         legalConfirmation: true,
+        soloOperatorLegalMode: true,
       }),
     )) as { status: string };
     assert.equal(result.status, "APPROVED");

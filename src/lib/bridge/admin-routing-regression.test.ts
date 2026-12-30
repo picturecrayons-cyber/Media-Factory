@@ -94,6 +94,99 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   // and internal title-catalog read permission.
   assert.match(gate, /allow === "workspace" && !canAccessTitleWorkspace\(profile\)/);
   assert.match(gate, /allow !== "workspace"/);
-  assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
+  assert.match(rbac, /actor\.internalRole !== "legal_reviewer" && hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
+});
+
+
+test("Legal Desk is a narrow verified role boundary, not Admin Workstations access", () => {
+  const rbac = read("./rbac.ts");
+  const gate = read("../../components/bridge/gate.tsx");
+  const shell = read("../../components/bridge/shell.tsx");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(rbac, /export function canAccessLegalDesk\(actor: Actor\)/);
+  assert.match(rbac, /actor\.internalRole === "legal_reviewer" \|\| actor\.internalRole === "super_admin"/);
+  assert.match(rbac, /return canAccessAdminWorkstations\(actor\) \|\| hasPermission\(actor, "title\.rights_review"\)/);
+  assert.match(gate, /allow === "legal" && !canAccessLegalDesk\(profile\)/);
+  assert.match(shell, /\/admin\/legal/);
+  assert.match(legal, /getLegalDeskOverview/);
+  assert.match(legal, /recordBridgeLegalEvidenceReview/);
+  assert.match(legal, /requestLegalEvidenceDocumentDownload/);
+  assert.match(legal, /Open verified document/);
+  assert.match(legal, /reviewConfirmed/);
+  assert.match(legal, /I opened and personally inspected this source document/);
+});
+
+test("Super Admin solo Legal mode preserves real actor attribution and publication separation", () => {
+  const licensing = read("./title-licensing.ts");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(licensing, /const soloOperatorLegalMode = data\.soloOperatorLegalMode === true/);
+  assert.match(licensing, /actedAsRole: soloOperatorLegalMode \? "legal_reviewer"/);
+  assert.match(licensing, /finalAuthorizationRole: "super_admin"/);
+  assert.match(licensing, /soloOperatorMode: soloOperatorLegalMode/);
+  assert.match(legal, /Super Admin acts as Legal Reviewer under the Solo-Operator Rule/);
+  assert.match(legal, /Loop publication authorization remains a separate, unissued gate/);
+});
+
+test("Legal Desk clearance requires owner acceptance, linked verified evidence, scope, window, reason and confirmation", () => {
+  const legal = read("../../routes/admin/legal.tsx");
+  const licensing = read("./title-licensing.ts");
+  assert.match(legal, /active\.license_status === "OWNER_ACCEPTED"/);
+  assert.match(legal, /evidenceType/);
+  assert.match(legal, /grant\.territories/);
+  assert.match(legal, /grantWindowValid/);
+  assert.match(legal, /confirmed/);
+  assert.match(legal, /reason\.trim\(\)\.length < 8/);
+  assert.match(legal, /"UNLINKED"/);
+  assert.match(legal, /"UNVERIFIED"/);
+  assert.match(legal, /"CONFLICT"/);
+  assert.match(legal, /"EXPIRED"/);
+  assert.match(licensing, /Overlapping territory\/language rights grant exists/);
+  assert.match(licensing, /sourceEvidenceRefs: \[agreementDocument\.id,\s*ownershipDocument\.id,\s*\.\.\.languageSpecificEvidenceRefs\]/);
+  assert.match(licensing, /soloOperatorLegalMode: z\.boolean\(\)\.default\(false\)/);
+  assert.match(licensing, /TELUGU_RIGHTS_CONFIRMATION/);
+  assert.match(legal, /Telugu-specific rights evidence/);
+  assert.match(licensing, /where l0\.title_id=t\.id/);
+  assert.match(legal, /g\.id === active\.rights_grant_id/);
+});
+
+test("Legal Reviewer has no broad catalog permission or workstation navigation", () => {
+  const rbac = read("./rbac.ts");
+  const internal = read("../../routes/internal.tsx");
+  const shell = read("../../components/bridge/shell.tsx");
+  assert.doesNotMatch(rbac.match(/legal_reviewer: \[[\s\S]*?\],/)?.[0] ?? "", /title\.read_catalog/);
+  assert.match(rbac, /actor\.internalRole !== "legal_reviewer" && hasPermission\(actor, "title\.read_catalog"\)/);
+  assert.match(internal, /Legal Clearance Desk/);
+  assert.doesNotMatch(internal.match(/function LegalHome[\s\S]*?function InternalBody/)?.[0] ?? "", /admin\/workstations|\/workspace/);
+  assert.match(shell, /actor\.internalRole === "legal_reviewer"/);
+});
+
+test("Legal Desk document access is assigned, verified, short-lived and audited", () => {
+  const licensing = read("./title-licensing.ts");
+  assert.match(licensing, /requestLegalEvidenceDocumentDownload/);
+  assert.match(licensing, /belongsToTitleOwner/);
+  assert.match(licensing, /ownerScopeValid/);
+  assert.match(licensing, /document\.status !== "VERIFIED" \|\| document\.revoked_at/);
+  assert.match(licensing, /reviewer_role='LEGAL' and status='ACTIVE'/);
+  assert.match(licensing, /signDownload\(\{ key: document\.storage_key, expiresIn: 300 \}\)/);
+  assert.match(licensing, /legal\.evidence_document_download_signed/);
+});
+
+test("Telugu language scope cannot clear without a separate verified Telugu rights confirmation", () => {
+  const licensing = read("./title-licensing.ts");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(licensing, /TELUGU_RIGHTS_CONFIRMATION/);
+  assert.match(licensing, /Telugu clearance is blocked/);
+  assert.match(licensing, /grant\.status !== "DRAFT"/);
+  assert.match(licensing, /rightsGrantValidityChanged: false/);
+  assert.match(legal, /Attach Telugu rights evidence/);
+  assert.match(legal, /Telugu-specific rights evidence/);
+});
+
+test("Legal Desk collects QC context but keeps it a separate gate", () => {
+  const licensing = read("./title-licensing.ts");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(licensing, /from bridge_qc_cases q where q\.title_id=t\.id/);
+  assert.match(legal, /QC state:/);
+  assert.doesNotMatch(legal, /label: "QC state"/);
 });

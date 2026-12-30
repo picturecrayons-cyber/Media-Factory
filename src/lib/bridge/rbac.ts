@@ -4,7 +4,6 @@ const INTERNAL_PERMISSIONS: Record<InternalRole, readonly Permission[]> = {
   viewer: ["title.read_catalog", "audit.read"],
   qc_reviewer: ["title.read_catalog", "title.qc_review", "asset.sign_download", "audit.read"],
   legal_reviewer: [
-    "title.read_catalog",
     "title.rights_review",
     "asset.sign_download",
     "audit.read",
@@ -126,9 +125,17 @@ export function isValidInternalRoleAssignment(
 }
 
 /** Server-side data scopes for sensitive workflow payloads. */
+export function canAccessLegalDesk(actor: Actor): boolean {
+  // Legal is a narrow data boundary: assigned Legal Reviewers and verified
+  // Super Admin only. Admin Workstations access must never widen this scope.
+  return actor.emailVerified &&
+    (actor.internalRole === "legal_reviewer" || actor.internalRole === "super_admin");
+}
+
 export function canReadLegalReviewData(actor: Actor): boolean {
-  // Admin/Super Admin may inspect the internal workstation; only Legal Reviewer
-  // and Super Admin receive the dedicated rights-review permission/action.
+  // Existing verified Admin workstation access is retained for Admin/Super
+  // Admin. Legal Reviewer receives only the dedicated rights-review permission;
+  // that permission does not grant the broader workstation route or catalog.
   return canAccessAdminWorkstations(actor) || hasPermission(actor, "title.rights_review");
 }
 
@@ -178,7 +185,7 @@ export function canAccessAdminWorkstations(actor: Actor): boolean {
 /** Title workspace is for Creator/Studio accounts and internal staff with catalog-read access. */
 export function canAccessTitleWorkspace(actor: Actor): boolean {
   if (!actor.emailVerified) return false;
-  if (actor.internalRole) return hasPermission(actor, "title.read_catalog");
+  if (actor.internalRole) return actor.internalRole !== "legal_reviewer" && hasPermission(actor, "title.read_catalog");
   return (
     (actor.accountType === "independent_creator" || actor.accountType === "studio") &&
     hasPermission(actor, "title.read_own")
@@ -286,6 +293,7 @@ export function workspaceHome(actor: Actor): string {
   // Signup query parameters are intent only and never grant privileges.
   if (canAccessDashboard(actor)) return "/dashboard";
   if (actor.internalRole === "qc_reviewer") return "/internal?desk=qc";
+  if (actor.internalRole === "legal_reviewer") return "/admin/legal";
   if (actor.internalRole) return "/internal";
   if (actor.accountType === "independent_creator") return "/creator";
   if (actor.accountType === "studio") return "/studio";

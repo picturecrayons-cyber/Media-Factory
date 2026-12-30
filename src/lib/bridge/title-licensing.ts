@@ -386,9 +386,9 @@ export async function recordLegalEvidenceReview(
     limit 1`;
   if (!assignment)
     throw new Error("An active title-specific Legal Reviewer assignment is required");
-  const [document] = await tx<{ id: string; evidence_type: string; owner_user_id: string; created_by: string; title_owner_user_id: string; title_owner_organization_id: string | null }>`
-    select d.id, dl.evidence_type, d.owner_user_id, d.created_by, t.owner_user_id as title_owner_user_id,
-      t.owner_organization_id as title_owner_organization_id
+  const [document] = await tx<{ id: string; evidence_type: string; owner_user_id: string; owner_organization_id: string | null; created_by: string; title_owner_user_id: string; title_owner_account_type: string; title_owner_organization_id: string | null }>`
+    select d.id, dl.evidence_type, d.owner_user_id, d.owner_organization_id, d.created_by, t.owner_user_id as title_owner_user_id,
+      t.owner_account_type as title_owner_account_type, t.owner_organization_id as title_owner_organization_id
     from bridge_creator_documents d
     join bridge_title_document_links dl on dl.document_id = d.id and dl.title_id = ${data.titleId}
     join bridge_titles t on t.id = dl.title_id
@@ -396,6 +396,10 @@ export async function recordLegalEvidenceReview(
     limit 1`;
   if (!document)
     throw new Error("Verified document linked to this title was not found");
+  const belongsToTitleOwner = document.owner_user_id === document.title_owner_user_id ||
+    (document.title_owner_account_type === "studio" && document.owner_organization_id === document.title_owner_organization_id);
+  if (!belongsToTitleOwner)
+    throw new Error("The linked document does not belong to this title owner or Studio organization");
   if (
     document.owner_user_id === actor.userId ||
     document.created_by === actor.userId ||
@@ -435,12 +439,15 @@ const approveLicenseInput = z.object({
   // The approver must confirm they reviewed the executed agreement and chain
   // of title, even when the same Super Admin created the draft.
   legalConfirmation: z.literal(true),
+  // Explicitly opt into the Solo-Operator Rule; otherwise independent
+  // assigned Legal Reviewer assessments remain mandatory.
+  soloOperatorLegalMode: z.boolean().default(false),
 });
 
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
   if (!actor.emailVerified || actor.internalRole !== "super_admin")
-    throw new Error("Only a verified Super Admin may perform final licence authorization after independent Legal assessment");
+    throw new Error("Only a verified Super Admin may perform final licence authorization");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; agreement_document_id: string | null;
@@ -457,9 +464,16 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   // The independent title-assigned Legal Reviewer must have accepted both
   // required documents before this separate final action can proceed.
   const sameOperator = lic.created_by === actor.userId;
-  if (sameOperator && actor.internalRole !== "super_admin")
-    throw new Error("Only the verified Super Admin may approve their own licence draft");
-  if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
+  // Founder-approved Solo-Operator Rule: one verified Super Admin may perform
+  // Legal assessment and final authorization. Audit records one real actor in
+  // two acting capacities; no independent reviewer identity is fabricated.
+  const soloOperatorLegalMode = data.soloOperatorLegalMode === true;
+  const licenceStart = new Date(lic.effective_at);
+  const licenceEnd = new Date(lic.expires_at);
+  if (!lic.effective_at || !Number.isFinite(licenceStart.getTime()) || licenceStart > new Date())
+    throw new Error("Licence effective date is missing or has not started");
+  if (!Number.isFinite(licenceEnd.getTime()) || licenceEnd <= new Date())
+    throw new Error("Licence term has expired");
   const [grant] = await tx<{
     status: string;
     evidence: Array<{
@@ -467,10 +481,13 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       type?: string;
       agreementReference?: string;
       ownershipReference?: string;
+      language?: string;
     }>;
     window_start: string;
     window_end: string;
-  }>`select status,evidence,window_start,window_end from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+    territories: string[];
+    languages: string[];
+  }>`select status,evidence,window_start,window_end,territories,languages from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   // Verified title-linked documents may be attached to the draft for traceability.
   // This step never creates or substitutes an independent Legal assessment.
@@ -528,7 +545,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
           ? { ownershipReference: document.id }
           : { agreementReference: document.id }),
         fileName: document.file_name,
-        verificationStatus: "DOCUMENT_VERIFIED_LEGAL_REVIEW_PENDING",
+        verificationStatus: soloOperatorLegalMode
+          ? "DOCUMENT_VERIFIED_SOLO_OPERATOR_LEGAL_REVIEWED"
+          : "DOCUMENT_VERIFIED_LEGAL_REVIEW_ACCEPTED",
+        legalAssessmentSource: soloOperatorLegalMode ? "super_admin_solo_operator" : "assigned_legal_reviewer",
         source: "bridge_creator_documents",
         recorded_at: new Date().toISOString(),
       } as unknown as (typeof evidenceNow)[number]);
@@ -540,7 +560,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
         duringLegalApproval: true,
       });
     }
-    if (document.latest_decision !== "ACCEPTED_AS_EVIDENCE") {
+    if (!soloOperatorLegalMode && document.latest_decision !== "ACCEPTED_AS_EVIDENCE") {
       throw new Error(
         "Independent Legal Reviewer assessment is required before Super Admin final authorization.",
       );
@@ -578,8 +598,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     if (!assessment)
       throw new Error("The latest evidence decision must be an ACCEPTED_AS_EVIDENCE assessment by the independently assigned, verified Legal Reviewer.");
   };
-  await assertIndependentAssessment(agreementDoc.id);
-  await assertIndependentAssessment(ownershipDoc.id);
+  if (!soloOperatorLegalMode) {
+    await assertIndependentAssessment(agreementDoc.id);
+    await assertIndependentAssessment(ownershipDoc.id);
+  }
   await tx`update bridge_rights_grants set evidence=${JSON.stringify(evidenceNow)}::jsonb
     where id=${lic.rights_grant_id} and status='DRAFT'`;
   grant.evidence = evidenceNow;
@@ -591,8 +613,60 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     throw new Error(
       "Executed agreement and ownership/chain-of-title references are required before legal approval",
     );
+  // A Telugu distribution scope needs a separately linked Telugu-specific
+  // rights confirmation. A title-wide Malayalam case or generic agreement
+  // cannot silently authorize Telugu exploitation.
+  const needsTeluguEvidence = (grant.languages ?? []).some((language) =>
+    ["telugu", "all", "all_languages", "*"].includes(language.trim().toLowerCase())
+  );
+  let languageSpecificEvidenceRefs: string[] = [];
+  if (needsTeluguEvidence) {
+    const teluguEvidence = grantEvidence.find((entry) =>
+      entry.type === "TELUGU_RIGHTS_CONFIRMATION" &&
+      entry.language?.trim().toLowerCase() === "telugu" &&
+      entry.documentId
+    );
+    if (!teluguEvidence?.documentId)
+      throw new Error("Telugu clearance is blocked: attach a verified Telugu-specific rights confirmation to this grant.");
+    const [teluguDocument] = await tx<{ id: string }>`select d.id
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${lic.title_id}
+      where d.id=${teluguEvidence.documentId}
+        and dl.evidence_type='OTHER' and d.document_type='OTHER'
+        and d.status='VERIFIED' and d.revoked_at is null
+        and (d.owner_user_id=${lic.title_owner_user_id}
+          or (${lic.title_owner_account_type}='studio' and d.owner_organization_id=${lic.title_owner_organization_id}))
+      limit 1`;
+    if (!teluguDocument)
+      throw new Error("Telugu clearance is blocked: the Telugu-specific rights confirmation must be verified, title-linked and owned by this title owner.");
+    if (!soloOperatorLegalMode) await assertIndependentAssessment(teluguDocument.id);
+    languageSpecificEvidenceRefs = [teluguDocument.id];
+  }
   if (!(new Date(grant.window_start) < new Date(grant.window_end)))
     throw new Error("Rights grant window must end after it starts");
+  if (!Array.isArray(grant.territories) || !grant.territories.length ||
+      !Array.isArray(grant.languages) || !grant.languages.length)
+    throw new Error("Explicit territory and language scope is mandatory before legal clearance");
+  const [scopeConflict] = await tx<{ conflict: boolean }>`select exists(
+    select 1 from bridge_rights_grants other
+    where other.title_id=${lic.title_id} and other.id<>${lic.rights_grant_id}
+      and other.status in ('DRAFT','VALID')
+      and coalesce(other.window_start,'-infinity'::timestamptz) < coalesce(${grant.window_end},'infinity'::timestamptz)
+      and coalesce(other.window_end,'infinity'::timestamptz) > coalesce(${grant.window_start},'-infinity'::timestamptz)
+      and exists (
+        select 1 from jsonb_array_elements_text(coalesce(other.territories,'[]'::jsonb)) ot(value)
+        where ot.value in ('WORLDWIDE','*')
+          or ot.value in (select jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+          or exists (select 1 from jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) ct(value) where ct.value in ('WORLDWIDE','*'))
+      )
+      and exists (
+        select 1 from jsonb_array_elements_text(coalesce(other.languages,'[]'::jsonb)) ol(value)
+        where ol.value in ('ALL','ALL_LANGUAGES','*')
+          or ol.value in (select jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+          or exists (select 1 from jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) cl(value) where cl.value in ('ALL','ALL_LANGUAGES','*'))
+      )
+  ) as conflict`;
+  if (scopeConflict?.conflict) throw new Error("Overlapping territory/language rights grant exists for this effective window; legal clearance is blocked.");
   const attachedAgreementIds = (grant.evidence ?? [])
     .filter((entry) => entry.type === "EXECUTED_DISTRIBUTION_AGREEMENT" && entry.documentId)
     .map((entry) => entry.documentId as string);
@@ -603,12 +677,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and d.document_type in ('FINISHED_FILM_AGREEMENT','DISTRIBUTION_AGREEMENT')
       and d.status='VERIFIED' and d.revoked_at is null
       and (d.id=${lic.agreement_document_id} or d.id=any(${attachedAgreementIds}::text[]))
-      and (
+      and (${soloOperatorLegalMode} or (
         select r.decision from bridge_legal_evidence_reviews r
         where r.title_id=${lic.title_id} and r.source_kind='creator_document'
           and r.document_id=d.id
         order by r.reviewed_at desc, r.id desc limit 1
-      ) = 'ACCEPTED_AS_EVIDENCE'
+      ) = 'ACCEPTED_AS_EVIDENCE')
     order by d.verified_at desc nulls last limit 1`;
   if (!agreementDocument)
     throw new Error("Signed agreement document could not be verified. Check the signed agreement, then Approve again.");
@@ -625,12 +699,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and d.document_type='OWNERSHIP_CHAIN_OF_TITLE'
       and d.status='VERIFIED' and d.revoked_at is null
       and d.id=any(${attachedOwnershipIds}::text[])
-      and (
+      and (${soloOperatorLegalMode} or (
         select r.decision from bridge_legal_evidence_reviews r
         where r.title_id=${lic.title_id} and r.source_kind='creator_document'
           and r.document_id=d.id
         order by r.reviewed_at desc, r.id desc limit 1
-      ) = 'ACCEPTED_AS_EVIDENCE'
+      ) = 'ACCEPTED_AS_EVIDENCE')
     order by d.verified_at desc nulls last limit 1`;
   if (!ownershipDocument)
     throw new Error("Chain-of-title document could not be verified. Check the document, then Approve again.");
@@ -642,7 +716,12 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     rights_owner_share_percent=80,distributor_share_percent=20
     where id=${lic.id}`;
   await tx`insert into bridge_legal_cases(title_id,status,evidence,restrictions,reviewed_by,reviewed_at)
-    values (${lic.title_id},'APPROVED',${JSON.stringify([{grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note}])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
+    values (${lic.title_id},'APPROVED',${JSON.stringify([{
+      grantId:lic.rights_grant_id,licenseId:lic.id,agreementVersion:lic.agreement_version,note:data.note,
+      performedBy:actor.userId,actingRole:soloOperatorLegalMode ? "legal_reviewer" : "super_admin_final_approver",
+      finalAuthorizationRole:"super_admin",soloOperatorMode:soloOperatorLegalMode,
+      sourceEvidenceRefs:[agreementDocument.id,ownershipDocument.id,...languageSpecificEvidenceRefs],
+    }])}::jsonb,'[]'::jsonb,${actor.userId},now())`;
   await tx`update bridge_titles set status='LICENSING_READY',updated_at=now() where id=${lic.title_id} and status='RIGHTS_REVIEW'`;
   await tx`insert into bridge_title_events(title_id,from_status,to_status,actor_user_id,note)
     values (${lic.title_id},'RIGHTS_REVIEW','LICENSING_READY',${actor.userId},${data.note})`;
@@ -659,8 +738,11 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     grantId: lic.rights_grant_id,
     note: data.note,
     internalRole: actor.internalRole,
-    actedAsRole: "super_admin_final_approver",
-    independentLegalAssessmentRequired: true,
+    actedAsRole: soloOperatorLegalMode ? "legal_reviewer" : "super_admin_final_approver",
+    finalAuthorizationRole: "super_admin",
+    soloOperatorMode: soloOperatorLegalMode,
+    sourceEvidenceRefs: [agreementDocument.id, ownershipDocument.id, ...languageSpecificEvidenceRefs],
+    independentLegalAssessmentRequired: !soloOperatorLegalMode,
     sameOperator,
     legalConfirmation: data.legalConfirmation,
   });
@@ -1134,4 +1216,206 @@ export const remindTitleOwner = createServerFn({ method: "POST" })
       whatsappText: result.copy.whatsappText,
       ownerName: result.ownerName,
     };
+  });
+
+
+/** Read-only canonical Legal Desk index; Legal Reviewers see assigned titles only. */
+export const getLegalDeskOverview = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer")
+      throw new Error("Legal Desk access required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; name: string; status: string; language: string;
+      license_id: string | null; license_status: string | null; rights_grant_id: string | null;
+      license_effective_at: string | Date | null; license_expires_at: string | Date | null;
+      owner_accepted_at: string | Date | null;
+      qc_status: string | null; qc_reviewed_at: string | Date | null;
+      grants: Array<{
+        id: string; status: string; territories: string[]; languages: string[];
+        windowStart: string | null; windowEnd: string | null; exclusivity: string;
+        evidence: Array<{ type?: string; language?: string; documentId?: string }>;
+      }>;
+      documents: Array<{
+        id: string; fileName: string; documentType: string; evidenceType: string;
+        status: string; revokedAt: string | null; verifiedAt: string | null;
+        ownerScopeValid: boolean; latestDecision: string | null;
+        reviewedAt: string | null; reviewerUserId: string | null;
+      }>;
+      legal_status: string | null;
+    }>`select t.id,t.name,t.status,t.language,
+        l.id as license_id,l.status as license_status,l.rights_grant_id,
+        l.effective_at as license_effective_at,l.expires_at as license_expires_at,l.owner_accepted_at,
+        (select q.status from bridge_qc_cases q where q.title_id=t.id order by q.reviewed_at desc nulls last,q.id desc limit 1) as qc_status,
+        (select q.reviewed_at from bridge_qc_cases q where q.title_id=t.id order by q.reviewed_at desc nulls last,q.id desc limit 1) as qc_reviewed_at,
+        coalesce((select json_agg(json_build_object(
+          'id',g.id,'status',g.status,'territories',g.territories,'languages',g.languages,
+          'windowStart',g.window_start,'windowEnd',g.window_end,'exclusivity',g.exclusivity,'evidence',g.evidence
+        ) order by g.created_at desc) from bridge_rights_grants g where g.title_id=t.id),'[]'::json) as grants,
+        coalesce((select json_agg(json_build_object(
+          'id',d.id,'fileName',d.file_name,'documentType',d.document_type,
+          'evidenceType',dl.evidence_type,'status',d.status,'revokedAt',d.revoked_at,
+          'verifiedAt',d.verified_at,
+          'ownerScopeValid',(d.owner_user_id=t.owner_user_id or (t.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id)),
+          'latestDecision',latest.decision,
+          'reviewedAt',latest.reviewed_at,'reviewerUserId',latest.reviewer_user_id
+        ) order by dl.created_at desc)
+          from bridge_title_document_links dl
+          join bridge_creator_documents d on d.id=dl.document_id
+          left join lateral (
+            select r.decision,r.reviewed_at,r.reviewer_user_id
+            from bridge_legal_evidence_reviews r
+            where r.title_id=t.id and r.source_kind='creator_document' and r.document_id=d.id
+            order by r.reviewed_at desc,r.id desc limit 1
+          ) latest on true
+          where dl.title_id=t.id),'[]'::json) as documents,
+        (select lc.status from bridge_legal_cases lc where lc.title_id=t.id
+          order by lc.created_at desc limit 1) as legal_status
+      from bridge_titles t
+      left join lateral (
+        select l0.id,l0.status,l0.rights_grant_id,l0.effective_at,l0.expires_at,l0.owner_accepted_at
+        from bridge_title_licenses l0 where l0.title_id=t.id
+        order by l0.created_at desc limit 1
+      ) l on true
+      where ${actor.internalRole === "super_admin"} or exists (
+        select 1 from bridge_title_legal_reviewer_assignments a
+        where a.title_id=t.id and a.reviewer_user_id=${actor.userId}
+          and a.reviewer_role='LEGAL' and a.status='ACTIVE' and a.revoked_at is null
+      )
+      order by t.updated_at desc,t.name asc`;
+    return {
+      titles: rows.map((row) => ({
+        ...row,
+        license_effective_at: row.license_effective_at
+          ? (row.license_effective_at instanceof Date ? row.license_effective_at.toISOString() : new Date(row.license_effective_at).toISOString())
+          : null,
+        license_expires_at: row.license_expires_at
+          ? (row.license_expires_at instanceof Date ? row.license_expires_at.toISOString() : new Date(row.license_expires_at).toISOString())
+          : null,
+        owner_accepted_at: row.owner_accepted_at
+          ? (row.owner_accepted_at instanceof Date ? row.owner_accepted_at.toISOString() : new Date(row.owner_accepted_at).toISOString())
+          : null,
+        qc_reviewed_at: row.qc_reviewed_at
+          ? (row.qc_reviewed_at instanceof Date ? row.qc_reviewed_at.toISOString() : new Date(row.qc_reviewed_at).toISOString())
+          : null,
+        grants: Array.isArray(row.grants) ? row.grants : [],
+        documents: Array.isArray(row.documents) ? row.documents : [],
+      })),
+      readOnly: true as const,
+    };
+  });
+
+
+/** Short-lived download capability for an assigned, verified legal evidence file. */
+export const requestLegalEvidenceDocumentDownload = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({ titleId: z.string().min(8), documentId: z.string().min(8).max(120) }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer")
+      throw new Error("Legal Desk access required");
+    const sql = await getSql();
+    const [document] = await sql<{ id: string; file_name: string; storage_key: string; status: string; revoked_at: string | Date | null }>`select d.id,d.file_name,d.storage_key,d.status,d.revoked_at
+      from bridge_creator_documents d
+      join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${data.titleId}
+      join bridge_titles t on t.id=dl.title_id
+      where d.id=${data.documentId}
+        and (d.owner_user_id=t.owner_user_id or (t.owner_account_type='studio' and d.owner_organization_id=t.owner_organization_id))
+      limit 1`;
+    if (!document || document.status !== "VERIFIED" || document.revoked_at)
+      throw new Error("Only verified, non-revoked, title-linked legal evidence can be opened");
+    if (actor.internalRole === "legal_reviewer") {
+      const [assignment] = await sql<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+        where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+          and reviewer_role='LEGAL' and status='ACTIVE' and revoked_at is null limit 1`;
+      if (!assignment) throw new Error("This title is not assigned to your Legal Reviewer account");
+    }
+    const { signDownload } = await import("./oci-object-storage.server");
+    const signed = await signDownload({ key: document.storage_key, expiresIn: 300 });
+    await audit(sql, actor.userId, data.titleId, "legal.evidence_document_download_signed", {
+      documentId: document.id,
+      fileName: document.file_name,
+      actedAsRole: actor.internalRole === "super_admin" ? "super_admin" : "legal_reviewer",
+      expiresInSeconds: 300,
+    });
+    return signed;
+  });
+
+
+/**
+ * Attach an already verified OTHER document as explicit Telugu-scope evidence
+ * to a DRAFT grant. This does not approve the grant, alter its status, or
+ * authorize Loop publication.
+ */
+export const attachTeluguRightsEvidence = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator(z.object({
+    grantId: z.string().uuid(),
+    documentId: z.string().min(8).max(120),
+    reason: z.string().trim().min(8).max(2000),
+    confirmation: z.literal(true),
+  }))
+  .handler(async ({ context, data }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin")
+      throw new Error("Only verified Super Admin may attach grant-scope evidence");
+    const sql = await getSql();
+    return sql.transaction(async (tx) => {
+      const [grant] = await tx<{
+        id: string; title_id: string; status: string; languages: string[];
+        evidence: Array<{ type?: string; language?: string; documentId?: string }>;
+        owner_user_id: string; owner_account_type: string; owner_organization_id: string | null;
+      }>`select g.id,g.title_id,g.status,g.languages,g.evidence,
+          t.owner_user_id,t.owner_account_type,t.owner_organization_id
+        from bridge_rights_grants g join bridge_titles t on t.id=g.title_id
+        where g.id=${data.grantId} for update of g,t`;
+      if (!grant || grant.status !== "DRAFT")
+        throw new Error("Telugu-specific evidence can only be attached to a DRAFT rights grant");
+      const needsTelugu = (grant.languages ?? []).some((language) =>
+        ["telugu", "all", "all_languages", "*"].includes(language.trim().toLowerCase())
+      );
+      if (!needsTelugu)
+        throw new Error("This rights grant does not include Telugu or an all-language scope");
+      const [document] = await tx<{ id: string; file_name: string }>`select d.id,d.file_name
+        from bridge_creator_documents d
+        join bridge_title_document_links dl on dl.document_id=d.id and dl.title_id=${grant.title_id}
+        where d.id=${data.documentId}
+          and dl.evidence_type='OTHER' and d.document_type='OTHER'
+          and d.status='VERIFIED' and d.revoked_at is null
+          and (d.owner_user_id=${grant.owner_user_id}
+            or (${grant.owner_account_type}='studio' and d.owner_organization_id=${grant.owner_organization_id}))
+        limit 1`;
+      if (!document)
+        throw new Error("Select a verified, title-linked OTHER document owned by this title owner or Studio");
+      const existing = Array.isArray(grant.evidence) ? [...grant.evidence] : [];
+      if (existing.some((entry) => entry.type === "TELUGU_RIGHTS_CONFIRMATION" && entry.language?.toLowerCase() === "telugu"))
+        throw new Error("A Telugu-specific rights confirmation is already attached; review that evidence before replacing anything");
+      existing.push({
+        type: "TELUGU_RIGHTS_CONFIRMATION",
+        language: "Telugu",
+        documentId: document.id,
+        fileName: document.file_name,
+        reason: data.reason,
+        recordedBy: actor.userId,
+        recordedAt: new Date().toISOString(),
+      } as unknown as (typeof existing)[number]);
+      await tx`update bridge_rights_grants set evidence=${JSON.stringify(existing)}::jsonb
+        where id=${grant.id} and status='DRAFT'`;
+      await audit(tx, actor.userId, grant.title_id, "legal.telugu_rights_evidence_attached", {
+        grantId: grant.id,
+        documentId: document.id,
+        fileName: document.file_name,
+        language: "Telugu",
+        reason: data.reason,
+        internalRole: actor.internalRole,
+        actedAsRole: "super_admin",
+        grantStatusRemains: "DRAFT",
+        rightsGrantValidityChanged: false,
+        loopPublicationAuthorized: false,
+      });
+      return { attached: true, grantId: grant.id, documentId: document.id, grantStatus: "DRAFT" as const };
+    });
   });
