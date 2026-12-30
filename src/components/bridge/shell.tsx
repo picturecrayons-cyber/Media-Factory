@@ -13,10 +13,16 @@ function navigationFor(actor: BridgeActor): NavItem[] {
   if (actor.internalRole === "super_admin") return [
     { to: "/dashboard", label: "Sales" },
     { to: "/admin", label: "Do next" },
+    { to: "/admin/titles", label: "Production Titles" },
+    { to: "/admin/legal", label: "Legal Desk" },
     { to: "/admin/licensing", label: "Licensing" },
     { to: "/admin/publishing", label: "Publishing" },
     { to: "/admin/channels", label: "Channels" },
     { to: "/admin/loop-business", label: "Loop Business" },
+  ];
+  if (actor.internalRole === "legal_reviewer") return [
+    { to: "/internal?desk=legal", label: "Legal Desk" },
+    { to: "/account", label: "Account" },
   ];
   if (actor.internalRole) return [
     { to: "/internal", label: "Desk" },
