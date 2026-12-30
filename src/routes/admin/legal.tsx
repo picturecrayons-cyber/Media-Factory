@@ -46,7 +46,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
   const [error, setError] = useState("");
   const overview = useQuery({
     queryKey: ["bridge-legal-desk"],
-    queryFn: () => getLegalDeskOverview(),
+    queryFn: () => getLegalDeskOverview({ data: {} }),
     retry: false,
   });
   const review = useMutation({
