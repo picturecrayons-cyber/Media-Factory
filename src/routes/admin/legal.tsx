@@ -40,6 +40,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
   const [selectedId, setSelectedId] = useState("");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
+  const [soloLegal, setSoloLegal] = useState(false);
   const [reviewReason, setReviewReason] = useState("");
   const [error, setError] = useState("");
   const overview = useQuery({
@@ -58,12 +59,13 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     onError: (e) => setError(e instanceof Error ? e.message : "Evidence review failed."),
   });
   const clearance = useMutation({
-    mutationFn: (input: { licenseId: string; note: string }) =>
+    mutationFn: (input: { licenseId: string; note: string; soloOperatorLegalMode: boolean }) =>
       approveBridgeDigitalLicense({ data: { ...input, legalConfirmation: true } }),
     onSuccess: async () => {
       setError("");
       setReason("");
       setConfirmed(false);
+      setSoloLegal(false);
       await queryClient.invalidateQueries({ queryKey: ["bridge-legal-desk"] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Legal clearance failed."),
@@ -86,6 +88,14 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const now = Date.now();
     const grantWindowValid = Boolean(grant && new Date(grant.windowStart).getTime() < new Date(grant.windowEnd).getTime() && new Date(grant.windowEnd).getTime() > now);
     const scopeRecorded = Boolean(grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0);
+    const acceptedAgreement = docs.some((d) =>
+      ["FINISHED_FILM_AGREEMENT", "DISTRIBUTION_AGREEMENT"].includes(d.evidenceType) &&
+      d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE"
+    );
+    const acceptedChain = docs.some((d) =>
+      d.evidenceType === "OWNERSHIP_CHAIN_OF_TITLE" &&
+      d.status === "VERIFIED" && !d.revokedAt && d.latestDecision === "ACCEPTED_AS_EVIDENCE"
+    );
     const overlapping = (active.grants ?? []).some((a, i, all) => all.slice(i + 1).some((b) => {
       if (!["DRAFT", "VALID"].includes(a.status) || !["DRAFT", "VALID"].includes(b.status)) return false;
       const timeOverlap = new Date(a.windowStart).getTime() < new Date(b.windowEnd).getTime() &&
@@ -101,9 +111,10 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       { label: "Draft rights grant", pass: Boolean(grant), detail: grant ? grant.id : "No draft grant" },
       { label: "Grant effective window", pass: grantWindowValid, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
       { label: "Language / territory scope", pass: scopeRecorded, detail: scopeRecorded ? `Languages: ${grant?.languages.join(", ")} · Territories: ${grant?.territories.join(", ")}` : "Explicit language and territory scope is missing" },
+      { label: "Legal evidence assessment", pass: soloLegal || (acceptedAgreement && acceptedChain), detail: soloLegal ? "Solo-Operator Legal mode explicitly selected" : acceptedAgreement && acceptedChain ? "Both required documents accepted by Legal Reviewer" : "Latest accepted legal assessments are missing" },
       { label: "Territory / language overlap", pass: !overlapping, detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
     ];
-  }, [active]);
+  }, [active, soloLegal]);
   const ready = preflight.length > 0 && preflight.every((item) => item.pass);
 
   if (overview.isPending) return <p className="text-sm text-muted">Loading assigned legal records…</p>;
@@ -157,10 +168,13 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
         <label className="mt-3 block text-xs text-muted">Clearance reason (minimum 8 characters)
           <textarea value={reason} onChange={(e) => setReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="State the legal basis and evidence reviewed…" />
         </label>
+        <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={soloLegal} onChange={(e) => setSoloLegal(e.target.checked)} />
+          I am explicitly acting as Legal Reviewer under the Solo-Operator Rule. The same user identity will be recorded for both roles.
+        </label>
         <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
           I confirm that I personally reviewed the executed agreement, ownership chain, rights scope, effective dates and conflicts.
         </label>
-        <button type="button" disabled={!ready || active.license_status !== "OWNER_ACCEPTED" || !active.license_id || !confirmed || reason.trim().length < 8 || clearance.isPending} onClick={() => active.license_id && clearance.mutate({ licenseId: active.license_id, note: reason })} className="mt-4 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{clearance.isPending ? "Recording clearance…" : "Confirm and clear rights grant"}</button>
+        <button type="button" disabled={!ready || active.license_status !== "OWNER_ACCEPTED" || !active.license_id || !confirmed || reason.trim().length < 8 || clearance.isPending} onClick={() => active.license_id && clearance.mutate({ licenseId: active.license_id, note: reason, soloOperatorLegalMode: soloLegal })} className="mt-4 rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{clearance.isPending ? "Recording clearance…" : "Confirm and clear rights grant"}</button>
         {!ready ? <p className="mt-2 text-xs text-red-700">Clearance is disabled while any preflight check is blocked.</p> : null}
       </section> : null}
       {error ? <p role="alert" className="rounded-xl border border-red-300 p-3 text-sm text-red-700">{error}</p> : null}
