@@ -39,6 +39,7 @@ function actor(userId: string, accountType: Actor["accountType"], internalRole: 
 function buildWorkflowHandler() {
   const actors = new Map<string, Actor>();
   const queries: string[] = [];
+  let currentUserId = "";
   const sql = (async <T = Record<string, unknown>>(
     strings: TemplateStringsArray,
     ...values: unknown[]
@@ -48,6 +49,8 @@ function buildWorkflowHandler() {
       query += `$${index + 1}${strings[index + 1]}`;
     });
     queries.push(query);
+    if (/from bridge_title_legal_reviewer_assignments/i.test(query))
+      return (currentUserId === "legal-user" ? [{ id: "legal-assignment" }] : []) as T[];
     if (/from bridge_rights_grants/i.test(query)) return [grant as T];
     if (/from bridge_qc_cases/i.test(query) && /reviewer_findings/i.test(query)) return [qcCase as T];
     if (/from bridge_qc_cases/i.test(query)) return [{ status: qcCase.status } as T];
@@ -77,6 +80,7 @@ function buildWorkflowHandler() {
       requireVerifiedActor: async (userId: string) => {
         const found = actors.get(userId);
         if (!found) throw new Error("Profile required");
+        currentUserId = userId;
         return found;
       },
     },
@@ -127,6 +131,7 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
   const investor = actor("investor-user", "investor");
   const admin = actor("admin-user", "independent_creator", "admin");
   const legal = actor("legal-user", "independent_creator", "legal_reviewer");
+  const unassignedLegal = actor("unassigned-legal", "independent_creator", "legal_reviewer");
   const qc = actor("qc-user", "independent_creator", "qc_reviewer");
   const viewer = actor("viewer-user", "independent_creator", "viewer");
   const superAdmin = actor("super-user", "independent_creator", "super_admin");
@@ -137,7 +142,8 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
     { name: "Buyer", actor: buyer, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Investor", actor: investor, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "Admin", actor: admin, titleId: "creator-title", legal: true, qc: true, denied: false },
-    { name: "Legal Reviewer", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
+    { name: "Legal Reviewer (assigned)", actor: legal, titleId: "creator-title", legal: true, qc: false, denied: false },
+    { name: "Legal Reviewer (unassigned)", actor: unassignedLegal, titleId: "creator-title", legal: false, qc: false, denied: true },
     { name: "QC Reviewer", actor: qc, titleId: "creator-title", legal: false, qc: true, denied: false },
     { name: "Viewer", actor: viewer, titleId: "creator-title", legal: false, qc: false, denied: false },
     { name: "Super Admin", actor: superAdmin, titleId: "creator-title", legal: true, qc: true, denied: false },
@@ -152,7 +158,12 @@ test("workflow GET API isolates legal evidence and QC findings across all seven 
         /Not found/,
         role.name,
       );
-      assert.equal(f.queries.length, start, `${role.name} must be denied before workflow data queries`);
+      const deniedQueries = f.queries.slice(start);
+      assert.equal(
+        deniedQueries.every((query) => /bridge_title_legal_reviewer_assignments/i.test(query)),
+        true,
+        `${role.name} must be denied before non-authorization workflow data queries`,
+      );
       continue;
     }
 
