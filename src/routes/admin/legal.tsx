@@ -25,7 +25,8 @@ type GrantRow = {
 type LegalTitle = {
   id: string; name: string; status: string; language: string;
   license_id: string | null; license_status: string | null;
-  rights_grant_id: string | null; owner_accepted_at: string | null; legal_status: string | null;
+  rights_grant_id: string | null; license_effective_at: string | null; license_expires_at: string | null;
+  owner_accepted_at: string | null; legal_status: string | null;
   documents: DocumentRow[]; grants: GrantRow[];
 };
 
@@ -88,6 +89,10 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
     const now = Date.now();
+    const licenceStartAt = active.license_effective_at ? new Date(active.license_effective_at).getTime() : NaN;
+    const licenceEndAt = active.license_expires_at ? new Date(active.license_expires_at).getTime() : NaN;
+    const licenceTermStatus = !Number.isFinite(licenceStartAt) || !Number.isFinite(licenceEndAt)
+      ? "BLOCKED" : licenceEndAt <= now ? "EXPIRED" : licenceStartAt > now ? "BLOCKED" : "PASS";
     const startAt = grant?.windowStart ? new Date(grant.windowStart).getTime() : NaN;
     const endAt = grant?.windowEnd ? new Date(grant.windowEnd).getTime() : NaN;
     const grantWindowValid = Boolean(grant && Number.isFinite(startAt) && Number.isFinite(endAt) && startAt < endAt && endAt > now);
@@ -112,6 +117,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const windowOutcome = !grant ? "BLOCKED" : !Number.isFinite(endAt) || endAt <= now ? "EXPIRED" : grantWindowValid ? "PASS" : "BLOCKED";
     return [
       { label: "Owner acceptance", status: active.license_status === "OWNER_ACCEPTED" ? "PASS" : "BLOCKED", detail: active.license_status ?? "No accepted licence" },
+      { label: "Owner-accepted licence term", status: licenceTermStatus, detail: licenceTermStatus === "PASS" ? "Licence is currently effective" : licenceTermStatus === "EXPIRED" ? "Owner-accepted licence has expired" : "Licence effective or expiry date is missing / not yet effective" },
       { label: "Executed agreement", status: evidenceOutcome(agreementDocs, verifiedAgreement), detail: verifiedAgreement ? "Verified, title-linked and owner-scoped" : "Missing, unverified, revoked, unlinked or outside title-owner scope" },
       { label: "Chain of title", status: evidenceOutcome(chainDocs, verifiedChain), detail: verifiedChain ? "Verified, title-linked and owner-scoped" : "Missing, unverified, revoked, unlinked or outside title-owner scope" },
       { label: "Linked draft rights grant", status: grant?.status === "DRAFT" ? "PASS" : "BLOCKED", detail: grant ? `${grant.id} · ${grant.status}` : "The selected licence has no linked rights grant" },
