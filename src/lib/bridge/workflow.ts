@@ -188,7 +188,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
               and p.email_verified = true
               and p.account_type = 'independent_creator'
               and p.organization_id is null
-              and latest.reviewer_user_id <> ${actor.userId}
+              and latest.reviewer_user_id <> ${actor.userId}::text
             limit 1`;
           if (!assessment)
             throw new Error("The latest executed-agreement and chain-of-title decisions must be accepted by the independently assigned, verified Legal Reviewer");
@@ -251,7 +251,7 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
     const sql = await getSql();
     const legalAssignment = title && actor.internalRole === "legal_reviewer"
       ? await sql<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
-          where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+          where title_id=${data.titleId} and reviewer_user_id=${actor.userId}::text
             and reviewer_role='LEGAL' and status='ACTIVE' and revoked_at is null
           limit 1`
       : [];
