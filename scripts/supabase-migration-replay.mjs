@@ -877,7 +877,7 @@ try {
       ) as paid_plan_reference_unique_index,
       exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'bridge_business_enquiries' and column_name = 'product_code') as business_enquiry_product_code_column,
       exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'bridge_business_enquiries' and indexname = 'bridge_business_enquiries_product_code_created_idx') as business_enquiry_product_code_index,
-      col_description('public.bridge_business_enquiries'::regclass, (select ordinal_position from information_schema.columns where table_schema = 'public' and table_name = 'bridge_business_enquiries' and column_name = 'product_code')) = 'Optional product code from the Bridge revenue catalogue. Identifies the selected service independently of free-text message content.' as business_enquiry_product_code_comment
+      col_description('public.bridge_business_enquiries'::regclass, (select attnum from pg_attribute where attrelid = 'public.bridge_business_enquiries'::regclass and attname = 'product_code' and not attisdropped)) = 'Optional product code from the Bridge revenue catalogue. Identifies the selected service independently of free-text message content.' as business_enquiry_product_code_comment
   `);
   const candidateState = candidateChecks.rows[0];
   if (
