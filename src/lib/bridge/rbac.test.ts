@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { assertPermission, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canManageDeliveryJobs, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canViewOwnDeliveryStatus, isValidInternalRoleAssignment, isEligibleLegalReviewerInviteEmail, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
+import { assertPermission, canAccessLegalDesk, canAccessAdminWorkstations, canAccessDashboard, canAccessTitleWorkspace, canGrantInternalRole, canManageDeliveryJobs, canMutateTitle, canOperateOnTitle, canReadTitle, canReadLegalReviewData, canReadQcReviewData, canViewOwnDeliveryStatus, isValidInternalRoleAssignment, isEligibleLegalReviewerInviteEmail, hasPermission, hasStaffPermission, permissionForTransition, workspaceHome } from "./rbac.ts";
 import type { Actor } from "./rbac.ts";
 import { PERMISSIONS } from "./types.ts";
 
@@ -370,5 +370,24 @@ describe("delivery job RBAC visibility", () => {
     for (const actorValue of [buyer(), investor(), viewer(), qc, legal, finance, creator(false)]) {
       assert.equal(canViewOwnDeliveryStatus(actorValue), false);
     }
+  });
+});
+
+describe("Legal Desk isolation", () => {
+  it("allows only verified Legal Reviewer and Super Admin into the dedicated desk", () => {
+    assert.equal(canAccessLegalDesk(legal), true);
+    assert.equal(canAccessLegalDesk(superAdmin()), true);
+    for (const other of [creator(), studio(), buyer(), investor(), admin(), qc, finance, viewer()])
+      assert.equal(canAccessLegalDesk(other), false);
+    assert.equal(canAccessLegalDesk(actor("unverified-legal", "independent_creator", "legal_reviewer", false)), false);
+  });
+
+  it("keeps Legal Reviewer out of the general catalog while preserving assigned legal review capability", () => {
+    assert.equal(hasPermission(legal, "title.rights_review"), true);
+    assert.equal(hasPermission(legal, "title.read_catalog"), false);
+    assert.equal(canAccessTitleWorkspace(legal), false);
+    assert.equal(canReadTitle(legal, { ownerUserId: "creator-a", status: "RIGHTS_REVIEW" }), false);
+    assert.equal(canReadLegalReviewData(legal), true);
+    assert.equal(workspaceHome(legal), "/admin/legal");
   });
 });
