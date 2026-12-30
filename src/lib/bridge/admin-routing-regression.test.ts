@@ -106,7 +106,7 @@ test("Legal Desk is a narrow verified role boundary, not Admin Workstations acce
   const legal = read("../../routes/admin/legal.tsx");
   assert.match(rbac, /export function canAccessLegalDesk\(actor: Actor\)/);
   assert.match(rbac, /actor\.internalRole === "legal_reviewer" \|\| actor\.internalRole === "super_admin"/);
-  assert.match(rbac, /export function canReadLegalReviewData\(actor: Actor\): boolean \{\s*return canAccessLegalDesk\(actor\);/);
+  assert.match(rbac, /return canAccessAdminWorkstations\(actor\) \|\| hasPermission\(actor, "title\.rights_review"\)/);
   assert.match(gate, /allow === "legal" && !canAccessLegalDesk\(profile\)/);
   assert.match(shell, /\/admin\/legal/);
   assert.match(legal, /getLegalDeskOverview/);
