@@ -5,6 +5,7 @@ import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
 import {
   approveBridgeDigitalLicense,
+  attachTeluguRightsEvidence,
   getLegalDeskOverview,
   recordBridgeLegalEvidenceReview,
   requestLegalEvidenceDocumentDownload,
@@ -47,6 +48,9 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
   const [soloLegal, setSoloLegal] = useState(false);
   const [reviewReason, setReviewReason] = useState("");
   const [reviewConfirmed, setReviewConfirmed] = useState(false);
+  const [teluguDocumentId, setTeluguDocumentId] = useState("");
+  const [teluguReason, setTeluguReason] = useState("");
+  const [teluguConfirmed, setTeluguConfirmed] = useState(false);
   const [error, setError] = useState("");
   const overview = useQuery({
     queryKey: ["bridge-legal-desk"],
@@ -63,6 +67,18 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       await queryClient.invalidateQueries({ queryKey: ["bridge-legal-desk"] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Evidence review failed."),
+  });
+  const attachTelugu = useMutation({
+    mutationFn: (input: { grantId: string; documentId: string; reason: string }) =>
+      attachTeluguRightsEvidence({ data: { ...input, confirmation: true } }),
+    onSuccess: async () => {
+      setError("");
+      setTeluguReason("");
+      setTeluguDocumentId("");
+      setTeluguConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["bridge-legal-desk"] });
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Telugu rights evidence could not be attached."),
   });
   const clearance = useMutation({
     mutationFn: (input: { licenseId: string; note: string; soloOperatorLegalMode: boolean }) =>
@@ -144,6 +160,14 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     ];
   }, [active, soloLegal]);
   const ready = preflight.length > 0 && preflight.every((item) => item.status === "PASS");
+  const selectedGrant = active?.grants.find((g) => g.id === active.rights_grant_id) ?? null;
+  const teluguScopeRequired = Boolean(selectedGrant && selectedGrant.languages.some((language) =>
+    ["telugu", "all", "all_languages", "*"].includes(language.trim().toLowerCase())
+  ));
+  const eligibleTeluguDocuments = (active?.documents ?? []).filter((doc) =>
+    doc.evidenceType === "OTHER" && doc.documentType === "OTHER" &&
+    doc.status === "VERIFIED" && !doc.revokedAt && doc.ownerScopeValid
+  );
 
   if (overview.isPending) return <p className="text-sm text-muted">Loading assigned legal records…</p>;
   if (overview.isError) return <p role="alert" className="text-sm text-accent">Legal records unavailable. No clearance decision is inferred.</p>;
@@ -208,6 +232,24 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
           </label>
         </> : null}
       </section>
+      {isSuperAdmin && teluguScopeRequired && selectedGrant?.status === "DRAFT" ? <section className="rounded-2xl border border-line bg-surface p-4">
+        <h4 className="text-sm font-semibold">Telugu-specific rights evidence</h4>
+        <p className="mt-1 text-xs text-muted">Telugu clearance needs a separate verified Telugu rights confirmation. This action only attaches evidence to the DRAFT grant; it does not mark the grant VALID or authorize Loop publication.</p>
+        <label className="mt-3 block text-xs text-muted">Verified title-linked OTHER document
+          <select value={teluguDocumentId} onChange={(e) => setTeluguDocumentId(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
+            <option value="">Choose Telugu rights confirmation</option>
+            {eligibleTeluguDocuments.map((doc) => <option key={doc.id} value={doc.id}>{doc.fileName}</option>)}
+          </select>
+        </label>
+        <label className="mt-3 block text-xs text-muted">Evidence reason (minimum 8 characters)
+          <textarea value={teluguReason} onChange={(e) => setTeluguReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="Explain why this document establishes Telugu-language rights…" />
+        </label>
+        <label className="mt-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={teluguConfirmed} onChange={(e) => setTeluguConfirmed(e.target.checked)} />
+          I opened and personally verified that this document specifically covers Telugu rights for this title and grant.
+        </label>
+        <button type="button" disabled={!teluguDocumentId || !teluguConfirmed || teluguReason.trim().length < 8 || attachTelugu.isPending} onClick={() => attachTelugu.mutate({ grantId: selectedGrant.id, documentId: teluguDocumentId, reason: teluguReason })} className="mt-4 rounded-xl border border-line px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-40">{attachTelugu.isPending ? "Attaching evidence…" : "Attach Telugu rights evidence"}</button>
+        {!eligibleTeluguDocuments.length ? <p className="mt-2 text-xs text-red-700">No verified, title-owner-scoped OTHER documents are available. Telugu clearance remains blocked.</p> : null}
+      </section> : null}
       {isSuperAdmin ? <section className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="text-sm font-semibold">Final Legal Clearance</h4>
         <p className="mt-1 text-xs text-muted">Super Admin acts as Legal Reviewer under the Solo-Operator Rule. The audit records the same real user as both acting Legal Reviewer and final Super Admin. No independent reviewer is fabricated.</p>
