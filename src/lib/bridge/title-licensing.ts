@@ -1157,3 +1157,66 @@ export const remindTitleOwner = createServerFn({ method: "POST" })
       ownerName: result.ownerName,
     };
   });
+
+
+/** Read-only canonical Legal Desk index; Legal Reviewers see assigned titles only. */
+export const getLegalDeskOverview = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({}))
+  .handler(async ({ context }) => {
+    const actor = await requireVerifiedActor(context.userId);
+    if (actor.internalRole !== "super_admin" && actor.internalRole !== "legal_reviewer")
+      throw new Error("Legal Desk access required");
+    const sql = await getSql();
+    const rows = await sql<{
+      id: string; name: string; status: string; language: string;
+      license_id: string | null; license_status: string | null;
+      owner_accepted_at: string | Date | null; grants: Array<Record<string, unknown>>;
+      documents: Array<Record<string, unknown>>; legal_status: string | null;
+    }>`select t.id,t.name,t.status,t.language,
+        l.id as license_id,l.status as license_status,l.owner_accepted_at,
+        coalesce((select json_agg(json_build_object(
+          'id',g.id,'status',g.status,'territories',g.territories,'languages',g.languages,
+          'windowStart',g.window_start,'windowEnd',g.window_end,'exclusivity',g.exclusivity
+        ) order by g.created_at desc) from bridge_rights_grants g where g.title_id=t.id),'[]'::json) as grants,
+        coalesce((select json_agg(json_build_object(
+          'id',d.id,'fileName',d.file_name,'documentType',d.document_type,
+          'evidenceType',dl.evidence_type,'status',d.status,'revokedAt',d.revoked_at,
+          'verifiedAt',d.verified_at,'latestDecision',latest.decision,
+          'reviewedAt',latest.reviewed_at,'reviewerUserId',latest.reviewer_user_id
+        ) order by dl.created_at desc)
+          from bridge_title_document_links dl
+          join bridge_creator_documents d on d.id=dl.document_id
+          left join lateral (
+            select r.decision,r.reviewed_at,r.reviewer_user_id
+            from bridge_legal_evidence_reviews r
+            where r.title_id=t.id and r.source_kind='creator_document' and r.document_id=d.id
+            order by r.reviewed_at desc,r.id desc limit 1
+          ) latest on true
+          where dl.title_id=t.id),'[]'::json) as documents,
+        (select lc.status from bridge_legal_cases lc where lc.title_id=t.id
+          order by lc.created_at desc limit 1) as legal_status
+      from bridge_titles t
+      left join lateral (
+        select l0.id,l0.status,l0.owner_accepted_at
+        from bridge_title_licenses l0 where l0.title_id=t.id
+        order by l0.created_at desc limit 1
+      ) l on true
+      where ${actor.internalRole === "super_admin"} or exists (
+        select 1 from bridge_title_legal_reviewer_assignments a
+        where a.title_id=t.id and a.reviewer_user_id=${actor.userId}
+          and a.reviewer_role='LEGAL' and a.status='ACTIVE' and a.revoked_at is null
+      )
+      order by t.updated_at desc,t.name asc`;
+    return {
+      titles: rows.map((row) => ({
+        ...row,
+        owner_accepted_at: row.owner_accepted_at
+          ? (row.owner_accepted_at instanceof Date ? row.owner_accepted_at.toISOString() : new Date(row.owner_accepted_at).toISOString())
+          : null,
+        grants: Array.isArray(row.grants) ? row.grants : [],
+        documents: Array.isArray(row.documents) ? row.documents : [],
+      })),
+      readOnly: true as const,
+    };
+  });
