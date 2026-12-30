@@ -472,7 +472,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     }>;
     window_start: string;
     window_end: string;
-  }>`select status,evidence,window_start,window_end from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
+    territories: string[];
+    languages: string[];
+  }>`select status,evidence,window_start,window_end,territories,languages from bridge_rights_grants where id=${lic.rights_grant_id} and title_id=${lic.title_id} for update`;
   if (!grant || grant.status !== "DRAFT") throw new Error("Rights grant is not an approvable draft");
   // Verified title-linked documents may be attached to the draft for traceability.
   // This step never creates or substitutes an independent Legal assessment.
@@ -597,19 +599,26 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     );
   if (!(new Date(grant.window_start) < new Date(grant.window_end)))
     throw new Error("Rights grant window must end after it starts");
+  if (!Array.isArray(grant.territories) || !grant.territories.length ||
+      !Array.isArray(grant.languages) || !grant.languages.length)
+    throw new Error("Explicit territory and language scope is mandatory before legal clearance");
   const [scopeConflict] = await tx<{ conflict: boolean }>`select exists(
     select 1 from bridge_rights_grants other
     where other.title_id=${lic.title_id} and other.id<>${lic.rights_grant_id}
-      and other.status in ('DRAFT','VALID','SUSPENDED')
+      and other.status in ('DRAFT','VALID')
       and other.window_start < ${grant.window_end}
       and other.window_end > ${grant.window_start}
       and exists (
         select 1 from jsonb_array_elements_text(coalesce(other.territories,'[]'::jsonb)) ot(value)
-        where ot.value in (select jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+        where ot.value='WORLDWIDE'
+          or ot.value in (select jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+          or exists (select 1 from jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) ct(value) where ct.value='WORLDWIDE')
       )
       and exists (
         select 1 from jsonb_array_elements_text(coalesce(other.languages,'[]'::jsonb)) ol(value)
-        where ol.value in (select jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+        where ol.value in ('ALL','ALL_LANGUAGES')
+          or ol.value in (select jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
+          or exists (select 1 from jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) cl(value) where cl.value in ('ALL','ALL_LANGUAGES'))
       )
   ) as conflict`;
   if (scopeConflict?.conflict) throw new Error("Overlapping territory/language rights grant exists for this effective window; legal clearance is blocked.");
