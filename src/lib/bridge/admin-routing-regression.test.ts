@@ -116,7 +116,7 @@ test("Legal Desk is a narrow verified role boundary, not Admin Workstations acce
 test("Super Admin solo Legal mode preserves real actor attribution and publication separation", () => {
   const licensing = read("./title-licensing.ts");
   const legal = read("../../routes/admin/legal.tsx");
-  assert.match(licensing, /const soloOperatorLegalMode = actor\.internalRole === "super_admin"/);
+  assert.match(licensing, /const soloOperatorLegalMode = data\.soloOperatorLegalMode === true/);
   assert.match(licensing, /actedAsRole: "legal_reviewer"/);
   assert.match(licensing, /finalAuthorizationRole: "super_admin"/);
   assert.match(licensing, /soloOperatorMode: soloOperatorLegalMode/);
