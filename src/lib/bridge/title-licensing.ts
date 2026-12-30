@@ -470,8 +470,8 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   const soloOperatorLegalMode = data.soloOperatorLegalMode === true;
   const licenceStart = new Date(lic.effective_at);
   const licenceEnd = new Date(lic.expires_at);
-  if (!Number.isFinite(licenceStart.getTime()) || licenceStart > new Date())
-    throw new Error("Licence effective date has not started");
+  if (!lic.effective_at || !Number.isFinite(licenceStart.getTime()) || licenceStart > new Date())
+    throw new Error("Licence effective date is missing or has not started");
   if (!Number.isFinite(licenceEnd.getTime()) || licenceEnd <= new Date())
     throw new Error("Licence term has expired");
   const [grant] = await tx<{
