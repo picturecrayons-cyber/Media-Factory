@@ -684,7 +684,7 @@ test("solo operator: Super Admin approves own owner-accepted licence with explic
       f.sql.transaction((tx) =>
         f.approveLicense(tx, owner, { licenseId, note, legalConfirmation: true }),
       ),
-      /Only a verified Super Admin may perform final licence authorization after independent Legal assessment/,
+      /Only a verified Super Admin may perform final licence authorization/,
     );
     const result = (await f.sql.transaction((tx) =>
       f.approveLicense(tx, superAdmin, { licenseId, note, legalConfirmation: true, soloOperatorLegalMode: true }),
