@@ -1,12 +1,5 @@
 import { z } from "zod";
 
-// The three production films covered by the approved non-exclusive 80/20 TVOD template.
-export const APPROVED_LOOP_TVOD_TITLE_IDS = new Set([
-  "cb8c141dc72d727a53a4f35d8851e100", // Jananam 1947 Pranayam Thudarunnu
-  "f15e0a5385aaf8365f6ad730de747da0", // Pranayam 1947
-  "858f0ec5a11bc9acd2e9c20266541a3a", // Malayalakkara Residency
-]);
-
 export const loopLicenseInput = z
   .object({
     titleId: z.string().min(8),
@@ -17,16 +10,16 @@ export const loopLicenseInput = z
     exclusivity: z.enum(["EXCLUSIVE", "NON_EXCLUSIVE"]),
     agreementReference: z.string().trim().min(8).max(500).optional(),
     ownershipReference: z.string().trim().min(8).max(500).optional(),
-    rightsOwnerSharePct: z.literal(80),
-    distributorSharePct: z.literal(20),
+    rightsOwnerSharePct: z.number().int().min(1).max(99),
+    distributorSharePct: z.number().int().min(1).max(99),
   })
   .superRefine((v, ctx) => {
     if (v.territories[0] !== "WORLDWIDE")
       ctx.addIssue({ code: "custom", message: "The default Loop distribution package currently requires WORLDWIDE territory" });
     if (v.exclusivity !== "NON_EXCLUSIVE")
       ctx.addIssue({ code: "custom", message: "The default digital licence is non-exclusive" });
-    if (v.rightsOwnerSharePct !== 80 || v.distributorSharePct !== 20)
-      ctx.addIssue({ code: "custom", message: "Jananam's approved TVOD licence allocates 80% to the rights holder and 20% to Loop" });
+    if (v.rightsOwnerSharePct + v.distributorSharePct !== 100)
+      ctx.addIssue({ code: "custom", message: "Rights-holder and distributor shares must total exactly 100%" });
     if (new Date(v.windowEnd) <= new Date(v.windowStart))
       ctx.addIssue({ code: "custom", message: "License end must follow start" });
     
