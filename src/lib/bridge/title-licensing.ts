@@ -443,7 +443,7 @@ const approveLicenseInput = z.object({
 export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer<typeof approveLicenseInput>) {
   data = approveLicenseInput.parse(data);
   if (!actor.emailVerified || actor.internalRole !== "super_admin")
-    throw new Error("Only a verified Super Admin may perform final licence authorization after independent Legal assessment");
+    throw new Error("Only a verified Super Admin may perform final licence authorization");
   const [lic] = await tx<{
     id: string; title_id: string; owner_user_id: string; rights_grant_id: string;
     status: string; effective_at: string; expires_at: string; created_by: string; agreement_version: string; title_status: string; agreement_document_id: string | null;
@@ -696,7 +696,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     grantId: lic.rights_grant_id,
     note: data.note,
     internalRole: actor.internalRole,
-    actedAsRole: "legal_reviewer",
+    actedAsRole: soloOperatorLegalMode ? "legal_reviewer" : "super_admin_final_approver",
     finalAuthorizationRole: "super_admin",
     soloOperatorMode: soloOperatorLegalMode,
     sourceEvidenceRefs: [agreementDocument.id, ownershipDocument.id],
