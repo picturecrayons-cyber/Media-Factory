@@ -94,7 +94,7 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   // and internal title-catalog read permission.
   assert.match(gate, /allow === "workspace" && !canAccessTitleWorkspace\(profile\)/);
   assert.match(gate, /allow !== "workspace"/);
-  assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
+  assert.match(rbac, /actor\.internalRole !== "legal_reviewer" && hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
 
@@ -134,4 +134,15 @@ test("Legal Desk clearance requires owner acceptance, linked verified evidence, 
   assert.match(legal, /confirmed/);
   assert.match(legal, /reason\.trim\(\)\.length < 8/);
   assert.match(licensing, /Overlapping territory\/language rights grant exists/);
+});
+
+test("Legal Reviewer has no broad catalog permission or workstation navigation", () => {
+  const rbac = read("./rbac.ts");
+  const internal = read("../../routes/internal.tsx");
+  const shell = read("../../components/bridge/shell.tsx");
+  assert.doesNotMatch(rbac.match(/legal_reviewer: \[[\s\S]*?\],/)?.[0] ?? "", /title\.read_catalog/);
+  assert.match(rbac, /actor\.internalRole !== "legal_reviewer" && hasPermission\(actor, "title\.read_catalog"\)/);
+  assert.match(internal, /Legal Clearance Desk/);
+  assert.doesNotMatch(internal.match(/function LegalHome[\s\S]*?function InternalBody/)?.[0] ?? "", /admin\/workstations|\/workspace/);
+  assert.match(shell, /actor\.internalRole === "legal_reviewer"/);
 });
