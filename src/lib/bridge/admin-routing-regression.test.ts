@@ -111,6 +111,8 @@ test("Legal Desk is a narrow verified role boundary, not Admin Workstations acce
   assert.match(shell, /\/admin\/legal/);
   assert.match(legal, /getLegalDeskOverview/);
   assert.match(legal, /recordBridgeLegalEvidenceReview/);
+  assert.match(legal, /requestLegalEvidenceDocumentDownload/);
+  assert.match(legal, /Open verified document/);
 });
 
 test("Super Admin solo Legal mode preserves real actor attribution and publication separation", () => {
@@ -138,6 +140,10 @@ test("Legal Desk clearance requires owner acceptance, linked verified evidence, 
   assert.match(legal, /"CONFLICT"/);
   assert.match(legal, /"EXPIRED"/);
   assert.match(licensing, /Overlapping territory\/language rights grant exists/);
+  assert.match(licensing, /sourceEvidenceRefs: \[agreementDocument\.id, ownershipDocument\.id\]/);
+  assert.match(licensing, /soloOperatorLegalMode: z\.boolean\(\)\.default\(false\)/);
+  assert.match(licensing, /where l0\.title_id=t\.id/);
+  assert.match(legal, /g\.id === active\.rights_grant_id/);
 });
 
 test("Legal Reviewer has no broad catalog permission or workstation navigation", () => {
@@ -149,4 +155,13 @@ test("Legal Reviewer has no broad catalog permission or workstation navigation",
   assert.match(internal, /Legal Clearance Desk/);
   assert.doesNotMatch(internal.match(/function LegalHome[\s\S]*?function InternalBody/)?.[0] ?? "", /admin\/workstations|\/workspace/);
   assert.match(shell, /actor\.internalRole === "legal_reviewer"/);
+});
+
+test("Legal Desk document access is assigned, verified, short-lived and audited", () => {
+  const licensing = read("./title-licensing.ts");
+  assert.match(licensing, /requestLegalEvidenceDocumentDownload/);
+  assert.match(licensing, /d\.status !== 'VERIFIED' \|\| document\.revoked_at/);
+  assert.match(licensing, /reviewer_role='LEGAL' and status='ACTIVE'/);
+  assert.match(licensing, /signDownload\(\{ key: document\.storage_key, expiresIn: 300 \}\)/);
+  assert.match(licensing, /legal\.evidence_document_download_signed/);
 });
