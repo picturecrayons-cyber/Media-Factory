@@ -43,6 +43,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
   const [confirmed, setConfirmed] = useState(false);
   const [soloLegal, setSoloLegal] = useState(false);
   const [reviewReason, setReviewReason] = useState("");
+  const [reviewConfirmed, setReviewConfirmed] = useState(false);
   const [error, setError] = useState("");
   const overview = useQuery({
     queryKey: ["bridge-legal-desk"],
@@ -55,6 +56,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     onSuccess: async () => {
       setError("");
       setReviewReason("");
+      setReviewConfirmed(false);
       await queryClient.invalidateQueries({ queryKey: ["bridge-legal-desk"] });
     },
     onError: (e) => setError(e instanceof Error ? e.message : "Evidence review failed."),
@@ -168,13 +170,18 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
             }
           }} className="mt-2 rounded-lg border border-line px-3 py-2 text-xs font-semibold">Open verified document</button> : null}
           {actorRoleCanReview && doc.status === "VERIFIED" && !doc.revokedAt ? <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "ACCEPTED_AS_EVIDENCE", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Accept as evidence</button>
+            <button type="button" disabled={review.isPending || reviewReason.trim().length < 8 || !reviewConfirmed} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "ACCEPTED_AS_EVIDENCE", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Accept as evidence</button>
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "REQUEST_CHANGES", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Request changes</button>
           </div> : null}
         </div>)}</div> : <p className="mt-2 text-sm text-muted">No title-linked creator documents found. Missing documents remain blockers.</p>}
-        {actorRoleCanReview ? <label className="mt-3 block text-xs text-muted">Legal evidence review reason
-          <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="Record what was checked and why…" />
-        </label> : null}
+        {actorRoleCanReview ? <>
+          <label className="mt-3 block text-xs text-muted">Legal evidence review reason
+            <textarea value={reviewReason} onChange={(e) => setReviewReason(e.target.value)} minLength={8} maxLength={2000} rows={3} className="mt-1 w-full rounded-xl border border-line-strong bg-elevated p-3 text-sm text-fg" placeholder="Record what was checked and why…" />
+          </label>
+          <label className="mt-3 flex items-start gap-2 text-xs"><input type="checkbox" checked={reviewConfirmed} onChange={(e) => setReviewConfirmed(e.target.checked)} />
+            I opened and personally inspected this source document before recording my evidence decision.
+          </label>
+        </> : null}
       </section>
       {isSuperAdmin ? <section className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="text-sm font-semibold">Final Legal Clearance</h4>
