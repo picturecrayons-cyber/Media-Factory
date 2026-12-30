@@ -160,7 +160,7 @@ test("Legal Reviewer has no broad catalog permission or workstation navigation",
 test("Legal Desk document access is assigned, verified, short-lived and audited", () => {
   const licensing = read("./title-licensing.ts");
   assert.match(licensing, /requestLegalEvidenceDocumentDownload/);
-  assert.match(licensing, /d\.status !== 'VERIFIED' \|\| document\.revoked_at/);
+  assert.match(licensing, /document\.status !== "VERIFIED" \|\| document\.revoked_at/);
   assert.match(licensing, /reviewer_role='LEGAL' and status='ACTIVE'/);
   assert.match(licensing, /signDownload\(\{ key: document\.storage_key, expiresIn: 300 \}\)/);
   assert.match(licensing, /legal\.evidence_document_download_signed/);
