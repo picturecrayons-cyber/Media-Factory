@@ -379,7 +379,7 @@ export async function recordLegalEvidenceReview(
   const [assignment] = await tx<{ id: string }>`
     select id from bridge_title_legal_reviewer_assignments
     where title_id = ${data.titleId}
-      and reviewer_user_id = ${actor.userId}
+      and reviewer_user_id = ${actor.userId}::text
       and reviewer_role = 'LEGAL'
       and status = 'ACTIVE'
       and revoked_at is null
@@ -593,7 +593,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
         and p.email_verified = true
         and p.account_type = 'independent_creator'
         and p.organization_id is null
-        and latest.reviewer_user_id <> ${actor.userId}
+        and latest.reviewer_user_id <> ${actor.userId}::text
       limit 1`;
     if (!assessment)
       throw new Error("The latest evidence decision must be an ACCEPTED_AS_EVIDENCE assessment by the independently assigned, verified Legal Reviewer.");
@@ -955,7 +955,7 @@ export async function reviewWorkflow(tx: Sql, actor: Actor, data: z.infer<typeof
             and p.email_verified = true
             and p.account_type = 'independent_creator'
             and p.organization_id is null
-            and latest.reviewer_user_id <> ${actor.userId}
+            and latest.reviewer_user_id <> ${actor.userId}::text
           limit 1`;
         if (!assessment)
           throw new Error("The latest evidence decision must be accepted by the independently assigned, verified Legal Reviewer");
@@ -1282,7 +1282,7 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
       ) l on true
       where ${actor.internalRole === "super_admin"} or exists (
         select 1 from bridge_title_legal_reviewer_assignments a
-        where a.title_id=t.id and a.reviewer_user_id=${actor.userId}
+        where a.title_id=t.id and a.reviewer_user_id=${actor.userId}::text
           and a.reviewer_role='LEGAL' and a.status='ACTIVE' and a.revoked_at is null
       )
       order by t.updated_at desc,t.name asc`;
@@ -1329,7 +1329,7 @@ export const requestLegalEvidenceDocumentDownload = createServerFn({ method: "PO
       throw new Error("Only verified, non-revoked, title-linked legal evidence can be opened");
     if (actor.internalRole === "legal_reviewer") {
       const [assignment] = await sql<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
-        where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+        where title_id=${data.titleId} and reviewer_user_id=${actor.userId}::text
           and reviewer_role='LEGAL' and status='ACTIVE' and revoked_at is null limit 1`;
       if (!assignment) throw new Error("This title is not assigned to your Legal Reviewer account");
     }
