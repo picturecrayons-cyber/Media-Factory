@@ -29,6 +29,7 @@ type LegalTitle = {
   license_id: string | null; license_status: string | null;
   rights_grant_id: string | null; license_effective_at: string | null; license_expires_at: string | null;
   owner_accepted_at: string | null; legal_status: string | null;
+  qc_status: string | null; qc_reviewed_at: string | null;
   documents: DocumentRow[]; grants: GrantRow[];
 };
 
@@ -187,7 +188,8 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     {active ? <>
       <section className="rounded-2xl border border-line bg-surface p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div><h3 className="text-lg font-semibold">{active.name}</h3><p className="text-xs text-muted">{active.id} · {active.language} · Title status: {active.status}</p></div>
+          <div><h3 className="text-lg font-semibold">{active.name}</h3><p className="text-xs text-muted">{active.id} · {active.language} · Title status: {active.status}</p>
+            <p className="text-xs text-muted">QC state: {active.qc_status ?? "Not reviewed"}{active.qc_reviewed_at ? ` · Reviewed ${new Date(active.qc_reviewed_at).toLocaleDateString()}` : ""}</p></div>
           <span className="rounded-full border border-line px-3 py-1 text-xs">Latest Legal Case: {active.legal_status ?? "Pending"}</span>
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">One-click legal preflight</h4><button type="button" onClick={() => void overview.refetch()} disabled={overview.isFetching} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{overview.isFetching ? "Refreshing…" : "Refresh preflight"}</button></div>
