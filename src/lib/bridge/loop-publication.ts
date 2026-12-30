@@ -79,11 +79,13 @@ export function commercialTermsCoverLoop(terms: CommercialTermsSummary | null | 
   if (!wanted.includes("TVOD")) return false;
   const granted = loopExploitationModels(terms.exploitationModels?.length ? terms.exploitationModels : [terms.exploitationModel || ""]);
   if (!wanted.every((m) => granted.includes(m))) return false;
-  // Existing Jananam agreements remain valid; new title-specific versions are
-  // accepted only when Bridge has recorded the exact split in the approved grant.
-  return terms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1" ||
-    terms.agreementVersion === LOOP_PLAN_ADDENDUM_VERSION ||
-    terms.agreementVersion === "bridge-loop-digital-tvod-v1";
+  // Legacy Jananam and plan-addendum contracts remain fixed at 80:20.
+  // Only the new title-specific template permits a different explicit split.
+  if (terms.agreementVersion === "bridge-loop-digital-tvod-v1") return true;
+  const isLegacyVersion =
+    terms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1" ||
+    terms.agreementVersion === LOOP_PLAN_ADDENDUM_VERSION;
+  return isLegacyVersion && rightsOwnerSharePct === 80 && distributorSharePct === 20;
 }
 
 export type PublicationRow = {
