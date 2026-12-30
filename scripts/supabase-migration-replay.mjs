@@ -101,6 +101,7 @@ const KNOWN_PREVIEW_ONLY_MIGRATIONS = new Set([
   "20261220100000_bridge_streaming_copy_kind.sql",
   "20261220160000_bridge_paid_plan_reference.sql",
   "20261229140000_bridge_business_enquiry_product_code.sql",
+  "20261231002000_bridge_business_enquiry_product_code_repair.sql",
 ]);
 if (previewOnlyNames.some((name) => !KNOWN_PREVIEW_ONLY_MIGRATIONS.has(name))) {
   throw new Error(
@@ -802,6 +803,11 @@ try {
       bytes: 612,
       sha256: "a73a11bfa420e2737f8673bafbf0ccb6efbe89c951da640b2d538fbd6bf31330",
     },
+    {
+      name: "20261231002000_bridge_business_enquiry_product_code_repair.sql",
+      bytes: 775,
+      sha256: "6ba5b5f6b8f34e677e8f1cd079ab00772f72f9f6924ad71d28f2556a8f81d533",
+    },
   ];
 
   // This post-snapshot base migration is a local-only dependency for the
@@ -870,7 +876,8 @@ try {
           and indexname = 'bridge_paid_plans_payment_reference_uidx'
       ) as paid_plan_reference_unique_index,
       exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'bridge_business_enquiries' and column_name = 'product_code') as business_enquiry_product_code_column,
-      exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'bridge_business_enquiries' and indexname = 'bridge_business_enquiries_product_code_created_idx') as business_enquiry_product_code_index
+      exists (select 1 from pg_indexes where schemaname = 'public' and tablename = 'bridge_business_enquiries' and indexname = 'bridge_business_enquiries_product_code_created_idx') as business_enquiry_product_code_index,
+      col_description('public.bridge_business_enquiries'::regclass, (select attnum from pg_attribute where attrelid = 'public.bridge_business_enquiries'::regclass and attname = 'product_code' and not attisdropped)) = 'Optional product code from the Bridge revenue catalogue. Identifies the selected service independently of free-text message content.' as business_enquiry_product_code_comment
   `);
   const candidateState = candidateChecks.rows[0];
   if (
@@ -880,11 +887,12 @@ try {
     !candidateState.paid_plan_reference_column ||
     !candidateState.paid_plan_reference_unique_index ||
     !candidateState.business_enquiry_product_code_column ||
-    !candidateState.business_enquiry_product_code_index
+    !candidateState.business_enquiry_product_code_index ||
+    !candidateState.business_enquiry_product_code_comment
   ) {
     throw new Error("Post-snapshot candidate schema verification failed: " + JSON.stringify(candidateState));
   }
-  console.log("[migration-replay] PASS: three post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
+  console.log("[migration-replay] PASS: six post-snapshot candidates replayed and verified on the disposable local Supabase stack.");
 
   console.log(
     `[migration-replay] PASS: all ${names.length} historical Production-ledger migrations replayed in a fresh local Supabase stack. Candidate migrations were validated separately and are not part of the Production ledger.`,
