@@ -1201,7 +1201,8 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
       documents: Array<{
         id: string; fileName: string; documentType: string; evidenceType: string;
         status: string; revokedAt: string | null; verifiedAt: string | null;
-        latestDecision: string | null; reviewedAt: string | null; reviewerUserId: string | null;
+        ownerScopeValid: boolean; latestDecision: string | null;
+        reviewedAt: string | null; reviewerUserId: string | null;
       }>;
       legal_status: string | null;
     }>`select t.id,t.name,t.status,t.language,
