@@ -200,6 +200,21 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
         <p className="mt-4 text-xs text-muted">Preflight is read-only. Final server authorization repeats evidence, owner, scope, expiry and overlap checks inside a transaction. A recorded language scope is not proof that the executed agreement grants those rights; the actual agreement must be inspected.</p>
       </section>
       <section className="rounded-2xl border border-line bg-surface p-4">
+        <h4 className="text-sm font-semibold">Existing rights grants — scope remains separate</h4>
+        <div className="mt-3 space-y-2">
+          {(active.grants ?? []).map((grant) => <div key={grant.id} className="rounded-xl border border-line p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-medium">{grant.status} {grant.id === active.rights_grant_id ? "· linked to owner-accepted licence" : "· separate grant"}</p>
+              <span className="text-xs text-muted">{grant.exclusivity}</span>
+            </div>
+            <p className="mt-1 text-xs text-muted">Languages: {(grant.languages ?? []).join(", ") || "Not specified"}</p>
+            <p className="text-xs text-muted">Territories: {(grant.territories ?? []).join(", ") || "Not specified"}</p>
+            <p className="text-xs text-muted">Window: {grant.windowStart ?? "Open start"} → {grant.windowEnd ?? "Open end"}</p>
+            {grant.evidence?.some((item) => item.type === "TELUGU_RIGHTS_CONFIRMATION") ? <p className="mt-1 text-xs text-muted">Telugu-specific evidence reference attached</p> : null}
+          </div>)}
+        </div>
+      </section>
+      <section className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="text-sm font-semibold">Canonical evidence</h4>
         {active.documents.length ? <div className="mt-3 space-y-2">{active.documents.map((doc) => <div key={doc.id} className="rounded-xl border border-line p-3">
           <p className="text-sm font-medium">{doc.fileName}</p>
