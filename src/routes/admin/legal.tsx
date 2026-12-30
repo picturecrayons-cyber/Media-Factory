@@ -87,7 +87,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const grantWindowValid = Boolean(grant && new Date(grant.windowStart).getTime() < new Date(grant.windowEnd).getTime() && new Date(grant.windowEnd).getTime() > now);
     const scopeRecorded = Boolean(grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0);
     const overlapping = (active.grants ?? []).some((a, i, all) => all.slice(i + 1).some((b) => {
-      if (!["DRAFT", "VALID", "SUSPENDED"].includes(a.status) || !["DRAFT", "VALID", "SUSPENDED"].includes(b.status)) return false;
+      if (!["DRAFT", "VALID"].includes(a.status) || !["DRAFT", "VALID"].includes(b.status)) return false;
       const timeOverlap = new Date(a.windowStart).getTime() < new Date(b.windowEnd).getTime() &&
         new Date(a.windowEnd).getTime() > new Date(b.windowStart).getTime();
       const territoryOverlap = (a.territories ?? []).some((v) => (b.territories ?? []).includes(v));
