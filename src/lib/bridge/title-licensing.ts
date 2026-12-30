@@ -457,8 +457,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   // The independent title-assigned Legal Reviewer must have accepted both
   // required documents before this separate final action can proceed.
   const sameOperator = lic.created_by === actor.userId;
-  if (sameOperator && actor.internalRole !== "super_admin")
-    throw new Error("Only the verified Super Admin may approve their own licence draft");
+  // Founder-approved Solo-Operator Rule: one verified Super Admin may perform
+  // Legal assessment and final authorization. Audit records one real actor in
+  // two acting capacities; no independent reviewer identity is fabricated.
+  const soloOperatorLegalMode = actor.internalRole === "super_admin";
   if (new Date(lic.expires_at) <= new Date()) throw new Error("Licence term has expired");
   const [grant] = await tx<{
     status: string;
@@ -540,7 +542,7 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
         duringLegalApproval: true,
       });
     }
-    if (document.latest_decision !== "ACCEPTED_AS_EVIDENCE") {
+    if (!soloOperatorLegalMode && document.latest_decision !== "ACCEPTED_AS_EVIDENCE") {
       throw new Error(
         "Independent Legal Reviewer assessment is required before Super Admin final authorization.",
       );
@@ -578,8 +580,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     if (!assessment)
       throw new Error("The latest evidence decision must be an ACCEPTED_AS_EVIDENCE assessment by the independently assigned, verified Legal Reviewer.");
   };
-  await assertIndependentAssessment(agreementDoc.id);
-  await assertIndependentAssessment(ownershipDoc.id);
+  if (!soloOperatorLegalMode) {
+    await assertIndependentAssessment(agreementDoc.id);
+    await assertIndependentAssessment(ownershipDoc.id);
+  }
   await tx`update bridge_rights_grants set evidence=${JSON.stringify(evidenceNow)}::jsonb
     where id=${lic.rights_grant_id} and status='DRAFT'`;
   grant.evidence = evidenceNow;
@@ -659,8 +663,10 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
     grantId: lic.rights_grant_id,
     note: data.note,
     internalRole: actor.internalRole,
-    actedAsRole: "super_admin_final_approver",
-    independentLegalAssessmentRequired: true,
+    actedAsRole: "legal_reviewer",
+    finalAuthorizationRole: "super_admin",
+    soloOperatorMode: soloOperatorLegalMode,
+    independentLegalAssessmentRequired: !soloOperatorLegalMode,
     sameOperator,
     legalConfirmation: data.legalConfirmation,
   });
