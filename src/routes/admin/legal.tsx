@@ -89,7 +89,9 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
-    const teluguInScope = Boolean(grant && (grant.languages ?? []).some((language) => language.trim().toLowerCase() === "telugu"));
+    const teluguInScope = Boolean(grant && (grant.languages ?? []).some((language) =>
+      ["telugu", "all", "all_languages", "*"].includes(language.trim().toLowerCase())
+    ));
     const teluguEvidence = grant?.evidence?.find((entry) =>
       entry.type === "TELUGU_RIGHTS_CONFIRMATION" && entry.language?.trim().toLowerCase() === "telugu" && entry.documentId
     );
