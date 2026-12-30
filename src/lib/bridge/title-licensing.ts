@@ -613,15 +613,15 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
       and coalesce(other.window_end,'infinity'::timestamptz) > coalesce(${grant.window_start},'-infinity'::timestamptz)
       and exists (
         select 1 from jsonb_array_elements_text(coalesce(other.territories,'[]'::jsonb)) ot(value)
-        where ot.value='WORLDWIDE'
+        where ot.value in ('WORLDWIDE','*')
           or ot.value in (select jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
-          or exists (select 1 from jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) ct(value) where ct.value='WORLDWIDE')
+          or exists (select 1 from jsonb_array_elements_text(coalesce((select territories from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) ct(value) where ct.value in ('WORLDWIDE','*'))
       )
       and exists (
         select 1 from jsonb_array_elements_text(coalesce(other.languages,'[]'::jsonb)) ol(value)
-        where ol.value in ('ALL','ALL_LANGUAGES')
+        where ol.value in ('ALL','ALL_LANGUAGES','*')
           or ol.value in (select jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)))
-          or exists (select 1 from jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) cl(value) where cl.value in ('ALL','ALL_LANGUAGES'))
+          or exists (select 1 from jsonb_array_elements_text(coalesce((select languages from bridge_rights_grants where id=${lic.rights_grant_id}),'[]'::jsonb)) cl(value) where cl.value in ('ALL','ALL_LANGUAGES','*'))
       )
   ) as conflict`;
   if (scopeConflict?.conflict) throw new Error("Overlapping territory/language rights grant exists for this effective window; legal clearance is blocked.");
