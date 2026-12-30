@@ -616,7 +616,9 @@ export async function approveDigitalLicense(tx: Sql, actor: Actor, data: z.infer
   // A Telugu distribution scope needs a separately linked Telugu-specific
   // rights confirmation. A title-wide Malayalam case or generic agreement
   // cannot silently authorize Telugu exploitation.
-  const needsTeluguEvidence = (grant.languages ?? []).some((language) => language.trim().toLowerCase() === "telugu");
+  const needsTeluguEvidence = (grant.languages ?? []).some((language) =>
+    ["telugu", "all", "all_languages", "*"].includes(language.trim().toLowerCase())
+  );
   let languageSpecificEvidenceRefs: string[] = [];
   if (needsTeluguEvidence) {
     const teluguEvidence = grantEvidence.find((entry) =>
