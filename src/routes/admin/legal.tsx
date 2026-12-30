@@ -21,6 +21,7 @@ type DocumentRow = {
 type GrantRow = {
   id: string; status: string; territories: string[]; languages: string[];
   windowStart: string | null; windowEnd: string | null; exclusivity: string;
+  evidence: Array<{ type?: string; language?: string; documentId?: string }>;
 };
 type LegalTitle = {
   id: string; name: string; status: string; language: string;
@@ -88,6 +89,18 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const acceptedAgreement = agreementDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const acceptedChain = chainDocs.some((d) => d.status === "VERIFIED" && !d.revokedAt && d.ownerScopeValid && d.latestDecision === "ACCEPTED_AS_EVIDENCE");
     const grant = (active.grants ?? []).find((g) => g.id === active.rights_grant_id);
+    const teluguInScope = Boolean(grant && (grant.languages ?? []).some((language) => language.trim().toLowerCase() === "telugu"));
+    const teluguEvidence = grant?.evidence?.find((entry) =>
+      entry.type === "TELUGU_RIGHTS_CONFIRMATION" && entry.language?.trim().toLowerCase() === "telugu" && entry.documentId
+    );
+    const teluguDocument = teluguEvidence?.documentId
+      ? docs.find((doc) => doc.id === teluguEvidence.documentId && doc.evidenceType === "OTHER")
+      : undefined;
+    const teluguEvidenceStatus = !teluguInScope ? "PASS"
+      : !teluguEvidence || !teluguDocument ? "UNLINKED"
+      : teluguDocument.status !== "VERIFIED" || teluguDocument.revokedAt || !teluguDocument.ownerScopeValid ? "UNVERIFIED"
+      : soloLegal || teluguDocument.latestDecision === "ACCEPTED_AS_EVIDENCE" ? "PASS"
+      : "BLOCKED";
     const now = Date.now();
     const licenceStartAt = active.license_effective_at ? new Date(active.license_effective_at).getTime() : NaN;
     const licenceEndAt = active.license_expires_at ? new Date(active.license_expires_at).getTime() : NaN;
@@ -125,6 +138,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       { label: "Territory / language overlap", status: overlapping ? "CONFLICT" : "PASS", detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
       { label: "Language / territory scope", status: grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0 ? "PASS" : "BLOCKED", detail: grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0 ? `Languages: ${grant.languages.join(", ")} · Territories: ${grant.territories.join(", ")}` : "Explicit language and territory scope is missing" },
       { label: "Legal evidence assessment", status: soloLegal || (acceptedAgreement && acceptedChain) ? "PASS" : "BLOCKED", detail: soloLegal ? "Solo-Operator Legal mode explicitly selected" : acceptedAgreement && acceptedChain ? "Both required documents accepted by Legal Reviewer" : "Latest accepted legal assessments are missing" },
+      { label: "Telugu-specific rights evidence", status: teluguEvidenceStatus, detail: !teluguInScope ? "Not required for this grant scope" : teluguEvidenceStatus === "PASS" ? "Telugu confirmation is linked, verified and reviewed" : "Telugu clearance requires a separately linked, verified Telugu-specific rights confirmation" },
     ];
   }, [active, soloLegal]);
   const ready = preflight.length > 0 && preflight.every((item) => item.status === "PASS");
