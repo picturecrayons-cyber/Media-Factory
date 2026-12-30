@@ -58,15 +58,15 @@ export function UserButton() {
   if (!user) return null;
   const label = user.displayName ?? user.primaryEmail ?? "Account";
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex min-w-0 items-center gap-1 sm:gap-2">
       {user.profileImageUrl ? (
         <img
           src={user.profileImageUrl}
           alt=""
-          className="h-8 w-8 rounded-full object-cover"
+          className="h-8 w-8 shrink-0 rounded-full object-cover"
         />
       ) : (
-        <span className="grid h-8 w-8 place-items-center rounded-full bg-black/10 text-sm font-medium dark:bg-white/20">
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-black/10 text-sm font-medium dark:bg-white/20">
           {label.charAt(0).toUpperCase()}
         </span>
       )}
@@ -79,7 +79,7 @@ export function UserButton() {
             setSigningOut(true);
             void signOut().catch(() => setSigningOut(false));
           }}
-          className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full border border-line px-3 text-xs font-semibold text-fg hover:border-accent hover:text-accent disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex min-h-8 shrink-0 items-center justify-center rounded-full border border-line px-2 text-[11px] font-semibold text-fg hover:border-accent hover:text-accent disabled:cursor-wait disabled:opacity-60 sm:min-h-10 sm:px-3 sm:text-xs"
           aria-label="Sign out"
         >
           {signingOut ? "Signing out…" : "Sign out"}
