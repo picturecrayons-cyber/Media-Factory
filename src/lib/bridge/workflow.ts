@@ -248,14 +248,19 @@ export const getTitleWorkflow = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     const actor = await requireVerifiedActor(context.userId);
     const title = await loadTitle(data.titleId);
+    const sql = await getSql();
+    const legalAssignment = title && actor.internalRole === "legal_reviewer"
+      ? await sql<{ id: string }>`select id from bridge_title_legal_reviewer_assignments
+          where title_id=${data.titleId} and reviewer_user_id=${actor.userId}
+            and reviewer_role='LEGAL' and status='ACTIVE' and revoked_at is null
+          limit 1`
+      : [];
     if (
       !title ||
-      !canReadTitle(actor, title) ||
+      (!canReadTitle(actor, title) && !legalAssignment.length) ||
       (!actor.internalRole && actor.accountType === "buyer")
     )
       throw new Error("Not found");
-
-    const sql = await getSql();
     const canReadLegal = canReadLegalReviewData(actor);
     const canReadQc = canReadQcReviewData(actor);
     const ownerProfile = canReadLegal ? await sql<{
