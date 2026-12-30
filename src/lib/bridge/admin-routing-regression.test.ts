@@ -97,3 +97,41 @@ test("Open Titles permits authorised internal catalog readers without weakening 
   assert.match(rbac, /if \(actor\.internalRole\) return hasPermission\(actor, "title\.read_catalog"\)/);
   assert.match(rbac, /actor\.internalRole === "super_admin"/);
 });
+
+
+test("Legal Desk is a narrow verified role boundary, not Admin Workstations access", () => {
+  const rbac = read("./rbac.ts");
+  const gate = read("../../components/bridge/gate.tsx");
+  const shell = read("../../components/bridge/shell.tsx");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(rbac, /export function canAccessLegalDesk\(actor: Actor\)/);
+  assert.match(rbac, /actor\.internalRole === "legal_reviewer" \|\| actor\.internalRole === "super_admin"/);
+  assert.match(rbac, /export function canReadLegalReviewData\(actor: Actor\): boolean \{\s*return canAccessLegalDesk\(actor\);/);
+  assert.match(gate, /allow === "legal" && !canAccessLegalDesk\(profile\)/);
+  assert.match(shell, /\/admin\/legal/);
+  assert.match(legal, /getLegalDeskOverview/);
+  assert.match(legal, /recordBridgeLegalEvidenceReview/);
+});
+
+test("Super Admin solo Legal mode preserves real actor attribution and publication separation", () => {
+  const licensing = read("./title-licensing.ts");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(licensing, /const soloOperatorLegalMode = actor\.internalRole === "super_admin"/);
+  assert.match(licensing, /actedAsRole: "legal_reviewer"/);
+  assert.match(licensing, /finalAuthorizationRole: "super_admin"/);
+  assert.match(licensing, /soloOperatorMode: soloOperatorLegalMode/);
+  assert.match(legal, /Super Admin acts as Legal Reviewer under the Solo-Operator Rule/);
+  assert.match(legal, /Loop publication authorization remains a separate, unissued gate/);
+});
+
+test("Legal Desk clearance requires owner acceptance, linked verified evidence, scope, window, reason and confirmation", () => {
+  const legal = read("../../routes/admin/legal.tsx");
+  const licensing = read("./title-licensing.ts");
+  assert.match(legal, /active\.license_status === "OWNER_ACCEPTED"/);
+  assert.match(legal, /evidenceType/);
+  assert.match(legal, /scopeRecorded/);
+  assert.match(legal, /grantWindowValid/);
+  assert.match(legal, /confirmed/);
+  assert.match(legal, /reason\.trim\(\)\.length < 8/);
+  assert.match(licensing, /Overlapping territory\/language rights grant exists/);
+});
