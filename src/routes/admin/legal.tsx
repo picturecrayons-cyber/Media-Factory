@@ -85,6 +85,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
     const grant = (active.grants ?? []).find((g) => g.status === "DRAFT");
     const now = Date.now();
     const grantWindowValid = Boolean(grant && new Date(grant.windowStart).getTime() < new Date(grant.windowEnd).getTime() && new Date(grant.windowEnd).getTime() > now);
+    const scopeRecorded = Boolean(grant && (grant.territories ?? []).length > 0 && (grant.languages ?? []).length > 0);
     const overlapping = (active.grants ?? []).some((a, i, all) => all.slice(i + 1).some((b) => {
       if (!["DRAFT", "VALID", "SUSPENDED"].includes(a.status) || !["DRAFT", "VALID", "SUSPENDED"].includes(b.status)) return false;
       const timeOverlap = new Date(a.windowStart).getTime() < new Date(b.windowEnd).getTime() &&
@@ -99,6 +100,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       { label: "Chain of title", pass: chain, detail: chain ? "Verified and title-linked" : "Missing, unverified, revoked or unlinked" },
       { label: "Draft rights grant", pass: Boolean(grant), detail: grant ? grant.id : "No draft grant" },
       { label: "Grant effective window", pass: grantWindowValid, detail: grantWindowValid ? "Current window is valid" : "Missing, invalid or expired" },
+      { label: "Language / territory scope", pass: scopeRecorded, detail: scopeRecorded ? `Languages: ${grant?.languages.join(", ")} · Territories: ${grant?.territories.join(", ")}` : "Explicit language and territory scope is missing" },
       { label: "Territory / language overlap", pass: !overlapping, detail: overlapping ? "Potential overlapping grant detected" : "No overlap found in recorded grants" },
     ];
   }, [active]);
@@ -125,14 +127,14 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
           <div><h3 className="text-lg font-semibold">{active.name}</h3><p className="text-xs text-muted">{active.id} · {active.language} · Title status: {active.status}</p></div>
           <span className="rounded-full border border-line px-3 py-1 text-xs">{active.legal_status ?? "Legal review pending"}</span>
         </div>
-        <h4 className="mt-5 text-sm font-semibold">One-click legal preflight</h4>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">One-click legal preflight</h4><button type="button" onClick={() => void overview.refetch()} disabled={overview.isFetching} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">{overview.isFetching ? "Refreshing…" : "Refresh preflight"}</button></div>
         <ul className="mt-3 space-y-2">
           {preflight.map((item) => <li key={item.label} className="flex items-start gap-2 text-sm">
             <span aria-hidden="true" className={item.pass ? "text-green-700" : "text-red-700"}>{item.pass ? "PASS" : "BLOCKED"}</span>
             <span><strong>{item.label}</strong><span className="block text-xs text-muted">{item.detail}</span></span>
           </li>)}
         </ul>
-        <p className="mt-4 text-xs text-muted">Preflight is read-only. Final server authorization repeats evidence, owner, scope, expiry and overlap checks inside a transaction.</p>
+        <p className="mt-4 text-xs text-muted">Preflight is read-only. Final server authorization repeats evidence, owner, scope, expiry and overlap checks inside a transaction. A recorded language scope is not proof that the executed agreement grants those rights; the actual agreement must be inspected.</p>
       </section>
       <section className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="text-sm font-semibold">Canonical evidence</h4>
