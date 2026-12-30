@@ -112,7 +112,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       entry.type === "TELUGU_RIGHTS_CONFIRMATION" && entry.language?.trim().toLowerCase() === "telugu" && entry.documentId
     );
     const teluguDocument = teluguEvidence?.documentId
-      ? docs.find((doc) => doc.id === teluguEvidence.documentId && doc.evidenceType === "OTHER")
+      ? docs.find((doc) => doc.id === teluguEvidence.documentId && doc.evidenceType === "OTHER" && doc.documentType === "OTHER")
       : undefined;
     const teluguEvidenceStatus = !teluguInScope ? "PASS"
       : !teluguEvidence || !teluguDocument ? "UNLINKED"
@@ -179,7 +179,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
       <h2 className="mt-1 text-lg font-semibold">Legal Clearance Desk</h2>
       <p className="mt-2 text-sm text-muted">Owner acceptance, Legal clearance, rights-grant validity and Loop publication authorization are separate gates. This desk never publishes to Loop.</p>
       <label className="mt-4 block text-xs text-muted">Assigned title
-        <select value={active?.id ?? ""} onChange={(e) => { setSelectedId(e.target.value); setError(""); }} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
+        <select value={active?.id ?? ""} onChange={(e) => { setSelectedId(e.target.value); setError(""); setTeluguDocumentId(""); setTeluguReason(""); setTeluguConfirmed(false); setSoloLegal(false); setConfirmed(false); setReason(""); }} className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg">
           {titles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
