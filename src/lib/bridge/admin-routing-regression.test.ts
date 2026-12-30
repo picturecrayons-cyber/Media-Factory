@@ -182,3 +182,11 @@ test("Telugu language scope cannot clear without a separate verified Telugu righ
   assert.match(legal, /Attach Telugu rights evidence/);
   assert.match(legal, /Telugu-specific rights evidence/);
 });
+
+test("Legal Desk collects QC context but keeps it a separate gate", () => {
+  const licensing = read("./title-licensing.ts");
+  const legal = read("../../routes/admin/legal.tsx");
+  assert.match(licensing, /from bridge_qc_cases q where q\.title_id=t\.id/);
+  assert.match(legal, /QC state:/);
+  assert.doesNotMatch(legal, /label: "QC state"/);
+});
