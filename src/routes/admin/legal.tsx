@@ -164,8 +164,9 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
         {active.documents.length ? <div className="mt-3 space-y-2">{active.documents.map((doc) => <div key={doc.id} className="rounded-xl border border-line p-3">
           <p className="text-sm font-medium">{doc.fileName}</p>
           <p className="mt-1 text-xs text-muted">{doc.evidenceType} · {doc.status}{doc.revokedAt ? " · REVOKED" : ""}</p>
+          <p className="text-xs text-muted">Title-owner scope: {doc.ownerScopeValid ? "Matched" : "Mismatch — clearance blocked"}</p>
           <p className="text-xs text-muted">Latest legal assessment: {doc.latestDecision ?? "Not reviewed"}</p>
-          {doc.status === "VERIFIED" && !doc.revokedAt ? <button type="button" onClick={async () => {
+          {doc.status === "VERIFIED" && !doc.revokedAt && doc.ownerScopeValid ? <button type="button" onClick={async () => {
             const popup = window.open("about:blank", "_blank");
             if (popup) popup.opener = null;
             try {
@@ -177,7 +178,7 @@ function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean
               setError(e instanceof Error ? e.message : "Could not open the legal evidence document.");
             }
           }} className="mt-2 rounded-lg border border-line px-3 py-2 text-xs font-semibold">Open verified document</button> : null}
-          {actorRoleCanReview && doc.status === "VERIFIED" && !doc.revokedAt ? <div className="mt-2 flex flex-wrap gap-2">
+          {actorRoleCanReview && doc.status === "VERIFIED" && !doc.revokedAt && doc.ownerScopeValid ? <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8 || !reviewConfirmed} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "ACCEPTED_AS_EVIDENCE", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Accept as evidence</button>
             <button type="button" disabled={review.isPending || reviewReason.trim().length < 8} onClick={() => review.mutate({ titleId: active.id, documentId: doc.id, decision: "REQUEST_CHANGES", reason: reviewReason })} className="rounded-lg border border-line px-3 py-2 text-xs font-semibold disabled:opacity-50">Request changes</button>
           </div> : null}
