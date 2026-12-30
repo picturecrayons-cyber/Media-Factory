@@ -69,13 +69,23 @@ export function isIncludedWithPlan(_models?: readonly string[] | null): boolean 
   return false;
 }
 export function commercialTermsCoverLoop(terms: CommercialTermsSummary | null | undefined, models: readonly string[]): boolean {
-  if (!terms || terms.rightsOwnerSharePct !== 80 || terms.distributorSharePct !== 20) return false;
+  const rightsOwnerSharePct = Number(terms?.rightsOwnerSharePct);
+  const distributorSharePct = Number(terms?.distributorSharePct);
+  if (!terms || !Number.isInteger(rightsOwnerSharePct) || !Number.isInteger(distributorSharePct) ||
+      rightsOwnerSharePct < 1 || distributorSharePct < 1 ||
+      rightsOwnerSharePct + distributorSharePct !== 100 ||
+      !terms.agreementVersion?.trim()) return false;
   const wanted = loopExploitationModels(models);
   if (!wanted.includes("TVOD")) return false;
   const granted = loopExploitationModels(terms.exploitationModels?.length ? terms.exploitationModels : [terms.exploitationModel || ""]);
   if (!wanted.every((m) => granted.includes(m))) return false;
-  return terms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1" ||
+  // Legacy Jananam and plan-addendum contracts remain fixed at 80:20.
+  // Only the new title-specific template permits a different explicit split.
+  if (terms.agreementVersion === "bridge-loop-digital-tvod-v1") return true;
+  const isLegacyVersion =
+    terms.agreementVersion === "jananam-digital-nonexclusive-tvod-80-20-v1" ||
     terms.agreementVersion === LOOP_PLAN_ADDENDUM_VERSION;
+  return isLegacyVersion && rightsOwnerSharePct === 80 && distributorSharePct === 20;
 }
 
 export type PublicationRow = {
@@ -249,7 +259,7 @@ export async function verifyDistributionPreflight(
     : [];
   const commercialTerms = licenses[0]?.evidence?.[0]?.commercialTerms;
   if (!commercialTermsCoverLoop(commercialTerms, requestedModels.length ? requestedModels : ["TVOD"]))
-    reasons.push("Approved Loop licence must allocate 80% to the rights holder and 20% to Crayons Loop for TVOD.");
+    reasons.push("An owner-accepted Loop TVOD licence with a valid 100% revenue split is required.");
 
   // 3. Required presentation assets
   if (!title.poster_key) {
@@ -546,7 +556,7 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
           blockers.push(publicationWindowEnded ? "The Loop publication window has expired" : "An active Loop publication window is required");
         if (!r.qc_approved) blockers.push("QC approval for the current master and artwork is required");
         if (!legalApproved) blockers.push("Legal approval must reference the active rights grant");
-        if (!commercialTermsValid) blockers.push("Loop requires 80% rights holder / 20% Loop and recorded TVOD");
+        if (!commercialTermsValid) blockers.push("Loop requires an owner-accepted TVOD licence with a valid 100% revenue split");
         if (r.ott_preparation_status !== "READY") blockers.push("OTT preparation is not certified READY");
         if (r.packaging_status !== "COMPLETE") blockers.push("Consumer packaging is not certified COMPLETE");
         if (r.curation_status !== "APPROVED") blockers.push("Editorial curation is not APPROVED");
@@ -702,13 +712,16 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) {
         throw new Error("Loop destination window must exactly match the owner-accepted Bridge licence term.");
       }
+      const rightsOwnerSharePct = Number(activeLicense.rights_owner_share_percent);
+      const distributorSharePct = Number(activeLicense.distributor_share_percent);
       if (
-        Number(activeLicense.rights_owner_share_percent) !== 80 ||
-        Number(activeLicense.distributor_share_percent) !== 20 ||
-        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== 80 ||
-        Number(preflight.commercialTerms?.distributorSharePct) !== 20
+        !Number.isInteger(rightsOwnerSharePct) || !Number.isInteger(distributorSharePct) ||
+        rightsOwnerSharePct < 1 || distributorSharePct < 1 ||
+        rightsOwnerSharePct + distributorSharePct !== 100 ||
+        Number(preflight.commercialTerms?.rightsOwnerSharePct) !== rightsOwnerSharePct ||
+        Number(preflight.commercialTerms?.distributorSharePct) !== distributorSharePct
       ) {
-        throw new Error("Approved title licence and Bridge grant do not share the required 80:20 TVOD commercial terms.");
+        throw new Error("Approved title licence and Bridge grant do not share the same valid TVOD commercial terms.");
       }
       const title = preflight.title;
       const [qcCase] = await sql<{ id: string }>`select id from bridge_qc_cases
@@ -928,7 +941,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
           ${JSON.stringify([masterAsset!.asset_version_id,posterAsset!.asset_version_id])}::jsonb,
           ${JSON.stringify({titleId:title.id,loopTitleId,slug:title.slug,title:title.name,language:title.language})}::jsonb,
           ${JSON.stringify({accessTier:data.accessTier,exploitationModels,includedWithPlan,commercialTerms:preflight.commercialTerms || null})}::jsonb,
-          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',20
+          'AUTHORIZED',${actor.userId},now(),'REVENUE_SHARE','NON_EXCLUSIVE',${distributorSharePct}
         ) returning id`;
       if (!destinationPackage?.id) throw new Error("Authorized Loop destination package was not created.");
       // Title licence approval remains distinct from each destination authorization.
@@ -938,7 +951,7 @@ export const authorizeLoopPublication = createServerFn({ method: "POST" })
       ) values (
         ${`title-license:${activeLicense.id}:destination:CRAYONS_LOOP:authorized:v1`},${owner.owner_user_id},'LICENSING',
         ${`Your title is licensed to Crayons Loop: ${title.name}`},
-        ${`Bridge authorized Crayons Loop. Digital TVOD (₹99 rent), non-exclusive, 80% rights-holder share / 20% Loop commission, worldwide, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
+${`Bridge authorized Crayons Loop. Digital TVOD (₹99 rent), non-exclusive, ${rightsOwnerSharePct}% rights-holder share / ${distributorSharePct}% Loop commission, ${data.territories.join(", ")}, ${data.languages.join(", ")}; valid ${data.windowStart} to ${data.windowEnd}.`},
         ${`/title/${title.id}?tab=licensing`},'bridge_title',${title.id}
       ) on conflict(event_key) do nothing`;
       await writeAudit({
