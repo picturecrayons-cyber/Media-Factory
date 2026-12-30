@@ -1189,8 +1189,17 @@ export const getLegalDeskOverview = createServerFn({ method: "GET" })
     const rows = await sql<{
       id: string; name: string; status: string; language: string;
       license_id: string | null; license_status: string | null; rights_grant_id: string | null;
-      owner_accepted_at: string | Date | null; grants: Array<Record<string, unknown>>;
-      documents: Array<Record<string, unknown>>; legal_status: string | null;
+      owner_accepted_at: string | Date | null;
+      grants: Array<{
+        id: string; status: string; territories: string[]; languages: string[];
+        windowStart: string | null; windowEnd: string | null; exclusivity: string;
+      }>;
+      documents: Array<{
+        id: string; fileName: string; documentType: string; evidenceType: string;
+        status: string; revokedAt: string | null; verifiedAt: string | null;
+        latestDecision: string | null; reviewedAt: string | null; reviewerUserId: string | null;
+      }>;
+      legal_status: string | null;
     }>`select t.id,t.name,t.status,t.language,
         l.id as license_id,l.status as license_status,l.rights_grant_id,l.owner_accepted_at,
         coalesce((select json_agg(json_build_object(
