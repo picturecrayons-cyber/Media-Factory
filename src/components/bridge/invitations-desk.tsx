@@ -96,13 +96,13 @@ export function InvitationsDesk() {
       <header>
         <h3 className="font-display text-xl font-semibold">Invitations &amp; Mapping</h3>
         <p className="text-sm text-muted">
-          One click — backend sends email + notification, applies access and records audit automatically.
+          Invitations are emailed and audited. Existing accounts require review; channel approval and title mapping are separate Super Admin decisions.
         </p>
         {message ? <p role="status" className="mt-2 break-all text-sm text-accent">{message}</p> : null}
       </header>
 
       {/* Invite a person */}
-      <div className="rounded-2xl border border-line bg-surface p-4">
+      <div id="buyer-invite-form" className="rounded-2xl border border-line bg-surface p-4">
         <h4 className="font-semibold">Invite a person</h4>
         <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Invite role">
           {INVITE_ROLES.map((r) => (
@@ -121,7 +121,7 @@ export function InvitationsDesk() {
         {(role === "buyer" || role === "investor" || role === "cinema_owner") && inviteTitles.length ? (
           <fieldset className="mt-3">
             <legend className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Map titles to this person (optional)
+              Title suggestions for separate review (optional)
             </legend>
             <div className="mt-2 flex flex-wrap gap-2">
               {inviteTitles.map((t) => (

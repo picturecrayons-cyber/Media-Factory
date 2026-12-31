@@ -83,24 +83,13 @@ async function notifyUser(sql: Sql, opts: {
  * Pending/rejected/never-approved accounts never see private titles.
  */
 async function approvedChannelUserIds(sql: Sql, channel: string): Promise<Set<string>> {
-  const ids = new Set<string>();
-  const invited = await sql<{ accepted_user_id: string }>`
-    select accepted_user_id from bridge_role_invites
-    where invite_role = ${channel} and accepted_at is not null
-      and accepted_user_id is not null and revoked_at is null
+  // Invite acceptance is not channel approval. Only an explicit approved
+  // bridge_channel_access record grants private Buyer/Investor visibility.
+  const approved = await sql<{ user_id: string }>`
+    select user_id from bridge_channel_access
+    where channel = ${channel} and status = 'approved'
   `.catch(() => []);
-  for (const r of invited) ids.add(r.accepted_user_id);
-  const [reg] = await sql<{ reg: string | null }>`
-    select to_regclass('public.bridge_channel_access')::text as reg
-  `.catch(() => [{ reg: null }]);
-  if (reg?.reg) {
-    const approved = await sql<{ user_id: string }>`
-      select user_id from bridge_channel_access
-      where channel = ${channel} and status = 'approved'
-    `.catch(() => []);
-    for (const r of approved) ids.add(r.user_id);
-  }
-  return ids;
+  return new Set(approved.map((r) => r.user_id));
 }
 
 /** Channels-flow integration, best-effort until that PR lands. */
@@ -115,16 +104,6 @@ async function syncChannelListing(sql: Sql, titleId: string, channel: string, li
           listed_at = case when excluded.status = 'listed' then now() else bridge_channel_listings.listed_at end,
           unlisted_at = case when excluded.status = 'unlisted' then now() else bridge_channel_listings.unlisted_at end,
           updated_at = now()
-  `.catch(() => undefined);
-}
-
-async function approveChannelAccess(sql: Sql, userId: string, channel: string, actorId: string) {
-  if (channel !== "buyer" && channel !== "investor") return;
-  await sql`
-    insert into bridge_channel_access (user_id, channel, status, note, decided_by, decided_at)
-    values (${userId}, ${channel}, 'approved', 'Approved by Super Admin invitation', ${actorId}, now())
-    on conflict (user_id, channel) do update
-      set status = 'approved', decided_by = excluded.decided_by, decided_at = now(), updated_at = now()
   `.catch(() => undefined);
 }
 
@@ -323,56 +302,45 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const sql = await getSql();
     const email = data.email.trim().toLowerCase();
     const role = data.role as InviteRole;
-    const { token, hash } = tokenPair();
-    const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
     const inviteChannel = channelForInviteRole(role);
     if (titleIds.length && !inviteChannel) {
-      throw new Error("Titles can only be mapped on Buyer, Investor or Cinema Owner invites");
+      throw new Error("Titles can only be suggested for Buyer, Investor or Cinema Owner invitations");
     }
     if (titleIds.length && inviteChannel) await assertTitlesMappable(sql, titleIds, inviteChannel);
+
+    const [existing] = await sql<{ user_id: string }>`
+      select user_id from bridge_profiles
+      where lower(email) = ${email} and internal_role is null limit 1
+    `;
+    if (existing) {
+      throw new Error(
+        "An existing Bridge account was found. Review its profile, organization and access status in Super Admin Intelligence. This invite form cannot approve or change an existing account."
+      );
+    }
+
+    const [duplicate] = await sql<{ id: string }>`
+      select id from bridge_role_invites
+      where lower(email) = ${email} and invite_role = ${role}
+        and accepted_at is null and revoked_at is null and expires_at > now()
+      order by created_at desc limit 1
+    `;
+    if (duplicate) {
+      throw new Error("A pending invitation already exists for this email and role. Review or resend the existing invitation instead of creating a duplicate.");
+    }
+
+    const { token, hash } = tokenPair();
+    const id = randomBytes(16).toString("hex");
     await sql`
       insert into bridge_role_invites (id, email, display_name, invite_role, title_ids, token_hash, invited_by, expires_at)
       values (${id}, ${email}, ${data.displayName?.trim() || null}, ${role}, ${titleIds}, ${hash},
               ${actor.userId}, ${new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString()})
     `;
     const url = bridgeInvitationUrl(token, bridgeEnv.appUrl());
-    const channel = channelForInviteRole(role);
-
-    // Backend automation: if this person already has a matching account,
-    // apply mapping + channel access now instead of making them re-join.
-    const [existing] = await sql<{ user_id: string; account_type: string }>`
-      select user_id, account_type from bridge_profiles
-      where lower(email) = ${email} and internal_role is null limit 1
-    `;
-    let appliedToExisting = false;
-    if (existing && existing.account_type === accountTypeForInviteRole(role)) {
-      if (channel && titleIds.length) {
-        await applyTitleMaps(sql, { titleIds, channel, userId: existing.user_id, mappedBy: actor.userId });
-      }
-      if (channel) await approveChannelAccess(sql, existing.user_id, channel, actor.userId);
-      await sql`update bridge_role_invites
-                set accepted_at = now(), accepted_user_id = ${existing.user_id}, updated_at = now()
-                where id = ${id}`;
-      await notifyUser(sql, {
-        recipientUserId: existing.user_id,
-        eventKey: `role-invite-applied:${id}`,
-        title: `You were added as ${inviteRoleLabel(role)}`,
-        message: titleIds.length
-          ? `${titleIds.length} title(s) are now mapped to your account. Open your dashboard to view them.`
-          : "Your Bridge access was updated by Super Admin.",
-        targetPath: channel === "buyer" ? "/buyer" : channel === "investor" ? "/investor" : "/creator",
-        sourceId: titleIds[0] ?? id,
-      });
-      appliedToExisting = true;
-    }
-
     const emailError = await mailBestEffort(
       email,
       `You are invited to Crayons Bridge as ${inviteRoleLabel(role)}`,
-      appliedToExisting
-        ? `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nCrayons Bridge Super Admin added you as ${inviteRoleLabel(role)}${titleIds.length ? ` and mapped ${titleIds.length} title(s) to your account` : ""}. Sign in to view your dashboard.\n`
-        : `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nYou are invited to join Crayons Bridge as ${inviteRoleLabel(role)}${titleIds.length ? `, with ${titleIds.length} title(s) mapped to your account` : ""}.\n\nAccept your invitation:\n${url}\n\nThis link expires in 14 days.\n`,
+      `Hello${data.displayName ? ` ${data.displayName}` : ""},\n\nYou are invited to join Crayons Bridge as ${inviteRoleLabel(role)}.\n\nAccept your invitation:\n${url}\n\nThis link expires in 14 days.\n`,
     );
     await sql`update bridge_role_invites
               set email_sent_at = ${emailError ? null : new Date().toISOString()},
@@ -381,9 +349,9 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     await writeAudit({
       actorUserId: actor.userId, action: "invite.role_created",
       entityType: "bridge_role_invite", entityId: id,
-      metadata: { email, role, titleIds, appliedToExisting, emailSent: !emailError },
+      metadata: { email, role, titleSuggestions: titleIds, existingAccount: false, emailSent: !emailError },
     });
-    return { id, inviteUrl: url, emailSent: !emailError, emailError, appliedToExisting };
+    return { id, inviteUrl: url, emailSent: !emailError, emailError, appliedToExisting: false };
   });
 
 export const resendRoleInvite = createServerFn({ method: "POST" })
@@ -488,25 +456,24 @@ export async function applyConsumedRoleInvite(
   const role = inv.invite_role as InviteRole;
   const channel = channelForInviteRole(role);
   const titleIds: string[] = Array.isArray(inv.title_ids) ? inv.title_ids.map(String) : [];
-  let mappingSkipped: string | null = null;
-  if (channel && titleIds.length) {
-    try {
-      await assertTitlesMappable(sql, titleIds, channel);
-      await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
-    } catch (error) {
-      // Title became ineligible since the invite: accept the account,
-      // never map externally. Super Admin can re-map once gates pass.
-      mappingSkipped = error instanceof Error ? error.message : "Title no longer eligible";
-    }
+
+  // Accepting an invitation establishes the account role only. Buyer and
+  // Investor channel access remains pending until a separate Super Admin
+  // approval. Any title mapping is also a separate explicit action.
+  if (channel === "buyer" || channel === "investor") {
+    await sql`
+      insert into bridge_channel_access (user_id, channel, status, note)
+      values (${opts.userId}, ${channel}, 'pending', 'Invitation accepted; awaiting Super Admin review')
+      on conflict (user_id, channel) do nothing
+    `.catch(() => undefined);
   }
-  if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by);
   await sql`update bridge_role_invites
             set accepted_at = now(), accepted_user_id = ${opts.userId}, updated_at = now()
             where id = ${inv.id} and accepted_at is null`;
   await writeAudit({
     actorUserId: opts.userId, action: "invite.role_accepted",
     entityType: "bridge_role_invite", entityId: inv.id,
-    metadata: { role, titleIds, mappingSkipped },
+    metadata: { role, titleIds, channelAccessApprovalRequired: channel === "buyer" || channel === "investor", titleMappingRequired: titleIds.length > 0 },
   }).catch(() => undefined);
 }
 
