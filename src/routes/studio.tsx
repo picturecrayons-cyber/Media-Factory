@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Clapperboard, Film, FolderDown, Building2 } from "lucide-react";
 import { getStoryConceptAccess } from "@/lib/bridge/story-concept-api";
 import { RequireBridge } from "@/components/bridge/gate";
 import { BridgeShell } from "@/components/bridge/shell";
@@ -56,10 +57,10 @@ function StudioHome({ actor }: { actor: BridgeActor }) {
           <ManageList
             label="My Studio"
             items={[
-              { title: "My Films & Submissions", description: "Films, stories, agreements and rights.", action: () => setSection("titles") },
-              { title: "Productions & DIT", description: "Production activity and media handover.", action: () => setSection("productions") },
-              { title: "Deal Deliveries", description: "Files shared through authorised deals.", to: "/deliveries" },
-              { title: "Account", description: "Studio profile, organisation and payments.", to: "/account" },
+              { title: "My Films & Submissions", description: "Films, stories, agreements and rights.", icon: <Film size={19} strokeWidth={1.8} />, action: () => setSection("titles") },
+              { title: "Productions & DIT", description: "Production activity and media handover.", icon: <Clapperboard size={19} strokeWidth={1.8} />, action: () => setSection("productions") },
+              { title: "Deal Deliveries", description: "Files shared through authorised deals.", icon: <FolderDown size={19} strokeWidth={1.8} />, to: "/deliveries" },
+              { title: "Account", description: "Studio profile, organisation and payments.", icon: <Building2 size={19} strokeWidth={1.8} />, to: "/account" },
             ]}
           />
         ) : null}
