@@ -15,6 +15,19 @@
 - This manifest is an evidence inventory only. It does not authorize `db push`, migration repair, Production writes, merge, deployment, or publication.
 - The local replay runner verifies every active file against this manifest before applying any migration. It is restricted to the disposable local Supabase Postgres endpoint at `127.0.0.1:55432/postgres`.
 
+## Read-only Production follow-up: Business Enquiry product_code (2026-12-31)
+
+A separate read-only inspection of the current Bridge Production project (\`mlmgugivsyoxzdgwkbpu\`) on 2026-12-31 found the following:
+
+- Supabase's current migration ledger reports version \`20261230185756\`, name \`bridge_business_enquiry_product_code_repair_20261231\`.
+- The live \`public.bridge_business_enquiries.product_code\` column exists as nullable \`text\`, with no default.
+- The live partial index is \`bridge_business_enquiries_product_code_created_idx\` on \`(product_code, created_at DESC)\` where \`product_code IS NOT NULL\`.
+- The live column comment matches the intended repair migration comment: \`Optional product code from the Bridge revenue catalogue. Identifies the selected service independently of free-text message content.\`
+- These observed objects match the intended schema effects of candidate source file \`20261231002000_bridge_business_enquiry_product_code_repair.sql\` (and are also compatible with the earlier original candidate's idempotent DDL).
+- Supabase's migration-list response exposes the applied version and name, but not the original SQL text or its checksum. Therefore this is **migration identity + schema-effect corroboration**, not byte-for-byte proof that the GitHub file is the exact SQL executed in Production. Do not label the Production SQL source as recovered or checksum-verified.
+- The earlier 2026-12-14 snapshot and its 106-entry manifest remain historical evidence for that date; this follow-up is a separate live-ledger observation.
+- No Production data, schema, migration ledger, or settings were changed. No migration was applied, repaired, or replayed against Production.
+
 ## Complete Production version manifest
 
 | Version | Name | SQL bytes | SHA-256 |
