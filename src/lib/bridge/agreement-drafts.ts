@@ -172,8 +172,8 @@ export async function signAgreementDraft(
   tx: Sql, actor: Actor, input: z.infer<typeof signInput>, signedIp: string | null,
 ) {
   const data = signInput.parse(input);
-  if (!actor.emailVerified || (actor.internalRole && actor.internalRole !== "super_admin"))
-    throw new Error("Only the verified title owner may sign this agreement");
+  if (!actor.emailVerified)
+    throw new Error("Only a verified account may sign this agreement");
   const [draft] = await tx<{
     id: string; title_id: string; owner_user_id: string; status: string;
     agreement_text: string; agreement_text_sha256: string; terms: AgreementTerms; created_by: string;
@@ -325,8 +325,8 @@ const changesInput = z.object({
 
 export async function requestAgreementChanges(tx: Sql, actor: Actor, input: z.infer<typeof changesInput>) {
   const data = changesInput.parse(input);
-  if (!actor.emailVerified || (actor.internalRole && actor.internalRole !== "super_admin"))
-    throw new Error("Only the verified title owner may request changes");
+  if (!actor.emailVerified)
+    throw new Error("Only a verified account may request agreement changes");
   const [draft] = await tx<{ id: string; title_id: string; owner_user_id: string; status: string; created_by: string }>`
     select id,title_id,owner_user_id,status,created_by from bridge_agreement_drafts
     where id=${data.draftId} for update`;
@@ -367,7 +367,7 @@ export const listBridgeAgreementDrafts = createServerFn({ method: "GET" })
       select owner_user_id from bridge_titles where id=${data.titleId}`;
     if (!title) throw new Error("Not found");
     const isSuperAdmin = actor.emailVerified && actor.internalRole === "super_admin";
-    const isOwner = title.owner_user_id === actor.userId && (!actor.internalRole || actor.internalRole === "super_admin");
+    const isOwner = title.owner_user_id === actor.userId;
     if (!isSuperAdmin && !isOwner) throw new Error("Forbidden");
     type DraftRow = {
       id: string; status: string; terms: AgreementTerms; agreement_text: string;

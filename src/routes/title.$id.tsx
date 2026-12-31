@@ -208,7 +208,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
   const agreementQ = useQuery({
     queryKey: ["agreement-drafts", id],
     queryFn: () => listBridgeAgreementDrafts({ data: { titleId: id } }),
-    enabled: !buyerView && (actor.internalRole === "super_admin" || !actor.internalRole),
+    enabled: !buyerView && (actor.internalRole === "super_admin" || actor.userId === titleQ.data?.title?.ownerUserId),
   });
   const gateSummaryQ = useQuery({
     queryKey: ["title-gate-summary", id, actor.userId],
@@ -357,7 +357,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
       ) : null}
       {stage === "Business" ? (
         <>
-          {ownerView ? (
+          {ownerTurn ? (
             <section aria-label="Your agreement" className="space-y-3 rounded-2xl border-2 border-accent bg-surface p-4">
               <div>
                 <h2 className="font-display text-lg font-semibold">Your agreement</h2>
