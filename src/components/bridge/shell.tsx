@@ -119,24 +119,24 @@ export function BridgeShell({ actor, title, children }: { actor: BridgeActor; ti
       <header className="sticky top-0 z-50 border-b border-line bg-surface/88 backdrop-blur-xl">
         <div className="mx-auto flex max-w-[1440px] items-center gap-3 px-4 py-2.5 sm:gap-5 sm:px-6 lg:px-8">
           <BrandMark />
-          <nav aria-label="Primary navigation" className="hidden flex-1 items-center gap-1 md:flex">
+          <nav aria-label="Primary navigation" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto xl:flex">
             {navigation.map((item) => <NavLink key={item.to} item={item} />)}
           </nav>
-          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg lg:inline">Open Crayons Loop ↗</a>
-          <div className="ml-auto flex items-center gap-3">
+          <a href="https://crayonsloop.in/" target="_blank" rel="noreferrer" className="hidden text-sm font-semibold text-muted transition hover:text-fg 2xl:inline">Open Crayons Loop ↗</a>
+          <div className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             {actor.internalRole ? <span className="hidden rounded-full border border-brand-cyan/40 bg-brand-sky px-3 py-1 text-xs font-semibold text-brand-deep sm:inline">{actor.internalRole.replaceAll("_", " ")}</span> : null}
             <NotificationBell actor={actor} home={navigation[0].to} />
             <UserButton />
           </div>
         </div>
-        <nav aria-label="Mobile primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 md:hidden">
+        <nav aria-label="Compact primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 xl:hidden">
           {navigation.map((item) => <NavLink key={item.to} item={item} />)}
         </nav>
       </header>
       <main className="bridge-page mx-auto w-full min-w-0 max-w-[1440px] px-4 py-5 sm:px-6 lg:px-8">
         <div className="mb-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
           <div><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Crayons Bridge</p><h1 className="mt-1 font-display text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1></div>
-          <p className="text-xs text-muted">{actor.organizationName || actor.displayName}</p>
+          <p className="hidden text-xs text-muted sm:block">{actor.organizationName || actor.displayName}</p>
         </div>
         {children}
       </main>
