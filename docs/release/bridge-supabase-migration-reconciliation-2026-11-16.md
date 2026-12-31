@@ -15,6 +15,19 @@
 - This manifest is an evidence inventory only. It does not authorize `db push`, migration repair, Production writes, merge, deployment, or publication.
 - The local replay runner verifies every active file against this manifest before applying any migration. It is restricted to the disposable local Supabase Postgres endpoint at `127.0.0.1:55432/postgres`.
 
+## Read-only Production follow-up: Business Enquiry product_code (2026-12-31)
+
+A separate read-only inspection of the current Bridge Production project (\`mlmgugivsyoxzdgwkbpu\`) on 2026-12-31 found the following:
+
+- Supabase's current migration ledger reports version \`20261230185756\`, name \`bridge_business_enquiry_product_code_repair_20261231\`.
+- The live \`public.bridge_business_enquiries.product_code\` column exists as nullable \`text\`, with no default.
+- The live partial index is \`bridge_business_enquiries_product_code_created_idx\` on \`(product_code, created_at DESC)\` where \`product_code IS NOT NULL\`.
+- The live column comment matches the intended repair migration comment: \`Optional product code from the Bridge revenue catalogue. Identifies the selected service independently of free-text message content.\`
+- These observed objects match the intended schema effects of candidate source file \`20261231002000_bridge_business_enquiry_product_code_repair.sql\` (and are also compatible with the earlier original candidate's idempotent DDL).
+- Supabase's migration-list response exposes the applied version and name, but not the original SQL text or its checksum. Therefore this is **migration identity + schema-effect corroboration**, not byte-for-byte proof that the GitHub file is the exact SQL executed in Production. Do not label the Production SQL source as recovered or checksum-verified.
+- The earlier 2026-12-14 snapshot and its 106-entry manifest remain historical evidence for that date; this follow-up is a separate live-ledger observation.
+- No Production data, schema, migration ledger, or settings were changed. No migration was applied, repaired, or replayed against Production.
+
 ## Complete Production version manifest
 
 | Version | Name | SQL bytes | SHA-256 |
@@ -184,7 +197,9 @@ The following SQL files were added after the 2026-12-14 Production migration sna
 | `20261219180000_bridge_licence_schedule_fix.sql` | Licence proposal schedule columns and pending-proposal constraint | 1,547 | `482da64bcd4e3716ebc1b9943d0e3b2ff7699913aeb9e147a9ee4e7afaf3d881` |
 | `20261220100000_bridge_streaming_copy_kind.sql` | Adds `streaming_copy` to the Bridge asset-kind constraint | 783 | `53b5018f3d493e61da5e4c64cfcf56e5e783486daf13187ccb5599fd292d2592` |
 | `20261220160000_bridge_paid_plan_reference.sql` | Offline paid-plan payment reference/source fields and unique reference index | 689 | `9ffd4b6ff403d0bf1f1f3e5e7e06ad3319ea777732b3e72077579da9475aa53d` |
+| `20261229140000_bridge_business_enquiry_product_code.sql` | Original nullable product-code column, partial index and comment | 612 | `a73a11bfa420e2737f8673bafbf0ccb6efbe89c951da640b2d538fbd6bf31330` |
+| `20261231002000_bridge_business_enquiry_product_code_repair.sql` | Idempotent repair of the same product-code column, index and comment | 775 | `6ba5b5f6b8f34e677e8f1cd079ab00772f72f9f6924ad71d28f2556a8f81d533` |
 
 Candidate migrations must not be promoted to Production or recorded as applied without separate evidence from the authoritative Supabase Production ledger. The historical 106-entry manifest above remains unchanged.
 
-The candidate replay uses `20261219160000_bridge_paid_plans.sql` as a local-only dependency for the paid-plan-reference candidate. This dependency is also outside the historical 106-entry Production ledger; source integrity is checked before execution (1,356 bytes, SHA-256 `4d5a3451c653d5277b22f5e9c84d68307957c2dd7498d9fa4a7542e95a058913`). The candidate runner executes the base dependency and the three candidates only on the disposable local Supabase stack, then checks the expected columns, constraints and unique index.
+The candidate replay uses `20261219160000_bridge_paid_plans.sql` as a local-only dependency for the paid-plan-reference candidate. This dependency is also outside the historical 106-entry Production ledger; source integrity is checked before execution (1,356 bytes, SHA-256 `4d5a3451c653d5277b22f5e9c84d68307957c2dd7498d9fa4a7542e95a058913`). The candidate runner executes the base dependency and all candidates only on the disposable local Supabase stack, then checks the expected columns, constraints and unique index.
