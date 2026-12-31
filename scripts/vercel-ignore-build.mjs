@@ -8,7 +8,7 @@ try {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   })
-    .split("\\n")
+    .split("\n")
     .filter(Boolean);
 } catch {
   console.log("Could not inspect the commit diff; continuing with the build.");
