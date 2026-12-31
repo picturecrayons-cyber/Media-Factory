@@ -204,3 +204,12 @@ test("Legal Reviewer UUID actor IDs are cast to text for assignment and independ
   assert.match(workflow, /latest\.reviewer_user_id <> \$\{actor\.userId\}::text/);
   assert.match(workflow, /reviewer_user_id=\$\{actor\.userId\}::text/);
 });
+
+
+test("Bridge header keeps account controls fixed while primary navigation scrolls", () => {
+  const shell = read("../../components/bridge/shell.tsx");
+  assert.match(shell, /Primary navigation" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto xl:flex"/);
+  assert.match(shell, /Compact primary navigation" className="flex gap-1 overflow-x-auto border-t border-line px-4 py-2 xl:hidden"/);
+  assert.match(shell, /className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3"/);
+  assert.match(shell, /hidden text-sm font-semibold text-muted transition hover:text-fg 2xl:inline/);
+});
