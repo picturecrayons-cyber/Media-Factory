@@ -50,7 +50,7 @@ function FilmCard({ film }: { film: FeaturedFilm }) {
             <img src={film.poster} alt={`${film.title} poster`} width={480} height={720}
               sizes="(max-width: 640px) 82vw, (max-width: 1024px) 30vw, 400px"
               style={{ objectPosition: film.focal }} className="absolute inset-0 block h-full w-full object-cover"
-              loading="lazy" decoding="async" />
+              loading="eager" decoding="async" />
           </div>
         ) : null}
       </a>
@@ -148,8 +148,9 @@ function Home() {
 
       <section id="featured-films" className="bg-brand-navy text-white">
         <div className="mx-auto max-w-7xl px-5 py-16 sm:px-6 lg:py-20">
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">Featured · Discovery only</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-brand-cyan">Licensing stage · Featured discovery</p>
           <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight sm:text-4xl">Featured Films</h2>
+          <a href="/buyer" className="mt-3 inline-block text-sm font-semibold text-brand-cyan hover:underline">Explore catalogue →</a>
           <p className="mt-2 max-w-2xl text-white/60">Selected films for discovery. Featuring a title does not mean that it is available for licensing or that Crayons Bridge has authority to offer it to external buyers.</p>
           <div className="-mx-5 mt-9 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-2 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-6 sm:overflow-visible sm:px-0 sm:pb-0">
             {FEATURED.map((film) => <FilmCard key={film.slug} film={film} />)}
