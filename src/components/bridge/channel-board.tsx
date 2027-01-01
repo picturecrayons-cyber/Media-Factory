@@ -23,6 +23,8 @@ export function ChannelBoard() {
   const [error, setError] = useState<string | null>(null);
   const [terms, setTerms] = useState<Record<string, string>>({});
   const [asks, setAsks] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState("");
+  const [view, setView] = useState<"all" | "ready" | "blocked" | "loop" | "buyer" | "investor">("all");
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["channel-board"] });
   const toggle = useMutation({
@@ -73,6 +75,22 @@ export function ChannelBoard() {
   }
 
   const pendingAccess = board.accessRequests.filter((r: ChannelAccessRequest) => r.status === "pending");
+  const readyCount = board.titles.filter((title) => title.routing.ready).length;
+  const blockedCount = board.titles.length - readyCount;
+  const needle = search.trim().toLowerCase();
+  const filteredTitles = board.titles.filter((title) => {
+    const matchesSearch = !needle || [
+      title.name, title.language, title.status, title.ownerName, title.ownerEmail,
+    ].filter(Boolean).join(" ").toLowerCase().includes(needle);
+    const matchesView =
+      view === "all" ||
+      (view === "ready" && title.routing.ready) ||
+      (view === "blocked" && !title.routing.ready) ||
+      (view === "loop" && title.loopPublished) ||
+      (view === "buyer" && title.buyer.listed) ||
+      (view === "investor" && title.investor.listed);
+    return matchesSearch && matchesView;
+  });
 
   return (
     <section className="space-y-4 rounded-2xl border border-line bg-surface p-4">
@@ -117,7 +135,40 @@ export function ChannelBoard() {
         </p>
       ) : null}
       {!board.titles.length ? <p className="text-sm text-muted">No submissions yet.</p> : null}
-      {board.titles.map((title: ChannelBoardTitle) => (
+      {board.titles.length ? (
+        <>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <input
+              type="search"
+              aria-label="Search films and owners"
+              placeholder="Search film, language or owner…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              className="h-10 min-w-0 rounded-lg border border-line-strong bg-elevated px-3 text-sm"
+            />
+            <select
+              aria-label="Filter channel mapping titles"
+              value={view}
+              onChange={(event) => setView(event.target.value as typeof view)}
+              className="h-10 rounded-lg border border-line-strong bg-elevated px-3 text-sm"
+            >
+              <option value="all">All titles ({board.titles.length})</option>
+              <option value="ready">Ready to route ({readyCount})</option>
+              <option value="blocked">Blocked ({blockedCount})</option>
+              <option value="loop">Published on Loop ({board.titles.filter((title) => title.loopPublished).length})</option>
+              <option value="buyer">Listed to Buyers ({board.titles.filter((title) => title.buyer.listed).length})</option>
+              <option value="investor">Listed to Investors ({board.titles.filter((title) => title.investor.listed).length})</option>
+            </select>
+          </div>
+          <p className="text-xs text-muted">
+            {filteredTitles.length} shown · {readyCount} ready to route · {blockedCount} blocked. Select a title below to map it to a private channel.
+          </p>
+        </>
+      ) : null}
+      {board.titles.length > 0 && filteredTitles.length === 0 ? (
+        <p className="text-sm text-muted">No titles match this search or filter.</p>
+      ) : null}
+      {filteredTitles.map((title: ChannelBoardTitle) => (
         <article key={title.titleId} className="space-y-3 border-t border-line pt-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">

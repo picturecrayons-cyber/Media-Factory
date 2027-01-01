@@ -103,4 +103,9 @@ test("server enforces eligibility on list, private catalogue and enquiry", () =>
   assert.match(src, /hiddenCount: mapped\.length - visible\.length/, "board hides test/archived with count");
   const board = readFileSync(join(process.cwd(), "src/components/bridge/channel-board.tsx"), "utf8");
   assert.match(board, /Not eligible yet/, "board disables listing for ineligible titles");
+  assert.match(board, /Search films and owners/, "Super Admin can quickly find a film or owner");
+  assert.match(board, /Ready to route/, "Super Admin can isolate titles whose gates pass");
+  assert.match(board, /Listed to Buyers/, "Super Admin can filter existing buyer listings");
+  assert.match(board, /Listed to Investors/, "Super Admin can filter existing investor listings");
+  assert.match(board, /filteredTitles\.map/, "mapping actions stay attached to the selected title");
 });
