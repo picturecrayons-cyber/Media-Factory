@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { fetchObjectResponse } from "@/lib/bridge/oci-object-storage.server";
 import { getSql } from "@/lib/db";
+import { supabaseRest } from "@/lib/bridge/supabase-http";
 import {
   parseFeaturedPosterVariant,
   rankFeaturedPosterAssets,
@@ -69,15 +70,18 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             return new Response(null, { status: 404 });
           }
 
-          const sql = await getSql();
-          const rows = await sql<{
+          type PosterRow = {
             id: string;
             s3_key: string;
             kind: string;
             content_type: string | null;
             byte_size: number | string;
             created_at: string | Date | null;
-          }>`
+          };
+          let rows: PosterRow[];
+          try {
+            const sql = await getSql();
+            rows = await sql<PosterRow>`
             select a.id, coalesce(a.verified_object_key, a.s3_key) as s3_key, a.kind, a.content_type, a.byte_size, a.created_at
             from bridge_titles t
             join bridge_assets a
@@ -98,6 +102,23 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             order by a.created_at desc
             limit 24
           `;
+          } catch {
+            const assets = await supabaseRest<Record<string, unknown>[]>(
+              `bridge_assets?title_id=eq.${encodeURIComponent(titleId)}` +
+                `&kind=in.(poster,poster_vertical,poster_horizontal,thumbnail)` +
+                `&byte_size=gt.0&byte_size=lte.${MAX_POSTER_BYTES}` +
+                `&select=id,verified_object_key,s3_key,kind,content_type,byte_size,created_at` +
+                `&order=created_at.desc&limit=24`,
+            );
+            rows = assets.map((a) => ({
+              id: String(a.id),
+              s3_key: String(a.verified_object_key ?? a.s3_key ?? ""),
+              kind: String(a.kind),
+              content_type: (a.content_type as string | null) ?? null,
+              byte_size: (a.byte_size as number | string) ?? 0,
+              created_at: (a.created_at as string | null) ?? null,
+            }));
+          }
 
           const ranked = rankFeaturedPosterAssets(rows, variant);
           const asset = ranked[0];
@@ -249,9 +270,20 @@ export const Route = createFileRoute("/api/public/featured-poster")({
             },
           });
         } catch (error) {
-          console.error("[bridge] featured poster proxy failed", {
-            errorType: error instanceof Error ? error.name : "unknown",
-          });
+          console.error(
+            "[bridge] featured poster proxy failed " +
+              JSON.stringify({
+                errorType: error instanceof Error ? error.name : "unknown",
+                errorCode:
+                  error && typeof error === "object" && "code" in error
+                    ? String((error as { code?: unknown }).code ?? "")
+                    : "",
+                errorMessage:
+                  error instanceof Error
+                    ? error.message.slice(0, 300)
+                    : "unknown",
+              }),
+          );
           return new Response(null, { status: 502 });
         }
       },

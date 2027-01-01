@@ -11,6 +11,7 @@ function trimKey(value: string | undefined): string | undefined {
 const supabaseUrl = resolveCanonicalSupabaseUrl(
   process.env.VITE_SUPABASE_URL,
   process.env.NEXT_PUBLIC_SUPABASE_URL,
+  process.env.SUPABASE_URL,
 );
 
 const supabasePublishableKey =
