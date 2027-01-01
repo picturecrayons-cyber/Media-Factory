@@ -38,7 +38,7 @@ import {
 
 function isMissingSchema(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
-  return /bridge_(role_invites|title_audience_maps|loop_viewer_invites)/.test(message)
+  return /bridge_(role_invites|title_audience_maps|loop_viewer_invites|channel_access|organization_profiles|organization_documents)/.test(message)
     && /(does not exist|relation|undefined_table|42P01)/i.test(message);
 }
 
@@ -84,26 +84,28 @@ async function notifyUser(sql: Sql, opts: {
  */
 async function approvedChannelUserIds(sql: Sql, channel: string): Promise<Set<string>> {
   const ids = new Set<string>();
+  const [reg] = await sql<{ reg: string | null }>`
+    select to_regclass('public.bridge_channel_access')::text as reg
+  `.catch(() => [{ reg: null }]);
+  if (reg?.reg) {
+    // Explicit access decisions are authoritative; an accepted invite alone
+    // must not bypass a pending or rejected channel-access decision.
+    const approved = await sql<{ user_id: string }>`
+      select user_id from bridge_channel_access
+      where channel = ${channel} and status = 'approved'
+    `.catch(() => []);
+    for (const r of approved) ids.add(r.user_id);
+    return ids;
+  }
+  // Legacy fallback only when the explicit access table is not installed.
   const invited = await sql<{ accepted_user_id: string }>`
     select accepted_user_id from bridge_role_invites
     where invite_role = ${channel} and accepted_at is not null
       and accepted_user_id is not null and revoked_at is null
   `.catch(() => []);
   for (const r of invited) ids.add(r.accepted_user_id);
-  const [reg] = await sql<{ reg: string | null }>`
-    select to_regclass('public.bridge_channel_access')::text as reg
-  `.catch(() => [{ reg: null }]);
-  if (reg?.reg) {
-    const approved = await sql<{ user_id: string }>`
-      select user_id from bridge_channel_access
-      where channel = ${channel} and status = 'approved'
-    `.catch(() => []);
-    for (const r of approved) ids.add(r.user_id);
-  }
   return ids;
 }
-
-/** Channels-flow integration, best-effort until that PR lands. */
 async function syncChannelListing(sql: Sql, titleId: string, channel: string, listed: boolean, actorId: string) {
   if (channel !== "buyer" && channel !== "investor") return;
   await sql`
@@ -118,16 +120,32 @@ async function syncChannelListing(sql: Sql, titleId: string, channel: string, li
   `.catch(() => undefined);
 }
 
-async function approveChannelAccess(sql: Sql, userId: string, channel: string, actorId: string) {
+async function approveChannelAccess(sql: Sql, userId: string, channel: string, actorId: string, approved = true) {
   if (channel !== "buyer" && channel !== "investor") return;
   await sql`
     insert into bridge_channel_access (user_id, channel, status, note, decided_by, decided_at)
-    values (${userId}, ${channel}, 'approved', 'Approved by Super Admin invitation', ${actorId}, now())
+    values (${userId}, ${channel}, ${approved ? "approved" : "pending"},
+      ${approved ? "Approved after verified Super Admin review" : "Pending organisation verification"},
+      ${approved ? actorId : null}, ${approved ? new Date().toISOString() : null})
     on conflict (user_id, channel) do update
-      set status = 'approved', decided_by = excluded.decided_by, decided_at = now(), updated_at = now()
+      set status = case when bridge_channel_access.status = 'approved' then 'approved' else excluded.status end,
+          note = case when bridge_channel_access.status = 'approved' then bridge_channel_access.note else excluded.note end,
+          decided_by = case when bridge_channel_access.status = 'approved' then bridge_channel_access.decided_by else excluded.decided_by end,
+          decided_at = case when bridge_channel_access.status = 'approved' then bridge_channel_access.decided_at else excluded.decided_at end,
+          updated_at = now()
   `.catch(() => undefined);
 }
 
+async function hasVerifiedOrganization(sql: Sql, userId: string): Promise<boolean> {
+  const [table] = await sql<{ reg: string | null }>`
+    select to_regclass('public.bridge_organization_profiles')::text as reg
+  `.catch(() => [{ reg: null }]);
+  if (!table?.reg) return false;
+  const [profile] = await sql<{ verification_status: string }>`
+    select verification_status from bridge_organization_profiles where user_id = ${userId} limit 1
+  `.catch(() => [] as { verification_status: string }[]);
+  return profile?.verification_status === "verified";
+}
 async function applyTitleMaps(sql: Sql, opts: {
   titleIds: string[]; channel: string; userId: string; mappedBy: string;
 }) {
@@ -207,6 +225,64 @@ async function assertLoopTitleInvitable(sql: Sql, titleId: string) {
 
 const iso = (v: string | Date | null) => (v ? (v instanceof Date ? v.toISOString() : String(v)) : null);
 
+async function listAccountIntelligence(sql: Sql) {
+  const [orgProfiles, orgDocuments, channelAccess] = await Promise.all([
+    sql<{ reg: string | null }>`select to_regclass('public.bridge_organization_profiles')::text as reg`.catch(() => [{ reg: null }]),
+    sql<{ reg: string | null }>`select to_regclass('public.bridge_organization_documents')::text as reg`.catch(() => [{ reg: null }]),
+    sql<{ reg: string | null }>`select to_regclass('public.bridge_channel_access')::text as reg`.catch(() => [{ reg: null }]),
+  ]);
+  if (orgProfiles[0]?.reg && orgDocuments[0]?.reg && channelAccess[0]?.reg) {
+    return sql<any>`
+      select p.user_id, p.email, p.display_name, p.account_type, p.organization_name,
+        p.email_verified, to_jsonb(p)->>'organization_id' as organization_id,
+        coalesce(op.verification_status, 'not_submitted') as organization_verification,
+        case when p.account_type in ('buyer','investor') then coalesce(ca.status, 'not_requested')
+             else 'not_applicable' end as access_status,
+        (select count(*)::int from bridge_role_invites ri
+          where lower(ri.email) = lower(p.email)
+            and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+            and ri.revoked_at is null) as invitation_count,
+        (select count(*)::int from bridge_role_invites ri
+          where lower(ri.email) = lower(p.email)
+            and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+            and ri.accepted_at is null and ri.revoked_at is null and ri.expires_at > now()) as pending_invitation_count,
+        (select count(*)::int from bridge_title_audience_maps tm
+          where tm.user_id = p.user_id and tm.status = 'active') as mapped_title_count,
+        (select count(*)::int from bridge_organization_documents od
+          where od.user_id = p.user_id and od.status in ('PENDING_REVIEW','REJECTED')) as document_attention_count
+      from bridge_profiles p
+      left join bridge_organization_profiles op on op.user_id = p.user_id
+      left join bridge_channel_access ca on ca.user_id = p.user_id
+        and ca.channel = case when p.account_type in ('buyer','investor') then p.account_type else '' end
+      where p.account_type in ('independent_creator','studio','buyer','investor')
+        and p.internal_role is null
+      order by p.account_type, p.display_name limit 300
+    `;
+  }
+  // Older Production schemas still show the basic profile intelligence,
+  // but missing verification tables always display as unverified.
+  return sql<any>`
+    select p.user_id, p.email, p.display_name, p.account_type, p.organization_name,
+      p.email_verified, to_jsonb(p)->>'organization_id' as organization_id,
+      'not_submitted'::text as organization_verification,
+      'not_requested'::text as access_status,
+      (select count(*)::int from bridge_role_invites ri
+        where lower(ri.email) = lower(p.email)
+          and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+          and ri.revoked_at is null) as invitation_count,
+      (select count(*)::int from bridge_role_invites ri
+        where lower(ri.email) = lower(p.email)
+          and ri.invite_role = case when p.account_type = 'independent_creator' then 'creator' else p.account_type end
+          and ri.accepted_at is null and ri.revoked_at is null and ri.expires_at > now()) as pending_invitation_count,
+      (select count(*)::int from bridge_title_audience_maps tm
+        where tm.user_id = p.user_id and tm.status = 'active') as mapped_title_count,
+      0::int as document_attention_count
+    from bridge_profiles p
+    where p.account_type in ('independent_creator','studio','buyer','investor')
+      and p.internal_role is null
+    order by p.account_type, p.display_name limit 300
+  `;
+}
 /* ---------------- Desk data ---------------- */
 
 export const listInviteMappingDesk = createServerFn({ method: "GET" })
@@ -243,10 +319,7 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
                        and (pub.window_end is null or pub.window_end > now())) as loop_authorized
                  from bridge_titles b
                  order by case when b.status = 'LICENSING_READY' then 0 else 1 end, b.updated_at desc limit 100`,
-        sql<any>`select user_id, email, display_name, account_type, organization_name
-                 from bridge_profiles
-                 where account_type in ('buyer','investor') and internal_role is null
-                 order by account_type, display_name limit 200`,
+        listAccountIntelligence(sql),
         sql<any>`select m.*, b.name as title_name, p.display_name as user_name, p.email as user_email
                  from bridge_title_audience_maps m
                  join bridge_titles b on b.id = m.title_id
@@ -289,7 +362,15 @@ export const listInviteMappingDesk = createServerFn({ method: "GET" })
         accounts: accounts.map((a: any) => ({
           userId: a.user_id, email: a.email, displayName: a.display_name,
           accountType: a.account_type, organizationName: a.organization_name,
-          approved: (a.account_type === "buyer" ? approvedBuyers : approvedInvestors).has(a.user_id),
+          emailVerified: Boolean(a.email_verified), organizationId: a.organization_id ?? null,
+          organizationVerification: a.organization_verification ?? "not_submitted",
+          accessStatus: a.access_status ?? "not_requested",
+          invitationCount: Number(a.invitation_count ?? 0),
+          pendingInvitationCount: Number(a.pending_invitation_count ?? 0),
+          mappedTitleCount: Number(a.mapped_title_count ?? 0),
+          documentAttentionCount: Number(a.document_attention_count ?? 0),
+          approved: a.account_type === "buyer" ? approvedBuyers.has(a.user_id)
+            : a.account_type === "investor" ? approvedInvestors.has(a.user_id) : false,
         })),
         maps: maps.map((m: any) => ({
           id: m.id, titleId: m.title_id, titleName: m.title_name, channel: m.channel,
@@ -311,6 +392,7 @@ const roleInviteInput = z.object({
   displayName: z.string().max(120).optional(),
   role: z.enum(INVITE_ROLES),
   titleIds: z.array(z.string().min(1)).max(50).default([]),
+  confirmExistingAccess: z.boolean().default(false),
 });
 
 export const createRoleInvite = createServerFn({ method: "POST" })
@@ -323,6 +405,34 @@ export const createRoleInvite = createServerFn({ method: "POST" })
     const sql = await getSql();
     const email = data.email.trim().toLowerCase();
     const role = data.role as InviteRole;
+    const [existing] = await sql<{ user_id: string; account_type: string; email_verified: boolean }>`
+      select user_id, account_type, email_verified from bridge_profiles
+      where lower(email) = ${email} and internal_role is null limit 1
+    `;
+    if (existing) {
+      if (existing.account_type !== accountTypeForInviteRole(role)) {
+        throw new Error("This email already belongs to a different Bridge account type. Review the existing profile before inviting.");
+      }
+      if (!data.confirmExistingAccess) {
+        throw new Error("Existing account detected. Review its intelligence record and explicitly confirm access before continuing.");
+      }
+      if (!existing.email_verified) {
+        throw new Error("Existing account email is not verified. Do not approve access yet.");
+      }
+      if (["studio", "buyer", "investor"].includes(role) && !(await hasVerifiedOrganization(sql, existing.user_id))) {
+        throw new Error("Organisation verification is not complete. No access was approved and no invitation was sent.");
+      }
+    }
+    const [duplicate] = await sql<{ id: string }>`
+      select id from bridge_role_invites
+      where lower(email) = ${email}
+        and invite_role = ${role}
+        and accepted_at is null and revoked_at is null and expires_at > now()
+      order by created_at desc limit 1
+    `;
+    if (duplicate) {
+      throw new Error("An active invitation already exists for this email and role. Use Resend on the existing invitation instead.");
+    }
     const { token, hash } = tokenPair();
     const id = randomBytes(16).toString("hex");
     const titleIds = [...new Set(data.titleIds)];
@@ -341,10 +451,6 @@ export const createRoleInvite = createServerFn({ method: "POST" })
 
     // Backend automation: if this person already has a matching account,
     // apply mapping + channel access now instead of making them re-join.
-    const [existing] = await sql<{ user_id: string; account_type: string }>`
-      select user_id, account_type from bridge_profiles
-      where lower(email) = ${email} and internal_role is null limit 1
-    `;
     let appliedToExisting = false;
     if (existing && existing.account_type === accountTypeForInviteRole(role)) {
       if (channel && titleIds.length) {
@@ -489,17 +595,24 @@ export async function applyConsumedRoleInvite(
   const channel = channelForInviteRole(role);
   const titleIds: string[] = Array.isArray(inv.title_ids) ? inv.title_ids.map(String) : [];
   let mappingSkipped: string | null = null;
+  const organizationVerified = channel === "buyer" || channel === "investor"
+    ? await hasVerifiedOrganization(sql, opts.userId)
+    : true;
   if (channel && titleIds.length) {
-    try {
-      await assertTitlesMappable(sql, titleIds, channel);
-      await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
-    } catch (error) {
-      // Title became ineligible since the invite: accept the account,
-      // never map externally. Super Admin can re-map once gates pass.
-      mappingSkipped = error instanceof Error ? error.message : "Title no longer eligible";
+    if (!organizationVerified) {
+      mappingSkipped = "Organisation verification pending; title mapping was withheld.";
+    } else {
+      try {
+        await assertTitlesMappable(sql, titleIds, channel);
+        await applyTitleMaps(sql, { titleIds, channel, userId: opts.userId, mappedBy: inv.invited_by });
+      } catch (error) {
+        // Title became ineligible since the invite: accept the account,
+        // never map externally. Super Admin can re-map once gates pass.
+        mappingSkipped = error instanceof Error ? error.message : "Title no longer eligible";
+      }
     }
   }
-  if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by);
+  if (channel) await approveChannelAccess(sql, opts.userId, channel, inv.invited_by, organizationVerified);
   await sql`update bridge_role_invites
             set accepted_at = now(), accepted_user_id = ${opts.userId}, updated_at = now()
             where id = ${inv.id} and accepted_at is null`;
