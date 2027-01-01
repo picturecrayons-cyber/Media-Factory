@@ -1,37 +1,25 @@
 # StreamVista Pay — Bridge integration contract
 
-## Status
-Implementation work in this branch is draft-only. This document does not authorize production deployment, payment activation, database migration, secret changes, or merging.
+Status: draft-only implementation. Does not authorize production deployment, payment activation, database migration, secret changes, or merging.
 
-## Purpose
-Use a consistent StreamVista-branded checkout presentation for Crayons Bridge while retaining the existing Bridge-owned payment order creation, authorization, verification, capture reconciliation, webhook, entitlement, audit, and receipt paths.
+## Design
+Apply a consistent StreamVista-branded presentation to Bridge payment entry points while keeping existing Bridge server-side payment APIs authoritative. The visual component is intentionally separate from order creation, payment verification, entitlement grants, webhooks, and receipt delivery.
 
-## Boundary
-- Bridge remains responsible for its buyer, title, package, service, and story-submission authorization.
-- Existing Bridge payment server functions and signed Razorpay webhook remain authoritative.
-- The browser must never receive Razorpay secret or webhook credentials.
-- A captured payment must be verified against the persisted Bridge order, buyer, amount, currency and product metadata before entitlement is granted.
-- Razorpay must remain identified wherever provider attribution or merchant disclosures are required.
-- Do not forward checkout secrets or browser-side payment credentials to another product.
-- Do not unify or weaken Bridge and Loop entitlement rules.
+## Required security boundary
+- Bridge controls user authentication, buyer/title/package/service/story-submission authorization.
+- Continue using existing Bridge server functions for order creation and verification.
+- A browser callback must never independently grant a license, credit, or service.
+- Verify captured payment against the persisted order, buyer, amount, currency and product metadata server-side.
+- Keep Razorpay attribution in required merchant/provider disclosures.
+- Never expose Razorpay secret or webhook credentials to browsers.
+- Do not change Bridge licensing/legal/publication gates.
 
-## UI requirements
-- Customer-facing header: StreamVista Pay.
-- Product context: Crayons Bridge and the specific product/purpose.
-- Display server-authoritative amount and INR currency.
-- Clearly show payment pending, success, failure, and retry states.
-- Show that payment processing is provided by Razorpay in the disclosure text.
-- Keep responsive layout and accessible focus/keyboard behavior.
+## UI
+- StreamVista Pay header.
+- Crayons Bridge product label, product name, authoritative amount and INR currency.
+- Responsive, keyboard accessible states for open, pending, success, failure and retry.
+- Razorpay processing disclosure.
+- The shared panel is a presentation component only.
 
-## Non-goals
-- No shared cross-product payment API in this phase.
-- No new merchant account or payment provider.
-- No Production deploy, migration, secrets edit, or live payment.
-- No change to licensing, legal clearance, or title publication gates.
-
-## Acceptance
-- Existing Bridge checkout flows use the StreamVista Pay presentation.
-- Existing server order creation and payment verification stay unchanged.
-- Signed webhook and duplicate-event idempotency tests pass.
-- Receipt mail/outbox and Billing evidence are verified independently.
-- Exact-head CI, security scan, preview visual QA and payment test-mode E2E pass before merge review.
+## Production gates
+Exact-head CI, security scan, preview visual QA, receipt/outbox verification and test-mode E2E are required before merge review. No live payments, production secrets, DB migrations, deployment, or Production activation in this branch.
