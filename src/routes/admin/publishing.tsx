@@ -13,14 +13,21 @@ function Page() {
 }
 
 function PublishingBody() {
-  const { titles, publications, requests, publicationsQ } = useProductionFilms();
+  const { titles, publications, requests, publicationsQ } = useProductionFilms({ live: true });
   // Fail closed: Publish is unavailable until the authoritative
   // publication-readiness query has loaded successfully.
   // A background refetch also counts as unknown: cached readiness may
   // be stale (e.g. another admin just published), so Publish stays
   // unavailable until the refetch settles.
   const publicationQueryState = publicationsQ.isPending || publicationsQ.isFetching ? "loading" : publicationsQ.isError ? "error" : "ready";
+  const lastChecked = publicationsQ.dataUpdatedAt
+    ? new Date(publicationsQ.dataUpdatedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    : "Waiting for first check";
   return (
+    <>
+      <p role="status" aria-live="polite" className="mb-3 text-xs text-muted">
+        Live gate verification · refreshes every 10 seconds while this page is open · last checked {lastChecked}
+      </p>
     <ReleasePreflight
       titles={titles}
       publications={publications}
@@ -28,5 +35,6 @@ function PublishingBody() {
       publicationQueryState={publicationQueryState}
       onRetryPublicationStatus={() => void publicationsQ.refetch()}
     />
+    </>
   );
 }
