@@ -212,21 +212,17 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
           {payError}
         </p>
       ) : null}
-      <Button
-        type="button"
-        disabled={busy}
-        className="mt-5 w-full rounded-full sm:w-auto sm:px-8"
-        onClick={() => pay.mutate()}
-      >
-        {verifying
-          ? "Verifying payment…"
-          : pay.isPending
-            ? "Opening secure checkout…"
-            : `Pay ${access.feeLabel} securely`}
-      </Button>
-      <p className="mt-3 text-xs text-muted">
-        StreamVista Pay. Payment processing securely provided by Razorpay. Your credit is added only after payment is confirmed.
-      </p>
+      <StreamVistaPayPanel
+        details={{
+          product: "Crayons Bridge",
+          item: "Story / Concept submission credit",
+          amountPaise: Math.round(Number(String(access.feeLabel).replace(/[^0-9.]/g, "")) * 100),
+          continueLabel: `Pay ${access.feeLabel} securely`,
+        }}
+        busy={busy}
+        error={payError}
+        onContinue={() => pay.mutate()}
+      />
     </section>
   );
 }
