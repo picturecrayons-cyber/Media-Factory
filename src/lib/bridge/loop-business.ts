@@ -56,6 +56,7 @@ export interface LoopBusinessPayment {
   feePaise?: number | null;
   taxPaise?: number | null;
   refundedPaise?: number | null;
+  fulfillmentStatus?: "fulfilled" | "not_granted" | string;
   at: string | null;
   userName: string;
   userEmail: string | null;
@@ -77,6 +78,10 @@ export interface LoopBusiness {
     promoRedemptions: number | null;
     rentals: number;
     rentalRevenueUnknownCount?: number;
+    capturedRentalPayments?: number;
+    unfulfilledCapturedRentals?: number;
+    legacyPlanPayments?: number;
+    legacyPlanRevenuePaise?: number;
     activeRentals: number;
     activePaidRentals?: number;
     activePromoRentals?: number;
