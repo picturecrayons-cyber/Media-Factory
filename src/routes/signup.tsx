@@ -1,4 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Navigate } from "@tanstack/react-router";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useEffect, useState, type FormEvent } from "react";
 import { resendConfirmationEmail, signUpWithEmail } from "@/lib/auth/client";
 import { classifySignupResult } from "@/lib/auth/signup-classification";
@@ -17,7 +18,10 @@ export const Route = createFileRoute("/signup")({
 type AccountChoice = "independent_creator" | "studio" | "buyer";
 
 function Signup() {
+  const { user, isPending } = useCurrentUserState();
   const search = Route.useSearch();
+  // Session continuity: a signed-in user never sees create-account again.
+  if (!isPending && user) return <Navigate to="/account" />;
   const initialChoice: AccountChoice =
     publicAccountTypeFrom(search.role) ?? "independent_creator";
 

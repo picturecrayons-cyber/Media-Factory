@@ -1,0 +1,28 @@
+{
+  // Crayons Bridge — Cloudflare TESTING worker ONLY (free tier, workers.dev).
+  // Production stays on Vercel (bridge.crayonspictures.in). No custom domain,
+  // no routes, no DNS cutover may be added here without a founder decision.
+  //
+  // Build first:  npm run build:cloudflare-test
+  // Then deploy:  npx wrangler deploy
+  //
+  // Runtime secrets are set privately in the Cloudflare dashboard
+  // (Workers & Pages -> crayons-bridge-test -> Settings -> Variables and
+  // Secrets), never in this file. Without DATABASE_URL the worker fails
+  // closed (no embedded PGlite on Workers) — see src/lib/db.ts.
+  "name": "crayons-bridge-test",
+  "main": ".output/server/index.mjs",
+  "compatibility_date": "2026-12-27",
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+  "workers_dev": true,
+  "assets": {
+    "directory": ".output/public",
+    "binding": "ASSETS"
+  },
+  "vars": {
+    // Plain-text, non-secret markers only.
+    "BRIDGE_RUNTIME": "cloudflare",
+    "BRIDGE_ENVIRONMENT": "testing"
+  },
+  "observability": { "enabled": true }
+}

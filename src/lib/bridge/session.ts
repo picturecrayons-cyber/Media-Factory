@@ -8,6 +8,7 @@ import { PRODUCT_NAME, LEGAL_OWNER, PRODUCTION_DOMAIN } from "./canonical";
 import { integrationStatus } from "./env";
 import { assertNotDevUser } from "./guards";
 import { isMissingOrganizationSchemaError, workspaceFailureCode } from "./workspace-schema";
+import { supabaseRest } from "./supabase-http";
 
 export type BridgeActor = Actor & {
   email: string;
@@ -146,8 +147,43 @@ export async function loadActor(authUserId: string): Promise<BridgeActor | null>
   const inFlight = actorInFlight.get(authUserId);
   if (inFlight) return inFlight;
   const promise = (async () => {
-    const bridgeUserId = await resolveBridgeUserId(authUserId);
-    return loadActorByBridgeUserId(bridgeUserId);
+    try {
+      const bridgeUserId = await resolveBridgeUserId(authUserId);
+      return await loadActorByBridgeUserId(bridgeUserId);
+    } catch (error) {
+      // Cloudflare Workers: pg pooler sockets can terminate; REST fallback.
+      console.error("[bridge-session] pg failed, REST fallback", error instanceof Error ? error.message : error);
+      const sel = "user_id,email,display_name,account_type,organization_id,organization_name,internal_role,email_verified";
+      let rows = await supabaseRest<BridgeProfileRow[]>(
+        `bridge_profiles?user_id=eq.${encodeURIComponent(authUserId)}&select=${sel}&limit=1`);
+      if (!rows[0]) {
+        const links = await supabaseRest<{bridge_user_id:string}[]>(
+          `bridge_loop_identity_links?auth_user_id=eq.${encodeURIComponent(authUserId)}&select=bridge_user_id&limit=1`).catch(() => []);
+        if (links[0]?.bridge_user_id) rows = await supabaseRest(
+          `bridge_profiles?user_id=eq.${encodeURIComponent(links[0].bridge_user_id)}&select=${sel}&limit=1`);
+      }
+      if (!rows[0]) {
+        // Legacy email-match recovery (mirrors pg resolveBridgeUserId):
+        // verified auth email exactly matching a Bridge profile.
+        try {
+          const { supabaseHttpConfig } = await import("./supabase-http");
+          const cfg = supabaseHttpConfig();
+          if (cfg) {
+            const au = await fetch(`${cfg.base}/auth/v1/admin/users/${encodeURIComponent(authUserId)}`, {
+              headers: { apikey: cfg.key, ...(cfg.key.startsWith("sb_") ? {} : { Authorization: `Bearer ${cfg.key}` }) },
+            });
+            if (au.ok) {
+              const user = (await au.json()) as { email?: string; email_confirmed_at?: string | null };
+              if (user.email && user.email_confirmed_at) {
+                rows = await supabaseRest(
+                  `bridge_profiles?email=ilike.${encodeURIComponent(user.email)}&select=${sel}&limit=1`);
+              }
+            }
+          }
+        } catch { /* fail closed to onboarding */ }
+      }
+      return rows[0] ? mapRow(rows[0]) : null;
+    }
   })()
     .then((actor) => {
       // Never cache a missing actor: onboarding creates the profile and

@@ -145,7 +145,16 @@ export async function handleLoopCatalogRequest(
       { success: true, count: titles.length, titles },
       { headers: { "Cache-Control": "private, no-store", Vary: "x-loop-signature" } },
     );
-  } catch {
+  } catch (error) {
+    console.error("[bridge] loop catalogue fetch failed " + JSON.stringify({
+      errorType: error instanceof Error ? error.name : "unknown",
+      errorCode:
+        error && typeof error === "object" && "code" in error
+          ? String((error as { code?: unknown }).code ?? "")
+          : "",
+      errorMessage:
+        error instanceof Error ? error.message.slice(0, 300) : "unknown",
+    }));
     return Response.json(
       { error: "Authoritative Loop catalogue unavailable" },
       { status: 503 },

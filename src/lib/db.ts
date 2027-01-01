@@ -44,16 +44,20 @@ const databaseUrl = normalizePostgresUrl(
 );
 
 /**
- * Vercel serverless has no PGLite wasm data file (`/var/task/_libs/pglite.data`).
- * The Grok sandbox keeps the embedded fallback; Vercel must use real Postgres.
+ * Vercel serverless has no PGLite wasm data file (`/var/task/_libs/pglite.data`),
+ * and Cloudflare Workers (the TESTING worker sets BRIDGE_RUNTIME=cloudflare)
+ * cannot boot the embedded WASM database either. The Grok sandbox keeps the
+ * embedded fallback; both deployed runtimes must use real Postgres and fail
+ * closed without it — never a silent in-memory database.
  */
 const vercelRuntime =
-  typeof process !== "undefined" && Boolean(process.env.VERCEL);
+  typeof process !== "undefined" &&
+  (Boolean(process.env.VERCEL) || process.env.BRIDGE_RUNTIME === "cloudflare");
 const vercelWithoutPostgres = vercelRuntime && !databaseUrl;
 
 function vercelPostgresRequired(): never {
   throw new Error(
-    "DATABASE_URL or POSTGRES_URL is required on Vercel. Embedded PGLite cannot boot on serverless and is sandbox-only.",
+    "DATABASE_URL or POSTGRES_URL is required on Vercel/Cloudflare. Embedded PGLite cannot boot on serverless and is sandbox-only.",
   );
 }
 
@@ -141,10 +145,65 @@ function createPostgresSql(): Promise<Sql> {
   globalRef.__pgSqlPromise__ ??= (async () => {
     // Regular Postgres driver: node-postgres (`pg`) — works directly with Neon's
     // pooled endpoint. One pool per process; warm serverless instances reuse it.
-    const { Pool, types } = await import("pg");
+    const { Pool, Client, types } = await import("pg");
     types.setTypeParser(OID_INT8, Number);
     types.setTypeParser(OID_DATE, identity);
     types.setTypeParser(OID_INTERVAL, identity);
+    // Cloudflare Workers: a socket opened while handling one request cannot
+    // be reused by a later request in the same isolate ("Cannot perform I/O
+    // on behalf of a different request" / connection closed), so a global
+    // Pool poisons itself after the first request. Use a short-lived Client
+    // per query/transaction on Workers; Supabase's pooler absorbs the churn.
+    if (process.env.BRIDGE_RUNTIME === "cloudflare") {
+      const newClient = () =>
+        new Client({
+          connectionString: databaseUrl,
+          ssl: { rejectUnauthorized: false },
+          connectionTimeoutMillis: 5_000,
+          query_timeout: 8_000,
+          keepAlive: false,
+        });
+      // Serialize + retry: parallel pg sockets on Workers terminate
+      // ("Connection terminated unexpectedly") breaking every admin desk.
+      let queue: Promise<unknown> = Promise.resolve();
+      const runClient: Run = <T>(text: string, params: unknown[]) => {
+        const run = async (): Promise<T[]> => {
+          let last: unknown;
+          for (let i = 0; i < 2; i++) {
+            const client = newClient();
+            try {
+              await client.connect();
+              const res = await client.query(text, params);
+              return res.rows as T[];
+            } catch (e) { last = e; console.error("[bridge-pg] retry", i, e instanceof Error ? e.message : e); }
+            finally { await client.end().catch(() => undefined); }
+          }
+          throw last;
+        };
+        const p = queue.then(run, run);
+        queue = p.catch(() => undefined);
+        return p;
+      };
+      return toSql(runClient, async <T>(fn: (tx: Sql) => Promise<T>) => {
+        const client = newClient();
+        await client.connect();
+        try {
+          await client.query("BEGIN");
+          const tx = toSql(async <R>(text: string, params: unknown[]) => {
+            const res = await client.query(text, params);
+            return res.rows as R[];
+          });
+          const result = await fn(tx);
+          await client.query("COMMIT");
+          return result;
+        } catch (error) {
+          await client.query("ROLLBACK").catch(() => undefined);
+          throw error;
+        } finally {
+          await client.end().catch(() => undefined);
+        }
+      });
+    }
     const pool = new Pool({
       connectionString: databaseUrl,
       ssl: { rejectUnauthorized: false },
