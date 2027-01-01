@@ -3,6 +3,7 @@ import { listTitles } from "@/lib/bridge/titles";
 import { listOwnChannelStatus } from "@/lib/bridge/channel-listings";
 import { StatusBadge, hierarchy } from "@/components/bridge/ia-clarity";
 import { isObviousTestTitle } from "@/lib/bridge/test-title";
+import { ownerStatusStage, ownerStatusLabel, ownerStatusNextStep, type OwnerStatusGates } from "@/lib/bridge/owner-film-status";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 /**
@@ -13,61 +14,17 @@ import type { BridgeActor } from "@/lib/bridge/session";
  * internal gate names never reach the owner.
  */
 
-function plainStatus(status: string): string {
-  switch (status) {
-    case "DRAFT":
-    case "UPLOADING":
-    case "PREPARING":
-      return "Preparing your film";
-    case "QC_REVIEW":
-    case "RIGHTS_REVIEW":
-      return "With Bridge for review";
-    case "LICENSING_READY":
-      return "Ready for licensing";
-    case "LIVE_FOR_BUYERS":
-      return "Live for buyers";
-    case "IN_NEGOTIATION":
-      return "In discussion";
-    case "LICENSED":
-      return "Licensed";
-    case "DELIVERED":
-      return "Delivered";
-    case "REJECTED":
-      return "Returned for correction";
-    case "CHANGES_REQUESTED":
-      return "Changes requested";
-    default:
-      return "With Bridge";
-  }
+function plainStatus(status: string, gates?: OwnerStatusGates): string {
+  return ownerStatusLabel(status, gates);
 }
 
 function nextStep(
   status: string,
   missing: string[],
   agreementPending: boolean,
+  gates?: OwnerStatusGates,
 ): { text: string; yours: boolean } {
-  if (status === "DRAFT") return { text: "Next: start uploading your film files.", yours: true };
-  if (status === "UPLOADING" || status === "PREPARING")
-    return {
-      text: missing.length
-        ? `Next: add ${missing.slice(0, 2).join(" and ")}.`
-        : "Next: finish uploading, then submit for review.",
-      yours: true,
-    };
-  if (status === "REJECTED" || status === "CHANGES_REQUESTED")
-    return { text: "Bridge returned this — open the film, fix what was asked, and resubmit.", yours: true };
-  if (status === "LICENSED" || status === "DELIVERED" || status === "LIVE_FOR_BUYERS")
-    return { text: "Nothing to do — Bridge will notify you of enquiries.", yours: false };
-  // In review, the owner may be the one holding things up: an agreement
-  // Bridge sent still needs their signature. Never tell them to just wait.
-  if (missing.length)
-    return { text: `Next: add ${missing.slice(0, 2).join(" and ")}.`, yours: true };
-  if (agreementPending)
-    return {
-      text: "Next: open the film and check your agreement — sign it if Bridge has sent it.",
-      yours: true,
-    };
-  return { text: "Bridge is reviewing and will notify you of the next step.", yours: false };
+  return ownerStatusNextStep(status, missing, agreementPending, gates);
 }
 
 /**
@@ -80,12 +37,12 @@ const STAGES = [
   { id: "draft", heading: "Drafts", caption: "Not submitted yet — finish uploading when you are ready.", statuses: ["DRAFT"] },
   { id: "submitted", heading: "Submitted", caption: "Sent to Bridge — files are being completed.", statuses: ["UPLOADING", "PREPARING"] },
   { id: "under-review", heading: "Under review by Bridge", caption: "Bridge is checking your film, rights and agreement.", statuses: ["QC_REVIEW", "RIGHTS_REVIEW"] },
-  { id: "licensed", heading: "Ready & licensed", caption: "Cleared, live for buyers, licensed or delivered.", statuses: ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"] },
+  { id: "licensed", heading: "Rights, legal & QC cleared", caption: "Current rights, legal and QC checks passed. Buyer and Loop listing status is shown separately.", statuses: ["LICENSING_READY", "LIVE_FOR_BUYERS", "IN_NEGOTIATION", "LICENSED", "DELIVERED"] },
   { id: "returned", heading: "Returned — needs your fix", caption: "Bridge sent these back. Fix what was asked and resubmit.", statuses: ["REJECTED", "CHANGES_REQUESTED"] },
 ] as const;
 
-function stageOf(status: string): string {
-  return STAGES.find((stage) => (stage.statuses as readonly string[]).includes(status))?.id ?? "under-review";
+function stageOf(status: string, channel?: { gates: OwnerStatusGates }): string {
+  return ownerStatusStage(status, channel?.gates);
 }
 
 export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
@@ -126,8 +83,9 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
       !channel.gates.legalApproved &&
       channel.missing.length === 0;
     if (agreementWaiting) return 0;
-    if (t.status === "RIGHTS_REVIEW" || t.status === "QC_REVIEW") return 1;
-    if (t.status === "LICENSING_READY" || t.status === "LIVE_FOR_BUYERS") return 2;
+    const stage = ownerStatusStage(t.status, channel?.gates);
+    if (stage === "under-review") return 1;
+    if (stage === "licensed") return 2;
     return 3;
   };
   const titles = allTitles
@@ -144,7 +102,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
       {hiddenTestCount > 0 ? <p className={hierarchy.caption}>{hiddenTestCount} test title{hiddenTestCount === 1 ? "" : "s"} hidden.</p> : null}
       <nav aria-label="Films by stage" className="mt-3 flex flex-wrap gap-2">
         {STAGES.map((stage) => {
-          const count = titles.filter((t) => stageOf(t.status) === stage.id).length;
+          const count = titles.filter((t) => stageOf(t.status, channelById.get(t.id)) === stage.id).length;
           if (!count) return null;
           return (
             <a key={stage.id} href={`#film-stage-${stage.id}`} className="rounded-full border border-line px-3 py-1 text-xs font-semibold text-muted">
@@ -154,9 +112,9 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
         })}
       </nav>
       {STAGES.map((stage) => {
-        const groupTitles = titles.filter((t) => stageOf(t.status) === stage.id);
+        const groupTitles = titles.filter((t) => stageOf(t.status, channelById.get(t.id)) === stage.id);
         if (!groupTitles.length) return null;
-        // Ready & licensed = completed work: collapsed by default so
+        // Current rights/legal/QC clearance = completed review: collapsed by default so
         // films still needing action own the front of the dashboard.
         const completedStage = stage.id === "licensed";
         const stageBody = (
@@ -166,7 +124,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
         {groupTitles.map((title) => {
           const channel = channelById.get(title.id);
           const missing = channel?.missing ?? [];
-          const step = nextStep(title.status, missing, !channel?.gates.legalApproved);
+          const step = nextStep(title.status, missing, !channel?.gates.legalApproved, channel?.gates);
           // Channel status pending/unavailable is unknown, not "not listed":
           // a published film must never be shown as unlisted.
           const listed = !channel
@@ -187,7 +145,7 @@ export function FilmStatusCards({ actor }: { actor: BridgeActor }) {
                     {title.runtimeMinutes ? ` · ${title.runtimeMinutes} min` : ""}
                   </p>
                 </div>
-                <StatusBadge status={title.status} label={plainStatus(title.status)} />
+                <StatusBadge status={title.status} label={plainStatus(title.status, channel?.gates)} />
               </div>
 
               {channel && channel.completenessPercent < 100 ? (
