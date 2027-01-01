@@ -158,6 +158,34 @@ function AssetsDesk({ titles, assets, assetVersions }: { titles: any[]; assets: 
   const titleById = new Map(titles.map((t) => [t.id, t]));
   const summaries = summarizeTitleAssets(titles, assets);
   const blocked = summaries.filter((s) => !s.qcReady);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<"ALL" | "QC_BLOCKED" | "MASTER_ACTION" | "POSTER_ACTION">("ALL");
+  const [showAllAssets, setShowAllAssets] = useState(false);
+  const query = search.trim().toLowerCase();
+  const needsAction = (state: string) => !["VERIFIED_OCI", "SEALED_UPLOAD"].includes(state);
+  const visibleSummaries = summaries.filter((summary) => {
+    const matchesSearch = !query || [summary.titleName, summary.titleId].some((value) => String(value ?? "").toLowerCase().includes(query));
+    const matchesFilter = filter === "ALL"
+      || (filter === "QC_BLOCKED" && !summary.qcReady)
+      || (filter === "MASTER_ACTION" && needsAction(summary.master))
+      || (filter === "POSTER_ACTION" && needsAction(summary.poster));
+    return matchesSearch && matchesFilter;
+  });
+  const visibleTitleIds = new Set(visibleSummaries.map((summary) => summary.titleId));
+  const visibleAssets = assets.filter((asset) => {
+    if (!visibleTitleIds.has(asset.title_id)) return false;
+    if (!query) return true;
+    const titleName = titleById.get(asset.title_id)?.name ?? "";
+    return [titleName, asset.kind, asset.s3_key, asset.verified_object_key, asset.id]
+      .some((value) => String(value ?? "").toLowerCase().includes(query));
+  });
+  const assetRows = showAllAssets ? visibleAssets : visibleAssets.slice(0, 100);
+  const filters: { id: typeof filter; label: string; count: number }[] = [
+    { id: "ALL", label: "All titles", count: summaries.length },
+    { id: "QC_BLOCKED", label: "QC blocked", count: blocked.length },
+    { id: "MASTER_ACTION", label: "Master needs action", count: summaries.filter((s) => needsAction(s.master)).length },
+    { id: "POSTER_ACTION", label: "Poster needs action", count: summaries.filter((s) => needsAction(s.poster)).length },
+  ];
   return (
     <section className="space-y-4">
       <SectionHeader title="Assets — reconciliation"
@@ -165,17 +193,26 @@ function AssetsDesk({ titles, assets, assetVersions }: { titles: any[]; assets: 
       {blocked.length ? (
         <div className="rounded-2xl border border-line bg-surface p-4 text-sm">
           <p className="font-medium">⚠ {blocked.length} title{blocked.length === 1 ? "" : "s"} will block at QC on assets</p>
-          <p className="mt-1 text-muted">QC needs a verified master + verified poster. See the next step per title below.</p>
+          <p className="mt-1 text-muted">QC needs a verified master + verified poster. Re-confirm existing canonical objects through the verified upload flow; do not infer verification from a key or file size.</p>
         </div>
       ) : (
         <div className="rounded-2xl border border-line bg-surface p-4 text-sm">✓ Every title with assets has a reconciled master + poster.</div>
       )}
+      <div className="rounded-2xl border border-line bg-surface p-3 space-y-3">
+        <label className="block text-xs font-medium text-muted">Find a film, asset type or OCI object key
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, master, poster, OCI key…" className="mt-1 h-11 w-full rounded-xl border border-line-strong bg-elevated px-3 text-sm text-fg" />
+        </label>
+        <div className="flex flex-wrap gap-2" aria-label="Asset reconciliation filters">
+          {filters.map((item) => <button key={item.id} type="button" aria-pressed={filter === item.id} onClick={() => setFilter(item.id)} className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${filter === item.id ? "border-accent bg-accent-soft text-fg" : "border-line text-muted hover:text-fg"}`}>{item.label} · {item.count}</button>)}
+        </div>
+        <p className="text-xs text-muted">Showing {visibleSummaries.length} of {summaries.length} titles · {visibleAssets.length} matching assets.</p>
+      </div>
       <div className="space-y-3">
-        {summaries.map((s) => (
+        {visibleSummaries.map((s) => (
           <div key={s.titleId} className="rounded-2xl border border-line bg-surface p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-medium">{s.titleName}</p>
-              <span className="text-xs text-muted">{s.assetCount} assets{s.issueCount ? " · " + s.issueCount + " issue" + (s.issueCount === 1 ? "" : "s") : ""}</span>
+              <div><p className="font-medium">{s.titleName}</p><p className="text-xs text-muted">{s.assetCount} assets{s.issueCount ? " · " + s.issueCount + " issue" + (s.issueCount === 1 ? "" : "s") : ""}</p></div>
+              <a href={`/title/${encodeURIComponent(s.titleId)}`} className="text-xs font-semibold text-accent hover:underline">Open title →</a>
             </div>
             <div className="mt-2 grid gap-2 text-xs sm:grid-cols-2">
               <span>Master: {s.master === "MISSING" ? "✕ Missing" : VERIFICATION_LABELS[s.master]}</span>
@@ -184,6 +221,7 @@ function AssetsDesk({ titles, assets, assetVersions }: { titles: any[]; assets: 
             <p className="mt-2 text-xs text-muted">Next: {s.nextStep}</p>
           </div>
         ))}
+        {!visibleSummaries.length ? <p className="rounded-xl border border-dashed border-line p-5 text-sm text-muted">No titles match this search and filter.</p> : null}
       </div>
       <div className="overflow-x-auto rounded-2xl border border-line">
         <table className="w-full min-w-[860px] text-left text-sm">
@@ -191,7 +229,7 @@ function AssetsDesk({ titles, assets, assetVersions }: { titles: any[]; assets: 
             <tr><th className="px-3 py-3">Title</th><th className="px-3 py-3">Kind</th><th className="px-3 py-3">Verification</th><th className="px-3 py-3">Size</th><th className="px-3 py-3">OCI object key</th><th className="px-3 py-3">Issues</th></tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {assets.slice(0, 100).map((a: any) => {
+            {assetRows.map((a: any) => {
               const issues = assetKindIssues(a);
               return (
                 <tr key={a.id}>
@@ -207,7 +245,7 @@ function AssetsDesk({ titles, assets, assetVersions }: { titles: any[]; assets: 
           </tbody>
         </table>
       </div>
-      {assets.length > 100 ? <p className="text-xs text-muted">Showing first 100 of {assets.length} assets — per-title summary above covers all loaded rows.</p> : null}
+      {visibleAssets.length > 100 ? <button type="button" className="text-sm font-semibold text-accent hover:underline" onClick={() => setShowAllAssets((value) => !value)}>{showAllAssets ? "Show first 100 assets" : `Show all ${visibleAssets.length} matching assets`}</button> : null}
     </section>
   );
 }
