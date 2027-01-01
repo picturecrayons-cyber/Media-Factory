@@ -383,12 +383,33 @@ export const listLoopPublicationReadiness = createServerFn({ method: "GET" })
                select 1 from bridge_assets a
                where a.title_id=b.id
                  and a.kind in ('poster','poster_vertical')
-                 and a.storage_provider='OCI'
-                 and nullif(trim(a.storage_bucket),'') is not null
-                 and nullif(trim(a.verified_object_key),'') is not null
-                 and a.storage_verified_at is not null
-                 and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+                 -- The asset must back the exact title poster pointer.
+                 and (
+                   a.s3_key=b.poster_key
+                   or a.verified_object_key=b.poster_key
+                   or a.s3_key || '.verified/' || a.id::text = b.poster_key
+                 )
                  and coalesce(a.byte_size,0) > 0
+                 and coalesce(upper(a.storage_business_state),'ACTIVE') in ('ACTIVE','STREAMING','COMMERCIAL','DELIVERY')
+                 and coalesce(upper(a.restore_state),'READY') in ('READY','AVAILABLE')
+                 and not coalesce(a.legal_hold,false)
+                 and not coalesce(a.commercial_hold,false)
+                 -- DIT-mirrored OCI assets carry full provenance columns.
+                 -- Sealed owner/internal uploads are OCI-verified at upload
+                 -- and intentionally do not have DIT provenance columns.
+                 and (
+                   (
+                     a.storage_provider='OCI'
+                     and nullif(trim(a.storage_bucket),'') is not null
+                     and nullif(trim(a.verified_object_key),'') is not null
+                     and a.storage_verified_at is not null
+                     and a.checksum_sha256 ~ '^[a-f0-9]{64}$'
+                   )
+                   or (
+                     a.id is not null
+                     and a.s3_key like ('%.verified/' || a.id::text)
+                   )
+                 )
              ) as artwork_verified,
              coalesce((
                select jsonb_agg(lc.evidence->0->>'grantId')
