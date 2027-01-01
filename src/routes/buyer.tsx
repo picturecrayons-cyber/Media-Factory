@@ -28,6 +28,11 @@ type RzCtor = new (opts: {
   amount: number;
   currency: string;
   order_id: string;
+  name?: string;
+  description?: string;
+  theme?: { color?: string };
+  prefill?: { email?: string };
+  config?: Record<string, unknown>;
   handler: (res: {
     razorpay_order_id: string;
     razorpay_payment_id: string;
