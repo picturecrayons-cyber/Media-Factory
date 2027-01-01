@@ -28,6 +28,11 @@ type RzCtor = new (opts: {
   amount: number;
   currency: string;
   order_id: string;
+  name?: string;
+  description?: string;
+  theme?: { color?: string };
+  prefill?: { email?: string };
+  config?: Record<string, unknown>;
   handler: (res: {
     razorpay_order_id: string;
     razorpay_payment_id: string;
@@ -261,6 +266,9 @@ function BuyerBody({ userId, initialTab = "discover" }: { userId: string; initia
           amount: created.amountPaise,
           currency: created.currency,
           order_id: created.orderId,
+          name: "StreamVista",
+          theme: { color: "#172554" },
+          description: "Crayons Bridge film licence",
           modal: {
             ondismiss: () => reject(new Error("Checkout closed before payment verification. No license was granted.")),
           },

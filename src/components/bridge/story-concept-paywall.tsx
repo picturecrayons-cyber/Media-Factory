@@ -8,6 +8,7 @@ import {
   verifyStoryConceptPayment,
 } from "@/lib/bridge/story-concept-api";
 import { withStoryConceptAccessTimeout } from "@/lib/bridge/story-concept-credits";
+import { StreamVistaPayPanel } from "@/components/bridge/streamvista-pay-panel";
 
 type RzResponse = {
   razorpay_order_id: string;
@@ -78,7 +79,8 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
           amount: created.amountPaise,
           currency: created.currency,
           order_id: created.orderId,
-          name: "Crayons Bridge",
+          name: "StreamVista",
+          theme: { color: "#172554" },
           description: "Story / Concept submission",
           modal: {
             ondismiss: () =>
@@ -210,21 +212,17 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
           {payError}
         </p>
       ) : null}
-      <Button
-        type="button"
-        disabled={busy}
-        className="mt-5 w-full rounded-full sm:w-auto sm:px-8"
-        onClick={() => pay.mutate()}
-      >
-        {verifying
-          ? "Verifying payment…"
-          : pay.isPending
-            ? "Opening secure checkout…"
-            : `Pay ${access.feeLabel} securely`}
-      </Button>
-      <p className="mt-3 text-xs text-muted">
-        Secure Razorpay checkout. Your credit is added only after payment is confirmed.
-      </p>
+      <StreamVistaPayPanel
+        details={{
+          product: "Crayons Bridge",
+          item: "Story / Concept submission credit",
+          amountPaise: Math.round(Number(String(access.feeLabel).replace(/[^0-9.]/g, "")) * 100),
+          continueLabel: `Pay ${access.feeLabel} securely`,
+        }}
+        busy={busy}
+        error={payError}
+        onContinue={() => pay.mutate()}
+      />
     </section>
   );
 }
