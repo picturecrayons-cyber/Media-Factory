@@ -261,6 +261,9 @@ function BuyerBody({ userId, initialTab = "discover" }: { userId: string; initia
           amount: created.amountPaise,
           currency: created.currency,
           order_id: created.orderId,
+          name: "StreamVista",
+          theme: { color: "#172554" },
+          description: "Crayons Bridge film licence",
           modal: {
             ondismiss: () => reject(new Error("Checkout closed before payment verification. No license was granted.")),
           },
