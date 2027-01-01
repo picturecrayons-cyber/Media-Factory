@@ -8,6 +8,7 @@ import {
   verifyStoryConceptPayment,
 } from "@/lib/bridge/story-concept-api";
 import { withStoryConceptAccessTimeout } from "@/lib/bridge/story-concept-credits";
+import { StreamVistaPayPanel } from "@/components/bridge/streamvista-pay-panel";
 
 type RzResponse = {
   razorpay_order_id: string;
@@ -78,7 +79,7 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
           amount: created.amountPaise,
           currency: created.currency,
           order_id: created.orderId,
-          name: "Crayons Bridge",
+          name: "StreamVista",
           description: "Story / Concept submission",
           modal: {
             ondismiss: () =>
@@ -223,7 +224,7 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
             : `Pay ${access.feeLabel} securely`}
       </Button>
       <p className="mt-3 text-xs text-muted">
-        Secure Razorpay checkout. Your credit is added only after payment is confirmed.
+        StreamVista Pay. Payment processing securely provided by Razorpay. Your credit is added only after payment is confirmed.
       </p>
     </section>
   );
