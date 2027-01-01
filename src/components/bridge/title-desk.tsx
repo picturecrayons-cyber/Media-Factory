@@ -38,6 +38,11 @@ export function TitleList({ empty, query = "", records, actor }: { empty: string
   return <TitlePosterGallery titles={titles} />;
 }
 
+function displayTitleStatus(status: string): string {
+  // LICENSING_READY is a workflow milestone, not legal clearance or publication approval.
+  return status === "LICENSING_READY" ? "LICENSING CHECK" : status.replaceAll("_", " ");
+}
+
 const DELETABLE_DRAFT_STATUSES = new Set(["DRAFT", "PREPARING", "UPLOADING"]);
 const PROTECTED_TITLE_STATUSES = new Set(["QC_REVIEW", "RIGHTS_REVIEW", "LICENSING_READY", "PUBLISHED", "LIVE", "APPROVED"]);
 export function isDeletableDraftTitle(title: BridgeTitle): boolean {
@@ -84,7 +89,7 @@ export function TitlePosterGallery({ titles: rawTitles, canDeleteDrafts = false 
             <Link to="/title/$id" params={{ id: title.id }} className="min-w-0 flex-1" aria-label={`Open ${title.name}`}>
               <span className="block truncate text-sm font-semibold">{title.name}</span><span className="block truncate text-xs text-muted">{[title.contentType, title.language, title.year].filter(Boolean).join(" · ")}</span>
             </Link>
-            <span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span>
+            <span className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-accent">{displayTitleStatus(title.status)}</span>
             {canDeleteDrafts && isDeletableDraftTitle(title) ? <Button type="button" variant="outline" className="shrink-0" disabled={deleteMut.isPending} onClick={() => confirmDelete(title)}>Delete</Button> : null}
           </div>
         ))}</div>
@@ -98,7 +103,7 @@ function TitleGalleryCard({ title, onDelete, deleting }: { title: BridgeTitle; o
     <div className="group min-w-0 overflow-hidden rounded-xl border border-line bg-surface transition-colors hover:border-accent">
       <Link to="/title/$id" params={{ id: title.id }} aria-label={`Open ${title.name}`}>
         <AssetPosterSlot titleName={title.name} assets={title.posterAssetId ? [{ id: title.posterAssetId, kind: "poster_vertical", contentType: "image/jpeg", byteSize: 1, verified: true }] : []} />
-        <div className="space-y-0.5 p-2.5"><p className="line-clamp-2 min-h-9 text-[13px] font-semibold leading-snug group-hover:text-accent">{title.name}</p><p className="truncate text-[11px] text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p><span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{title.status.replaceAll("_", " ")}</span></div>
+        <div className="space-y-0.5 p-2.5"><p className="line-clamp-2 min-h-9 text-[13px] font-semibold leading-snug group-hover:text-accent">{title.name}</p><p className="truncate text-[11px] text-muted">{[title.language, title.year].filter(Boolean).join(" · ")}</p><span className="inline-block rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">{displayTitleStatus(title.status)}</span></div>
       </Link>
       {onDelete ? <div className="px-2.5 pb-2.5"><Button type="button" variant="outline" className="w-full" disabled={deleting} onClick={onDelete}>{deleting ? "Deleting…" : "Delete draft"}</Button></div> : null}
     </div>

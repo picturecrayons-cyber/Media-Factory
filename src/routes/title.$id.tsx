@@ -262,7 +262,7 @@ function TitleBody({ id, actor }: { id: string; actor: BridgeActor }) {
           : title.status === "DELIVERED"
             ? "Delivered"
             : title.status === "LICENSING_READY"
-              ? "Ready"
+              ? (rightsReady ? "Ready" : "Rights review")
               : ["DRAFT", "UPLOADING", "PREPARING"].includes(title.status)
                 ? "Preparing your film"
                 : "With Bridge for review";
