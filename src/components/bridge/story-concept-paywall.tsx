@@ -80,6 +80,7 @@ export function StoryConceptPaywall({ children }: { children: ReactNode }) {
           currency: created.currency,
           order_id: created.orderId,
           name: "StreamVista",
+          theme: { color: "#172554" },
           description: "Story / Concept submission",
           modal: {
             ondismiss: () =>
