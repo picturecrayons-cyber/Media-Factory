@@ -47,6 +47,9 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
   });
   const nextOwnerAction = sortNotifications(ownerNotificationsQ.data?.notifications ?? [])
     .find((item) => isActionNeeded(item));
+  const ownerStatusError = ownerNotificationsQ.error instanceof Error
+    ? ownerNotificationsQ.error.message
+    : "";
   return (
     <div className="bridge-dashboard mx-auto max-w-6xl">
       {section ? null : (<>
@@ -55,7 +58,8 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide text-accent">{nextOwnerAction ? "Action required" : "Next step"}</p>
             <h2 className="mt-1 font-display text-lg font-semibold">{nextOwnerAction?.title ?? (ownerNotificationsQ.isPending ? "Checking your films…" : ownerNotificationsQ.isError ? "Could not check your next step" : "No action required")}</h2>
-            <p className="mt-1 text-sm text-muted">{nextOwnerAction?.message ?? (ownerNotificationsQ.isPending ? " " : ownerNotificationsQ.isError ? "Try again to refresh your status." : "We’ll notify you when something needs your attention.")}</p>
+            <p className="mt-1 text-sm text-muted">{nextOwnerAction?.message ?? (ownerNotificationsQ.isPending ? " " : ownerNotificationsQ.isError ? "Your title status is temporarily unavailable. Your saved film and agreement records have not been changed." : "We’ll notify you when something needs your attention.")}</p>
+            {ownerNotificationsQ.isError ? <p role="status" className="mt-1 text-xs text-muted">{ownerStatusError.toLowerCase().includes("timeout") ? "The status request timed out. Please retry." : ownerStatusError.toLowerCase().includes("forbidden") ? "Your account could not be verified for this status request. Please sign in again." : "The status service could not complete this request. Please retry."}</p> : null}
           </div>
           {nextOwnerAction ? (
             <a href={safeTargetPath(nextOwnerAction.target_path)} className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-full bg-fg px-5 py-2 text-sm font-semibold text-bg">View request →</a>
