@@ -11,7 +11,12 @@ import {
   requestLegalEvidenceDocumentDownload,
 } from "@/lib/bridge/title-licensing";
 
-export const Route = createFileRoute("/admin/legal")({ component: Page });
+export const Route = createFileRoute("/admin/legal")({
+  component: Page,
+  validateSearch: (search: Record<string, unknown>): { titleId?: string } => ({
+    titleId: typeof search.titleId === "string" ? search.titleId : undefined,
+  }),
+});
 
 type DocumentRow = {
   id: string; fileName: string; documentType: string; evidenceType: string;
@@ -43,7 +48,8 @@ function Page() {
 
 function LegalDesk({ isSuperAdmin, actorRoleCanReview }: { isSuperAdmin: boolean; actorRoleCanReview: boolean }) {
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState("");
+  const search = Route.useSearch();
+  const [selectedId, setSelectedId] = useState(search.titleId ?? "");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [soloLegal, setSoloLegal] = useState(false);
