@@ -141,7 +141,11 @@ export function ChannelBoard() {
                   {!title.eligibility.eligible ? (
                     <p className="mt-2 text-xs text-muted">Missing: {blockers.join(" · ")}</p>
                   ) : null}
-                  <a className="mt-3 inline-flex text-xs font-semibold text-accent hover:underline" href={action.href}>{action.label} →</a>
+                  {title.eligibility.eligible ? (
+                    <a className="mt-3 inline-flex text-xs font-semibold text-accent hover:underline" href={action.href}>{action.label} →</a>
+                  ) : (
+                    <p className="mt-3 text-xs text-muted">Action unavailable · {blockers[0] ?? "Resolve the listed blockers first"}</p>
+                  )}
                 </div>
               </div>
 
