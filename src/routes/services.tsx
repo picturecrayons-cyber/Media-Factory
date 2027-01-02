@@ -1,22 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PublicShell, ServiceGroups } from "@/components/bridge/public-catalogue";
+import { ServicesPageContent } from "@/components/bridge/services-page-content";
 
 export const Route = createFileRoute("/services")({
   head: () => ({ meta: [
-    { title: "Media Services | Crayons Bridge" },
-    { name: "description", content: "Story submission ₹999, finished film submission free, media services quoted before you pay. Poster, QC, subtitles, mastering, storage, DIT, post-production and delivery." },
+    { title: "Services | Crayons Bridge" },
+    { name: "description", content: "Story and concept submissions, finished film submission, scoped media services, and reviewed buyer and investor access from Crayons Bridge." },
   ] }),
-  component: Services,
+  component: ServicesPageContent,
 });
-
-function Services() {
-  return (
-    <PublicShell
-      eyebrow="Crayons Bridge · Services"
-      title="Services for your film."
-      intro="Prices up front. Enquiring is free — you approve the quote before paying anything."
-    >
-      <ServiceGroups />
-    </PublicShell>
-  );
-}
