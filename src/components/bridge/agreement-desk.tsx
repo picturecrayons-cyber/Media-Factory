@@ -105,6 +105,8 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
     queryFn: () => getOwnTitleLicenses({ data: { titleId: title.id } }),
     enabled: isOwner,
     staleTime: 30_000,
+    retry: 2,
+    refetchOnWindowFocus: true,
   });
   const ownerLicense = ownerLicensesQ.data?.licenses[0];
   const ownerAgreementStep = ownerLicense
@@ -206,7 +208,7 @@ export function AgreementDesk({ title, actor, prefillOwnerName, prefillOwnerOpti
                 : isOwner && ownerLicensesQ.isPending
                 ? { turn: "bridge", action: "Checking required documents", detail: "Checking the signed agreement and chain-of-title status before showing the next step." }
                 : isOwner && ownerLicensesQ.isError
-                  ? { turn: "bridge", action: "Unable to verify the next step", detail: "Refresh this page to check the current agreement and document status." }
+                  ? { turn: "bridge", action: "Agreement signed · document status unavailable", detail: "Your signed agreement is recorded. Bridge could not verify the chain-of-title document status right now. Publication and rights approval remain pending; retry the status check." }
                   : isOwner && ownerLicense?.status === "OWNER_ACCEPTED" && ownerAgreementStep?.ownerActionRequired
                     ? { turn: "you", action: "Provide the chain-of-title document", detail: ownerAgreementStep.message }
                     : gatesQ.data?.legalApproved && gatesQ.data?.validGrant
