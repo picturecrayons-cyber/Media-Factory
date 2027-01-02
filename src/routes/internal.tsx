@@ -19,6 +19,7 @@ import {
 } from "@/lib/bridge/loop-publication";
 import { INTERNAL_ROLES } from "@/lib/bridge/types";
 import { hasPermission } from "@/lib/bridge/rbac";
+import { getLegalDeskOverview } from "@/lib/bridge/title-licensing";
 import type { BridgeActor } from "@/lib/bridge/session";
 
 export const Route = createFileRoute("/internal")({ component: Internal });
@@ -55,21 +56,46 @@ function Internal() {
 }
 
 function LegalHome({ actor }: { actor: BridgeActor }) {
-  const cards = [
-    { title: "Legal Clearance Desk", description: "Open only the titles assigned to your Legal Reviewer account.", to: "/admin/legal" },
-    { title: "Account", description: "Manage your account.", to: "/account" },
-  ];
+  const legalQ = useQuery({
+    queryKey: ["bridge-legal-gallery", actor.userId],
+    queryFn: () => getLegalDeskOverview({ data: {} }),
+    retry: false,
+  });
+  const pending = (legalQ.data?.titles ?? []).filter((title: any) =>
+    title.license_status === "OWNER_ACCEPTED" && title.legal_status !== "APPROVED"
+  );
   return (
-    <>
-    <NotificationsPanel actor={actor} />
-    <section aria-label="Legal navigation" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {cards.map((card) => (
-        <Link key={card.title} to={card.to as any} className="min-h-28 rounded-xl border border-line bg-surface p-4 transition hover:border-accent">
-          <strong>{card.title}</strong><p className="mt-1 text-sm text-muted">{card.description}</p>
-        </Link>
-      ))}
-    </section>
-    </>
+    <div className="space-y-5">
+      <NotificationsPanel actor={actor} />
+      <section aria-label="Legal approvals" className="space-y-3">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <h2 className="font-display text-2xl font-semibold">Legal Approvals</h2>
+            <p className="mt-1 text-sm text-muted">{pending.length} case{pending.length === 1 ? "" : "s"} pending your decision</p>
+          </div>
+          <span className="rounded-full border border-line px-3 py-1 text-xs font-semibold">{pending.length} pending</span>
+        </div>
+        {legalQ.isPending ? <p className="rounded-xl border border-line p-4 text-sm text-muted">Loading assigned legal cases…</p> : null}
+        {legalQ.isError ? <p role="alert" className="rounded-xl border border-line p-4 text-sm text-muted">Legal cases could not be loaded. Refresh to retry.</p> : null}
+        {!legalQ.isPending && !legalQ.isError && pending.length === 0 ? <p className="rounded-xl border border-line p-4 text-sm text-muted">No legal approvals are pending.</p> : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {pending.map((title: any) => (
+            <article key={title.id} className="overflow-hidden rounded-2xl border border-line bg-surface">
+              <div className="p-4">
+                <p className="text-xs font-semibold uppercase tracking-wide text-accent">Owner accepted · Legal approval pending</p>
+                <h3 className="mt-2 font-display text-xl font-semibold">{title.name}</h3>
+                <p className="mt-1 text-sm text-muted">{title.language} · {title.status}</p>
+                <p className="mt-3 text-sm text-muted">Review the executed agreement, ownership evidence and rights scope before recording a decision.</p>
+                <Link to="/admin/legal" search={{ titleId: title.id }} className="mt-4 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-accent px-4 py-3 text-sm font-semibold text-white hover:opacity-90">
+                  Open legal review →
+                </Link>
+              </div>
+            </article>
+          ))}
+        </div>
+        <Link to="/account" className="inline-flex min-h-10 items-center text-sm text-muted underline-offset-4 hover:text-fg hover:underline">Account</Link>
+      </section>
+    </div>
   );
 }
 
