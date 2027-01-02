@@ -44,6 +44,9 @@ function CreatorHome({ actor }: { actor: BridgeActor }) {
     queryKey: ["bridge-role-notifications", actor.userId],
     queryFn: () => getRoleNotifications(),
     enabled: !actor.internalRole,
+    retry: 2,
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
   const nextOwnerAction = sortNotifications(ownerNotificationsQ.data?.notifications ?? [])
     .find((item) => isActionNeeded(item));
