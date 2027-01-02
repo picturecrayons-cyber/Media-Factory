@@ -70,6 +70,7 @@ export function OwnerLoopRevenue({ userId }: { userId: string }) {
     return months;
   }, [splitReceipts]);
   const maxChart = Math.max(1, ...chart.map((m) => m.owner + m.loop));
+  const showChart = splitReceipts.length > 0 && !revenueReadFailed && !revenueTruncated;
 
   if (dashboardQ.isPending) {
     return <section className="mb-6 rounded-2xl border border-line bg-surface p-5"><p className="text-sm text-muted">Loading your Loop titles and rental receipts…</p></section>;
@@ -132,7 +133,11 @@ export function OwnerLoopRevenue({ userId }: { userId: string }) {
       <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-display text-lg font-semibold">Monthly rental revenue</h3><p className="text-xs text-muted">Gross split from verified captured payments · last 6 months{totalsIncomplete ? " · incomplete sample" : ""}</p></div><div className="flex flex-wrap gap-3 text-xs text-muted"><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-accent" /> Rights holder</span><span className="inline-flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Loop</span></div></div>
         <div className="mt-5 space-y-3">
-          {chart.map((month) => {
+          {!showChart ? (
+            <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
+              {revenueReadFailed ? "Monthly revenue is hidden until every film receipt source loads successfully." : revenueTruncated ? "Monthly totals are hidden because the receipt sample is capped. Open the reconciled statement for complete figures." : "No verified monthly split is available yet. This is not a zero-revenue report."}
+            </p>
+          ) : chart.map((month) => {
             const total = month.owner + month.loop;
             return <div key={month.key} className="grid grid-cols-[4.5rem_1fr_5rem] items-center gap-2 text-xs"><span className="text-muted">{month.label}</span><div className="flex h-5 overflow-hidden rounded-full bg-elevated" role="img" aria-label={`${month.label}: rights holder ${money(month.owner)}, Loop ${money(month.loop)}`}>{total > 0 ? <><span className="h-full bg-accent" style={{ width: `${month.owner / maxChart * 100}%` }} /><span className="h-full bg-sky-500" style={{ width: `${month.loop / maxChart * 100}%` }} /></> : null}</div><span className="text-right font-semibold tabular-nums">{money(total)}</span></div>;
           })}
